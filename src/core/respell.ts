@@ -1,80 +1,94 @@
-import type { Tone } from './pinyin'
-
 /**
- * English-style respelling of Mandarin syllables ("sound it out"), for a
- * reader who knows English spelling and no pinyin: 谢谢 xièxie → "shyèh-shyeh",
- * 你好 → "née-hǒw", 吃 chī → "chr̄".
+ * English-style respelling of Mandarin syllables, written the way a travel
+ * phrasebook writes them for a reader with no phonetics training:
+ * 谢谢 xièxie → "sheeyeh-sheeyeh", 你好 → "nee-how", 饺子 → "jeeyow-zuh",
+ * 吃 → "chur", 水 → "shway", 六 → "leo".
  *
- * One rule set, built from initial + final (docs/learning-core.md has the
- * full table). No letter keeps a pinyin-only sound: x q zh c never appear,
- * "uh" is spelled out, and ui / iu / ian are written as they sound.
+ * Plain letters a-z only: no tone marks (the UI draws the tone from
+ * `SyllableReading.tone`), no capitals, no apostrophes. Every syllable has a
+ * written vowel. No consonant + y onsets ("jy", "shy-"), no letter in its
+ * pinyin-only sense (x q zh c, bare e for "uh", ui iu ian ü). Where a real
+ * English word sounds right it is used (how, my, high, why, way, run, sun).
+ * Sounds English lacks may share a spelling (x/sh, q/ch, j/zh); the audio
+ * teaches the difference. docs/learning-core.md has the table, and
+ * tools/respell-check/ checks every syllable against an English
+ * text-to-phoneme reading.
  */
 
 /** What to show above a word. `respelling` is the default. */
 export type ReadingAid = 'respelling' | 'pinyin' | 'both' | 'none'
 export const DEFAULT_READING_AID: ReadingAid = 'respelling'
 
-/** Initial → English spelling. */
+/** Initial → English spelling. x q zh share sh ch j: English has none of them. */
 export const INITIALS: Readonly<Record<string, string>> = {
   b: 'b', p: 'p', m: 'm', f: 'f', d: 'd', t: 't', n: 'n', l: 'l', g: 'g', k: 'k', h: 'h',
-  j: 'j', q: 'ch', x: 'sh', zh: 'j', ch: 'ch', sh: 'sh', r: 'r', z: 'dz', c: 'ts', s: 's', '': '',
+  j: 'j', q: 'ch', x: 'sh', zh: 'j', ch: 'ch', sh: 'sh', r: 'r', z: 'z', c: 'ts', s: 's', '': '',
 }
 
 /**
- * Final → English spelling. `*` follows the letter that carries the tone mark.
- * `afterInitial` is used when the final follows a consonant, if it differs.
- * Finals are in their full form (iou, uei, uen, ü…), after undoing the y/w spellings.
+ * Final → English spelling. `alone` is used when the syllable has no initial
+ * (after undoing the y/w spellings), `afterInitial` after a consonant if it
+ * differs. Finals are in their full form (iou, uei, uen, ü…).
  */
 export const FINALS: Readonly<Record<string, { readonly alone: string; readonly afterInitial?: string }>> = {
-  a: { alone: 'a*h' },
-  o: { alone: 'a*w' },
-  e: { alone: 'u*h' },
-  ê: { alone: 'e*h' },
-  ai: { alone: 'e*ye', afterInitial: 'y*e' },
-  ei: { alone: 'a*y' },
-  ao: { alone: 'o*w' },
-  ou: { alone: 'o*h' },
-  an: { alone: 'a*hn' },
-  en: { alone: 'u*n' },
-  ang: { alone: 'a*hng' },
-  eng: { alone: 'u*ng' },
-  ong: { alone: 'o*ong' },
-  er: { alone: 'a*r' },
-  i: { alone: 'e*e' },
-  ia: { alone: 'ya*h' },
-  io: { alone: 'ya*w' },
-  ie: { alone: 'ye*h' },
-  iao: { alone: 'yo*w' },
-  iou: { alone: 'yo*h' },
-  ian: { alone: 'ye*n' },
-  in: { alone: 'e*en' },
-  iang: { alone: 'ya*hng' },
-  ing: { alone: 'e*eng' },
-  iong: { alone: 'yo*ong' },
-  u: { alone: 'wo*o', afterInitial: 'o*o' },
-  ua: { alone: 'wa*h' },
-  uo: { alone: 'wa*w' },
-  uai: { alone: 'wy*e' },
-  uei: { alone: 'wa*y' },
-  uan: { alone: 'wa*hn' },
-  uen: { alone: 'wu*n' },
-  uang: { alone: 'wa*hng' },
-  ueng: { alone: 'wu*ng' },
-  ü: { alone: 'ye*w' },
-  üe: { alone: 'ywe*h' },
-  üan: { alone: 'ywe*n' },
-  ün: { alone: 'ye*wn' },
+  a: { alone: 'ah' },
+  o: { alone: 'oh', afterInitial: 'aw' },
+  e: { alone: 'uh' },
+  ê: { alone: 'eh' },
+  ai: { alone: 'eye', afterInitial: 'ai' },
+  ei: { alone: 'eigh', afterInitial: 'ay' },
+  ao: { alone: 'ao' },
+  ou: { alone: 'oh' },
+  an: { alone: 'ahn' },
+  en: { alone: 'un' },
+  ang: { alone: 'ahng' },
+  eng: { alone: 'ung' },
+  ong: { alone: 'oong' },
+  er: { alone: 'ar' },
+  i: { alone: 'ee' },
+  ia: { alone: 'yah', afterInitial: 'eeyah' },
+  io: { alone: 'yoh' },
+  ie: { alone: 'yeh', afterInitial: 'eeyeh' },
+  iao: { alone: 'yow', afterInitial: 'eeyow' },
+  iou: { alone: 'yo', afterInitial: 'eo' },
+  ian: { alone: 'yen', afterInitial: 'eeyen' },
+  in: { alone: 'yin', afterInitial: 'in' },
+  iang: { alone: 'yahng', afterInitial: 'eeyahng' },
+  ing: { alone: 'ying', afterInitial: 'ing' },
+  iong: { alone: 'yoong', afterInitial: 'eeyoong' },
+  u: { alone: 'woo', afterInitial: 'oo' },
+  ua: { alone: 'wah' },
+  uo: { alone: 'woh' },
+  uai: { alone: 'why', afterInitial: 'wai' },
+  uei: { alone: 'way' },
+  uan: { alone: 'wahn' },
+  uen: { alone: 'wun' },
+  uang: { alone: 'wahng' },
+  ueng: { alone: 'wung' },
+  ü: { alone: 'yoo', afterInitial: 'ue' },
+  üe: { alone: 'yueh', afterInitial: 'weh' },
+  üan: { alone: 'yuen', afterInitial: 'wen' },
+  ün: { alone: 'yoon', afterInitial: 'oon' },
 }
 
 /**
- * The "buzzing" vowel after zh ch sh r z c s has no English letter. It is
- * written as the consonant it sounds like (zhi "jr", ri "rr", si "ss", zi "dz",
- * ci "ts"), and the tone mark sits on the last letter.
+ * The buzzing vowel after zh ch sh r sounds like the "ur" of "church"; after
+ * z c s it is closest to "uh". Each spelling has a written vowel.
  */
-const BUZZ: Readonly<Record<string, string>> = { zh: 'r', ch: 'r', sh: 'r', r: 'r', z: '', c: '', s: 's' }
+const BUZZ: Readonly<Record<string, string>> = { zh: 'jur', ch: 'chur', sh: 'shur', r: 'rur', z: 'zuh', c: 'tsuh', s: 'suh' }
 
-/** Interjections and suffixes that are not initial + final. */
-const SPECIAL: Readonly<Record<string, string>> = { m: 'm*', n: 'n*', ng: 'ng*', hm: 'hm*', hng: 'hng*', r: 'r', er: 'a*r', ê: 'e*h' }
+/**
+ * Real English words, or plainer spellings, that read better than the rule
+ * gives for that syllable. Each one is checked by tools/respell-check.
+ */
+const WORDS: Readonly<Record<string, string>> = {
+  hao: 'how', nao: 'now', chao: 'chow', pao: 'pow',
+  bai: 'by', pai: 'pie', mai: 'my', dai: 'die', tai: 'tie', nai: 'nigh', lai: 'lie', gai: 'guy', hai: 'high', shai: 'shy', sai: 'sigh',
+  qu: 'chew', xu: 'shoe', zheng: 'juhng',
+}
+
+/** Interjections that are not initial + final, and the erhua suffix. */
+const SPECIAL: Readonly<Record<string, string>> = { m: 'um', n: 'un', ng: 'ung', hm: 'hum', hng: 'hung', r: 'r' }
 
 const Y_FORMS: Readonly<Record<string, string>> = {
   yi: 'i', ya: 'ia', yo: 'io', ye: 'ie', yao: 'iao', you: 'iou', yan: 'ian', yin: 'in', yang: 'iang', ying: 'ing',
@@ -82,28 +96,7 @@ const Y_FORMS: Readonly<Record<string, string>> = {
   wu: 'u', wa: 'ua', wo: 'uo', wai: 'uai', wei: 'uei', wan: 'uan', wen: 'uen', wang: 'uang', weng: 'ueng',
 }
 
-const SHORT_FINALS: Readonly<Record<string, string>> = { iu: 'iou', ui: 'uei', un: 'uen', ün: 'ün' }
-
-const COMBINING: Readonly<Record<number, string>> = { 1: '̄', 2: '́', 3: '̌', 4: '̀' }
-
-/**
- * Precomposed letters for tones 1-4, so no Unicode normalisation is needed at
- * runtime (String.prototype.normalize depends on Intl in some Hermes builds).
- * Letters missing here get a combining mark.
- */
-const PRECOMPOSED: Readonly<Record<string, readonly [string, string, string, string]>> = {
-  a: ['ā', 'á', 'ǎ', 'à'],
-  e: ['ē', 'é', 'ě', 'è'],
-  o: ['ō', 'ó', 'ǒ', 'ò'],
-  u: ['ū', 'ú', 'ǔ', 'ù'],
-  y: ['ȳ', 'ý', 'y̌', 'ỳ'],
-  r: ['r̄', 'ŕ', 'ř', 'r̀'],
-  s: ['s̄', 'ś', 'š', 's̀'],
-  z: ['z̄', 'ź', 'ž', 'z̀'],
-  n: ['n̄', 'ń', 'ň', 'ǹ'],
-  m: ['m̄', 'ḿ', 'm̌', 'm̀'],
-  g: ['ḡ', 'ǵ', 'ǧ', 'g̀'],
-}
+const SHORT_FINALS: Readonly<Record<string, string>> = { iu: 'iou', ui: 'uei', un: 'uen' }
 
 /** Splits a toneless pinyin syllable into initial and full final. Undefined if it is not pinyin. */
 export function splitSyllable(base: string): { initial: string; final: string } | undefined {
@@ -120,55 +113,53 @@ export function splitSyllable(base: string): { initial: string; final: string } 
   return { initial, final }
 }
 
-function applyMark(template: string, tone: Tone): string {
-  const star = template.indexOf('*')
-  const plain = template.replace('*', '')
-  if (tone < 1 || tone > 4) return plain
-  const at = (star < 0 ? plain.length : star) - 1
-  const letter = plain.charAt(at)
-  const withMark = PRECOMPOSED[letter]?.[tone - 1] ?? letter + COMBINING[tone]
-  return plain.slice(0, at) + withMark + plain.slice(at + 1)
-}
+/**
+ * English has no "lw", "nw" or "rw" at the start of a word, and a reader puts a
+ * vowel between them ("luh-woh"). After l n r the w-glide is written "oo":
+ * 乱 luàn → "loowahn", 软 ruǎn → "roowahn".
+ */
+const OO_BEFORE_W = new Set(['l', 'n', 'r'])
 
-function template(base: string): string | undefined {
-  const lower = base.toLowerCase()
-  if (SPECIAL[lower] !== undefined) return SPECIAL[lower]
-  const parts = splitSyllable(base)
+function spell(lower: string): string | undefined {
+  const fixed = WORDS[lower] ?? SPECIAL[lower]
+  if (fixed !== undefined) return fixed
+  const parts = splitSyllable(lower)
   if (parts === undefined) return undefined
-  const initial = INITIALS[parts.initial]!
-  if (parts.final === '-i') return initial + BUZZ[parts.initial]! + '*'
+  if (parts.final === '-i') return BUZZ[parts.initial]!
   const final = FINALS[parts.final]!
-  return initial + (parts.initial === '' ? final.alone : (final.afterInitial ?? final.alone))
+  if (parts.initial === '') return final.alone
+  const rest = final.afterInitial ?? final.alone
+  return INITIALS[parts.initial]! + (OO_BEFORE_W.has(parts.initial) && rest.startsWith('w') ? 'oo' : '') + rest
 }
 
 const cache = new Map<string, string>()
 
 /**
- * Respelling of one syllable with its tone mark: ("xie", 4) → "shyèh".
- * Non-pinyin input (Latin letters, digits) comes back unchanged.
+ * Respelling of one toneless pinyin syllable: "xie" → "sheeyeh", "Zhong" →
+ * "joong". Non-pinyin input (Latin letters, digits) comes back unchanged.
  */
-export function respellSyllable(base: string, tone: Tone): string {
-  const key = base + tone
-  const cached = cache.get(key)
+export function respellSyllable(base: string): string {
+  const cached = cache.get(base)
   if (cached !== undefined) return cached
-  const shape = template(base)
-  let out = shape === undefined ? base : applyMark(shape, tone)
-  if (shape !== undefined && base.charAt(0) !== base.charAt(0).toLowerCase()) out = out.charAt(0).toUpperCase() + out.slice(1)
-  cache.set(key, out)
+  const out = spell(base.toLowerCase().replace(/v/g, 'ü')) ?? base
+  cache.set(base, out)
   return out
 }
 
-/** Respelling without tone marks: "xie" → "shyeh". */
-export function respellPlain(base: string): string {
-  return respellSyllable(base, 5)
-}
-
-/** Joins the syllables of one word: hyphens between syllables, an erhua "r" attaches to the one before. */
+/**
+ * Joins the syllables of one word with hyphens. An erhua "r" attaches to the
+ * syllable before it and replaces a final n (一点儿 → "ee-deeyer", 玩儿 → "wahr").
+ */
 export function joinRespelling(parts: readonly { readonly base: string; readonly respelling: string }[]): string {
   let out = ''
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i]!
-    if (i > 0) out += part.base === 'r' ? '' : '-'
+    if (i > 0 && part.base === 'r') {
+      if (out.endsWith('n') && !out.endsWith('ng')) out = out.slice(0, -1)
+      if (!out.endsWith('r')) out += 'r'
+      continue
+    }
+    if (i > 0) out += '-'
     out += part.respelling
   }
   return out

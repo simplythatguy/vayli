@@ -7,7 +7,7 @@ import type { Token } from './segment'
 export interface SyllableReading {
   /** Pinyin with tone mark, e.g. "xiè". */
   readonly pinyin: string
-  /** English-style respelling with tone mark, e.g. "shyèh". */
+  /** English-style respelling, plain letters, no tone mark, e.g. "sheeyeh". The UI draws `tone`. */
   readonly respelling: string
   /** Spoken tone: 1-4, 5 neutral, 0 for non-pinyin. */
   readonly tone: Tone
@@ -25,7 +25,7 @@ export interface AnnotatedToken extends Token {
   readonly pinyin: string
   /** Per syllable: pinyin, respelling and spoken tone. */
   readonly readings: readonly SyllableReading[]
-  /** English-style respelling of the word, syllables hyphenated, e.g. "née-hǒw". */
+  /** English-style respelling of the word, syllables hyphenated, e.g. "nee-how". */
   readonly respelling: string
   /** Dictionary (citation) pinyin of the reading used here, e.g. "nǐ hǎo". */
   readonly citation: string
@@ -216,7 +216,7 @@ export function annotate(dictionary: Dictionary, tokens: readonly Token[]): Anno
     while (cursor < syllables.length && syllableOwner[cursor] === t) {
       const { base, tone } = syllables[cursor]!
       const pinyin = marked(base, tone)
-      const respelling = respellSyllable(base, tone)
+      const respelling = respellSyllable(base)
       mine.push(pinyin)
       readings.push({ pinyin, respelling, tone })
       parts.push({ base, respelling })

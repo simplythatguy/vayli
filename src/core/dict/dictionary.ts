@@ -18,7 +18,7 @@ export interface Reading {
   readonly numbered: string
   /** The same with tone marks, one space between syllables, e.g. "nǐ hǎo". */
   readonly marked: string
-  /** English-style respelling of the citation tones, e.g. "něe-hǒw". */
+  /** English-style respelling (no tone marks), e.g. "nee-how". */
   readonly respelling: string
   /** English senses, most important first. */
   readonly senses: readonly string[]
@@ -176,7 +176,7 @@ export class Dictionary {
         return {
           numbered,
           marked: numberedToMarked(numbered),
-          respelling: joinRespelling(parseNumbered(numbered).map((syllable) => ({ base: syllable.base, respelling: respellSyllable(syllable.base, syllable.tone) }))),
+          respelling: joinRespelling(parseNumbered(numbered).map((syllable) => ({ base: syllable.base, respelling: respellSyllable(syllable.base) }))),
           senses: sensesText.length === 0 ? [] : sensesText.split(SENSE_SEPARATOR).map(unescapeNonAscii),
         }
       })

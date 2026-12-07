@@ -39,7 +39,7 @@ export interface FinalUtterance {
 export interface WordDetails {
   readonly word: string
   readonly state: WordState
-  /** Each reading with citation pinyin and respelling, e.g. xíng / shéeng. */
+  /** Each reading with citation pinyin and respelling, e.g. xíng / shing. */
   readonly readings: readonly { readonly pinyin: string; readonly respelling: string; readonly senses: readonly string[] }[]
   readonly gloss: string
   readonly hsk: number

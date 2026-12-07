@@ -79,7 +79,7 @@ describe('phrase bank', () => {
     const [meaning] = await core.enrichPhrases(['你吃了吗'])
     expect(meaning!.source).toBe('gemini')
     expect(meaning!.meaning).toBe('Have you eaten? (a greeting)')
-    expect(meaning!.replies[1]).toEqual({ zh: '还没呢', en: 'Not yet', pinyin: 'hái méi ne', respelling: 'hýe máy nuh', source: 'gemini' })
+    expect(meaning!.replies[1]).toEqual({ zh: '还没呢', en: 'Not yet', pinyin: 'hái méi ne', respelling: 'high may nuh', source: 'gemini' })
     expect(calls[0]!.key).toBe('test-key')
     expect(calls[0]!.url).toContain(':generateContent')
     expect(core.phraseMeaning('你吃了吗').source).toBe('gemini')
@@ -116,7 +116,7 @@ describe('reply suggestions', () => {
   test('built-in household replies work offline', () => {
     const { core } = createTestCore()
     const replies = core.suggestRepliesOffline(lines('谢谢你！'))
-    expect(replies[0]).toEqual({ zh: '不客气', pinyin: 'búkèqi', respelling: 'bóo-kùh-chee', en: "You're welcome", source: 'builtin' })
+    expect(replies[0]).toEqual({ zh: '不客气', pinyin: 'búkèqi', respelling: 'boo-kuh-chee', en: "You're welcome", source: 'builtin' })
     expect(core.suggestRepliesOffline(lines('你吃了吗？')).map((reply) => reply.zh)).toEqual(['吃了', '还没', '还没，一起吃吧'])
   })
 
@@ -141,7 +141,7 @@ describe('reply suggestions', () => {
     const core = coreWithGemini(fetch, 'k')
     await core.enrichPhrases(['周末有空吗'])
     const offline = core.suggestRepliesOffline(lines('你周末有空吗？'))
-    expect(offline[0]).toEqual({ zh: '有空', en: "I'm free", pinyin: 'yǒukòng', respelling: 'yǒh-kòong', source: 'bank' })
+    expect(offline[0]).toEqual({ zh: '有空', en: "I'm free", pinyin: 'yǒukòng', respelling: 'yo-koong', source: 'bank' })
     const replies = await core.suggestReplies(lines('你周末有空吗？'))
     expect(replies.map((reply) => [reply.zh, reply.source])).toEqual([
       ['有空', 'bank'],

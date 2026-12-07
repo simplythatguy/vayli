@@ -21,7 +21,7 @@ export class Analyzer {
     return joinWords(this.split(text), (token) => token.pinyin)
   }
 
-  /** English-style respelling of a sentence, words separated by spaces: "bóo-kùh-chee". */
+  /** English-style respelling of a sentence, words separated by spaces: "boo-kuh-chee". */
   respelling(text: string): string {
     return joinWords(this.split(text), (token) => token.respelling)
   }

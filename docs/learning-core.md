@@ -51,9 +51,9 @@ function CaptionLine({ captions, aid }: { captions: CaptionSource; aid: ReadingA
 const Word = memo(function Word({ word, aid }: { word: WordView; aid: ReadingAid }) {
   // word.text      "谢谢"
   // word.state     'new' | 'heard' | 'practising' | 'known', or null (particle, number, Latin, punctuation)
-  // word.respelling "shyèh-shyeh"   word.pinyin "xièxie"   word.gloss "to thank"
-  // word.readings  [{ pinyin: 'xiè', respelling: 'shyèh', tone: 4 }, { pinyin: 'xie', respelling: 'shyeh', tone: 5 }]
-  const above = readingAidLines(word, aid) // ['shyèh-shyeh'] by default
+  // word.respelling "sheeyeh-sheeyeh"   word.pinyin "xièxie"   word.gloss "to thank"
+  // word.readings  [{ pinyin: 'xiè', respelling: 'sheeyeh', tone: 4 }, { pinyin: 'xie', respelling: 'sheeyeh', tone: 5 }]
+  const above = readingAidLines(word, aid) // ['sheeyeh-sheeyeh'] by default
   ...
 })
 ```
@@ -87,7 +87,7 @@ interface WordView {
   state: WordState | null             // null: never coloured (particles, numbers, Latin, punctuation)
   learnable: boolean                  // true when state !== null
   particle: boolean                   // 的 了 吗 呢 吧 啊 …, and particle uses of 得 着 过 地
-  respelling: string                  // spoken, tone-changed, hyphenated: "née-hǒw"; "" for punctuation/Latin/digits
+  respelling: string                  // plain letters, hyphenated: "nee-how"; tone is in readings[i].tone; "" for punctuation/Latin/digits
   pinyin: string                      // spoken, tone-changed, no spaces: "níhǎo"
   syllables: readonly string[]        // spoken pinyin per character: ["ní", "hǎo"]
   readings: readonly { pinyin: string; respelling: string; tone: 0|1|2|3|4|5 }[] // per syllable, spoken tone
@@ -161,17 +161,38 @@ Chinese has no spaces. The splitter picks the most probable split (forward Viter
 
 ### Reading aids: the respelling scheme
 
-Pinyin letters mislead an English reader (x, q, zh, c, "e" for "uh", ui, iu, ian). The default reading aid is an English-style respelling an English speaker can sound out without learning anything: 谢谢 → **shyèh-shyeh**, 你好 → **née-hǒw**, 饺子 → **jyǒw-dz**, 去 → **chyèw**, 吃 → **chr̄**, 中国 → **Jōong-gwáw**, 人 → **rún**, 水 → **shwǎy**, 六 → **lyòh**, 钱 → **chyén**.
+The default reading aid is a phrasebook-style respelling: each Mandarin syllable written so an English speaker with no phonetics training says it close to right on first sight. 谢谢 → **sheeyeh-sheeyeh**, 你好 → **nee-how**, 饺子 → **jeeyow-zuh**, 吃饭 → **chur-fahn**, 去 → **chew**, 中国 → **joong-gwoh**, 人 → **run**, 水 → **shway**, 六 → **leo**, 钱 → **cheeyen**. Standard pinyin is the other option in Settings.
 
-- One respelling per syllable = respelled initial + respelled final. Syllables of one word are joined with hyphens; an erhua 儿 "r" attaches to the syllable before it (一点儿 → èe-dyěnr). Words are separated by spaces.
-- **Tones.** The tone mark (ˉ ˊ ˇ ˋ, as in pinyin) sits on the main vowel of the respelling, marked `*` in the table below. Neutral tone has no mark. The buzzing vowel after zh ch sh r z c s has no English letter, so those syllables are written as the sound itself (zhi **jr**, chi **chr**, shi **shr**, ri **rr**, zi **dz**, ci **ts**, si **ss**) and the tone mark goes on the **last letter** (chr̄ chŕ chř chr̀). Every syllable also carries its spoken tone as a number (`readings[i].tone`, 1–4, 5 neutral) so the UI can draw a tone contour instead.
-- Spoken tone changes (不, 一, third-tone pairs) are applied to the respelling exactly as to pinyin.
-- Proper nouns keep their capital (Jōong-gwáw).
-- The 418 syllables below have 418 different respellings (no collisions). Known soft spots an English reader may misread: "ow" (ao) can be read as in "low" (always read it as in "how"); "-ye" (ai after a consonant: bye, dye, kye) is close to "-yeh" (ie: byeh, dyeh).
+Rules:
+
+- **Plain letters a–z only.** No accent marks, no apostrophes, no capitals (proper nouns too). Syllables of one word are joined with hyphens, words with spaces. An erhua 儿 attaches to the syllable before it and replaces its n (一点儿 → ee-deeyer, 玩儿 → wahr).
+- **No tone in the spelling.** Every syllable carries its spoken tone as a number (`readings[i].tone`: 1–4, 5 neutral, 0 non-pinyin), after the tone changes (不, 一, third-tone pairs). The UI draws a small pitch line above each syllable from it. Pinyin keeps its tone marks.
+- **Every syllable has a written vowel and looks like an English syllable.** Real words where they sound right (how, now, my, by, high, why, way, run, sun, chew, shoe); otherwise English chunks: ee, oo, ay, uh, ah, oh, aw, ur, "ai" and "ao" as in Thai and Mao, and a glide written "ee-y…" (sheeyeh, jeeyow, cheeyen) or "eo" as in Leo (leo, jeo).
+- **Never:** a consonant + y onset ("jy", "shy-": read as an extra syllable, "jeyow"); a vowel-less syllable ("dz", "ts", "jr", "ss": read with an invented vowel, "diz"); a letter in its pinyin sense (x, q, zh, c, bare e for "uh", ui, iu, ian, ü); an English word that says something else (low, tow, bow, row, sow, show for ao; Jung for zheng).
+- **Readability beats precision.** Sounds English lacks are written with the nearest English sound: x → sh, q → ch, j and zh → j, z → z, c → ts, ü → "ue" / "oo" / "w". The audio replay teaches the exact sound.
+
+Why this replaced the first scheme (shyèh-shyeh, jyǒw-dz, chr̄): the owner reads only the French é, so tone marks were noise; "jy" was read "jey-"; "dz" was read "diz". espeak-ng confirms the last two: it reads "dz" as "dee-z" and "jeow" as "jee-oh".
+
+#### How it is checked
+
+`bun tools/respell-check/check.ts` (needs `brew install espeak-ng`) asks espeak-ng's US English voice to read every respelling, reduces the IPA to coarse English sounds, and compares that with each syllable's target written independently in the script (the Mandarin initial and final mapped to their nearest English sounds). It fails on any syllable whose reading is off (wrong initial, wrong vowel, extra syllable, extra or dropped consonant) unless `tools/respell-check/justified.ts` gives a reason, and on any shared spelling without a reason. Result on 2026-12-06: **417 syllables, 373 read cleanly, 44 justified, 0 unexplained.**
+
+Justified exceptions:
+
+- **Onsets espeak spells letter by letter** (38): hw (hua hwah, hui hway…), jw (zhui jway, jue jweh, juan jwen…), chw (chun chwun, que chweh…), shw (shui shway, xue shweh…), tsw (cuo tswoh…). espeak gives up on onsets that start no English word in its dictionary. The part from the w on is read separately and is right. shw is in schwa and Schwartz; ch, j and ts flow into w the way t does in "twin". The w is what tells 春 chūn from 陈 chén. After l n r, where a reader would put a vowel in ("luh-woh"), the glide is written "oo" instead: 乱 loowahn, 软 roowahn, 弱 roowoh.
+- **ce, ci, cen, ceng** (tsuh, tsuh, tsun, tsung): espeak reads every "tsu-" as in "tsunami". The endings are the "uh", "un", "ung" of every other syllable (duh, fun, lung).
+- **zheng** (juhng): espeak reads "uhng" as "oong". The plain options are worse: "jung" is read "yoong" (Carl Jung), "jeng" has the wrong vowel.
+- **rua** (roowah): espeak weakens the final "ah" to "uh". rua is the rarest syllable in the table.
+
+Shared spellings (7; every other syllable has its own): o / ou **oh** (哦 is said "oh"); en / n **un**, eng / ng **ung**, heng / hng **hung** (the hums 嗯 哼); ze / zi **zuh**, ce / ci **tsuh**, se / si **suh** (the buzzing vowel after z c s has no English letter, "uh" is the nearest). x/sh, q/ch and j/zh share initial letters but never a whole spelling, because their finals differ (xi shee / shi shur, xu shoe / shu shoo, ju jue / zhu joo).
+
+Known soft spots: "aw" (bo baw, mo maw, 周末 joh-maw) is "ah" for American speakers who say "cot" and "caught" alike; "ao" (bao, dao, shao, zao) relies on the reader knowing Mao and Tao; "gay" is 给 gěi, the right sound. A listening test (`tools/respell-check/listen.ts`: macOS Samantha reads the respelling, Tingting reads the Chinese, whisper.cpp transcribes both as Mandarin) does not settle anything: whisper gets 78% of syllables from the native voice but writes most English-voice clips in Latin letters ("Hushway", "MAYSURE", "Megwanshi"). Those Latin transcripts do show the voice said what the spellings intend. Scores: v2 15% of syllables, v1 10%.
 
 `ReadingAid` setting: `'respelling'` (default) shows `word.respelling`; `'pinyin'` shows `word.pinyin`; `'both'` shows the respelling with pinyin under it; `'none'` shows nothing. `readingAidLines(word, aid)` returns the lines to draw, top first.
 
 #### Rule table
+
+Respelling = initial + final, except the buzzing vowel, the real-word spellings and the hums below. y- and w- spellings are undone first (you = iou, wei = uei, wen = uen, yu = ü); after j, q, x the u is ü (ju, que, xuan, qun); iu, ui, un are iou, uei, uen.
 
 | Pinyin initial | Respelled | | Pinyin initial | Respelled |
 | --- | --- | --- | --- | --- |
@@ -184,111 +205,207 @@ Pinyin letters mislead an English reader (x, q, zh, c, "e" for "uh", ui, iu, ian
 | q | ch | | x | sh |
 | zh | j | | ch | ch |
 | sh | sh | | r | r |
-| z | dz | | c | ts |
+| z | z | | c | ts |
 | s | s | |  |  |
 
-| Pinyin final | Respelled (`*` = tone mark goes on the letter before it) | After a consonant |
+| Pinyin final | No initial | After an initial |
 | --- | --- | --- |
-| a | a*h | same |
-| o | a*w | same |
-| e | u*h | same |
-| ê | e*h | same |
-| ai | e*ye | y*e |
-| ei | a*y | same |
-| ao | o*w | same |
-| ou | o*h | same |
-| an | a*hn | same |
-| en | u*n | same |
-| ang | a*hng | same |
-| eng | u*ng | same |
-| ong | o*ong | same |
-| er | a*r | same |
-| i | e*e | same |
-| ia | ya*h | same |
-| io | ya*w | same |
-| ie | ye*h | same |
-| iao | yo*w | same |
-| iou | yo*h | same |
-| ian | ye*n | same |
-| in | e*en | same |
-| iang | ya*hng | same |
-| ing | e*eng | same |
-| iong | yo*ong | same |
-| u | wo*o | o*o |
-| ua | wa*h | same |
-| uo | wa*w | same |
-| uai | wy*e | same |
-| uei | wa*y | same |
-| uan | wa*hn | same |
-| uen | wu*n | same |
-| uang | wa*hng | same |
-| ueng | wu*ng | same |
-| ü | ye*w | same |
-| üe | ywe*h | same |
-| üan | ywe*n | same |
-| ün | ye*wn | same |
+| a | ah | same |
+| o | oh | aw |
+| e | uh | same |
+| ê | eh | same |
+| ai | eye | ai |
+| ei | eigh | ay |
+| ao | ao | same |
+| ou | oh | same |
+| an | ahn | same |
+| en | un | same |
+| ang | ahng | same |
+| eng | ung | same |
+| ong | oong | same |
+| er | ar | same |
+| i | ee | same |
+| ia | yah | eeyah |
+| io | yoh | same |
+| ie | yeh | eeyeh |
+| iao | yow | eeyow |
+| iou | yo | eo |
+| ian | yen | eeyen |
+| in | yin | in |
+| iang | yahng | eeyahng |
+| ing | ying | ing |
+| iong | yoong | eeyoong |
+| u | woo | oo |
+| ua | wah | same |
+| uo | woh | same |
+| uai | why | wai |
+| uei | way | same |
+| uan | wahn | same |
+| uen | wun | same |
+| uang | wahng | same |
+| ueng | wung | same |
+| ü | yoo | ue |
+| üe | yueh | weh |
+| üan | yuen | wen |
+| ün | yoon | oon |
 
-Every syllable (toneless):
+- After l, n, r a final written with a leading w gets "oo" before it: luo **loowoh**, nuan **noowahn**, rui **rooway**, lüe **looweh**.
+- Buzzing vowel (-i after zh ch sh r z c s): zhi **jur**, chi **chur**, shi **shur**, ri **rur** (the "ur" of "church"); zi **zuh**, ci **tsuh**, si **suh**.
+- Real words and plainer spellings: hao **how**, nao **now**, chao **chow**, pao **pow**, bai **by**, pai **pie**, mai **my**, dai **die**, tai **tie**, nai **nigh**, lai **lie**, gai **guy**, hai **high**, shai **shy**, sai **sigh**, qu **chew**, xu **shoe**, zheng **juhng**.
+- Hums: m **um**, n **un**, ng **ung**, hm **hum**, hng **hung**.
+
+Every syllable:
 
 ```
-a ah · o aw · e uh · ê eh · ai eye · ei ay · ao ow · ou oh
-an ahn · en un · ang ahng · eng ung · er ar · yi ee · ya yah · yo yaw
-ye yeh · yao yow · you yoh · yan yen · yin een · yang yahng · ying eeng · yong yoong
-wu woo · wa wah · wo waw · wai wye · wei way · wan wahn · wen wun · wang wahng
-weng wung · yu yew · yue yweh · yuan ywen · yun yewn · ba bah · bo baw · bai bye
-bei bay · bao bow · ban bahn · ben bun · bang bahng · beng bung · bi bee · bie byeh
-biao byow · bian byen · bin been · bing beeng · bu boo · pa pah · po paw · pai pye
+a ah · o oh · e uh · ê eh · ai eye · ei eigh · ao ao · ou oh
+an ahn · en un · ang ahng · eng ung · er ar · yi ee · ya yah · yo yoh
+ye yeh · yao yow · you yo · yan yen · yin yin · yang yahng · ying ying · yong yoong
+wu woo · wa wah · wo woh · wai why · wei way · wan wahn · wen wun · wang wahng
+weng wung · yu yoo · yue yueh · yuan yuen · yun yoon · ba bah · bo baw · bai by
+bei bay · bao bao · ban bahn · ben bun · bang bahng · beng bung · bi bee · bie beeyeh
+biao beeyow · bian beeyen · bin bin · bing bing · bu boo · pa pah · po paw · pai pie
 pei pay · pao pow · pou poh · pan pahn · pen pun · pang pahng · peng pung · pi pee
-pie pyeh · piao pyow · pian pyen · pin peen · ping peeng · pu poo · ma mah · mo maw
-me muh · mai mye · mei may · mao mow · mou moh · man mahn · men mun · mang mahng
-meng mung · mi mee · mie myeh · miao myow · miu myoh · mian myen · min meen · ming meeng
+pie peeyeh · piao peeyow · pian peeyen · pin pin · ping ping · pu poo · ma mah · mo maw
+me muh · mai my · mei may · mao mao · mou moh · man mahn · men mun · mang mahng
+meng mung · mi mee · mie meeyeh · miao meeyow · miu meo · mian meeyen · min min · ming ming
 mu moo · fa fah · fo faw · fei fay · fou foh · fan fahn · fen fun · fang fahng
-feng fung · fu foo · da dah · de duh · dai dye · dei day · dao dow · dou doh
-dan dahn · den dun · dang dahng · deng dung · dong doong · di dee · dia dyah · die dyeh
-diao dyow · diu dyoh · dian dyen · ding deeng · du doo · duo dwaw · dui dway · duan dwahn
-dun dwun · ta tah · te tuh · tai tye · tei tay · tao tow · tou toh · tan tahn
-tang tahng · teng tung · tong toong · ti tee · tie tyeh · tiao tyow · tian tyen · ting teeng
-tu too · tuo twaw · tui tway · tuan twahn · tun twun · na nah · ne nuh · nai nye
+feng fung · fu foo · da dah · de duh · dai die · dei day · dao dao · dou doh
+dan dahn · den dun · dang dahng · deng dung · dong doong · di dee · dia deeyah · die deeyeh
+diao deeyow · diu deo · dian deeyen · ding ding · du doo · duo dwoh · dui dway · duan dwahn
+dun dwun · ta tah · te tuh · tai tie · tei tay · tao tao · tou toh · tan tahn
+tang tahng · teng tung · tong toong · ti tee · tie teeyeh · tiao teeyow · tian teeyen · ting ting
+tu too · tuo twoh · tui tway · tuan twahn · tun twun · na nah · ne nuh · nai nigh
 nei nay · nao now · nou noh · nan nahn · nen nun · nang nahng · neng nung · nong noong
-ni nee · nie nyeh · niao nyow · niu nyoh · nian nyen · nin neen · niang nyahng · ning neeng
-nu noo · nuo nwaw · nuan nwahn · nü nyew · nüe nyweh · la lah · lo law · le luh
-lai lye · lei lay · lao low · lou loh · lan lahn · lang lahng · leng lung · long loong
-li lee · lia lyah · lie lyeh · liao lyow · liu lyoh · lian lyen · lin leen · liang lyahng
-ling leeng · lu loo · luo lwaw · luan lwahn · lun lwun · lü lyew · lüe lyweh · ga gah
-ge guh · gai gye · gei gay · gao gow · gou goh · gan gahn · gen gun · gang gahng
-geng gung · gong goong · gu goo · gua gwah · guo gwaw · guai gwye · gui gway · guan gwahn
-gun gwun · guang gwahng · ka kah · ke kuh · kai kye · kei kay · kao kow · kou koh
-kan kahn · ken kun · kang kahng · keng kung · kong koong · ku koo · kua kwah · kuo kwaw
-kuai kwye · kui kway · kuan kwahn · kun kwun · kuang kwahng · ha hah · he huh · hai hye
+ni nee · nie neeyeh · niao neeyow · niu neo · nian neeyen · nin nin · niang neeyahng · ning ning
+nu noo · nuo noowoh · nuan noowahn · nü nue · nüe nooweh · la lah · lo law · le luh
+lai lie · lei lay · lao lao · lou loh · lan lahn · lang lahng · leng lung · long loong
+li lee · lia leeyah · lie leeyeh · liao leeyow · liu leo · lian leeyen · lin lin · liang leeyahng
+ling ling · lu loo · luo loowoh · luan loowahn · lun loowun · lü lue · lüe looweh · ga gah
+ge guh · gai guy · gei gay · gao gao · gou goh · gan gahn · gen gun · gang gahng
+geng gung · gong goong · gu goo · gua gwah · guo gwoh · guai gwai · gui gway · guan gwahn
+gun gwun · guang gwahng · ka kah · ke kuh · kai kai · kei kay · kao kao · kou koh
+kan kahn · ken kun · kang kahng · keng kung · kong koong · ku koo · kua kwah · kuo kwoh
+kuai kwai · kui kway · kuan kwahn · kun kwun · kuang kwahng · ha hah · he huh · hai high
 hei hay · hao how · hou hoh · han hahn · hen hun · hang hahng · heng hung · hong hoong
-hu hoo · hua hwah · huo hwaw · huai hwye · hui hway · huan hwahn · hun hwun · huang hwahng
-ji jee · jia jyah · jie jyeh · jiao jyow · jiu jyoh · jian jyen · jin jeen · jiang jyahng
-jing jeeng · jiong jyoong · ju jyew · jue jyweh · juan jywen · jun jyewn · qi chee · qia chyah
-qie chyeh · qiao chyow · qiu chyoh · qian chyen · qin cheen · qiang chyahng · qing cheeng · qiong chyoong
-qu chyew · que chyweh · quan chywen · qun chyewn · xi shee · xia shyah · xie shyeh · xiao shyow
-xiu shyoh · xian shyen · xin sheen · xiang shyahng · xing sheeng · xiong shyoong · xu shyew · xue shyweh
-xuan shywen · xun shyewn · zha jah · zhe juh · zhi jr · zhai jye · zhei jay · zhao jow
-zhou joh · zhan jahn · zhen jun · zhang jahng · zheng jung · zhong joong · zhu joo · zhua jwah
-zhuo jwaw · zhuai jwye · zhui jway · zhuan jwahn · zhun jwun · zhuang jwahng · cha chah · che chuh
-chi chr · chai chye · chao chow · chou choh · chan chahn · chen chun · chang chahng · cheng chung
-chong choong · chu choo · chua chwah · chuo chwaw · chuai chwye · chui chway · chuan chwahn · chun chwun
-chuang chwahng · sha shah · she shuh · shi shr · shai shye · shei shay · shao show · shou shoh
-shan shahn · shen shun · shang shahng · sheng shung · shu shoo · shua shwah · shuo shwaw · shuai shwye
-shui shway · shuan shwahn · shun shwun · shuang shwahng · re ruh · ri rr · rao row · rou roh
-ran rahn · ren run · rang rahng · reng rung · rong roong · ru roo · rua rwah · ruo rwaw
-rui rway · ruan rwahn · run rwun · za dzah · ze dzuh · zi dz · zai dzye · zei dzay
-zao dzow · zou dzoh · zan dzahn · zen dzun · zang dzahng · zeng dzung · zong dzoong · zu dzoo
-zuo dzwaw · zui dzway · zuan dzwahn · zun dzwun · ca tsah · ce tsuh · ci ts · cai tsye
-cao tsow · cou tsoh · can tsahn · cen tsun · cang tsahng · ceng tsung · cong tsoong · cu tsoo
-cuo tswaw · cui tsway · cuan tswahn · cun tswun · sa sah · se suh · si ss · sai sye
-sao sow · sou soh · san sahn · sen sun · sang sahng · seng sung · song soong · su soo
-suo swaw · sui sway · suan swahn · sun swun · r r · m m · n n · ng ng
-hm hm · hng hng
+hu hoo · hua hwah · huo hwoh · huai hwai · hui hway · huan hwahn · hun hwun · huang hwahng
+ji jee · jia jeeyah · jie jeeyeh · jiao jeeyow · jiu jeo · jian jeeyen · jin jin · jiang jeeyahng
+jing jing · jiong jeeyoong · ju jue · jue jweh · juan jwen · jun joon · qi chee · qia cheeyah
+qie cheeyeh · qiao cheeyow · qiu cheo · qian cheeyen · qin chin · qiang cheeyahng · qing ching · qiong cheeyoong
+qu chew · que chweh · quan chwen · qun choon · xi shee · xia sheeyah · xie sheeyeh · xiao sheeyow
+xiu sheo · xian sheeyen · xin shin · xiang sheeyahng · xing shing · xiong sheeyoong · xu shoe · xue shweh
+xuan shwen · xun shoon · zha jah · zhe juh · zhi jur · zhai jai · zhei jay · zhao jao
+zhou joh · zhan jahn · zhen jun · zhang jahng · zheng juhng · zhong joong · zhu joo · zhua jwah
+zhuo jwoh · zhuai jwai · zhui jway · zhuan jwahn · zhun jwun · zhuang jwahng · cha chah · che chuh
+chi chur · chai chai · chao chow · chou choh · chan chahn · chen chun · chang chahng · cheng chung
+chong choong · chu choo · chua chwah · chuo chwoh · chuai chwai · chui chway · chuan chwahn · chun chwun
+chuang chwahng · sha shah · she shuh · shi shur · shai shy · shei shay · shao shao · shou shoh
+shan shahn · shen shun · shang shahng · sheng shung · shu shoo · shua shwah · shuo shwoh · shuai shwai
+shui shway · shuan shwahn · shun shwun · shuang shwahng · re ruh · ri rur · rao rao · rou roh
+ran rahn · ren run · rang rahng · reng rung · rong roong · ru roo · rua roowah · ruo roowoh
+rui rooway · ruan roowahn · run roowun · za zah · ze zuh · zi zuh · zai zai · zei zay
+zao zao · zou zoh · zan zahn · zen zun · zang zahng · zeng zung · zong zoong · zu zoo
+zuo zwoh · zui zway · zuan zwahn · zun zwun · ca tsah · ce tsuh · ci tsuh · cai tsai
+cao tsao · cou tsoh · can tsahn · cen tsun · cang tsahng · ceng tsung · cong tsoong · cu tsoo
+cuo tswoh · cui tsway · cuan tswahn · cun tswun · sa sah · se suh · si suh · sai sigh
+sao sao · sou soh · san sahn · sen sun · sang sahng · seng sung · song soong · su soo
+suo swoh · sui sway · suan swahn · sun swun · m um · n un · ng ung · hm hum
+hng hung
 ```
 
-The buzzing vowel (`-i` after zh ch sh r z c s): zh+i **jr**, ch+i **chr**, sh+i **shr**, r+i **rr**, z+i **dz**, c+i **ts**, s+i **ss**; tone mark on the last letter. Interjections: m, n, ng, hm, hng are written as is, tone mark on the last letter.
+#### Household words, checked by hand
 
-Spelling rules that the table follows: y- and w- spellings are undone first (you = iou, wei = uei, wen = uen, yu = ü); after j, q, x the u is ü (ju, que, xuan, qun); iu, ui, un are their full finals iou, uei, uen.
+175 words and phrases, the same list as `HOUSEHOLD` in `src/core/__tests__/respell.test.ts`. Pinyin is the spoken form after tone changes.
+
+| Word | Pinyin | Respelling | | Word | Pinyin | Respelling |
+| --- | --- | --- | --- | --- | --- | --- |
+| 谢谢 | xièxie | **sheeyeh-sheeyeh** | | 你好 | níhǎo | **nee-how** |
+| 饺子 | jiǎozi | **jeeyow-zuh** | | 吃饭 | chīfàn | **chur-fahn** |
+| 冰箱 | bīngxiāng | **bing-sheeyahng** | | 牛奶 | niúnǎi | **neo-nigh** |
+| 过期 | guòqī | **gwoh-chee** | | 红烧肉 | hóngshāoròu | **hoong-shao-roh** |
+| 明天 | míngtiān | **ming-teeyen** | | 在家 | zàijiā | **zai-jeeyah** |
+| 一起 | yìqǐ | **ee-chee** | | 打扫 | dásǎo | **dah-sao** |
+| 周末 | zhōumò | **joh-maw** | | 厨房 | chúfáng | **choo-fahng** |
+| 喝水 | hē shuǐ | **huh shway** | | 睡觉 | shuìjiào | **shway-jeeyow** |
+| 没事 | méishì | **may-shur** | | 不用 | búyòng | **boo-yoong** |
+| 对不起 | duìbuqǐ | **dway-boo-chee** | | 再见 | zàijiàn | **zai-jeeyen** |
+| 现在 | xiànzài | **sheeyen-zai** | | 钱 | qián | **cheeyen** |
+| 去 | qù | **chew** | | 人 | rén | **run** |
+| 水 | shuǐ | **shway** | | 六 | liù | **leo** |
+| 中国 | Zhōngguó | **joong-gwoh** | | 我们 | wǒmen | **woh-mun** |
+| 你们 | nǐmen | **nee-mun** | | 他们 | tāmen | **tah-mun** |
+| 什么 | shénme | **shun-muh** | | 怎么样 | zěnmeyàng | **zun-muh-yahng** |
+| 为什么 | wèishénme | **way-shun-muh** | | 知道 | zhīdào | **jur-dao** |
+| 可以 | kéyǐ | **kuh-ee** | | 需要 | xūyào | **shoe-yow** |
+| 帮忙 | bāngmáng | **bahng-mahng** | | 休息 | xiūxi | **sheo-shee** |
+| 收拾 | shōushi | **shoh-shur** | | 安静 | ānjìng | **ahn-jing** |
+| 舒服 | shūfu | **shoo-foo** | | 感冒 | gǎnmào | **gahn-mao** |
+| 医生 | yīshēng | **ee-shung** | | 电话 | diànhuà | **deeyen-hwah** |
+| 手机 | shǒujī | **shoh-jee** | | 密码 | mìmǎ | **mee-mah** |
+| 银行 | yínháng | **yin-hahng** | | 学习 | xuéxí | **shweh-shee** |
+| 全部 | quánbù | **chwen-boo** | | 春天 | chūntiān | **chwun-teeyen** |
+| 准备 | zhǔnbèi | **jwun-bay** | | 窗户 | chuānghu | **chwahng-hoo** |
+| 快乐 | kuàilè | **kwai-luh** | | 自己 | zìjǐ | **zuh-jee** |
+| 熊猫 | xióngmāo | **sheeyoong-mao** | | 儿子 | érzi | **ar-zuh** |
+| 一点儿 | yìdiǎnr | **ee-deeyer** | | 月亮 | yuèliang | **yueh-leeyahng** |
+| 女儿 | nǚér | **nue-ar** | | 绿色 | lǜsè | **lue-suh** |
+| 房租 | fángzū | **fahng-zoo** | | 洗衣机 | xǐyījī | **shee-ee-jee** |
+| 垃圾 | lājī | **lah-jee** | | 衣服 | yīfu | **ee-foo** |
+| 洗澡 | xízǎo | **shee-zao** | | 厕所 | cèsuǒ | **tsuh-swoh** |
+| 卫生间 | wèishēngjiān | **way-shung-jeeyen** | | 客厅 | kètīng | **kuh-ting** |
+| 卧室 | wòshì | **woh-shur** | | 门 | mén | **mun** |
+| 钥匙 | yàoshi | **yow-shur** | | 空调 | kōngtiáo | **koong-teeyow** |
+| 热水 | rèshuǐ | **ruh-shway** | | 电费 | diànfèi | **deeyen-fay** |
+| 快递 | kuàidì | **kwai-dee** | | 外卖 | wàimài | **why-my** |
+| 超市 | chāoshì | **chow-shur** | | 买菜 | mǎicài | **my-tsai** |
+| 做饭 | zuòfàn | **zwoh-fahn** | | 米饭 | mǐfàn | **mee-fahn** |
+| 面条 | miàntiáo | **meeyen-teeyow** | | 鸡蛋 | jīdàn | **jee-dahn** |
+| 水果 | shuíguǒ | **shway-gwoh** | | 好吃 | hǎochī | **how-chur** |
+| 喜欢 | xǐhuan | **shee-hwahn** | | 今天 | jīntiān | **jin-teeyen** |
+| 晚上 | wǎnshang | **wahn-shahng** | | 早上 | zǎoshang | **zao-shahng** |
+| 朋友 | péngyou | **pung-yo** | | 不客气 | búkèqi | **boo-kuh-chee** |
+| 没关系 | méiguānxi | **may-gwahn-shee** | | 不好意思 | bùhǎoyìsi | **boo-how-ee-suh** |
+| 早饭 | zǎofàn | **zao-fahn** | | 晚饭 | wǎnfàn | **wahn-fahn** |
+| 牛肉 | niúròu | **neo-roh** | | 猪肉 | zhūròu | **joo-roh** |
+| 青菜 | qīngcài | **ching-tsai** | | 豆腐 | dòufu | **doh-foo** |
+| 面包 | miànbāo | **meeyen-bao** | | 咖啡 | kāfēi | **kah-fay** |
+| 茶 | chá | **chah** | | 啤酒 | píjiǔ | **pee-jeo** |
+| 筷子 | kuàizi | **kwai-zuh** | | 碗 | wǎn | **wahn** |
+| 锅 | guō | **gwoh** | | 冷 | lěng | **lung** |
+| 累 | lèi | **lay** | | 饿 | è | **uh** |
+| 困 | kùn | **kwun** | | 回家 | huíjiā | **hway-jeeyah** |
+| 出去 | chūqù | **choo-chew** | | 上班 | shàngbān | **shahng-bahn** |
+| 下班 | xiàbān | **sheeyah-bahn** | | 起床 | qǐchuáng | **chee-chwahng** |
+| 洗碗 | xíwǎn | **shee-wahn** | | 拖地 | tuōdì | **twoh-dee** |
+| 开门 | kāimén | **kai-mun** | | 声音 | shēngyīn | **shung-yin** |
+| 一下 | yíxià | **ee-sheeyah** | | 等一下 | děngyíxià | **dung-ee-sheeyah** |
+| 好的 | hǎo de | **how duh** | | 不是 | búshì | **boo-shur** |
+| 对 | duì | **dway** | | 没有 | méiyǒu | **may-yo** |
+| 有空 | yǒukòng | **yo-koong** | | 谁 | shéi | **shay** |
+| 哪里 | nálǐ | **nah-lee** | | 多少 | duōshao | **dwoh-shao** |
+| 几点 | jídiǎn | **jee-deeyen** | | 已经 | yǐjīng | **ee-jing** |
+| 还没 | hái méi | **high may** | | 马上 | mǎshàng | **mah-shahng** |
+| 一会儿 | yíhuìr | **ee-hwayr** | | 明白 | míngbai | **ming-by** |
+| 听不懂 | tīngbudǒng | **ting-boo-doong** | | 玩儿 | wánr | **wahr** |
+| 这儿 | zhèr | **juhr** | | 学校 | xuéxiào | **shweh-sheeyow** |
+| 工作 | gōngzuò | **goong-zwoh** | | 生日 | shēngrì | **shung-rur** |
+| 星期 | xīngqī | **shing-chee** | | 年 | nián | **neeyen** |
+| 块 | kuài | **kwai** | | 便宜 | piányi | **peeyen-ee** |
+| 贵 | guì | **gway** | | 漂亮 | piàoliang | **peeyow-leeyahng** |
+| 厉害 | lìhai | **lee-high** | | 加油 | jiāyóu | **jeeyah-yo** |
+| 晚安 | wǎnān | **wahn-ahn** | | 欢迎 | huānyíng | **hwahn-ying** |
+| 请 | qǐng | **ching** | | 小心 | xiǎoxīn | **sheeyow-shin** |
+| 别 | bié | **beeyeh** | | 说 | shuō | **shwoh** |
+| 想 | xiǎng | **sheeyahng** | | 要 | yào | **yow** |
+| 会 | huì | **hway** | | 给 | gěi | **gay** |
+| 找 | zhǎo | **jao** | | 住 | zhù | **joo** |
+| 穿 | chuān | **chwahn** | | 干净 | gānjìng | **gahn-jing** |
+| 乱 | luàn | **loowahn** | | 软 | ruǎn | **roowahn** |
+| 不错 | búcuò | **boo-tswoh** | | 选 | xuǎn | **shwen** |
+| 学 | xué | **shweh** | | 熊 | xióng | **sheeyoong** |
+| 女 | nǚ | **nue** | | 旅游 | lǚyóu | **lue-yo** |
+| 去年 | qùnián | **chew-neeyen** | | 鱼 | yú | **yoo** |
+| 院子 | yuànzi | **yuen-zuh** | | 运动 | yùndòng | **yoon-doong** |
+| 军 | jūn | **joon** | |  | |  |
 
 ### Phrase bank and replies
 
