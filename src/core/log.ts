@@ -50,6 +50,9 @@ export interface LoggedChunk {
   readonly english: string
   /** Shares the English of the chunk before it. */
   readonly joined: boolean
+  /** Set when the chunk was said in English inside a Chinese line (11.7): then `english` is what was said and `chinese` is ZH's translation. */
+  readonly said?: 'en'
+  readonly chinese?: string
 }
 
 /** Fields that can change after a line is logged. */

@@ -1,14 +1,16 @@
 import { Analyzer } from './analyzer'
 import type { AnnotatedToken, SyllableReading } from './annotate'
 import { completeSentencesEnd, decideSpotlight, splitConversations, UNDERSTANDING_WINDOW_DAYS, type ReadingStage, type Spotlight, type SpotlightDecision, type SpotlightFacts } from './calm'
-import { alignFinal, chunkFinal, chunkIndexAt, type ChunkRange } from './chunks'
+import { alignFinal, chunkFinal, chunkIndexAt, TranslationAligner, type ChunkEnd, type ChunkRange } from './chunks'
 import { CurrentConversation, SpotlightHistory, StageStore } from './conversation'
 import type { Dictionary } from './dict/dictionary'
 import type { GeminiOptions } from './gemini'
 import { Knowledge, type KnownSource, type WordState, type WordStateListener } from './knowledge'
-import { LiveLine, type Chunk, type LineMarks, type LineSnapshot, type WordView } from './live'
+import { createLagTracker, finishedChunk, LiveLine, type Chunk, type LineMarks, type LineSnapshot, type TurnSide, type WordView } from './live'
+import { toSimplified } from './hant'
 import { ConversationLog, type Language, type LoggedChunk, type LoggedSpotlight, type Utterance } from './log'
 import { PhraseBank, type KnownPhraseMeaning, type PhraseEntry, type PhraseMeaning, type Reply } from './phrases'
+import { AckDetector } from './ack'
 import { refineLines } from './refine'
 import { OWNER_SPEAKER, suggestReplies, suggestRepliesOffline, type ConversationLine } from './replies'
 import { meaningInSentence, type MeaningSource } from './sense'
@@ -16,6 +18,12 @@ import { KNOWN_STABILITY_DAYS, ReviewScheduler, type DailySummary, type NextRevi
 import { WriteBehindStorage, type KeyValueStorage, type Scheduler } from './storage'
 import { plainLetters } from './search'
 import { dayKey } from './time'
+
+/** How a live line is fed and whose turn it is. */
+export interface LiveLineCreateOptions {
+  readonly said?: Language
+  readonly side?: TurnSide
+}
 
 export interface LearningCoreOptions {
   readonly dictionary: Dictionary
@@ -108,6 +116,17 @@ export interface LineView {
   readonly chunks: readonly Chunk[]
 }
 
+/** A logged line's chunk before its words are known. */
+interface ChunkDraft {
+  readonly start: number
+  readonly end: number
+  readonly endsWith: ChunkEnd
+  readonly english: string
+  readonly joined: boolean
+  readonly said: Language
+  readonly chinese?: string
+}
+
 export interface FinalUtterance {
   readonly id: string
   readonly time: number
@@ -146,8 +165,12 @@ export interface LearningCore {
   split(text: string): AnnotatedToken[]
   /** One-shot view of a sentence with knowledge states (for log rows and review screens). */
   view(text: string): readonly WordView[]
-  /** A caption line that is still being revised; feed it partials, then pass it to `finalizeUtterance`. Pass the turn id when known. */
-  createLiveLine(id?: string): LiveLine
+  /**
+   * A turn that is still arriving; feed it partials, then pass it to `finalizeUtterance`. Pass the turn id when known.
+   * `said: 'en'` makes `updateEnglish()` what was said and `update()` ZH's Chinese (the owner's English turn);
+   * `side` fixes whose turn it is (speaker recognition), otherwise the first chunk's language decides.
+   */
+  createLiveLine(id?: string, options?: LiveLineCreateOptions): LiveLine
   /** Logs a final utterance and counts its words once. Returns undefined if this id was already logged. */
   finalizeUtterance(input: FinalUtterance): Utterance | undefined
 
@@ -231,6 +254,12 @@ export interface LearningCore {
    * logged since the last call. Resolves to the number of lines updated; never rejects.
    */
   refineLines(ids?: readonly string[]): Promise<number>
+  /**
+   * Acknowledgements (calm-transcript 11.11): feed it every utterance update with its voice-activity span, and the
+   * live line of each turn; it says per utterance whether it is a turn, an acknowledgement (placed in the
+   * turn-holder's line as `chunk.ack`) or still pending. See docs/learning-core.md, "Acknowledgements".
+   */
+  readonly acks: AckDetector
 }
 
 export function createLearningCore(options: LearningCoreOptions): LearningCore {
@@ -258,6 +287,7 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
   const srs = new ReviewScheduler(storage, options.srs)
   const phrases = new PhraseBank(storage, analyzer, knowledge)
   const lines = new Set<LiveLine>()
+  const lag = createLagTracker()
   const gemini = (): GeminiOptions => ({ ...options.gemini, apiKey: options.gemini?.apiKey?.() })
 
   knowledge.subscribe((changes) => {
@@ -289,7 +319,11 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
   /** The words and chunks of a turn: the live line's when it shows this text, else a fresh split. */
   const turnParts = (text: string, line: LiveLine | undefined): { tokens: readonly AnnotatedToken[]; ranges: readonly ChunkRange[] } => {
     const snapshot = line?.getSnapshot()
-    if (snapshot !== undefined && snapshot.text === text) return { tokens: snapshot.words, ranges: snapshot.chunks }
+    if (snapshot !== undefined && snapshot.text === text && line!.feeds === 'zh') {
+      // Only what was said in Chinese: never an embedded word of an English chunk, never Ting's own Chinese (11.5).
+      const said = snapshot.chunks.every((chunk) => chunk.said === 'zh') ? snapshot.words : snapshot.words.filter((word) => snapshot.chunks[word.chunk]?.said !== 'en')
+      return { tokens: said, ranges: snapshot.chunks }
+    }
     const tokens = analyzer.split(text)
     return { tokens, ranges: chunkFinal(text, tokens) }
   }
@@ -306,36 +340,77 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
   }
 
   const toLogged = (chunks: readonly Chunk[]): LoggedChunk[] =>
-    chunks.map((chunk) => ({
-      start: chunk.start,
-      end: chunk.end,
-      english: chunk.englishPartial.length === 0 ? chunk.english : `${chunk.english} ${chunk.englishPartial}`.trim(),
-      joined: chunk.joined,
-    }))
+    chunks.map((chunk) => {
+      const chinese = chunk.lead.language === 'zh' ? chunk.lead : chunk.secondary
+      return {
+        start: chunk.start,
+        end: chunk.end,
+        english: chunk.englishPartial.length === 0 ? chunk.english : `${chunk.english} ${chunk.englishPartial}`.trim(),
+        joined: chunk.joined,
+        // A chunk said in English inside a Chinese line: its Chinese is ZH's, which the line's text does not hold.
+        ...(chunk.said === 'en' && chinese.stream === 'zh' ? { said: 'en' as const, chinese: `${chinese.text}${chinese.partial}` } : {}),
+      }
+    })
 
-  /** Chunks of a logged line: its stored ranges, with the English re-aligned when the stored English no longer matches the translation. */
-  const chunksOf = (utterance: Utterance, chinese: string, tokens: readonly AnnotatedToken[]): Chunk[] => {
+  /** A logged line's side: the owner's own lines, else by language (what the engine can tell today, 11.2). */
+  const sideOf = (utterance: Utterance): TurnSide => (utterance.speaker === OWNER_SPEAKER || utterance.language === 'en' ? 'owner' : 'roommate')
+
+  /**
+   * Chunks of a logged line, before their words: the stored ranges with the
+   * English re-aligned when the stored English no longer matches the
+   * translation. Ranges are offsets into the line's Chinese.
+   */
+  const chunkDrafts = (utterance: Utterance, chinese: string, tokens: readonly AnnotatedToken[]): ChunkDraft[] => {
     const english = utterance.language === 'zh' ? utterance.translation : utterance.text
     const stored = utterance.chunks
-    const ranges: ChunkRange[] =
-      stored !== undefined && stored.length > 0 && stored[stored.length - 1]!.end === chinese.length
-        ? stored.map((chunk) => ({ start: chunk.start, end: chunk.end, endsWith: 'final' }))
-        : chunkFinal(chinese, tokens)
     const norm = (text: string) => text.replace(/\s+/g, ' ').trim()
-    const storedMatches = stored !== undefined && ranges.length === stored.length && norm(stored.map((chunk) => chunk.english).join(' ')) === norm(english)
-    const aligned = storedMatches ? stored : alignFinal(chinese, ranges, english)
-    return ranges.map((range, index) => ({
-      id: `c${index}`,
-      index,
-      start: range.start,
-      end: range.end,
-      closed: true,
-      endsWith: storedMatches ? 'final' : range.endsWith,
-      english: aligned[index]?.english ?? '',
-      englishPartial: '',
-      joined: aligned[index]?.joined ?? false,
-    }))
+    if (stored !== undefined && stored.length > 0 && stored[stored.length - 1]!.end === chinese.length) {
+      const storedMatches = norm(stored.map((chunk) => chunk.english).join(' ')) === norm(english)
+      const ranges: ChunkRange[] = stored.map((chunk) => ({ start: chunk.start, end: chunk.end, endsWith: 'final' }))
+      const aligned = storedMatches ? stored : alignFinal(chinese, ranges, english)
+      return stored.map((chunk, index) => ({
+        start: chunk.start,
+        end: chunk.end,
+        endsWith: 'final',
+        english: aligned[index]?.english ?? '',
+        joined: aligned[index]?.joined ?? false,
+        said: chunk.said ?? utterance.language,
+        ...(chunk.chinese === undefined ? {} : { chinese: chunk.chinese }),
+      }))
+    }
+    if (utterance.language === 'en' && english.length > 0) {
+      // The owner's English is what was said: chunk it, and place the Chinese over each chunk (10.17).
+      const saidTokens = analyzer.split(english)
+      const ranges = chunkFinal(english, saidTokens, 'en')
+      const aligner = new TranslationAligner('zh')
+      const ends = new Set(tokens.map((token) => token.end))
+      aligner.update(english, ranges, chinese, true, true, { wordEnds: (offset) => ends.has(offset) })
+      return ranges.map((range, index) => {
+        const span = aligner.spanOf(index)
+        return { start: span.start, end: span.end, endsWith: range.endsWith, english: english.slice(range.start, range.end).trim(), joined: false, said: 'en' as const }
+      })
+    }
+    const ranges = chunkFinal(chinese, tokens)
+    const aligned = alignFinal(chinese, ranges, english)
+    return ranges.map((range, index) => ({ start: range.start, end: range.end, endsWith: range.endsWith, english: aligned[index]?.english ?? '', joined: aligned[index]?.joined ?? false, said: 'zh' as const }))
   }
+
+  /** History's chunks for a logged line, with both lines by side. */
+  const chunksOf = (utterance: Utterance, chinese: string, drafts: readonly ChunkDraft[], words: readonly WordView[]): Chunk[] =>
+    drafts.map((draft, index) =>
+      finishedChunk({
+        index,
+        side: sideOf(utterance),
+        said: draft.said,
+        start: draft.start,
+        end: draft.end,
+        endsWith: draft.endsWith,
+        english: draft.english,
+        joined: draft.joined,
+        chinese: draft.chinese ?? chinese.slice(draft.start, draft.end),
+        words: draft.chinese !== undefined ? withStates(analyzer.split(draft.chinese)) : words.filter((word) => word.chunk === index),
+      }),
+    )
 
   /** Split + per-word meanings of a line, cached for the last few lines (a finger slides along one). */
   const lineCache = new Map<string, { tokens: readonly AnnotatedToken[]; meanings: (ReturnType<typeof meaningInSentence> | undefined)[] }>()
@@ -390,23 +465,35 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
   const withStates = (tokens: readonly AnnotatedToken[]): WordView[] =>
     tokens.map((token) => ({ ...token, state: token.learnable ? knowledge.getState(token.text) : null, spotlight: false, dots: false, chunk: 0 }))
 
+  const acks = new AckDetector({ gemini, storage })
+
   return {
+    acks,
     dictionary: options.dictionary,
     split: (text) => analyzer.split(text),
     view: (text) => withStates(analyzer.split(text)),
-    createLiveLine: (id) => {
-      const line = new LiveLine(analyzer, knowledge, (disposed) => lines.delete(disposed), { ...(id === undefined ? {} : { id }), marks })
+    createLiveLine: (id, create) => {
+      const line = new LiveLine(analyzer, knowledge, (disposed) => lines.delete(disposed), {
+        ...(id === undefined ? {} : { id }),
+        ...(create?.said === undefined ? {} : { said: create.said }),
+        ...(create?.side === undefined ? {} : { side: create.side }),
+        marks,
+        now,
+        lag,
+      })
       lines.add(line)
       return line
     },
-    finalizeUtterance: (input) => {
-      if (log.has(input.id)) return undefined
+    finalizeUtterance: (raw) => {
+      if (log.has(raw.id)) return undefined
+      // The engine sometimes returns Traditional characters: the log keeps Simplified, as the screen showed.
+      const input = { ...raw, text: raw.language === 'zh' ? toSimplified(raw.text) : raw.text, ...(raw.translation === undefined ? {} : { translation: raw.language === 'en' ? toSimplified(raw.translation) : raw.translation }) }
       let tokens: readonly AnnotatedToken[] = []
       let ranges: readonly ChunkRange[] = []
       let chunks: LoggedChunk[] | undefined
       const line = input.line
       if (input.language === 'zh') {
-        const snapshot: LineSnapshot | undefined = line?.update(input.text, { final: true })
+        const snapshot: LineSnapshot | undefined = line?.feeds === 'zh' ? line.updateSaid(input.text, { final: true }) : undefined
         tokens = snapshot?.words ?? analyzer.split(input.text)
         if (snapshot !== undefined) {
           ranges = snapshot.chunks
@@ -661,19 +748,19 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
         for (const utterance of group) {
           const chinese = utterance.language === 'zh' ? utterance.text : utterance.translation
           const tokens = analyzer.split(chinese)
-          const chunks = chinese.length === 0 ? [] : chunksOf(utterance, chinese, tokens)
+          const drafts = chinese.length === 0 ? [] : chunkDrafts(utterance, chinese, tokens)
           const spotlight = utterance.spotlight ?? null
           const dotted = new Set<string>()
           let chunk = 0
           const words = tokens.map((token): WordView => {
-            while (chunk + 1 < chunks.length && token.start >= chunks[chunk]!.end) chunk++
+            while (chunk + 1 < drafts.length && token.start >= drafts[chunk]!.end) chunk++
             const state = token.learnable ? knowledge.getState(token.text) : null
             const first = token.learnable && !shown.has(token.text) && !dotted.has(token.text)
             if (token.learnable) dotted.add(token.text)
             return { ...token, state, spotlight: spotlight !== null && spotlight.start === token.start && spotlight.word === token.text, dots: state === 'practising' && first, chunk }
           })
           for (const word of dotted) shown.add(word)
-          out.push({ id: utterance.id, words, chunks })
+          out.push({ id: utterance.id, words, chunks: chunksOf(utterance, chinese, drafts, words) })
         }
       }
       return out

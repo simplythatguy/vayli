@@ -103,7 +103,8 @@ Storage: `createMmkvStorage` implements `compact()` with MMKV's `trim()`. MMKV a
 type WordState = 'new' | 'heard' | 'practising' | 'known'
 type ReadingAid = 'respelling' | 'pinyin' | 'both' | 'none' // DEFAULT_READING_AID = 'respelling'
 
-interface LineSnapshot { text: string; words: readonly WordView[]; chunks: readonly Chunk[]; englishWaiting: string; version: number }
+interface LineSnapshot { text: string; words: readonly WordView[]; chunks: readonly Chunk[]; englishWaiting: string; version: number; side: TurnSide | null }
+// Chunk, ChunkLine, ChunkTiming, AckLine: see Calm transcript › Lead line and secondary line
 
 interface WordView {
   text: string
@@ -457,45 +458,64 @@ hng hung
 
 ## Calm transcript
 
-The learning core's half of `docs/design/calm-transcript.md`: the turn's one spotlight word and its gloss, the dots on a practising word's first appearance, the reading stage, everything the hold band needs in one call, and the chunks a long turn is shown in with the English under each. Code: `calm.ts` (pure rules), `conversation.ts` (memory), `sense.ts` (meaning in a sentence), `chunks.ts` (chunks and English), `refine.ts` (Gemini), wired in `core.ts` and `live.ts`.
+The learning core's half of `docs/design/calm-transcript.md`: the turn's one spotlight word and its gloss, the dots on a practising word's first appearance, the reading stage, everything the hold band needs in one call, the chunks a turn is shown in with a lead line and a secondary line each (10.17), turns in either language and in a mix of both (11), acknowledgements (11.11), each chunk's timing for the paragraph placement rule (12), and the quick view's sound line (14). Code: `calm.ts` (pure rules), `conversation.ts` (memory), `sense.ts` (meaning in a sentence), `chunks.ts` (chunks and translation alignment), `live.ts` (the live turn), `hant.ts` (Traditional → Simplified), `ack.ts` (acknowledgements), `sound.ts` (the sound line), `refine.ts` (Gemini), wired in `core.ts`.
 
 ### The Live screen's use
 
 ```ts
 // One LiveLine per turn. Pass the turn id so marks are right from the first word.
-const line = learning.createLiveLine(turn.id)
+// A turn said in English (the owner today): `said: 'en'`. With speaker recognition, pass `side` too.
+const line = learning.createLiveLine(turn.id, event.language === 'en' ? { said: 'en' } : undefined)
 
-// Every engine transcript event for the turn:
-if (event.role === chineseRole) line.update(event.text, { final: event.isFinal })   // roommate: source; owner: translation
-else line.updateEnglish(event.text, { final: event.isFinal })                         // roommate: translation; owner: source
+// Every engine transcript event for the turn, with its time on the engine's clock (turns on the time rules):
+const at = event.timestampMs
+if (event.role === 'source') line.updateSaid(event.text, { final: event.isFinal, at })        // what was said, any language or mix
+else line.updateTranslation(event.session === 'en' ? 'en' : 'zh', event.text, { final: event.isFinal, at }) // EN's English, ZH's Chinese
+// (The older pair still works: update() = the Chinese, updateEnglish() = the English, by what the line was created with.)
+
 // At each sentence end of a roommate turn (cheap; does nothing once chosen):
-learning.spotlight({ id: turn.id, speaker: 'S1', text: chinese, line })
-// When the engine reports a pause inside a turn (optional):
-line.pause()
-// When the Chinese is final: log it. The spotlight, the chunks and their English are stored with the line.
+learning.spotlight({ id: turn.id, speaker: 'S1', text: line.getSnapshot().text, line })
+// When the level events show a silence inside the turn: its length (450 ms closes the chunk; 250 ms after 吗/呢/吧…).
+line.pause(silenceMs, { at })
+// When it is final: log it. The spotlight and the chunks are stored with the line.
 learning.finalizeUtterance({ id: turn.id, time, speaker, language, text, translation, line })
 
-// Drawing: the snapshot holds everything.
-const { words, chunks } = line.getSnapshot()
+// Drawing: by role, never by language.
+const { chunks, side } = line.getSnapshot()        // side: 'roommate' (English leads) | 'owner' (Chinese leads)
 for (const chunk of chunks) {
-  // words with word.chunk === chunk.index, then chunk.english (+ chunk.englishPartial, drawn as partial).
-  // chunk.joined: no English of its own; it shares the English of the chunk before it.
+  // chunk.lead: the first, heavier line (the listener's language); chunk.secondary under it.
+  // Either line: { language, said, text, partial (draw as not final), waiting (hold one line of `language`), done, words }.
+  // The Chinese line (lead for the owner, secondary for a roommate) carries the words: spotlight, dots, hold data.
+  // The said line arrives first and is the anchor; a lead that is a translation fills its held line from above.
+  // chunk.ack: { text: "oh no · seriously?", language, parts } — one quiet line after this chunk, or null.
+  // chunk.timing: { openedAt, saidClosedAt, leadFirstAt, leadDoneAt, readMs, readBy, leadChars, leadLines } (section 12).
+  const chinese = chunk.lead.language === 'zh' ? chunk.lead : chunk.secondary
+  if (view.sound) drawSoundLine(soundLine(chinese.words, settings.spelling)) // quick view: one respelled line, tone per syllable
 }
-// word.spotlight → accent; word.dots → dotted underline; everything else plain.
+
+// Acknowledgements: every utterance update, with its voice-activity span, goes through the detector first.
+const decision = learning.acks.update(
+  { id: event.utteranceId, language: event.language, text: event.text, final: event.isFinal, speechStartMs: event.speechStartMs, speechEndMs, atMs: event.timestampMs },
+  turnLine, // the utterance's own LiveLine once the screen made one (a turn); acknowledgements go into the turn-holder's
+)
+// decision.kind: 'turn' → show it as a turn; 'pending' → draw nothing yet and hold its voice; 'ack' → draw nothing (it is
+// placed in the turn-holder's line as chunk.ack when that chunk closes). On a timer (every 100–250 ms):
+learning.acks.tick(engineNowMs)
+// Later changes (pending decided, an acknowledgement that grew or that the meaning check said was content):
+learning.acks.subscribe((decision) => { if (decision.kind === 'turn' && decision.upgraded) openTurnUnder(decision) })
 
 // At the pause after a roommate turn (1.5 s of silence): the gloss line.
 const gloss = learning.turnGloss(turn.id) // { word, readings, respelling, meaning, chunk } | null
 
-// Holding a word, and on every slide to the next one:
-const peek = learning.wordInLine({ id: turn.id, text: chinese, words }, word.start)
+// Holding a word, and on every slide to the next one (pass the words of the line the finger is on):
+const peek = learning.wordInLine({ id: turn.id, text: line.getSnapshot().text, words: chinese.words }, word.start)
 // { state, readings, respelling, pinyin, meaning, saved, heard: { count, last } }
-
-// English or Chinese first: read once when a conversation starts.
-const { stage } = learning.understanding() // 'beginner' | 'reading'
 
 // After the conversation, in the background (never awaited by a screen):
 void learning.refineLines()
 ```
+
+`learning.understanding().stage` (the 80% reading stage) is still computed, but the design no longer uses it: the lead line is set by side (10.17), not by how much the owner knows.
 
 History draws a conversation with `learning.viewConversation(utterances)`: per line `{ id, words, chunks }` with the same `spotlight`, `dots` and `chunk` fields, the chunks' stored English, and the gloss meaning as it appeared (`utterance.spotlight.meaning`).
 
@@ -504,21 +524,29 @@ History draws a conversation with `learning.viewConversation(utterances)`: per l
 | Call | Returns | Notes |
 | --- | --- | --- |
 | `createLiveLine(id?)` | `LiveLine` | `id` is the turn id (optional; the line is named when logged otherwise). |
-| `line.update(text, { final? })` | `LineSnapshot` | As before; `final` closes the last chunk. Per-update cost unchanged (below). |
-| `line.updateEnglish(text, { final? })` | `LineSnapshot` | The turn's English stream, placed under the chunks. Re-uses every `WordView`; only chunk objects change. |
-| `line.pause()` | `LineSnapshot` | Closes the chunk still arriving if it has 4 or more characters. |
-| `line.settled` | `boolean` | Chinese and English both final. The core then stores the chunks' English with the logged line. |
+| `line.update(text, { final?, at? })` | `LineSnapshot` | The turn's Chinese: what was said (default), or ZH's translation for a line created with `said: 'en'`. `final` closes the last chunk. |
+| `line.updateEnglish(text, { final?, at? })` | `LineSnapshot` | The turn's English: EN's translation (default), or what was said for a `said: 'en'` line. Re-uses every `WordView`; only chunk objects change. |
 | `spotlight({ id, speaker, text, final?, line? })` | `Spotlight \| null` | `{ word, start, end, chunk, reason }`. Considers complete sentences only until `final`. Once chosen for an id it never changes, also after restarts and after the owner learns the word. Sets `spotlight` on the line's word. The owner's turns never have one. |
 | `explainSpotlight(turn)` | `SpotlightDecision` | The same decision with each rejected word and why (`name`, `number`, `filler`, `known`, `practising`, `too-long`, `rare`, `resting`), or `none: 'spacing'`. Chooses nothing. For tuning. |
 | `turnGloss(id)` | `Gloss \| null` | For a logged roommate turn with a spotlight: `{ word, start, end, chunk, pinyin, respelling, readings, meaning, meaningSource }`. The meaning is fixed the first time it is read with a translation. |
 | `wordInLine({ id?, text, translation?, words? }, start)` | `WordInLine \| undefined` | The word containing offset `start`: `state`, `learnable`, `particle`, `readings` (per syllable: pinyin, respelling, tone), `pinyin`, `respelling`, `meaning` and `meaningSource` in this sentence, `saved`, `heard: { count, last: { utteranceId, time, speaker } \| null }` (the latest other line). Pass `words` from the live snapshot so offsets match. |
 | `understanding()` | `Understanding` | `{ share, words, stage, since }`, below. |
 | `viewConversation(utterances)` | `LineView[]` | History's lines with marks and chunks. Pass a conversation or a day, oldest first. |
+| `createLiveLine(id?, { said?, side? })` | `LiveLine` | `said: 'en'`: `updateEnglish()` is what was said and `update()` is ZH's Chinese (the owner's English turn). `side`: whose turn, once speakers are recognised; otherwise the first chunk's language decides (`zh` → roommate, `en` → owner). |
+| `line.updateSaid(text, { final?, at? })` | `LineSnapshot` | What was said, in either language or a mix. Traditional characters become Simplified first. `at`: when it arrived (engine clock); with it the 1.2 s minimum open time (12.5) and the 10.4 time gate apply, and `chunk.timing` uses it. |
+| `line.updateTranslation('en' \| 'zh', text, { final?, at? })` | `LineSnapshot` | EN's English goes over the chunks said in Chinese, ZH's Chinese over the chunks said in English, each in order. |
+| `line.pause(gapMs?, { at? })` | `LineSnapshot` | Rule 3: a silence of 450 ms closes the open chunk when it stands alone (4 ems, or 3 English words). Rule 4: 250–449 ms closes it after a sentence-final particle (吗 呢 吧 啊 呀 嘛 啦). No `gapMs`: a long pause (as before). |
+| `line.settled` | `boolean` | What was said and every translation it needs are final (ZH's Chinese is waited for only once some has arrived). |
+| `line.addAck`, `line.upgradeAck`, `line.currentChunk()` | | Used by `learning.acks`; the screen does not call them. |
+| `line.feeds` | `'zh' \| 'en'` | What `update()` carries for this line. |
+| `learning.acks` | `AckDetector` | `update(utterance, line?)`, `tick(nowMs)`, `subscribe(fn)`, `decision(id)`, `settle()`. See [Acknowledgements](#acknowledgements). |
+| `soundLine(words, spelling?)` | `SoundLine` | The quick view's "How it sounds" line for a Chinese line's words: `{ words: { start, text, pinyin, syllables: { text, tone }[] }[], text }`. Cached per words array. |
+| `toSimplified(text)` | `string` | Traditional → Simplified, character for character (offsets unchanged). The same string back when there is nothing to change. |
 | `refineLines(ids?)` | `Promise<number>` | Gemini, after the turn: each word's meaning in its sentence and the English per chunk, stored with the line (`meanings`, `chunks`). Default: lines logged since the last call. 12 lines per request (`REFINE_BATCH`), 3 requests at once (`REFINE_CONCURRENCY`). Lines whose request failed stay pending and are sent again on the next call. Never rejects; without a key it sends nothing. Returns the number of lines updated. |
 
-Pure functions and constants for tests and tuning: `decideSpotlight(tokens, facts, chunkOf?)`, `spotlightCooldownMs(times)`, `nextReadingStage(stage, share, words)`, `sameConversation(previous, next)`, `splitConversations(utterances)`, `completeSentencesEnd(text)`, `meaningInSentence(dictionary, tokens, index, translation)`, `Chunker`, `EnglishAligner`, `chunkFinal`, `alignFinal`, `chunkIndexAt`, `CHUNK_RULES`, and the `SPOTLIGHT_*`, `READING_*`, `UNDERSTANDING_*`, `CONVERSATION_GAP_MS` constants.
+Pure functions and constants for tests and tuning: `decideSpotlight(tokens, facts, chunkOf?)`, `spotlightCooldownMs(times)`, `nextReadingStage(stage, share, words)`, `sameConversation(previous, next)`, `splitConversations(utterances)`, `completeSentencesEnd(text)`, `meaningInSentence(dictionary, tokens, index, translation)`, `Chunker`, `EnglishAligner`, `TranslationAligner`, `chunkFinal(text, tokens, language?)`, `alignFinal`, `alignTranslation`, `chunkIndexAt`, `emWidth`, `countChars`, `CHUNK_RULES`, `READING`, `readingMs`, `createLagTracker`, `finishedChunk`, `decideByBehaviour`, `endsWithQuestion`, `ackSize`, `ackPrompt`, `habitKey`, `ACK_RULES`, and the `SPOTLIGHT_*`, `READING_*`, `UNDERSTANDING_*`, `CONVERSATION_GAP_MS` constants.
 
-Stored with each logged line (`Utterance`): `spotlight` (the pick with its `reason`, its `chunk`, and the gloss `meaning` once shown; `null` when the roommate turn has none; absent on the owner's lines and older lines), `chunks` (`{ start, end, english, joined }[]`), `meanings` (Gemini's, keyed by word start). `log.update(id, patch)` accepts these fields. `log.lastByWord(word, exceptId?)` reads one index entry from its end.
+Stored with each logged line (`Utterance`): `spotlight` (the pick with its `reason`, its `chunk`, and the gloss `meaning` once shown; `null` when the roommate turn has none; absent on the owner's lines and older lines), `chunks` (`{ start, end, english, joined, said?, chinese? }[]`; `said: 'en'` with `chinese` for a chunk said in English inside a Chinese line, whose Chinese is ZH's and not in the line's text), `meanings` (Gemini's, keyed by word start). `log.update(id, patch)` accepts these fields. `log.lastByWord(word, exceptId?)` reads one index entry from its end.
 
 ### What a conversation is
 
@@ -566,32 +594,126 @@ The blind set is the honest figure. Its two misses: 再 in 等一下我们再吃
 
 ### Chunks
 
-A turn is shown as short chunks, each with its English under it. `Chunker` splits the Chinese as it arrives. `CHUNK_RULES` holds every threshold. The punctuated part matches the rule in the design's mockup builder (`docs/design/mockups/build.mjs`, `chunkStarts`); the prose section for chunks (calm-transcript section 10) had not been written when this was finished, so the no-punctuation fallback below is still provisional:
+A turn is shown as short chunks (calm-transcript 10.3, 10.17). `Chunker` splits **what was said** as it arrives, in either language: a roommate's Chinese, the owner's English, or a mix. `CHUNK_RULES` holds every threshold. Checked against the prose rule and the mockup builder (`chunkStarts`): on the design's 175-character paragraph it gives exactly the 16 chunks of section 12.3, and the mixed examples of 11.4, 11.7 and 12.6 come out as written, except the run-on sentence (below).
 
-- A sentence-final mark (。？！；…?!;) closes a chunk once it has 4 or more characters (so 嗯。好的，我知道了。 stays one chunk).
-- Once a chunk has 8 characters, the next comma-class mark (，、：,:) closes it.
-- Past 18 characters with no mark, it closes at a settled word boundary (never inside a word, never in the last 4 still-revising characters), preferring a boundary before a clause opener (因为 所以 但是 然后 如果, a pronoun …) or after a final particle (了 吧 吗 呢).
-- `line.pause()` closes it at a pause; `final` closes the last one.
-- A closed chunk never changes its range or re-breaks. Its id is `c<index>`, stable for the turn. Only the open chunk at the end changes. The one exception: if the engine deletes text that was already in a closed chunk (the new text is shorter than the chunk's end), that chunk reopens. The engine's transcripts grow by appending, so this has not been seen.
+**Chinese chunks**, measured in ems of the Chinese size (a Han character 1, a Latin letter or digit 0.55, a thin space 0.25 between Han and a Latin or digit run and for a space; punctuation hangs and counts 0):
 
-`EnglishAligner` places the English stream under the chunks in order. When a chunk is closed and the next one exists, the English up to the first acceptable break goes under it, and the rest goes on to the next chunk:
+- A sentence-final mark (。？！；…?!;) closes a chunk once it is 4 ems wide (`minChars`, the design's MIN), so 嗯。好的，我知道了。 stays one chunk.
+- Once a chunk is 8 ems wide (`commaAfter`, CLAUSE_MIN), the next comma-class mark (，、：,:) closes it.
+- **Cap (rule 5):** the word that would take the chunk past 20 ems (`maxChars`, MAX; it was 18 characters before the one-size layout) closes it, never inside a word and only at a settled word (not in the last 4 still-revising characters). Where the design says "close before that word", the core prefers, within the cap, a break before a clause opener (因为 所以 但是 如果, a pronoun …) or after a final particle that leaves at least 8 ems (`preferClauseBreak`). Measured on the 4 unpunctuated hand-checked paragraphs: 6/8 chunk groups with exactly their English with the preference, 2/6 with the design's literal rule. On 12.6's run-on sentence it gives 我跟你说那个新来的室友 / 他每天晚上都很晚回来 / 而且回来以后还要洗澡吹头发。 where the design shows 19 + 15 characters. Set `preferClauseBreak: false` for the literal rule.
+- **Pause (rules 3 and 4):** `line.pause(gapMs)`: 450 ms closes the chunk when it stands alone; 250–449 ms only after 吗 呢 吧 啊 呀 嘛 啦. The core cannot hear: the screen passes the silence it saw in the level events.
+- **Minimum open time (12.5):** with times (`at`), a sentence end less than 1.2 s after the chunk opened keeps it open when the next sentence has already arrived whole and fits under the cap (我吃完了。你呢？ is one chunk); as soon as text after it arrives that does not end a sentence, the chunk closes there, so nothing shown in a chunk ever moves to the next one. Times are each batch's arrival, spread back over its characters at most 210 ms a Han character (75 ms a Latin one).
+- `final` closes the last chunk, however short.
 
-- **Breaks**: a sentence end (after a chunk that ended a sentence), or a comma, semicolon or a conjunction/pronoun that matches the next chunk's first word (因为 → "because", 我 → "I") after a clause chunk; after a length or pause chunk, a plain word break as a last resort.
-- **Acceptable** means the English so far is 0.5–1.8 times the expected length (4.0 English characters per Chinese character, the median over the 163 hand-checked lines).
-- **Counts differ**: if the English for a chunk runs past 1.8× with no break (the translator joined two Chinese sentences into one English sentence), the next chunk is marked `joined` and shares that English; at the end, chunks left without English are joined to the one before. The translator splitting one Chinese sentence into two English sentences is not detected: the second English sentence goes under the next chunk (a known miss).
-- **Never moves**: English shown under a closed chunk is never taken back; English that has arrived ahead of its chunk waits in `snapshot.englishWaiting` (the owner's own English is ahead of its Chinese) instead of showing under the wrong chunk.
-- The stored line keeps the chunks with their English. `refineLines` asks Gemini for the English per chunk and stores it only when it keeps every English word in order. The Live screen keeps what it showed; History shows the stored split.
+**English chunks** (what the owner said), in words and characters (a Han character inside counts 2): a sentence end with 3 words (`enSentenceWords`), a clause mark with 5 (`enClauseWords`), a pause with 3 (`enPauseWords`), and at most 70 characters (`enMaxChars`, two secondary lines).
 
-Hand-checked set (`fixtures/chunk-paragraphs.ts`: 12 punctuated paragraphs and 4 without punctuation, written as clause pairs), streamed as the engine does (Chinese in 3-character batches; English lagging for a roommate, leading for the owner). A chunk group is right when its English holds every clause whose Chinese is inside it and none from outside:
+**Language of a chunk and switches (11.4, 11.7):** a chunk's language is its first run of one script that is a clause's worth (3 Latin words, or 4 Han characters: `switchLatinWords`, `switchHanChars`), else its first run. Shorter runs of the other script are embedded words: "明天去 Costco，你要什么？" and "Amy 说她 12月3号 早上 7点45 的航班，" are Chinese chunks with Latin inside; "Can you get me some 酱油?" is English with a Chinese word inside. When a run of the other script grows to a clause's worth and what comes before it stands alone, the chunk closes before the run (`endsWith: 'switch'`) and the run opens the next chunk: 我刚下班， / so tired, man. / 累死了。 The run may span a comma; a run split across two transcript batches is recognised when its third word arrives, and its first words move from the open chunk's tail to the new chunk once (the open chunk was never closed, so no frozen text moves).
 
-| | Chunk groups right | Turns entirely right | English moved under a closed chunk | Chunk re-broken |
-| --- | --- | --- | --- | --- |
-| Punctuated, English lagging (roommate) | 40/42 | 11/12 | 0 | 0 |
-| Punctuated, English leading (owner) | 40/42 | 11/12 | 0 | 0 |
-| No punctuation, English lagging | 7/9 | 3/4 | 0 | 0 |
-| No punctuation, English leading | 7/9 | 3/4 | 0 | 0 |
+**Closed means frozen.** A closed chunk never changes its range or re-breaks. Its id is `c<index>`, stable for the turn. Only the open chunk at the end changes. The one exception: if the engine deletes text that was already in a closed chunk, that chunk reopens (not seen: the engine's transcripts grow by appending).
 
-The misses: the translator splitting one sentence in two (above), and a turn with no punctuation whose length break falls in the middle of an English clause.
+**Translations over the chunks.** `TranslationAligner` (target `'en'` or `'zh'`; `EnglishAligner` is the `'en'` one) places EN's English over the chunks said in Chinese and ZH's Chinese over the chunks said in English, each stream in order and only over its own chunks. When a chunk is closed and a later chunk exists, the translation up to the first acceptable break goes over it, and the rest goes on:
+
+- **Breaks**: a sentence end (after a chunk that ended a sentence); after a clause chunk also a comma, semicolon or a conjunction/pronoun cue (因为 → "because", 我 → "I"; for Chinese the other way round: "because" → 因为); after a length, pause or switch chunk, a plain word break (a space, or a word end of ZH's Chinese) as a last resort.
+- **Acceptable**: the translation so far is 0.5–1.8 times the expected length: 4.0 English characters per Chinese character (the median over the 163 hand-checked lines), and the inverse for English → Chinese (English length with spaces ÷ 4).
+- **Time gate (10.4)**, when the updates carry `at`: a break is taken only once its arrival time minus the lag L is at or after the chunk's last word's arrival minus 150 ms; with no break, the translation moves on at the next word once it is 1.2 s past (`forceMs`). L is measured as text-to-text lag (a turn's first translation text minus its first said text, median over 20 s, starting at 1.0 s), not the audio lag: 10.4 compares text arrival times, and the audio lag (about 2 s) would hold every advance about a second late.
+- **Counts differ**: a translation running past 1.8× with no break joins the next chunk (`joined`); chunks left without translation at the end are joined to the one before.
+- **Never moves**: translation shown over a closed chunk is never taken back; translation that arrived ahead of its chunk waits (`snapshot.englishWaiting` for EN's).
+
+Hand-checked sets, streamed as the engine does:
+
+| Set | Right | Moved under a closed chunk | Re-broken |
+| --- | --- | --- | --- |
+| Roommate, 12 punctuated paragraphs (Chinese in 3-character batches, English lagging) | 40/42 chunk groups, 11/12 turns | 0 | 0 |
+| The same with the English leading | 40/42, 11/12 | 0 | 0 |
+| Roommate, 4 unpunctuated paragraphs, lagging / leading | 6/8, 3/4 each (was 7/9 at the 18-character cap) | 0 | 0 |
+| **Owner**, the punctuated paragraphs turned round: the English said in 6-character batches, ZH's Chinese about two batches behind (`turns.test.ts`) | 35/39 chunk groups with exactly their Chinese | 0 | 0 |
+| Lin's paragraph (section 12) in 1 s batches on the design's timing model, with times / without | 13/16 chunks with exactly their English, both | 0 | 0 |
+
+The paragraph's misses are one cascade: chunk 10 (如果你在的话，能不能帮我开一下门，) has no clause mark in its English ("…could you open the door for me and let him in…"), so it takes chunk 11's English, and 11 and 12 shift. The 10.4 time gate changed nothing on this paragraph in either direction: with transcripts in batches about once a second, an arrival time cannot tell which word of a batch translates which chunk.
+
+### Lead line and secondary line (10.17)
+
+Every chunk has `side`, `said`, `lead` and `secondary`. The side (decided at the turn's first chunk, by its language today, or given as `createLiveLine(id, { side })`) sets the lead: **a roommate's chunk leads with English, the owner's with Chinese**, whatever was said. The other line is the secondary. Each line is `{ language, said, text, partial, waiting, done, words, stream }`:
+
+- `said: true` is what was spoken. It arrives first and never moves (the anchor). A said line's `partial` is the open chunk's last 4 characters, which may still be revised.
+- A translation line is `waiting` until its first text: hold one line of its language (35 for English, 46 for Chinese). `waiting` turns false when the translation ends with nothing for it (the reserved line goes at the pause, 10.4).
+- `words`: the Chinese line's words (`WordView`, with `spotlight`, `dots`, `chunk`, readings), whether it is what a roommate said (offsets into `snapshot.text`) or ZH's translation of the owner's English (offsets into ZH's text; `stream: 'zh'`). An English line has the Chinese words said inside it (酱油, tappable), else none.
+- Objects are reused while unchanged: a said line keeps its object while its translation fills in, and a complete chunk is returned as the same object on every later update.
+
+The older fields keep their meaning: `english` / `englishPartial` are the chunk's English line (now what was said, for an English chunk), `start` / `end` are offsets into `snapshot.text`, and `joined` is true only when the English line is a translation that shares the chunk before's.
+
+### Mixed-language turns (11)
+
+- **What can be known today is the language** (11.1). A turn said in Chinese is a roommate's, in English the owner's. A roommate speaking English is placed as the owner's (Chinese leads, her English is the secondary line); the owner speaking Chinese as a roommate's (English leads, and the spotlight may fall on what they said). When speaker recognition exists, pass `side` and the same chunk shows what was said as the lead (`said: true`) with the translation under it (11.5, 11.6). Nothing else changes.
+- **A turn that switches language** gets one chunk per run, each with its own `said`; EN's English goes over the Chinese ones and ZH's Chinese over the English ones. The engine today keeps one session's source text per utterance (live-engine §1), so a switch inside an utterance arrives only as far as that text has both scripts (change E1). The core takes whatever source text it is given.
+- **Latin inside Chinese** is a `latin` (or digit `number`) token: never learnable, never coloured, never a spotlight, one unbreakable token, measured by width.
+- **A Chinese word inside English** is a `word` token with its dictionary data on the English line's `words`.
+- **Traditional characters** from a `zh-Hant` piece become Simplified before analysis (`toSimplified`, character for character, so offsets hold; the original is not kept, because the design shows Simplified everywhere). The table (`dict/hant-data.ts`, 34 KB) is generated from CC-CEDICT by `dict/hant-build.ts`: 3,423 characters that are never Simplified, plus 20 ambiguous ones (著 乾 於 瞭 …) that change only near a certainly Traditional character, decided by 681 CC-CEDICT words (看著 → 看着, 著名 stays).
+- No spotlight falls on an embedded Chinese word of an English chunk or on Ting's own Chinese (11.5).
+
+### Acknowledgements
+
+`learning.acks` (an `AckDetector`) decides, for each short utterance from the side not holding the turn, whether it is an acknowledgement (11.11). It uses no list of words.
+
+**Input** (`AckUtterance`, one per transcript update of an utterance): `{ id, language, speaker?, text, final?, speechStartMs, speechEndMs?, atMs }`. `speechStartMs` is the transcript event's; `speechEndMs` is the end of the utterance's voice activity once the engine has seen it (change E5 asks the engine for per-utterance voice segments; until then the screen can take it from the 15 Hz level events). `speaker`, once it exists, replaces the language in S1.
+
+**By behaviour**, on the device: S1 other side (language today, speaker later); S2 short (at most 1.2 s of speech and 4 Han characters or 4 words: `ACK_RULES`); S3 starts while the turn-holder speaks or within 700 ms of their last speech; S4 the turn-holder resumes within 1 s of its end, or never stopped; S5 the turn-holder's last chunk did not ask (？ ? or a final 吗 呢). All five → acknowledgement; any failing → a turn. It is `pending` (draw nothing, hold its voice) until S4 can be told, at most `resumeMs` after it ends (`tick`). A pending line that runs past S2 while it is said becomes a turn at once ("yeah, but…").
+
+**Placement:** an acknowledgement goes into the turn-holder's live line as `addAck` on the chunk that was open when it began, and shows as that chunk's `ack` once the chunk closes (the speaker's next chunk opens, or the turn ends). Several in one gap share one line: each wording once, the newest three, joined with " · ". It never opens a turn and never moves a chunk.
+
+**The meaning check** (Gemini, task `ack`, `gemini-3.5-flash-lite` with minimal thinking, then `gemini-3.1-flash-lite`): sent once per reaction as soon as it has ended with S1–S3 and S5 holding, off the audio path. It sends the turn-holder's last chunk in both languages, the short line and what the turn-holder said in the 2 s after it, and asks "only reacts, or adds something?" (`react` / `content` with a confidence). It may only upgrade: an acknowledgement judged `content` (confidence ≥ 0.5) becomes a turn. Before placement it is never drawn; after placement its line stays exactly as it is (`AckLine.grew`), and the decision (`kind: 'turn', upgraded: true`) tells the screen to open the turn under it. A turn is never made an acknowledgement. A reaction judged `react` is counted for the household's habits (`a/h/<speaker or language>/<text>`); confirmed 3 times, it is accepted at 1.5 × the S2 limits.
+
+**Measured** on the test set (`fixtures/ack-lines.ts`): the design's 106 lines (44 English and 44 Chinese reactions, each said mid-statement and right after a question; 18 real turns in the contexts written beside them, the ones with none in both) = 201 cases; then 56 cases written afterwards and not tuned against (20 English and 20 Chinese reactions not in the design's lists, 16 short real turns said mid-statement). Times are synthetic (a statement 0–3 s, the line from 3.3 s, the speaker carrying on 0.4 s after it, answering, stopping for 1.5 s, or waiting), and the lines are text, not recordings. Behaviour alone: `ack.test.ts`, no key. With the meaning check: `GEMINI_API_KEY=… bun test src/core/__tests__/ack-live.test.ts`, 151 calls paced 4.2 s apart, 2026-12-07.
+
+| Set | Behaviour alone: precision / recall / real turns kept | With the meaning check | Changed by the check |
+| --- | --- | --- | --- |
+| Design, 201 cases | 91.7% / 100% / 92.9% | **100% / 100% / 100%** | 8 of 96 judged |
+| Extensions, 56 cases | 72.7% / 100% / 6.3% | 95.2% / 100% / 87.5% | 13 of 55 judged |
+| All, 257 cases | 84.8% / 100% / 82.2% | 98.5% / 100% / 98.4% | 21 of 151 judged |
+
+Precision and recall are of "acknowledgement"; "real turns kept" is the share of expected turns shown as turns. Behaviour alone takes every short line said mid-statement for an acknowledgement ("Tuesday", "I already paid", 不是这个, "two hundred?" that the speaker answers): it cannot know meaning. Every answer after a question, every line that grew and every line the speaker stopped for was a turn by behaviour alone, so the check was not asked about them. The two left wrong are "tomorrow?" and 别买了 said mid-statement, which the check called reactions (0.95). Latency of the check: p50 624 ms, p90 819 ms, worst 1,921 ms over 151 calls, all on `gemini-3.5-flash-lite`, none failed; inside the usual 1–3 s before a chunk closes. A free-tier key allows about 15 requests a minute on Flash-Lite, so a conversation with more than that many reactions a minute falls back to `gemini-3.1-flash-lite`, then to behaviour alone.
+
+### A whole paragraph (12)
+
+`chunk.timing`, set once per event and then fixed (a complete chunk is not recomputed):
+
+| Field | Meaning |
+| --- | --- |
+| `openedAt` | arrival of the chunk's first said character |
+| `saidClosedAt` | the update that closed it |
+| `leadFirstAt`, `leadDoneAt` | arrival of the lead's first and last characters (for a said lead: `openedAt`, `saidClosedAt`) |
+| `readMs` | reading time of the lead: 15 characters a second (a Han character counts 3), at least 1.5 s (`READING`) |
+| `readBy` | the subtitle model's read-by time: the later of `leadDoneAt` + 1 s and `leadFirstAt` + `readMs`; from the predicted lead length until the lead is done; null before any lead |
+| `leadChars`, `leadLines` | the lead's length, predicted until done (4.2 English characters per Han character, or the inverse), and its lines at the one size (25 English or 10 Chinese characters a line): the height the read-by guard counts for a lead still arriving |
+
+All on the caller's clock: pass the engine's `timestampMs` as `at` on every update (or on none: then the core's clock). On Lin's paragraph streamed in 1 s batches on the design's timing model, every chunk's `readBy` is within 2.1 s of the design's own (12.3), the difference being the batching; see the per-chunk printout of `turns.test.ts`.
+
+### Quick view: how it sounds (14)
+
+`soundLine(chinese.words, spelling)` gives one line per Chinese line: each word's respelling (or pinyin, in `spelling: 'pinyin'`; both in `'both'`) and per syllable its spoken tone (after tone changes) for the pitch line; Latin and digits as they are. It is built from the words the line already carries, so it costs no dictionary work, and is cached per words array: a whole 16-chunk paragraph takes 7.5 µs the first time and 0.4 µs after (Bun).
+
+### What changed for code already using the core
+
+Additions only; nothing was renamed or removed. Meanings that shift:
+
+- `CHUNK_RULES.maxChars` is 20 (was 18) and is now in ems; Latin and digits count by width, not as characters.
+- `ChunkEnd` has a new value, `'switch'`; `ChunkRange` has an optional `language`.
+- A turn's chunks can now be in English: `english` / `englishPartial` are then what was said; `joined` is only for a translated English line.
+- For a line created with `said: 'en'`, `snapshot.text` / `words` are ZH's Chinese and `start` / `end` point into it; English chunks are chunked by the English rules.
+- `line.pause()` without an argument behaves as before; with a length it applies rules 3 and 4.
+- `line.settled` waits for ZH's Chinese only when the turn has a chunk said in English and some of ZH's text has arrived.
+- `update()` and `finalizeUtterance` turn Traditional characters into Simplified; the log keeps Simplified.
+- `viewConversation` chunks have the new fields; an owner's line logged without stored chunks is now chunked on their English with the Chinese aligned over it (it was the other way round).
+- `GeminiTask` has a new value, `'ack'`, with its plan in `GEMINI_PLANS`.
+- `LearningCore` has a new member, `acks`.
+
+### What the design asks that the data cannot support
+
+- **Acknowledgements spoken over the speaker** (11.11, the common case): one microphone and one voice detector put both voices in one utterance, and the engine keeps one session's text. A "yeah" said over Lin arrives, if at all, as a short Latin run inside her Chinese (an embedded word) and cannot be separated. S3 and S4 can be measured only for reactions in a gap. Needs E1 and E5, and speaker recognition.
+- **Rule 4's "the next word starts 250 ms or more after it"** cannot be seen in text that arrives in batches about once a second; it is implemented on the silence the screen measures (`pause(gapMs)`).
+- **12.5's example** "好。行。没问题。我来。 said in two seconds is one chunk" does not follow from the 1.2 s rule on the design's own timing model (好。行。 is under MIN; 没问题。 ends about 1.3 s after the chunk opened). The rule is implemented as stated; that example gives 好。行。没问题。 / 我来。你先走吧。 (checked on the model in 1 s batches)
+- **10.4's time gate** works at the resolution of the transcript batches (about 1 s), coarser than its 150 ms tolerance; it changed no result on the hand-checked sets.
+- **The household habit** and **participation** (11.9) need per-speaker identity to be right; per language today, a habit is the whole other side's. The participation rule and production events ("You said it", 11.6) were not built in this pass.
 
 ### How much the owner understands
 
@@ -611,19 +733,24 @@ Bun 1.4.3 on the Apple M5 Pro, load average 4 unless noted. Hermes not measured 
 | --- | --- |
 | Per caption update, existing benchmark, before → after (committed core run from a copy, interleaved, same load) | median 4.0–4.2 → 3.4–3.6 µs; tail revision 6.7–7.1 → 5.5–5.9 µs. No regression (the difference is within the setup's variation) |
 | Chinese update + English update with chunks, alignment and dots (new benchmark) | median 4.9–5.5 µs, p99 18–37 µs |
+| **Turns pass (2026-12-07), before → after**: the committed core copied aside and the new one, run alternately in separate processes, 4–5 pairs, same load (average 3.6–4.8) | caption update median 3.3–3.6 → 3.9–4.3 µs (p99 8–12 → 10–13 µs); tail revision 5.2–5.7 → 5.9–6.8 µs; with the English 4.4–4.9 → 5.3–6.1 µs (p99 15–24 → 18–28 µs); a 120-character paragraph in 3-character batches with its English 19.9–22.2 → 20.8–24.6 µs. **About 0.6 µs (17%) slower per update**, 1 µs with the English. The profile spreads it over the richer chunk (two lines and its timing for the open chunk) and the Traditional scan; complete chunks are reused without being looked at, so the cost does not grow with the paragraph |
+| Chunker alone, per update, 30-character sentence | 0.20 → 0.11 µs |
+| `soundLine` for a whole 16-chunk paragraph / cached | 7.5 µs / 0.4 µs |
+| `acks.update`, a statement, a reaction and the resume (3 updates) | median 1.3 µs |
 | `wordInLine` sliding along a 20-character line | median 0.6–0.8 µs, p99 7–16 µs |
 | Spotlight decision, 34-character turn | median 11–22 µs |
 | `understanding()` full recount, 529 words / cached | 245–303 µs / 2.5 µs |
 
 ## Gemini
 
-The core makes four kinds of Gemini text call. All of them go through `requestJson` in `gemini.ts`, and every setting (model, thinking, output limit, time limits) is in one place, `GEMINI_PLANS`. The live translation itself (the Gemini Live WebSocket) is not part of the core; see `docs/live-engine.md`.
+The core makes five kinds of Gemini text call. All of them go through `requestJson` in `gemini.ts`, and every setting (model, thinking, output limit, time limits) is in one place, `GEMINI_PLANS`. The live translation itself (the Gemini Live WebSocket) is not part of the core; see `docs/live-engine.md`.
 
 | Call | Core API | Who waits | Sent to Google |
 | --- | --- | --- | --- |
 | `translate` | `search.translate(text)` | The owner, after submitting a search | Only the text the owner typed and submitted. |
 | `replies` | `suggestReplies(lines)` | The owner, after a roommate's turn | The last 6 lines of the conversation as text (Chinese or English, as logged), each marked `OWNER` or `ROOMMATE`. No names, speaker ids, times or audio. |
 | `enrich` | `enrichPhrases(texts)` | Nobody (after a conversation, or saving a phrase that has no meaning yet) | The phrase texts only: short Chinese clauses from the roommates' speech, with no surrounding line. |
+| `ack` | `learning.acks` (the meaning check) | Nobody: the screen draws by behaviour and the answer can only upgrade an acknowledgement into a turn | One short reaction: the turn-holder's last chunk in both languages, the reaction's text, and the turn-holder's text in the 2 s after it. No names, ids, times or audio. |
 | `refine` | `refineLines(ids?)` | Nobody (after the turn) | For each line: its Chinese, its English translation, its words with their character offsets, and its chunks. Lines are named `L1`…`L12` within the request. No ids, speakers, names, times or audio. |
 
 ### Privacy: what the text calls add
@@ -632,6 +759,7 @@ The live translation already streams all microphone audio to Google, and Google 
 
 - The text is sent a second time, to a different endpoint (`generateContent`), under the same API key. `refine` and `replies` put several lines of one conversation in one request.
 - `translate` sends what the owner types in Search, which is not otherwise sent.
+- `ack` sends short pieces of the live conversation while it happens (one request per reaction in a gap), a few seconds after the audio.
 - How Google may use the text depends on the key's billing. Google's Gemini API terms (https://ai.google.dev/gemini-api/terms) say that on unpaid services Google may use submitted content to improve its products, and human reviewers may read it; with billing enabled it does not. The same applies to the Live audio. The key measured here is a free-tier key. Verify the current wording before the app states it to the owner.
 
 Nothing is sent without a key. Nothing is sent for lines the owner deletes before refinement.
@@ -648,6 +776,7 @@ Each plan is in `GEMINI_PLANS`. The first model is used. The second is used only
 | | `gemini-3.1-flash-lite` / minimal (alone) | | 999 / 3,206 ms | 10/10 |
 | `enrich` | `gemini-3.5-flash-lite` / low, then `gemini-3.6-flash` / low | 8,192 output tokens; 30 s per request; 60 s per call | 982 / 3,520 ms (11 calls) | One phrase per call 10/10 (literal and meaning), all 10 with a usage note and replies; all 10 in one call 9/10. 你好: "you good" / "hello" |
 | | `gemini-3.6-flash` / low (alone) | | 3.2 / 3.3 s | 2/2, then its daily quota ran out |
+| `ack` | `gemini-3.5-flash-lite` / minimal, then `gemini-3.1-flash-lite` / minimal | 256 output tokens; 2.5 s per request; 4 s per call | 624 / 1,921 ms (151 calls; p90 819 ms) | See [Acknowledgements](#acknowledgements) |
 | `refine`, meaning in sentence | `gemini-3.5-flash-lite` / low, then `gemini-3.6-flash` / low; 12 lines a request, 3 requests at once | as `enrich` | 2.7 / 4.3 s per 12-line request (14 calls) | 160/163 (98%). Other runs: 161/163, 161/163; with minimal thinking 160/163 at the same speed. Offline rules: 161/163 |
 | | `gemini-3.6-flash` / low (alone) | | 8.3 / 16.3 s | 159/163 |
 | | `gemini-4-hydrogen` / low (alone) | | 26 / 60 s | 71/72 on the 6 of 14 requests it answered; the rest were 503s, timeouts and its daily quota |
@@ -712,7 +841,7 @@ Seen in the measurement runs above. The app should not rely on any of these:
 
 ## Storage layout
 
-One `KeyValueStorage` (`getString`, `set`, `remove`, `keys(prefix)`, optional `compact()`), implemented by `createMmkvStorage(mmkv)` and `createMemoryStorage()`, wrapped by `WriteBehindStorage`. Keys: `k/w/<word>` word record (`kh` says whether `known` came from HSK seeding); `l/u/<id>` utterance; `l/d/<day>`, `l/s/<speaker>`, `l/w/<word>` newline-separated utterance ids; `s/c/<cardId>` review card; `s/d/<day>` review counts; `p/c/<phrase>` phrase counts; `p/m/<phrase>` Gemini meaning; `p/s/<phrase>` saved, value = time saved (`"1"` from older builds); `c/s/<word>` the utterances the word was a spotlight of, one `<id> <time>` per line; `c/stage` the reading stage and the conversation it was decided for.
+One `KeyValueStorage` (`getString`, `set`, `remove`, `keys(prefix)`, optional `compact()`), implemented by `createMmkvStorage(mmkv)` and `createMemoryStorage()`, wrapped by `WriteBehindStorage`. Keys: `a/h/<speaker or language>/<text>` how often the meaning check confirmed a reaction (11.11); `k/w/<word>` word record (`kh` says whether `known` came from HSK seeding); `l/u/<id>` utterance; `l/d/<day>`, `l/s/<speaker>`, `l/w/<word>` newline-separated utterance ids; `s/c/<cardId>` review card; `s/d/<day>` review counts; `p/c/<phrase>` phrase counts; `p/m/<phrase>` Gemini meaning; `p/s/<phrase>` saved, value = time saved (`"1"` from older builds); `c/s/<word>` the utterances the word was a spotlight of, one `<id> <time>` per line; `c/stage` the reading stage and the conversation it was decided for.
 
 ## Dictionary asset
 

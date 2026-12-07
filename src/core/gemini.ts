@@ -20,7 +20,7 @@ export type FetchLike = (
 ) => Promise<FetchResponseLike>
 
 /** The kinds of Gemini text call the core makes. Each has its own plan in `GEMINI_PLANS`. */
-export type GeminiTask = 'translate' | 'replies' | 'enrich' | 'refine'
+export type GeminiTask = 'translate' | 'replies' | 'enrich' | 'refine' | 'ack'
 
 export type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high'
 
@@ -93,6 +93,19 @@ export const GEMINI_PLANS: Readonly<Record<GeminiTask, GeminiPlan>> = {
     attemptMs: 30_000,
     timeoutMs: 60_000,
     backoffMs: 1000,
+  },
+  // Acknowledgement or turn (calm-transcript 11.11): one short line in its context, answered while the screen waits
+  // for the chunk to close (usually 1–3 s). Off the audio path; it may only upgrade an acknowledgement into a turn.
+  // Measured 2026-12-07: see docs/learning-core.md § Acknowledgements.
+  ack: {
+    models: [
+      { model: 'gemini-3.5-flash-lite', thinking: 'minimal' },
+      { model: 'gemini-3.1-flash-lite', thinking: 'minimal' },
+    ],
+    maxOutputTokens: 256,
+    attemptMs: 2500,
+    timeoutMs: 4000,
+    backoffMs: 250,
   },
   // Meaning of each word in its sentence and English per chunk, in the background, 12 lines a request.
   // 3.5 Flash-Lite/low: 161/163 words, chunk English 52/52 groups, p50 2.7 s. /minimal: 160/163, same speed.
