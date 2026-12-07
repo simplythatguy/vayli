@@ -46,6 +46,9 @@
       "dependencies": {
         "nitro-core": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
       },
+      "devDependencies": {
+        "nitro-ui-harness": "0.4.0",
+      },
     },
   },
   "packages": {

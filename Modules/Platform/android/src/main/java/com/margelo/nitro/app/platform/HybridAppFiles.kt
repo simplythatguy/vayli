@@ -23,7 +23,7 @@ class HybridAppFiles : HybridAppFilesSpec() {
     }
 
     override fun writeCachedClip(key: String, bytes: ArrayBuffer): Promise<String> {
-      require(AppDirectories.isValidKey(key)) { "Invalid cache key \"$key\"" }
+      if (!AppDirectories.isValidKey(key)) return Promise.rejected(IllegalArgumentException("Invalid cache key \"$key\""))
       // The JS buffer is only valid during this call: copy it before leaving the JS thread.
       val data = bytes.toByteArray()
       return Promise.parallel(io) {

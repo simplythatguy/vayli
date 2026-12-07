@@ -9,6 +9,7 @@ final class VoiceJob {
   var queuedBuffers = 0
   var frames: AVAudioFramePosition = 0
   var sampleRate: Double = 0
+  var rate: Double = 1
 
   init(id: Int) {
     self.id = id
@@ -18,7 +19,8 @@ final class VoiceJob {
     renderingDone && queuedBuffers == 0
   }
 
+  /// Wall-clock length of what has been rendered, at the play's rate.
   var renderedMs: Double {
-    sampleRate > 0 ? Double(frames) / sampleRate * 1000 : 0
+    sampleRate > 0 ? Double(frames) / sampleRate * 1000 / rate : 0
   }
 }

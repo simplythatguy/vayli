@@ -6,5 +6,5 @@ export { createPlatformAudioCache, toArrayBuffer, type NativeFiles, type Platfor
 export { createClipboardReader, type NativePasteboard } from './clipboard'
 export { createPlatformClipFiles, type PlatformClipFiles } from './clipFiles'
 export { createHapticDriver, type NativeHaptics } from './haptics'
-export { createPlatformSecureStore, migrateLegacySecrets, type LegacySecretStore, type Migration, type NativeSecrets, type PlatformSecureStoreOptions } from './secureStore'
+export { createPlatformSecureStore, isSecureStorageAvailable, migrateLegacySecrets, type LegacySecretStore, type Migration, type NativeSecrets, type PlatformSecureStoreOptions } from './secureStore'
 export { createPlatformSpeechPlayer, type NativeSoundPlayer, type PlatformSpeechPlayer, type PlatformSpeechPlayerOptions } from './speechPlayer'

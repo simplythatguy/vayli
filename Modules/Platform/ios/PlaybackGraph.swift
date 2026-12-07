@@ -14,6 +14,7 @@ final class PlaybackGraph {
   private var format: AVAudioFormat?
   private var observers: [NSObjectProtocol] = []
   private var recording: AVAudioFile?
+  private var recordingURL: URL?
 
   init(queue: DispatchQueue) {
     engine.attach(player)
@@ -52,6 +53,7 @@ final class PlaybackGraph {
       engine.prepare()
       try engine.start()
     }
+    try startRecording()
   }
 
   func schedule(_ file: AVAudioFile, completion: @escaping () -> Void) {
@@ -78,15 +80,21 @@ final class PlaybackGraph {
     if engine.isRunning { engine.stop() }
   }
 
-  /// Diagnostics: taps the main mixer's output into a WAV until called with nil.
+  /// Diagnostics: records the main mixer's output into a WAV until called with nil. The tap goes on
+  /// once the engine runs, so the file has the mixer's real output format.
   func record(to url: URL?) throws {
-    let mixer = engine.mainMixerNode
     if let file = recording {
-      mixer.removeTap(onBus: 0)
+      engine.mainMixerNode.removeTap(onBus: 0)
       if #available(iOS 18.0, *) { file.close() }
       recording = nil
     }
-    guard let url else { return }
+    recordingURL = url
+    if engine.isRunning { try startRecording() }
+  }
+
+  private func startRecording() throws {
+    guard let url = recordingURL, recording == nil else { return }
+    let mixer = engine.mainMixerNode
     let format = mixer.outputFormat(forBus: 0)
     let settings: [String: Any] = [
       AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: format.sampleRate,

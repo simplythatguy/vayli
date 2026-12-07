@@ -13,7 +13,9 @@ final class HybridAppFiles: HybridAppFilesSpec {
   }
 
   static func writeCachedClip(key: String, bytes: ArrayBuffer) throws -> any Promise<String> {
-    guard AppDirectories.isValidKey(key) else { throw RuntimeError("Invalid cache key \"\(key)\"") }
+    guard AppDirectories.isValidKey(key) else {
+      return Promise_swift__String.rejected(with: RuntimeError("Invalid cache key \"\(key)\""))
+    }
     // The JS buffer is only valid during this call: copy it before leaving the JS thread.
     let data = bytes.toData(copyIfNeeded: true)
     return Promise_swift__String.parallel(queue) {

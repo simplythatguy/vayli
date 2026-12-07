@@ -18,6 +18,7 @@ function legacyStore(entries: Record<string, string>): LegacySecretStore & { map
     trimmed: 0,
     getAllKeys: () => [...map.keys()],
     getString: (key: string) => map.get(key),
+    set: (key: string, value: string) => void map.set(key, value),
     remove: (key: string) => map.delete(key),
     clearAll: () => {
       store.cleared++
@@ -58,6 +59,17 @@ describe('secure store', () => {
     createPlatformSecureStore({ native: failing, legacy, onError: (error) => errors.push(error) })
     expect(legacy.map.get('k')).toBe('v')
     expect(legacy.cleared).toBe(0)
+    expect(errors).toHaveLength(1)
+  })
+
+  test('without secure storage (unsigned build) the interim store keeps working', () => {
+    const missing: NativeSecrets = { get: () => { throw new Error('-34018') }, set: () => { throw new Error('-34018') }, remove: () => {} }
+    const legacy = legacyStore({ k: 'v' })
+    const errors: unknown[] = []
+    const store = createPlatformSecureStore({ native: missing, legacy, onError: (error) => errors.push(error) })
+    expect(store.get('k')).toBe('v')
+    store.set('k', 'w')
+    expect(legacy.map.get('k')).toBe('w')
     expect(errors).toHaveLength(1)
   })
 

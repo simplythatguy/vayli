@@ -66,8 +66,8 @@ final class HybridSoundPlayer: HybridSoundPlayerSpec {
       }
       let job = VoiceJob(id: id)
       voiceJob = job
-      voice.render(text: text, voice: chosen, rate: rate, onBuffer: { [weak self] buffer in
-        self?.queue.async { self?.voiceBuffer(buffer, job: job) }
+      voice.render(text: text, voice: chosen, onBuffer: { [weak self] buffer in
+        self?.queue.async { self?.voiceBuffer(buffer, job: job, rate: rate) }
       }, onDone: { [weak self] in
         self?.queue.async { self?.voiceRendered(job) }
       })
@@ -118,12 +118,16 @@ final class HybridSoundPlayer: HybridSoundPlayerSpec {
     startTimer()
   }
 
-  private func voiceBuffer(_ buffer: AVAudioPCMBuffer, job: VoiceJob) {
+  /// The voice renders at its normal speed; slow plays it through the same time-pitch unit as files,
+  /// so 0.65 is exactly 0.65 with the pitch kept. (The utterance's own rate scale is not proportional
+  /// to speed and differs per voice: measured 1.20x longer for zh-CN and shorter for en-US at "0.65".)
+  private func voiceBuffer(_ buffer: AVAudioPCMBuffer, job: VoiceJob, rate: Double) {
     guard state.isCurrent(job.id) else { return }
     do {
       if !job.started {
         job.sampleRate = buffer.format.sampleRate
-        try graph.prepare(format: buffer.format, rate: 1)
+        job.rate = rate
+        try graph.prepare(format: buffer.format, rate: rate)
       }
       job.frames += AVAudioFramePosition(buffer.frameLength)
       job.queuedBuffers += 1

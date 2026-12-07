@@ -19,11 +19,11 @@ final class VoiceRenderer: NSObject, AVSpeechSynthesizerDelegate {
 
   /// `onBuffer` receives float32 non-interleaved copies; `onDone` runs once, after the last buffer
   /// or on cancel. Both may run on any thread.
-  func render(text: String, voice: AVSpeechSynthesisVoice, rate: Double,
+  func render(text: String, voice: AVSpeechSynthesisVoice,
               onBuffer: @escaping (AVAudioPCMBuffer) -> Void, onDone: @escaping () -> Void) {
     let utterance = AVSpeechUtterance(string: text)
     utterance.voice = voice
-    utterance.rate = Self.utteranceRate(for: rate)
+    utterance.rate = AVSpeechUtteranceDefaultSpeechRate
     utterance.prefersAssistiveTechnologySettings = false
     let key = ObjectIdentifier(utterance)
     let finish = { [weak self] in
@@ -66,17 +66,4 @@ final class VoiceRenderer: NSObject, AVSpeechSynthesizerDelegate {
     lock.unlock()
     ending?()
   }
-
-  /// `AVSpeechUtterance.rate` for `rate` × the voice's normal speed. The utterance scale is not
-  /// linear in speed; this maps a speed multiplier onto it (see docs/platform.md for the
-  /// measurement behind the constants).
-  static func utteranceRate(for rate: Double) -> Float {
-    let normal = Double(AVSpeechUtteranceDefaultSpeechRate)
-    let value = rate >= 1 ? normal + (rate - 1) * (Double(AVSpeechUtteranceMaximumSpeechRate) - normal) / 3
-      : normal * pow(rate, slowExponent)
-    return Float(min(max(value, Double(AVSpeechUtteranceMinimumSpeechRate)), Double(AVSpeechUtteranceMaximumSpeechRate)))
-  }
-
-  /// Exponent for slower-than-normal rates; 1 is linear in the utterance's scale.
-  static var slowExponent = 1.0
 }

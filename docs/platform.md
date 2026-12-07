@@ -62,9 +62,9 @@ class SoundPlayer {
 
 One sound at a time: a play replaces the current one, which reports `completed: false`. Rates outside 0.25–4 throw, as does an unreadable file or a missing voice. `createPlatformSpeechPlayer` turns a throw into a warning plus an end event, so a waiting caller never hangs.
 
-**iOS.** Its own `AVAudioEngine`: player → `AVAudioUnitTimePitch` (pitch 0, overlap 16) → main mixer. At rate 1 the time-pitch unit is bypassed, so normal speed is untouched. The engine runs only while a sound plays. The device voice is rendered with `AVSpeechSynthesizer.write` into buffers that go through the same player, instead of `speak()`. A synthesizer that plays by itself can deactivate the app's audio session when it finishes, which would cut the live interpreter off. Rendering also gives the voice the same progress, notices and exact length (known once rendering finishes; estimated until then).
+**iOS.** Its own `AVAudioEngine`: player → `AVAudioUnitTimePitch` (pitch 0, overlap 16) → main mixer. At rate 1 the time-pitch unit is bypassed, so normal speed is untouched. The engine runs only while a sound plays. The device voice is rendered with `AVSpeechSynthesizer.write` into buffers that go through the same player, instead of `speak()`. A synthesizer that plays by itself can deactivate the app's audio session when it finishes, which would cut the live interpreter off. Rendering also gives the voice the same progress, notices and exact length (known once rendering finishes; estimated until then). The voice always renders at its normal rate; slow plays the rendering through the same time-pitch unit as files. The utterance's own `rate` is not proportional to speed and differs per voice: on the simulator, "0.65 × default" made zh-CN only 1.20× longer and made en-US *shorter*.
 
-**Choosing the Mandarin voice.** With Siri set to Cantonese, resolving a voice by language (`AVSpeechSynthesisVoice(language: "zh-CN")`, or an utterance with no voice) can return the Cantonese voice and read Mandarin text in Cantonese. `VoicePicker` never resolves by language. It lists the installed voices, keeps only those whose own language is exactly `zh-CN` (never `zh-HK`, `zh-TW` or `yue`), drops novelty and Personal Voice entries, takes the highest quality, and sets that voice on the utterance by identifier. `prefersAssistiveTechnologySettings` is off.
+**Choosing the Mandarin voice.** With Siri set to Cantonese, resolving a voice by language (`AVSpeechSynthesisVoice(language: "zh-CN")`, or an utterance with no voice) can return the Cantonese voice and read Mandarin text in Cantonese. `VoicePicker` never resolves by language. It lists the installed voices, keeps only those whose own language is exactly `zh-CN` (never `zh-HK`, `zh-TW` or `yue`), drops novelty and Personal Voice entries and the old MacinTalk voices (`com.apple.speech.synthesis.voice.*`, such as Fred), takes the highest quality, and sets that voice on the utterance by identifier. `prefersAssistiveTechnologySettings` is off.
 
 **Android.** `MediaPlayer` with `PlaybackParams().setSpeed(rate).setPitch(1f)` (Sonic time stretch), and `TextToSpeech` with the best offline voice for the exact locale (`zh-CN`, `en-US`) and `setSpeechRate(rate)`. Usage media, content type speech.
 
@@ -85,7 +85,9 @@ One sound at a time: a play replaces the current one, which reports `completed: 
 
 ## 4. Secure store
 
-`SecretStore.get / set / remove`. iOS: Keychain generic passwords, service `<bundle id>.secrets`, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (readable in the background after the first unlock, never in backups or on another device). Android: AES-256-GCM with a key generated inside the Android Keystore (`ting-secrets-v1`); the IV and ciphertext sit in private preferences `ting-secrets`. A failed write throws, so Settings never shows a key as saved when it is not. `migrateLegacySecrets` deletes a plain copy only after the secure copy reads back, keeps it when the secure write fails, lets an existing secure value win, and is idempotent.
+`SecretStore.get / set / remove`. iOS: Keychain generic passwords, service `<bundle id>.secrets`, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (readable in the background after the first unlock, never in backups or on another device). Android: AES-256-GCM with a key generated inside the Android Keystore (`ting-secrets-v1`); the IV and ciphertext sit in private preferences `ting-secrets`. A failed write throws, so Settings never shows a key as saved when it is not.
+
+**Unsigned builds.** The CLI builds the simulator app with `CODE_SIGNING_ALLOWED=NO`, so it has no entitlements and every Keychain call fails with `errSecMissingEntitlement` (−34018). `createPlatformSecureStore` reads a probe key once at startup; if secure storage does not answer, it keeps using the interim MMKV store (and warns once) instead of losing the key. Any signed build (a device, or Xcode with a team) has the entitlement and uses the Keychain. `migrateLegacySecrets` deletes a plain copy only after the secure copy reads back, keeps it when the secure write fails, lets an existing secure value win, and is idempotent.
 
 ## 5. Clipboard
 
@@ -105,8 +107,50 @@ One sound at a time: a play replaces the current one, which reports `completed: 
 
 ## 9. Portrait only
 
-`ios/NitroUI/Info.plist`: `UISupportedInterfaceOrientations` and `UISupportedInterfaceOrientations~iphone` = portrait. `android/app/src/main/AndroidManifest.xml`: `android:screenOrientation="portrait"` on `MainActivity`.
+`android/app/src/main/AndroidManifest.xml`: `android:screenOrientation="portrait"` on `MainActivity`.
+
+`ios/NitroUI/Info.plist` has `UISupportedInterfaceOrientations` and `UISupportedInterfaceOrientations~iphone` = portrait, **but the built app still allows landscape**. The target's build settings generate the same keys, and the build settings win. The built `Info.plist` has `~iphone` = Portrait, LandscapeLeft, LandscapeRight. **Needed in `ios/NitroUI.xcodeproj/project.pbxproj`** (this unit does not own it), in both the Debug and Release target configurations (lines 188 and 218): `INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;`. Then check the built plist with `plutil -p <NitroUI.app>/Info.plist | grep -A3 Orientations`.
 
 ## Verification
 
-<!-- results -->
+All runs on 2026-12-07, simulator "Ting iPhone 14" (iOS 27.2), with the build lock held.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Unit tests (adapters on fakes) | `bun test src/platform` | 23 pass, 0 fail |
+| Types | `bun run typecheck` | no errors (whole project) |
+| iOS build | `bun run ios --build-only` | BUILD SUCCEEDED |
+| Android build | `bun run android --build-only` (with `JAVA_HOME` = Homebrew openjdk@17, `ANDROID_HOME` = Homebrew android-commandlinetools) | BUILD SUCCESSFUL; `HybridSoundPlayer*.class` and the other platform classes in the runtime library |
+| Native, in the app | `bun run nitro-ui test --platform ios --device <udid> 'Platform\.ios'` | 12 of 12 pass |
+
+### What the simulator run proved (`tests/harness/Platform.ios.harness.ts`)
+
+- **File playback.** A 3.471 s Mandarin sentence (`say -v Tingting`, 16 kHz WAV) reports 3471 ms at 1.0 and 5341 ms at 0.65 (exact to the frame). The finished event fires with `completed: true` 3709 ms and 5441 ms after the call (100–240 ms start latency, cold engine). There were 35 and 54 progress events, and the last position equals the length.
+- **Stop and replace.** Mid-play progress is past 100 ms; a newer play ends the older one with `completed: false`; `stop()` ends the current one the same way; progress then reads id 0. A missing file throws.
+- **Device voice.** It picks `com.apple.voice.super-compact.zh-CN.Tingting` (language `zh-CN`) and `…en-US.Samantha`. Rendered lengths are zh-CN 3471 → 5341 ms and en-US 1670 → 2570 ms at 0.65 (both 1/0.65 within 2 %, asserted). The first Mandarin play took about 1 s before sound (voice loading); later plays about 0.2 s.
+- **Files.** Write, find, size, remove and clear work; keys with `/` or `..` are refused; `removeFiles` removed 1 of `[file, same file, /etc/hosts, …/../etc/hosts]`.
+- **Keychain.** In the unsigned simulator build every call fails with −34018 (asserted), and the app store keeps the interim key (asserted). The Keychain round trip itself has not run (see below).
+- **Haptics** for all three kinds do not throw; **text scale** reads 1.0 at the default size; **clipboard** resolves.
+
+### Slow playback, measured from the recorded output
+
+`recordOutput(path)` tapped the main mixer (after the time-pitch unit) at 48 kHz. `tests/tools/analyze-playback.ts` measured each pair. Audible length is first to last 10 ms frame within 40 dB of the peak. Pitch is the median of a 70–400 Hz autocorrelation over voiced 40 ms frames. A jump is a second difference above 10× its local RMS. The tool was checked on a clean 48 kHz resampling of the source (0 jumps, −75 dB above 10 kHz) and on the same file with one injected click (1 jump, −29.7 dB).
+
+| Sound | Length 1.0 → 0.65 | Ratio (target 1.538) | Median pitch 1.0 → 0.65 | Jumps | Above 10 kHz |
+| --- | --- | --- | --- | --- | --- |
+| Mandarin file (source 3290 ms, 225.4 Hz) | 3290 → 5020 ms | 1.526 | 226.4 → 220.2 Hz (−2.7 %) | 0, 0 | −75.1, −72.5 dB (no artefacts) |
+| zh-CN device voice | 3290 → 5080 ms | 1.544 | 227.5 → 220.2 Hz (−3.2 %) | 0, 0 | not applicable (a 22 kHz voice has real content there; the same at 1.0) |
+| en-US device voice | 1460 → 2250 ms | 1.541 | 180.5 → 181.1 Hz (+0.4 %) | 0, 0 | not applicable |
+
+The time-pitch unit keeps the pitch. The 3 % lower median for Mandarin is probably weighting rather than a shift: stretching lengthens steady vowels more than tone glides, which moves the median. A fixed-pitch test tone would separate the two; that has not been run. There are no clicks. Slow playback peaks about 2.5 dB lower than normal (0.531 against 0.707).
+
+Rerun: run the harness, copy `harness-*.wav` from the app's `Library/Application Support/TingAudioCache` (under `~/Library/Developer/CoreSimulator/Devices/<udid>/data/Containers/Data/Application/*/`), then `bun Modules/Platform/tests/tools/analyze-playback.ts harness-file-1.wav harness-file-0.65.wav harness-mandarin.wav`.
+
+### Not verified
+
+- **On a real iPhone: everything.** This includes the session sharing with the live engine (a word played while live translation runs: route, no break, `shared` mode), the AirPods route, Bluetooth output latency, and the haptics themselves (the simulator has none).
+- **Keychain round trip.** The CLI's simulator build has no entitlements, and re-signing it ad hoc with a Keychain entitlement made the simulator refuse to launch it. Needs a signed build.
+- **Lifecycle events, a text size change, and the clipboard with text.** `tests/harness/Interactive.ios.harness.ts` scripts them: it waits while a driver presses Home and reopens the app, changes the text size, and accepts the paste prompt. Its run timed out, because agent-device refused the simulator: `DEVICE_IN_USE: Device is already in use by session "t3-0e8eabd14663ccd9157b922f"` (another thread's session, which this unit must not close). The clipboard step got as far as the system paste prompt: the log shows one read, and the simulator's SpringBoard failed to show the prompt (`CFUserNotification authorization failure`), so the read was refused (`PBErrorDomain Code=13`) and returned nothing. Rerun: `bun run nitro-ui test --platform ios --device <udid> Interactive` with agent-device free.
+- **The Cantonese guard with Siri set to Cantonese.** The picker only accepts voices whose language is exactly `zh-CN`, and it sets the voice by identifier. Whether that alone avoids the bug, which iOS version still has it, and how an enhanced Tingting sounds have not been checked.
+- **Android at runtime.** It compiles, but nothing has run on an emulator: `MediaPlayer` time stretch, `TextToSpeech` voice choice, Keystore encryption, haptics and lifecycle mapping.
+- **The echo window.** The `TingPlatformPlayback` notice is posted, but nothing listens to it until LiveInterpreter adds the observer described above.

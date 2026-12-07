@@ -4,6 +4,7 @@
 import { describe, expect, it, waitFor } from 'nitro-ui-harness'
 import { AppEvents, AppFiles, HapticFeedback, Pasteboard, SecretStore, SoundPlayer, type PlaybackEnd, type PlaybackProgress } from 'app-platform'
 import { decodeBase64 } from '../../../../src/core/speech'
+import { createPlatformSecureStore, isSecureStorageAvailable } from '../../../../src/platform/secureStore'
 import { MANDARIN_SENTENCE_WAV } from './mandarinFixture'
 
 const SENTENCE_MS = 3471
@@ -108,6 +109,13 @@ describe('SoundPlayer', () => {
       }
     }
     results.voice = { zh, en, runs }
+    // Slow is the same rendering time-stretched: exactly 1 / 0.65 as long.
+    const rendered = runs as { language: string; rate: number; renderedMs: number }[]
+    for (const language of ['zh-CN', 'en-US']) {
+      const normal = rendered.find((run) => run.language === language && run.rate === 1)!.renderedMs
+      const slow = rendered.find((run) => run.language === language && run.rate === SLOW)!.renderedMs
+      expect(Math.abs(slow / normal - 1 / SLOW)).toBeLessThan(0.02)
+    }
   }, 60_000)
 })
 
@@ -134,7 +142,16 @@ describe('AppFiles', () => {
 })
 
 describe('SecretStore', () => {
-  it('round-trips, overwrites and removes a Keychain item', () => {
+  // The CLI's simulator builds are unsigned (CODE_SIGNING_ALLOWED=NO), so they have no Keychain
+  // entitlement and every call fails with -34018. A signed build (any device) runs the round trip.
+  const keychainWorks = isSecureStorageAvailable(SecretStore)
+
+  it('round-trips, overwrites and removes a Keychain item (signed builds)', () => {
+    if (!keychainWorks) {
+      expect(() => SecretStore.get('harness-secret')).toThrow('-34018')
+      results.keychain = 'unavailable: missing entitlement (-34018) in this unsigned build'
+      return
+    }
     const key = 'harness-secret'
     SecretStore.remove(key)
     expect(SecretStore.get(key)).toBeUndefined()
@@ -145,6 +162,23 @@ describe('SecretStore', () => {
     SecretStore.remove(key)
     expect(SecretStore.get(key)).toBeUndefined()
     SecretStore.remove(key)
+    results.keychain = 'round trip passed'
+  })
+
+  it('the app store keeps the key either way: moved into the Keychain, or kept in the interim store', () => {
+    const plain = new Map<string, string>([['geminiApiKey', 'AIza-interim']])
+    const legacy = {
+      getAllKeys: () => [...plain.keys()],
+      getString: (key: string) => plain.get(key),
+      set: (key: string, value: string) => void plain.set(key, value),
+      remove: (key: string) => plain.delete(key),
+      clearAll: () => plain.clear(),
+      trim: () => {},
+    }
+    const store = createPlatformSecureStore({ legacy, onError: () => {} })
+    expect(store.get('geminiApiKey')).toBe('AIza-interim')
+    expect(plain.has('geminiApiKey')).toBe(!keychainWorks)
+    if (keychainWorks) store.remove('geminiApiKey')
   })
 })
 

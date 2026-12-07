@@ -11,6 +11,7 @@ export type NativeSecrets = Pick<typeof SecretStore, 'get' | 'set' | 'remove'>
 export interface LegacySecretStore {
   getAllKeys(): string[]
   getString(key: string): string | undefined
+  set(key: string, value: string): void
   remove(key: string): boolean
   clearAll(): void
   trim(): void
@@ -57,11 +58,42 @@ export interface PlatformSecureStoreOptions {
   readonly onError?: (error: unknown) => void
 }
 
+/** A key no one stores; reading it only checks that secure storage answers. */
+const PROBE_KEY = 'ting.secure-store.probe'
+
+/** Whether secure storage works here. An unsigned build (the CLI's simulator builds) has no Keychain access. */
+export function isSecureStorageAvailable(native: NativeSecrets): boolean {
+  try {
+    native.get(PROBE_KEY)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The Keychain / Keystore store, with the interim key moved into it. When secure storage does not work
+ * (an unsigned simulator build reports a missing entitlement), it keeps using the interim store instead
+ * of losing the key, and reports that once.
+ */
 export function createPlatformSecureStore(options: PlatformSecureStoreOptions = {}): SecureStore {
   const native = options.native ?? SecretStore
   const report = options.onError ?? ((error: unknown) => console.warn('[platform] secure store', error))
-  if (options.legacy !== undefined) {
-    const migration = migrateLegacySecrets(native, options.legacy)
+  const legacy = options.legacy
+  if (!isSecureStorageAvailable(native)) {
+    report(new Error('Secure storage is unavailable in this build; keeping secrets in the interim store'))
+    if (legacy !== undefined) {
+      return {
+        get: (key) => legacy.getString(key),
+        set: (key, value) => legacy.set(key, value),
+        remove: (key) => {
+          legacy.remove(key)
+        },
+      }
+    }
+  }
+  if (legacy !== undefined) {
+    const migration = migrateLegacySecrets(native, legacy)
     if (migration.kept.length > 0) report(new Error(`Could not move ${migration.kept.join(', ')} to secure storage`))
   }
   return {
