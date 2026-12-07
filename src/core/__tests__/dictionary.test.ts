@@ -1,0 +1,107 @@
+import { describe, expect, test } from 'bun:test'
+import { Dictionary, loadDictionary, numberedToMarked, shortGloss } from '../index'
+import { decodeOffset, encodeOffset, escapeNonAscii, unescapeNonAscii } from '../dict/format'
+import { packDictionary } from '../dict/pack'
+
+describe('packed format', () => {
+  test('offsets round-trip through base 64', () => {
+    for (const value of [0, 1, 63, 64, 4095, 262143, 5_000_000, 16_777_215]) {
+      expect(decodeOffset(encodeOffset(value), 0)).toBe(value)
+    }
+  })
+
+  test('non-ASCII gloss text is escaped and restored', () => {
+    const text = 'used in 什么, café, 𠀀'
+    const escaped = escapeNonAscii(text)
+    expect(/^[\x00-\x7f]*$/.test(escaped)).toBe(true)
+    expect(unescapeNonAscii(escaped)).toBe(text)
+  })
+
+  test('a packed dictionary finds every word and nothing else', () => {
+    const data = packDictionary([
+      { word: '你好', readings: [{ pinyin: 'ni3 hao3', senses: ['hello; hi'] }], cost: 7, hsk: 1 },
+      { word: '你', readings: [{ pinyin: 'ni3', senses: ['you'] }], cost: 4, hsk: 1 },
+      { word: '好', readings: [{ pinyin: 'hao3', senses: ['good'] }, { pinyin: 'hao4', senses: ['to be fond of'] }], cost: 5 },
+      { word: '吗', readings: [{ pinyin: 'ma5', senses: ['(question particle)'] }], cost: 5, particle: true },
+      { word: '北京', readings: [{ pinyin: 'Bei3 jing1', senses: ['Beijing'] }], cost: 9, properOnly: true },
+    ])
+    const dictionary = new Dictionary(data)
+    expect(dictionary.size).toBe(5)
+    expect(dictionary.lookup('你好')?.readings[0]?.marked).toBe('nǐ hǎo')
+    expect(dictionary.lookup('好')?.readings.map((reading) => reading.numbered)).toEqual(['hao3', 'hao4'])
+    expect(dictionary.lookup('吗')?.particle).toBe(true)
+    expect(dictionary.lookup('北京')?.properOnly).toBe(true)
+    expect(dictionary.lookup('你好')?.hsk).toBe(1)
+    expect(dictionary.lookup('他')).toBeUndefined()
+    expect(dictionary.idAt('说你好吗', 1, 2)).toBe(dictionary.idOf('你好'))
+    expect(dictionary.cost(dictionary.idOf('你'))).toBeCloseTo(4, 1)
+    for (const word of ['你好', '你', '好', '吗', '北京']) expect(dictionary.wordOf(dictionary.idOf(word))).toBe(word)
+  })
+})
+
+describe('bundled CC-CEDICT dictionary', () => {
+  const dictionary = loadDictionary()
+
+  test('has the everyday vocabulary', () => {
+    expect(dictionary.size).toBeGreaterThan(100_000)
+    for (const word of ['你好', '吃饭', '睡觉', '饺子', '冰箱', '房租', '洗衣机', '不客气', '没关系', '快递']) {
+      expect(dictionary.has(word)).toBe(true)
+    }
+  })
+
+  test('glosses are short English', () => {
+    expect(dictionary.lookup('你好')?.gloss).toBe('hello')
+    expect(dictionary.lookup('饺子')?.gloss).toMatch(/dumpling/)
+    expect(dictionary.lookup('东西')?.gloss).toBe('thing')
+    expect(shortGloss('to have a meal; to eat')).toBe('to have a meal')
+  })
+
+  test('multi-reading characters default to the everyday reading', () => {
+    const first = (word: string) => dictionary.lookup(word)?.readings[0]?.numbered
+    expect(first('了')).toBe('le5')
+    expect(first('得')).toBe('de5')
+    expect(first('行')).toBe('xing2')
+    expect(first('长')).toBe('chang2')
+    expect(first('还')).toBe('hai2')
+    expect(first('觉')).toBe('jue2')
+    expect(first('都')).toBe('dou1')
+    expect(first('着')).toBe('zhe5')
+    expect(first('东西')).toBe('dong1 xi5')
+    expect(first('银行')).toBe('yin2 hang2')
+    expect(first('睡觉')).toBe('shui4 jiao4')
+    expect(first('长大')).toBe('zhang3 da4')
+  })
+
+  test('keeps every reading with its own meaning', () => {
+    const readings = dictionary.lookup('行')!.readings.map((reading) => reading.marked)
+    expect(readings).toContain('xíng')
+    expect(readings).toContain('háng')
+    expect(dictionary.lookup('得')!.readings.find((reading) => reading.numbered === 'dei3')?.senses[0]).toMatch(/must|have to/)
+  })
+
+  test('flags particles and HSK levels', () => {
+    for (const particle of ['的', '了', '吗', '呢', '吧', '啊']) expect(dictionary.lookup(particle)?.particle).toBe(true)
+    expect(dictionary.lookup('吃饭')?.particle).toBe(false)
+    expect(dictionary.lookup('爱')?.hsk).toBe(1)
+    expect(dictionary.idsWithHsk([1, 2]).length).toBeGreaterThan(280)
+  })
+
+  test('the data string is pure ASCII so Hermes stores it at one byte per character', () => {
+    const data = dictionary.data
+    for (const text of [data.data, data.offsets, data.cost, data.meta]) {
+      let ascii = true
+      for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) > 127) ascii = false
+      expect(ascii).toBe(true)
+    }
+  })
+
+  test('tone marks follow pinyin placement rules', () => {
+    expect(numberedToMarked('lu:4 se4')).toBe('lǜ sè')
+    expect(numberedToMarked('liu2 xue2')).toBe('liú xué')
+    expect(numberedToMarked('gui4')).toBe('guì')
+    expect(numberedToMarked('zou3')).toBe('zǒu')
+    expect(numberedToMarked('ma5')).toBe('ma')
+    expect(numberedToMarked('Bei3 jing1')).toBe('Běi jīng')
+    expect(numberedToMarked('er4')).toBe('èr')
+  })
+})
