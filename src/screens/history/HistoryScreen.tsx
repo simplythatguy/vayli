@@ -15,7 +15,7 @@ import {
   type ListRenderers,
   type TextInputRef,
 } from 'nitro-ui-renderer'
-import { HeaderRow, Icon, TextButton } from '../../ui'
+import { HeaderRow, Icon, Reveal, TextButton } from '../../ui'
 import { color, en, size, space } from '../../theme/tokens'
 import { ConfirmSheet } from './ConfirmSheet'
 import { useDeps, type DataDeps } from './deps'
@@ -23,7 +23,7 @@ import { devStateOf, withDevState, type ScreenProps } from './devState'
 import { dayAndClock, dayRows, type ConversationRowData, type HistoryListRow } from './model'
 import { useStack } from './nav'
 import { CenteredHeader, CentredStatement, ConversationRow, DayHeader, SearchHitRow } from './rows'
-import { countLabel, emphasisSegments, searchHistory, wordStarts, type SearchHit, type Segment } from './search'
+import { emphasisSegments, searchHistory, wordStarts, type SearchHit, type Segment } from './search'
 
 /** Rows loaded ahead of what is on screen. */
 const PAGE_ROWS = 24
@@ -152,7 +152,6 @@ function HistoryScreen({ route }: ScreenProps) {
   )
 
   const goBack = useCallback(() => navigation.goBack(), [navigation])
-  const deletingClips = useRef<readonly string[]>([])
 
   if (searching) {
     return (
@@ -183,14 +182,16 @@ function HistoryScreen({ route }: ScreenProps) {
             onBack={goBack}
             trailing={{ icon: 'search', label: 'Search', onPress: () => setSearching(true) }}
           />
-          <List
-            dataSource={source}
-            renderers={renderers}
-            estimatedItemSize={CONVERSATION_ROW_ESTIMATE}
-            contentPadding={{ bottom: insets.bottom + space.s16 }}
-            onScroll={(event) => onScroll(event.contentOffset.y)}
-            layout={{ flex: 1 }}
-          />
+          <Reveal step="screenContent" layout={{ flex: 1 }}>
+            <List
+              dataSource={source}
+              renderers={renderers}
+              estimatedItemSize={CONVERSATION_ROW_ESTIMATE}
+              contentPadding={{ bottom: insets.bottom + space.s16 }}
+              onScroll={(event) => onScroll(event.contentOffset.y)}
+              layout={{ flex: 1 }}
+            />
+          </Reveal>
         </>
       )}
       <ConfirmSheet
@@ -200,10 +201,7 @@ function HistoryScreen({ route }: ScreenProps) {
         onClose={() => setDeleting(null)}
         onConfirm={() => {
           if (deleting === null) return
-          const detail = deps.history.conversation(deleting)
-          deletingClips.current = detail?.utterances.flatMap((u) => (u.audioPath ? [u.audioPath] : [])) ?? []
-          deps.history.remove(deleting)
-          void deps.clipFiles.remove(deletingClips.current)
+          void deps.clipFiles.remove(deps.history.remove(deleting))
         }}
       />
     </View>
@@ -213,8 +211,8 @@ function HistoryScreen({ route }: ScreenProps) {
 // ---------------------------------------------------------------------------------------------
 // Search (history-03)
 
+/** Results only: no count above them, the lines show it (calm-transcript.md section 6). */
 type SearchTypes = {
-  count: { readonly label: string }
   hit: { readonly hit: SearchHit; readonly label: string }
 }
 
@@ -246,7 +244,6 @@ function HistorySearch({
   const [source] = useState(() =>
     createListDataSource<SearchTypes>({
       isContentEqualByType: {
-        count: (a, b) => a.data.label === b.data.label,
         hit: (a, b) => a.data.hit === b.data.hit && a.data.label === b.data.label,
       },
     }),
@@ -267,13 +264,10 @@ function HistorySearch({
     let cancelled = false
     let frame: number | undefined
     const hits: SearchHit[] = []
-    const steps = searchHistory(q, { log: core.log, isVisible: history.isVisible, split: core.split })
+    const steps = searchHistory(q, { log: core.log, split: core.split, heardWordsBySound: core.heardWordsBySound })
     const publish = (done: boolean) => {
       const time = now()
-      source.replaceData([
-        { type: 'count', key: 'count', data: { label: countLabel(hits.length) } },
-        ...hits.map((hit) => ({ type: 'hit' as const, key: hit.utteranceId, data: { hit, label: dayAndClock(hit.day, hit.time, time) } })),
-      ])
+      source.replaceData(hits.map((hit) => ({ type: 'hit' as const, key: hit.utteranceId, data: { hit, label: dayAndClock(hit.day, hit.time, time) } })))
       setResult({ query: q, count: hits.length, done })
     }
     const pump = () => {
@@ -307,20 +301,6 @@ function HistorySearch({
   openRef.current = onOpen
   const renderers = useMemo<ListRenderers<SearchTypes>>(
     () => ({
-      count: ({ item }) => (
-        <View layout={{ paddingHorizontal: space.margin, paddingTop: space.s16, paddingBottom: space.s8 }}>
-          <Text
-            fontSize={en.meta.size}
-            lineHeight={en.meta.lineHeight}
-            fontWeight={en.meta.weight}
-            color={color.inkTertiary}
-            numberOfLines={1}
-            iosRenderer="core-text"
-          >
-            {item.data.label}
-          </Text>
-        </View>
-      ),
       hit: ({ item }) => {
         const { hit } = item.data
         const { chinese, english } = segmentsFor(hit, core.split)

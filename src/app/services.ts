@@ -4,16 +4,20 @@
 //   settings  the settings store, with `useSettings()` / `useSetting(key)`
 //   speech    plays a word or phrase aloud (stub until the native player lands)
 import { MMKV } from 'nitro-mmkv'
+import { Linking } from 'nitro-ui-core'
 import { createLearningCore, createMmkvStorage, loadDictionary, type LearningCore } from '../core'
 import { createLiveEngine, DEFAULT_LIVE_CONFIG, NativeLiveEngine } from '../live'
-import type { LiveConfig, OutputMode } from '../live/types'
+import type { LiveConfig } from '../live/types'
 import { createMmkvSecureStore } from './secureStore'
-import { createSettingsStore, useSettingOf, useSettingsOf, type OutputModeSetting, type Settings, type SettingsStore } from './settings'
+import { createSettingsStore, useSettingOf, useSettingsOf, type Settings, type SettingsStore } from './settings'
+import { createCalmStandIn, type CalmCore } from './calm'
 import { createLiveSession, type LiveSession } from './liveSession'
+import { defaultSpeakerName } from './speakerNames'
 import { createStubSpeech, type Speech } from './speech'
 import { SwitchingLiveEngine } from './switchingEngine'
 
 export type { OutputModeSetting, Settings, SettingsStore } from './settings'
+export { OUTPUT_MODES } from './settings'
 export type { Speech, SpeechPlaying, SpeechTarget } from './speech'
 
 const settingsStore: SettingsStore = createSettingsStore(
@@ -41,19 +45,13 @@ export const core: LearningCore = createLearningCore({
   gemini: { apiKey: () => settingsStore.get().apiKey || undefined },
 })
 
-export const OUTPUT_MODE: Record<OutputModeSetting, OutputMode> = {
-  split: 'splitEars',
-  bothEars: 'bothEars',
-  earsAndSpeaker: 'earsAndSpeaker',
-}
-
 /** The engine config for the current settings. */
 export function liveConfig(current: Settings = settingsStore.get()): LiveConfig {
   return {
     ...DEFAULT_LIVE_CONFIG,
     apiKey: current.apiKey,
     ownerEar: current.ownerEar,
-    outputMode: OUTPUT_MODE[current.outputMode],
+    outputMode: current.outputMode,
     enableClipSaving: current.saveClips,
   }
 }
@@ -83,24 +81,45 @@ settingsStore.subscribe(() => {
     void engine.useKey(next.apiKey)
     return
   }
-  const restart = next.ownerEar !== previous.ownerEar || next.outputMode !== previous.outputMode || next.saveClips !== previous.saveClips
-  if (restart && engine.isRunning) {
+  if (!engine.isRunning) return
+  const restart = next.ownerEar !== previous.ownerEar || next.saveClips !== previous.saveClips
+  // A new output mode applies in place (no dropped speech) when the engine can; otherwise it restarts.
+  if (!restart && next.outputMode !== previous.outputMode && engine.setOutputMode(next.outputMode)) return
+  if (restart || next.outputMode !== previous.outputMode) {
     void engine.stop().then(() => engine.start(liveConfig(next)))
   }
 })
 
 export const speech: Speech = createStubSpeech()
 
+/**
+ * Writes the learning core's pending changes now. NitroUI 0.4.0 gives JavaScript no app-lifecycle event,
+ * so the app calls this wherever it can tell it may be leaving the foreground or going quiet: before it
+ * opens another app (iOS Settings, Bluetooth, the key page), when Live loses focus, when listening pauses
+ * or stops, and when first run ends. A native "will resign active" event should call it too (the platform
+ * module, run/backlog.md). Writes are otherwise batched to the next timer tick.
+ */
+export function flushLearning(): void {
+  core.flush()
+}
+
+/** Opens a URL in another app, writing pending learning data first. */
+export function openExternal(url: string, fallback?: () => void): void {
+  flushLearning()
+  Linking.openURL(url).catch(() => fallback?.())
+}
+
 /** Display name of a speaker id; roommates are "Speaker 1", "Speaker 2"… until renamed. */
 export function speakerName(speakerId: string): string {
-  const named = settingsStore.get().speakerNames[speakerId]
-  if (named !== undefined) return named
-  const number = /^S(\d+)$/.exec(speakerId)?.[1]
-  return number === undefined ? speakerId : `Speaker ${number}`
+  return settingsStore.get().speakerNames[speakerId] ?? defaultSpeakerName(speakerId)
 }
 
 /** The live session behind the Live screen: feed, engine state, ears, level, suggestion. */
+/** The calm transcript's spotlight, meanings and stage. A stand-in until the core supplies them (src/app/calm.ts). */
+export const calm: CalmCore = createCalmStandIn(core, () => settingsStore.get().hskSeedLevel)
+
 export const live: LiveSession = createLiveSession({
+  calm,
   engine,
   core,
   config: () => liveConfig(),
@@ -110,6 +129,14 @@ export const live: LiveSession = createLiveSession({
   requestMicrophonePermission,
 })
 engine.onSwap(() => live.engineChanged())
+// Remember once two AirPods have played (Settings then offers the ear choice).
+live.snapshot.subscribe(() => {
+  const route = live.snapshot.get().route
+  if (route === undefined || settingsStore.get().twoAirPodsSeen === true) return
+  if (route.budsInEar === 'two' || (route.activeMode === 'splitEars' && route.warning === 'none' && route.output === 'airpods')) {
+    settingsStore.set({ twoAirPodsSeen: true })
+  }
+})
 let names = settingsStore.get().speakerNames
 settingsStore.subscribe(() => {
   const next = settingsStore.get().speakerNames

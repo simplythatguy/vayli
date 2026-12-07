@@ -4,100 +4,15 @@
 // History store and settings store, and shows the text the mockup shows. It proves nothing about layout,
 // colour or frame time on a device.
 
-import { beforeAll, describe, expect, mock, test } from 'bun:test'
+// The shared native stubs first (src/screens/learn/__tests__/nativeHarness.ts): one superset for every
+// screen mount test, so no test file sees another's partial stubs.
+import '../../learn/__tests__/nativeHarness'
+import { pushes, useDevGlobals } from '../../learn/__tests__/nativeHarness'
+import { beforeAll, describe, expect, test } from 'bun:test'
 import { createRequire } from 'node:module'
-import { createElement, useSyncExternalStore, type ComponentType } from 'react'
+import { createElement, type ComponentType } from 'react'
 
-class StubRecognizer {
-  isEnabled = true
-  state = 0
-  minimumPressDuration = 0.5
-  numberOfTapsRequired = 1
-  onTap?: unknown
-  onLongPress?: unknown
-  onPan?: unknown
-  gestureRecognizerShouldBegin?: unknown
-  dispose() {}
-}
-
-interface FakeSource {
-  items: readonly { type: string; key: string; data: unknown }[]
-  replaceData(next: readonly { type: string; key: string; data: unknown }[]): void
-  subscribe(listener: () => void): () => void
-}
-
-function createListDataSource(): FakeSource {
-  const listeners = new Set<() => void>()
-  const source: FakeSource = {
-    items: [],
-    replaceData(next) {
-      source.items = next
-      for (const l of [...listeners]) l()
-    },
-    subscribe(l) {
-      listeners.add(l)
-      return () => void listeners.delete(l)
-    },
-  }
-  return source
-}
-
-function List({ dataSource, renderers }: { dataSource: FakeSource; renderers: Record<string, (info: unknown) => unknown> }) {
-  const items = useSyncExternalStore(dataSource.subscribe, () => dataSource.items)
-  return createElement(
-    'View',
-    null,
-    items.map((item, index) => createElement('View', { key: `${item.type}:${item.key}` }, renderers[item.type]!({ item, index }) as never)),
-  )
-}
-
-const pushes: { name: string; params: unknown }[] = []
-const navigation = {
-  push: (name: string, params: unknown) => void pushes.push({ name, params }),
-  goBack: () => {},
-  addListener: () => () => {},
-}
-
-mock.module('nitro-ui-renderer', () => ({
-  View: 'View',
-  Text: 'Text',
-  Image: 'Image',
-  MaskedView: 'MaskedView',
-  ScrollView: 'ScrollView',
-  ScrollViewContent: 'ScrollViewContent',
-  TextInput: 'TextInput',
-  List,
-  createListDataSource,
-  TapGestureRecognizer: StubRecognizer,
-  LongPressGestureRecognizer: StubRecognizer,
-  PanGestureRecognizer: StubRecognizer,
-  GestureRecognizerState: { Possible: 0, Began: 1, Changed: 2, Ended: 3, Cancelled: 4, Failed: 5 },
-  AnimationCurve: { Linear: 0, EaseIn: 1, EaseOut: 2, EaseInOut: 3 },
-  useSafeAreaInsets: () => ({ top: 47, right: 0, bottom: 34, left: 0 }),
-  useKeyboardInset: () => 0,
-}))
-mock.module('nitro-ui-renderer/hybrids', () => ({ ImageFactory: { loadFromSymbol: () => ({}) } }))
-mock.module('nitro-ui-core', () => ({ Platform: { OS: 'ios' }, Linking: { openURL: () => Promise.resolve() } }))
-mock.module('nitro-ui-navigation', () => ({ useNavigation: () => navigation }))
-mock.module('nitro-mmkv', () => ({
-  MMKV: class {
-    private map = new Map<string, string>()
-    getString(k: string) {
-      return this.map.get(k)
-    }
-    set(k: string, v: string) {
-      this.map.set(k, v)
-    }
-    remove(k: string) {
-      return this.map.delete(k)
-    }
-  },
-}))
-// The app's services start the native engine; every screen here gets fixture dependencies instead.
-mock.module(new URL('../../../app/services.ts', import.meta.url).pathname, () => ({ core: null, engine: null, settings: null, speech: null }))
-;(globalThis as { __DEV__?: boolean }).__DEV__ = true
-;(globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = (cb: () => void) => setTimeout(cb, 0)
-;(globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame = (id: number) => clearTimeout(id)
+useDevGlobals()
 
 interface Host {
   type: string
@@ -132,6 +47,7 @@ function makeRenderer() {
         children: [],
         parent: null,
         getFrame: () => ({ x: 0, y: 0, width: 390, height: 844 }),
+        getFrameInWindow: () => ({ x: 0, y: 400, width: 390, height: 72 }),
         setTranslation() {},
         setScale() {},
         setBackgroundColor() {},
@@ -260,10 +176,10 @@ describe('History screens mount with every fixture state', () => {
     expect(text).not.toContain('Today')
   })
 
-  test('history-03: search for 牛奶 with the count and the matched word as its own run', async () => {
+  test('history-03: search for 牛奶, no count line, the matched word as its own run', async () => {
     const text = await mount('History', { devState: 'search' })
     expect(text).toContain('Cancel')
-    expect(text).toMatch(/\d+ lines/)
+    expect(text).not.toMatch(/\d+ lines?/)
     expect(text).toContain('Today, 9:40 PM')
     expect(text).toContain('| 牛奶 |')
     expect(flat(text)).toContain('Whose milk is in the fridge?')
@@ -274,11 +190,15 @@ describe('History screens mount with every fixture state', () => {
     expect(text).toContain('No lines with 饺子')
   })
 
-  test('history-02: a conversation transcript with speakers, words and English', async () => {
+  test('history-02: the calm transcript: names by the rule, plain Chinese, a gloss per spotlight, no "You"', async () => {
     const id = pushesFor('History')
     const text = await mount('Conversation', { devState: 'populated', conversationId: id })
     expect(text).toMatch(/Today, 9:40 PM/)
-    for (const s of ['Speaker 2', 'Lin', 'You', '冰箱', '牛奶', '红烧肉', 'wahn | - | shahng']) expect(text).toContain(s)
+    const all = flat(text)
+    for (const s of ['Speaker 2', 'Lin', '冰箱里的牛奶是谁的？', '我做了红烧肉，做多了。', 'Are you eating at home tonight?']) expect(all).toContain(s)
+    // Each spotlight's gloss line: the word, how it sounds, its meaning here.
+    expect(text).toContain('红烧肉 | hoong | - | shao | - | roh | red braised pork')
+    expect(text).not.toContain('| You |')
     for (const s of ['Whose milk is in the fridge?', "Sure, I'd love some. Thank you!", '红烧肉，做多了。']) expect(flat(text)).toContain(s)
   })
 })
@@ -291,12 +211,17 @@ function pushesFor(_: string): string {
 }
 
 describe('Settings screens mount with every fixture state', () => {
-  test('settings-01 main list', async () => {
+  test('settings-01 main list: the one-AirPod case has no ear choices', async () => {
     const text = await mount('Settings', { devState: 'populated' })
-    for (const s of ['Gemini key', '•••• 7Qx', 'Your ear', 'Left', 'Right', 'Output', 'One AirPod each', 'Speakers', 'Words you know', 'HSK 2', 'Reading aid', 'Sound it out', 'Data and privacy', 'Latency', '0.62 s behind', 'About']) {
+    for (const s of ['Gemini key', '•••• 7Qx', 'Speakers', 'Words you know', 'HSK 2', 'Reading aid', 'Sound it out', 'Data and privacy', 'Latency', '0.62 s behind', 'About']) {
       expect(text).toContain(s)
     }
     expect(text).toMatch(/Speakers \| 2/)
+    expect(text).not.toContain('Your ear')
+    expect(text).not.toContain('Output')
+    // Once two AirPods have been in use, the ear choices appear.
+    const two = await mount('Settings', { devState: 'twoBuds' })
+    for (const s of ['Your ear', 'Left', 'Right', 'Output', 'Automatic']) expect(two).toContain(s)
   })
 
   test('settings-02 key: set, checking, rejected, offline, no clipboard, none', async () => {
@@ -314,15 +239,22 @@ describe('Settings screens mount with every fixture state', () => {
   test('output modes with their real availability', async () => {
     const ok = await mount('SettingsOutput', { devState: 'populated' })
     expect(ok).toContain('English in your left ear, Chinese in the right')
+    expect(ok).toContain('Automatic')
+    // The engine's own reason stays visible on a refused mode.
     const refused = await mount('SettingsOutput', { devState: 'routeSpeakerRefused' })
-    expect(refused).toContain("This iPhone won't play the AirPods and its speaker together.")
+    expect(refused).toContain('This phone would not switch to its speaker (route refused): English plays in the earbud; Chinese is captions only.')
+    const switching = await mount('SettingsOutput', { devState: 'routeSpeakerSwitching' })
+    expect(switching).toContain('so the sound switches between them.')
+    const guess = await mount('SettingsOutput', { devState: 'routeAutoGuess' })
+    expect(guess).toContain('AirPods and phone speaker. AirPods connected; how many are in is unknown, so one is assumed.')
     expect(await mount('SettingsOutput', { devState: 'routeMono' })).toContain("Mono Audio is on, so the ears can't be split.")
     expect(await mount('SettingsOutput', { devState: 'noHeadphones' })).toContain("AirPods aren't connected.")
   })
 
-  test('settings-07 reading aid: the sample line and each option', async () => {
+  test('settings-07 reading aid: three spellings, no "None"', async () => {
     const text = await mount('SettingsReadingAid', { devState: 'populated' })
-    for (const s of ['Sound it out', 'Pinyin', 'Both', 'None', '谢谢', 'xièxie', ' / xièxie']) expect(text).toContain(s)
+    for (const s of ['Sound it out', 'Pinyin', 'Both', 'xièxie', ' / xièxie']) expect(text).toContain(s)
+    expect(text).not.toContain('None')
   })
 
   test('settings-03 speakers', async () => {

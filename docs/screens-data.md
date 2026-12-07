@@ -24,14 +24,15 @@ Source: `src/screens/history/` and `src/screens/settings/`. Spec: `docs/DESIGN-S
 
 - `history/deps.ts` gathers what both areas use: `core`, `settings`, `engine`, `speech` from `src/app/services.ts`, the History store, and `ClipFiles`. Screens call `useDeps()`.
 - **Conversations** are derived. The core logs utterances, not conversations, so a conversation is a run of utterances on one local day with no gap longer than 10 minutes (`CONVERSATION_GAP_MS`, `history/model.ts`). Its id is `<day>/<first utterance id>`, so the id stays the same while the conversation grows.
-- **History store** (`history/store.ts`, MMKV id `ting-history`) keeps the owner's conversation titles and deletions. It reads days on demand and caches past days. Call `historyStore().refresh()` after the live screen logs a line. History also refreshes itself 1.5 s after the engine reports a final line.
+- **History store** (`history/store.ts`, MMKV id `ting-history`) keeps the owner's conversation titles and forgotten voices. It reads days on demand and caches past days. Call `historyStore().refresh()` after the live screen logs a line. History also refreshes itself 1.5 s after the engine reports a final line.
+- **Deleting erases.** `remove(id)` calls `core.log.remove(ids)` and "Delete all conversations" calls `core.log.clear()`: the lines, their indexes and everything that came only from them leave the core's storage (docs/learning-core.md). Both return the lines' clip paths, which the screen hands to `ClipFiles.remove`. Nothing is hidden instead of deleted any more.
 - **Settings** are read and written through the `settings` store in `src/app/settings.ts`, one field per subscription. Every change takes effect at once and persists. There are no Save buttons.
 
 ## Performance
 
 - The History list is a native `List`. It loads days one at a time as the owner scrolls (24 rows ahead) and never reads the whole log to open.
 - A conversation's transcript is a `List` of utterances. Each row builds its word runs (`core.view`) when the List binds it, and caches them by utterance id. When a word changes state, only the turns that show that word are rebuilt. A rename changes only the title.
-- Search uses the core's word index (`log.byWord`) for Chinese. English is a scan of the log, newest day first, run within a 6 ms budget per frame.
+- Search uses the core's word index (`log.byWord`) for Chinese. Latin letters are also read as pinyin without tones: `core.heardWordsBySound(query)` names the heard words, and their lines come first with the word underlined. English is a scan of the log, newest day first, run within a 6 ms budget per frame.
 - Settings › Data and the Speakers count read the whole log once, after the first frame. This is quick for months of history; see the risks below for years.
 
 ## Dev states (for screenshots)
@@ -46,7 +47,7 @@ Push any of these routes with `{ devState: '<name>' }` in a `__DEV__` build. `hi
 | `noKey`, `keyChecking`, `keyRejected`, `keyOffline`, `keyNoClipboard` | SettingsKey |
 | `deleteConfirm`, `clipsDeleted` | SettingsData |
 | `latencyEmpty` | SettingsLatency |
-| `routeMono`, `routeSpeakerRefused`, `noHeadphones` | SettingsOutput |
+| `routeMono`, `routeSpeakerRefused`, `routeSpeakerSwitching`, `routeAutoGuess`, `noHeadphones` | SettingsOutput |
 
 The Conversation fixture for the 9:40 PM conversation is `{ devState: 'populated', conversationId: '<today YYYY-MM-DD>/fx12' }`, or tap the row from `History` with `populated`.
 
@@ -64,26 +65,29 @@ The Conversation fixture for the 9:40 PM conversation is `{ devState: 'populated
 - **Clipboard**: NitroUI 0.4.0 has no clipboard API. The platform module calls `setClipboardReader(() => Promise<string | null>)` (`settings/clipboard.ts`). Until it does, "Paste key" focuses the field, the owner pastes with the system menu, and the key is checked as soon as it lands in the field.
 - **Clip files**: JavaScript cannot size or delete files. The platform module calls `setClipFiles({ sizeOf, remove })` (`history/deps.ts`). Until it does, clip sizes read as a count ("3 clips"), and deleting clips clears the log's references (`log.update(id, { audioPath: '' })`) but leaves the files on disk.
 
-## Core gaps (requests to the learning-core owner)
+## Core gaps
 
-1. **No delete in `ConversationLog`.** A deleted conversation is hidden: its utterance ids, or a "deleted everything before" mark for "Delete all conversations", are recorded in the History store and filtered from every History query. The text is still in the core's MMKV store, and other screens that read the log directly (word sheet sources, Learn) still see it. Needed: `log.remove(ids)` and `log.clear(before)`, which also drop the word and day indexes.
-2. **No record of which Known words came from the HSK seed.** Lowering the level un-marks words that are Known and have never been heard. A word the owner long-pressed in a transcript has been heard, so it keeps its mark.
-3. **Pinyin search** (14.7: "matches Chinese, pinyin without tones, and English") needs a toneless-pinyin index. Search covers Chinese (indexed) and English (scanned) only.
+All three closed and adopted: real deletion (`log.remove`, `log.clear`), HSK un-seeding (`unseedFromHsk`, which knows which Known words came from the seed), and search by sound (`heardWordsBySound`).
 
 ## Deviations from the design system
 
 | Spec | Built | Why |
 | --- | --- | --- |
-| 14.8 main group 2: "Both ears in English" switch | An "Output" row opens `SettingsOutput` with three modes: One AirPod each, Both ears hear both, AirPods and phone speaker. Each shows what it plays, or the engine's reason when the route can't do it now | The task names three output modes (the owner asked for the speaker mode). The settings store has `outputMode`, and the switch would cover only one mode |
+| 14.8 main group 2: "Both ears in English" switch | An "Output" row opens `SettingsOutput`: Automatic (the default), then AirPods and phone speaker, One AirPod each, Both ears hear both, Phone speaker taking turns. Automatic shows what the engine picked and its reason (`modeReason`, including that the bud count is a guess). AirPods and phone speaker shows the engine's own `speakerTierDetail` when it is refused or switches one output at a time | The owner asked for the automatic mode and the speaker modes; the engine's names are the settings values |
 | 14.8 Gemini key: first 8 and last 3 shown, with an eye toggle | The masked value only, with no eye toggle | The task says "show only that a key is set" |
 | 14.8 Gemini key: "Paste key" reads the clipboard | Reads it when a reader is registered; otherwise focuses the field | No clipboard API (see above) |
 | 14.8 Latency: "behind the speaker, last 10 minutes"; three stage rows | "behind the speaker, last 42 lines", then the slowest 5 % (p95), the three stages (p50), and "Gaps in the audio" (per minute) | The engine's summary covers the last 50 utterances, not a time window. The task asks for p95 and playback gaps |
 | 14.8 Data and privacy | Adds a "Save audio clips" switch row. Without a native file API the clip value is a count | Task. |
-| 14.8 Speakers: long press offers "Merge with…" and "Forget" | Not built | Needs an engine or core API to merge or forget a learned voice; none exists |
-| 14.7 Conversation: a long press on a line plays its clip and offers "Save phrase" | Not built. A long press on a word marks it Known, as on Live | The kit's word long-press covers the line. A second long-press target per line would conflict |
-| 14.7 Search: pinyin without tones | Not built | Core gap 3 |
+| 14.8 Speakers: long press offers "Merge with…" and "Forget" | Built in the app's data: merging gives every voice of one person the other's name, and voices that share a name are one row (Live, History and Learn show the one name); Forget removes the name and hides the row until that voice is heard again (History store `forgotten`). Lines stay | The engine has no call to merge or forget a voiceprint (passive speaker identity is not built natively yet). When it has one, call it from the same two menu actions |
+| 14.7 Conversation: a long press on a word marks it Known | A long press on a line (anywhere on it, words included) plays its clip and offers "Save phrase" (or "Remove from phrases"); a word is marked Known from the word sheet | 14.7 gives the line long press; two long presses on one line would race |
 | — | About page added (`SettingsAbout`) | The CC-CEDICT licence requires the attribution |
 | — | Reading aid: a live sample line (谢谢你做的饺子, every word shown as New) above the four options | The task asks for a sample that changes with the choice |
+
+## Motion
+
+- History's list and every Settings page come into focus as the push lands (`Reveal` `screenContent`); centred statements resolve with `message`.
+- History row → conversation: the row and the conversation screen wear one `SharedElement` (`conversation:<id>`), and the `Conversation` route's options name it when the row opened it (`fromRow`), so the conversation zooms out of the row on iOS 18+ (the plain push before). `history/routes.ts` passes the options as a function; the shell's `ScreenRoute.options` type takes only the object form, so the function is cast there until that type widens.
+- Logged lines set `endedAt`, so History's words never replay their arrival.
 
 ## Verification
 

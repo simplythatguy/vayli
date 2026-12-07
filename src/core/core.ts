@@ -1,12 +1,17 @@
 import { Analyzer } from './analyzer'
-import type { AnnotatedToken } from './annotate'
+import type { AnnotatedToken, SyllableReading } from './annotate'
+import { completeSentencesEnd, decideSpotlight, splitConversations, UNDERSTANDING_WINDOW_DAYS, type ReadingStage, type Spotlight, type SpotlightDecision, type SpotlightFacts } from './calm'
+import { alignFinal, chunkFinal, chunkIndexAt, type ChunkRange } from './chunks'
+import { CurrentConversation, SpotlightHistory, StageStore } from './conversation'
 import type { Dictionary } from './dict/dictionary'
 import type { GeminiOptions } from './gemini'
 import { Knowledge, type KnownSource, type WordState, type WordStateListener } from './knowledge'
-import { LiveLine, type LineSnapshot, type WordView } from './live'
-import { ConversationLog, type Language, type Utterance } from './log'
+import { LiveLine, type Chunk, type LineMarks, type LineSnapshot, type WordView } from './live'
+import { ConversationLog, type Language, type LoggedChunk, type LoggedSpotlight, type Utterance } from './log'
 import { PhraseBank, type KnownPhraseMeaning, type PhraseEntry, type PhraseMeaning, type Reply } from './phrases'
-import { suggestReplies, suggestRepliesOffline, type ConversationLine } from './replies'
+import { refineLines } from './refine'
+import { OWNER_SPEAKER, suggestReplies, suggestRepliesOffline, type ConversationLine } from './replies'
+import { meaningInSentence, type MeaningSource } from './sense'
 import { KNOWN_STABILITY_DAYS, ReviewScheduler, type DailySummary, type NextReview, type ReviewCard, type ReviewRating, type ReviewSchedulerOptions } from './srs'
 import { WriteBehindStorage, type KeyValueStorage, type Scheduler } from './storage'
 import { plainLetters } from './search'
@@ -23,6 +28,84 @@ export interface LearningCoreOptions {
   readonly gemini?: Omit<GeminiOptions, 'apiKey'> & { readonly apiKey?: () => string | undefined }
   /** Clock, for tests. */
   readonly now?: () => number
+  /** The owner's HSK level (Settings' seed level). Read at each spotlight decision. Default 0. */
+  readonly hskLevel?: () => number
+}
+
+/** A turn the spotlight is asked about: its text so far, and the live line showing it when there is one. */
+export interface SpotlightTurn {
+  readonly id: string
+  readonly speaker: string
+  /** The turn's Chinese so far. Only complete sentences are considered until `final`. */
+  readonly text: string
+  readonly final?: boolean
+  readonly line?: LiveLine
+}
+
+/** The spotlight word's gloss line: the word, how it sounds here, and what it means in this sentence. */
+export interface Gloss {
+  readonly word: string
+  readonly start: number
+  readonly end: number
+  readonly chunk: number
+  readonly pinyin: string
+  readonly respelling: string
+  readonly readings: readonly SyllableReading[]
+  readonly meaning: string
+  readonly meaningSource: MeaningSource
+}
+
+/** A line a held or tapped word is in. `id` is the turn id; for a logged line the stored translation and meanings are used. */
+export interface LineRef {
+  readonly id?: string
+  /** The line's Chinese. */
+  readonly text: string
+  /** The line's English (defaults to the logged line's). */
+  readonly translation?: string
+  /** The words as the screen shows them (a live line's snapshot), so offsets match exactly. */
+  readonly words?: readonly AnnotatedToken[]
+}
+
+/** Everything the hold band and the word sheet need about one word in one line. */
+export interface WordInLine {
+  readonly word: string
+  readonly start: number
+  readonly end: number
+  readonly kind: AnnotatedToken['kind']
+  /** null for particles, numbers, Latin, punctuation. */
+  readonly state: WordState | null
+  readonly learnable: boolean
+  readonly particle: boolean
+  /** Per syllable, spoken in this sentence: pinyin, respelling, tone. */
+  readonly readings: readonly SyllableReading[]
+  readonly pinyin: string
+  readonly respelling: string
+  /** Meaning in this sentence, one line. */
+  readonly meaning: string
+  readonly meaningSource: MeaningSource
+  /** In the review deck (or a saved phrase). */
+  readonly saved: boolean
+  /** Lines the word was heard in, and the latest one other than this line ("Heard from Speaker 2, today"). */
+  readonly heard: { readonly count: number; readonly last: { readonly utteranceId: string; readonly time: number; readonly speaker: string } | null }
+}
+
+/** How much of what is said at home the owner understands. */
+export interface Understanding {
+  /** Share (0–1) of the running words in roommates' speech over the window that are known or practising. */
+  readonly share: number
+  /** Running learnable words counted. */
+  readonly words: number
+  /** 'beginner': English leads; 'reading': Chinese leads. Hysteresis 80% in / 70% out, and fixed for a conversation once it starts. */
+  readonly stage: ReadingStage
+  /** Window start (epoch ms). */
+  readonly since: number
+}
+
+/** A logged line as History draws it: words with their marks, and chunks with their English. */
+export interface LineView {
+  readonly id: string
+  readonly words: readonly WordView[]
+  readonly chunks: readonly Chunk[]
 }
 
 export interface FinalUtterance {
@@ -63,8 +146,8 @@ export interface LearningCore {
   split(text: string): AnnotatedToken[]
   /** One-shot view of a sentence with knowledge states (for log rows and review screens). */
   view(text: string): readonly WordView[]
-  /** A caption line that is still being revised; feed it partials, then pass it to `finalizeUtterance`. */
-  createLiveLine(): LiveLine
+  /** A caption line that is still being revised; feed it partials, then pass it to `finalizeUtterance`. Pass the turn id when known. */
+  createLiveLine(id?: string): LiveLine
   /** Logs a final utterance and counts its words once. Returns undefined if this id was already logged. */
   finalizeUtterance(input: FinalUtterance): Utterance | undefined
 
@@ -123,6 +206,31 @@ export interface LearningCore {
 
   /** Writes pending changes to storage now (call when the app goes to the background). */
   flush(): void
+
+  // Calm transcript (docs/learning-core.md, "Calm transcript")
+
+  /**
+   * The turn's spotlight word, or null. Call at each sentence end and when the
+   * turn is final; once a word is chosen for a turn id it never changes, and
+   * `finalizeUtterance` stores it with the line. Sets the live line's word flag.
+   */
+  spotlight(turn: SpotlightTurn): Spotlight | null
+  /** The same decision with every rejected word and why, without choosing anything. For tuning. */
+  explainSpotlight(turn: SpotlightTurn): SpotlightDecision
+  /** The gloss of a logged roommate turn's spotlight, for the pause. Its meaning is fixed the first time it is read with a translation. */
+  turnGloss(id: string): Gloss | null
+  /** One word of a line (held or tapped): state, sound, meaning here, saved, where heard. Cheap enough to call on every finger move. */
+  wordInLine(line: LineRef, start: number): WordInLine | undefined
+  /** Share of recent speech the owner understands, with the reading stage. */
+  understanding(): Understanding
+  /** History's lines with spotlight, dots and chunks. Pass utterances oldest first (a conversation, or a day). */
+  viewConversation(lines: readonly Utterance[]): LineView[]
+  /**
+   * Asks Gemini, in the background, for each word's meaning in its sentence and
+   * the English per chunk, and stores them with the lines. Default: lines
+   * logged since the last call. Resolves to the number of lines updated; never rejects.
+   */
+  refineLines(ids?: readonly string[]): Promise<number>
 }
 
 export function createLearningCore(options: LearningCoreOptions): LearningCore {
@@ -130,7 +238,13 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
   const storage = new WriteBehindStorage(options.storage, options.writeScheduler)
   const analyzer = new Analyzer(options.dictionary)
   const knowledge = new Knowledge(storage)
+  const spotlights = new SpotlightHistory(storage)
+  const stages = new StageStore(storage)
   const log: ConversationLog = new ConversationLog(storage, (removed) => {
+    spotlights.forget(removed)
+    conversation.invalidate()
+    understandingCache = null
+    for (const utterance of removed) pendingRefine.delete(utterance.id)
     // Deleted lines take back what they gave: heard counts and phrase counts.
     const spoken = removed.filter((utterance) => utterance.language === 'zh')
     const counts = new Map<string, number>()
@@ -147,9 +261,105 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
   const gemini = (): GeminiOptions => ({ ...options.gemini, apiKey: options.gemini?.apiKey?.() })
 
   knowledge.subscribe((changes) => {
+    understandingCache = null
     const changed = new Set(changes.map((change) => change.word))
     for (const line of lines) line.refreshStates(changed)
   })
+
+  /** Learnable Chinese words a logged line showed. */
+  const chineseWordsOf = (utterance: Utterance): string[] =>
+    utterance.language === 'zh' ? utterance.words.map((item) => item.word) : analyzer.split(utterance.translation).filter((token) => token.learnable).map((token) => token.text)
+  const conversation = new CurrentConversation(log, chineseWordsOf)
+  const marks: LineMarks = { isFirstAppearance: (word, lineId) => conversation.isFirstAppearance(word, lineId, now()) }
+  /** Spotlights chosen for turns not yet logged. */
+  const locks = new Map<string, Spotlight>()
+  const pendingRefine = new Set<string>()
+  let understandingCache: Understanding | null = null
+
+  const facts = (time: number): SpotlightFacts => ({
+    dictionary: options.dictionary,
+    state: (word) => knowledge.getState(word),
+    heardBefore: (word) => knowledge.getRecord(word)?.heardCount ?? 0,
+    spotlit: (word) => spotlights.get(word),
+    now: time,
+    level: options.hskLevel?.() ?? 0,
+    turnsSinceSpotlight: conversation.turnsSinceSpotlight(time),
+  })
+
+  /** The words and chunks of a turn: the live line's when it shows this text, else a fresh split. */
+  const turnParts = (text: string, line: LiveLine | undefined): { tokens: readonly AnnotatedToken[]; ranges: readonly ChunkRange[] } => {
+    const snapshot = line?.getSnapshot()
+    if (snapshot !== undefined && snapshot.text === text) return { tokens: snapshot.words, ranges: snapshot.chunks }
+    const tokens = analyzer.split(text)
+    return { tokens, ranges: chunkFinal(text, tokens) }
+  }
+
+  const decide = (turn: SpotlightTurn, time: number): SpotlightDecision => {
+    const cut = turn.final === true ? turn.text.length : completeSentencesEnd(turn.text)
+    if (cut === 0) return { spotlight: null, none: 'no-candidate', rejected: [] }
+    const { tokens, ranges } = turnParts(turn.text, turn.line)
+    return decideSpotlight(
+      tokens.filter((token) => token.end <= cut),
+      facts(time),
+      (start) => chunkIndexAt(ranges, start),
+    )
+  }
+
+  const toLogged = (chunks: readonly Chunk[]): LoggedChunk[] =>
+    chunks.map((chunk) => ({
+      start: chunk.start,
+      end: chunk.end,
+      english: chunk.englishPartial.length === 0 ? chunk.english : `${chunk.english} ${chunk.englishPartial}`.trim(),
+      joined: chunk.joined,
+    }))
+
+  /** Chunks of a logged line: its stored ranges, with the English re-aligned when the stored English no longer matches the translation. */
+  const chunksOf = (utterance: Utterance, chinese: string, tokens: readonly AnnotatedToken[]): Chunk[] => {
+    const english = utterance.language === 'zh' ? utterance.translation : utterance.text
+    const stored = utterance.chunks
+    const ranges: ChunkRange[] =
+      stored !== undefined && stored.length > 0 && stored[stored.length - 1]!.end === chinese.length
+        ? stored.map((chunk) => ({ start: chunk.start, end: chunk.end, endsWith: 'final' }))
+        : chunkFinal(chinese, tokens)
+    const norm = (text: string) => text.replace(/\s+/g, ' ').trim()
+    const storedMatches = stored !== undefined && ranges.length === stored.length && norm(stored.map((chunk) => chunk.english).join(' ')) === norm(english)
+    const aligned = storedMatches ? stored : alignFinal(chinese, ranges, english)
+    return ranges.map((range, index) => ({
+      id: `c${index}`,
+      index,
+      start: range.start,
+      end: range.end,
+      closed: true,
+      endsWith: storedMatches ? 'final' : range.endsWith,
+      english: aligned[index]?.english ?? '',
+      englishPartial: '',
+      joined: aligned[index]?.joined ?? false,
+    }))
+  }
+
+  /** Split + per-word meanings of a line, cached for the last few lines (a finger slides along one). */
+  const lineCache = new Map<string, { tokens: readonly AnnotatedToken[]; meanings: (ReturnType<typeof meaningInSentence> | undefined)[] }>()
+  const analyse = (text: string, english: string, words: readonly AnnotatedToken[] | undefined, refined: Readonly<Record<string, string>> | undefined) => {
+    const key = `${text}\u0000${english}\u0000${refined === undefined ? 0 : Object.keys(refined).length}`
+    let hit = lineCache.get(key)
+    if (hit === undefined || (words !== undefined && hit.tokens !== words)) {
+      hit = { tokens: words ?? analyzer.split(text), meanings: [] }
+      if (lineCache.size >= 8) lineCache.delete(lineCache.keys().next().value as string)
+      lineCache.set(key, hit)
+    }
+    return hit
+  }
+  const meaningAt = (entry: ReturnType<typeof analyse>, index: number, english: string, refined: Readonly<Record<string, string>> | undefined) => {
+    const token = entry.tokens[index]!
+    const fromGemini = refined?.[String(token.start)]
+    if (fromGemini !== undefined) return { meaning: fromGemini, source: 'gemini' as const }
+    let meaning = entry.meanings[index]
+    if (meaning === undefined) {
+      meaning = meaningInSentence(options.dictionary, entry.tokens, index, english)
+      entry.meanings[index] = meaning
+    }
+    return meaning
+  }
 
   /** Toneless pinyin → heard words. Built on first use, kept current as lines arrive, rebuilt after a deletion. */
   let heardBySound: Map<string, Set<string>> | null = null
@@ -178,23 +388,41 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
   const isPhraseSaved = (text: string) => phrases.isSaved(text) || srs.cardsFor('phrase', text).length > 0
 
   const withStates = (tokens: readonly AnnotatedToken[]): WordView[] =>
-    tokens.map((token) => ({ ...token, state: token.learnable ? knowledge.getState(token.text) : null }))
+    tokens.map((token) => ({ ...token, state: token.learnable ? knowledge.getState(token.text) : null, spotlight: false, dots: false, chunk: 0 }))
 
   return {
     dictionary: options.dictionary,
     split: (text) => analyzer.split(text),
     view: (text) => withStates(analyzer.split(text)),
-    createLiveLine: () => {
-      const line = new LiveLine(analyzer, knowledge, (disposed) => lines.delete(disposed))
+    createLiveLine: (id) => {
+      const line = new LiveLine(analyzer, knowledge, (disposed) => lines.delete(disposed), { ...(id === undefined ? {} : { id }), marks })
       lines.add(line)
       return line
     },
     finalizeUtterance: (input) => {
       if (log.has(input.id)) return undefined
       let tokens: readonly AnnotatedToken[] = []
+      let ranges: readonly ChunkRange[] = []
+      let chunks: LoggedChunk[] | undefined
+      const line = input.line
       if (input.language === 'zh') {
-        const snapshot: LineSnapshot | undefined = input.line?.update(input.text)
+        const snapshot: LineSnapshot | undefined = line?.update(input.text, { final: true })
         tokens = snapshot?.words ?? analyzer.split(input.text)
+        if (snapshot !== undefined) {
+          ranges = snapshot.chunks
+          chunks = toLogged(snapshot.chunks)
+        } else {
+          ranges = chunkFinal(input.text, tokens)
+          const aligned = alignFinal(input.text, ranges, input.translation ?? '')
+          chunks = ranges.map((range, k) => ({ start: range.start, end: range.end, english: aligned[k]!.english, joined: aligned[k]!.joined }))
+        }
+      } else if (line !== undefined) {
+        chunks = toLogged(line.getSnapshot().chunks)
+      }
+      const roommate = input.language === 'zh' && input.speaker !== OWNER_SPEAKER
+      let spotlight: LoggedSpotlight | null | undefined
+      if (roommate) {
+        spotlight = locks.get(input.id) ?? decideSpotlight(tokens, facts(input.time), (start) => chunkIndexAt(ranges, start)).spotlight
       }
       const learnable = tokens.filter((token) => token.learnable)
       const utterance: Utterance = {
@@ -206,8 +434,33 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
         translation: input.translation ?? '',
         words: learnable.map((token) => ({ word: token.text, start: token.start, end: token.end })),
         ...(input.audioPath === undefined ? {} : { audioPath: input.audioPath }),
+        ...(spotlight === undefined ? {} : { spotlight }),
+        ...(chunks === undefined ? {} : { chunks }),
       }
       log.add(utterance)
+      locks.delete(input.id)
+      const shown = input.language === 'zh' ? learnable.map((token) => token.text) : (line?.getSnapshot().words ?? []).filter((token) => token.learnable).map((token) => token.text)
+      conversation.addLine(input.id, input.time, shown, roommate ? { spotlit: spotlight !== null && spotlight !== undefined } : null)
+      if (spotlight) spotlights.add(spotlight.word, input.id, input.time)
+      if (line !== undefined) {
+        line.bind(input.id)
+        if (spotlight) line.setSpotlight(spotlight)
+        const store = () => {
+          const snapshot = line.getSnapshot()
+          log.update(input.id, { chunks: toLogged(snapshot.chunks) })
+          // The owner's Chinese arrives after their English: its words count as shown once it is complete.
+          if (input.language === 'en') conversation.addLine(input.id, input.time, snapshot.words.filter((token) => token.learnable).map((token) => token.text), null)
+        }
+        if (line.settled) store()
+        else {
+          const stop = line.onSettled(() => {
+            stop()
+            if (log.has(input.id)) store()
+          })
+        }
+      }
+      pendingRefine.add(input.id)
+      understandingCache = null
       if (heardBySound !== null) for (const token of learnable) indexBySound(heardBySound, token.text)
       if (input.language === 'zh') {
         phrases.recordUtterance(input.id, input.time, tokens)
@@ -292,5 +545,149 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
     suggestReplies: (conversation) => suggestReplies(conversation, phrases, analyzer, gemini()),
 
     flush: () => storage.flush(),
+
+    spotlight: (turn) => {
+      if (turn.speaker === OWNER_SPEAKER) return null
+      const logged = log.get(turn.id)
+      if (logged?.spotlight !== undefined) {
+        if (logged.spotlight !== null) turn.line?.setSpotlight(logged.spotlight)
+        return logged.spotlight
+      }
+      const locked = locks.get(turn.id)
+      if (locked !== undefined) {
+        turn.line?.setSpotlight(locked)
+        return locked
+      }
+      const { spotlight } = decide(turn, now())
+      if (spotlight === null) return null
+      if (locks.size > 64) locks.delete(locks.keys().next().value as string)
+      locks.set(turn.id, spotlight)
+      turn.line?.setSpotlight(spotlight)
+      return spotlight
+    },
+    explainSpotlight: (turn) => decide(turn, now()),
+
+    turnGloss: (id) => {
+      const utterance = log.get(id)
+      const spotlight = utterance?.spotlight
+      if (utterance === undefined || spotlight === undefined || spotlight === null) return null
+      const entry = analyse(utterance.text, utterance.translation, undefined, utterance.meanings)
+      const index = entry.tokens.findIndex((token) => token.start === spotlight.start && token.text === spotlight.word)
+      if (index < 0) return null
+      const token = entry.tokens[index]!
+      let meaning: string
+      let meaningSource: MeaningSource
+      if (spotlight.meaning !== undefined) {
+        meaning = spotlight.meaning
+        meaningSource = utterance.meanings?.[String(spotlight.start)] === meaning ? 'gemini' : 'translation'
+      } else {
+        const found = meaningAt(entry, index, utterance.translation, utterance.meanings)
+        meaning = found.meaning
+        meaningSource = found.source
+        // Fixed once shown with a translation, so the gloss never changes under the owner (History shows it as it appeared).
+        if (utterance.translation.length > 0) log.update(id, { spotlight: { ...spotlight, meaning } })
+      }
+      return { word: token.text, start: token.start, end: token.end, chunk: spotlight.chunk, pinyin: token.pinyin, respelling: token.respelling, readings: token.readings, meaning, meaningSource }
+    },
+
+    wordInLine: (ref, start) => {
+      const logged = ref.id === undefined ? undefined : log.get(ref.id)
+      const english = ref.translation ?? (logged === undefined ? '' : logged.language === 'zh' ? logged.translation : logged.text)
+      const entry = analyse(ref.text, english, ref.words, logged?.meanings)
+      const tokens = entry.tokens
+      let index = -1
+      for (let i = 0; i < tokens.length; i++) {
+        if (tokens[i]!.start <= start && start < tokens[i]!.end) {
+          index = i
+          break
+        }
+      }
+      if (index < 0) return undefined
+      const token = tokens[index]!
+      const { meaning, source } = meaningAt(entry, index, english, logged?.meanings)
+      const record = token.learnable ? knowledge.getRecord(token.text) : undefined
+      const last = token.learnable ? log.lastByWord(token.text, ref.id) : undefined
+      return {
+        word: token.text,
+        start: token.start,
+        end: token.end,
+        kind: token.kind,
+        state: token.learnable ? knowledge.getState(token.text) : null,
+        learnable: token.learnable,
+        particle: token.particle,
+        readings: token.readings,
+        pinyin: token.pinyin,
+        respelling: token.respelling,
+        meaning,
+        meaningSource: source,
+        saved: token.learnable ? srs.cardsFor('word', token.text).length > 0 || isPhraseSaved(token.text) : false,
+        heard: { count: record?.heardCount ?? 0, last: last === undefined ? null : { utteranceId: last.id, time: last.time, speaker: last.speaker } },
+      }
+    },
+
+    understanding: () => {
+      const time = now()
+      const since = time - UNDERSTANDING_WINDOW_DAYS * 24 * 60 * 60 * 1000
+      let share: number
+      let words: number
+      if (understandingCache !== null && dayKey(understandingCache.since) === dayKey(since)) {
+        share = understandingCache.share
+        words = understandingCache.words
+      } else {
+        let known = 0
+        words = 0
+        for (const day of log.days()) {
+          if (day < dayKey(since)) break
+          for (const utterance of log.byDay(day)) {
+            if (utterance.time < since || utterance.language !== 'zh' || utterance.speaker === OWNER_SPEAKER) continue
+            for (const item of utterance.words) {
+              words++
+              const state = knowledge.getState(item.word)
+              if (state === 'known' || state === 'practising') known++
+            }
+          }
+        }
+        share = words === 0 ? 0 : known / words
+      }
+      const stage = stages.decide(share, words, conversation.startOf(time))
+      understandingCache = { share, words, stage, since }
+      return understandingCache
+    },
+
+    viewConversation: (utterances) => {
+      const out: LineView[] = []
+      for (const group of splitConversations(utterances)) {
+        const shown = new Set<string>()
+        for (const utterance of group) {
+          const chinese = utterance.language === 'zh' ? utterance.text : utterance.translation
+          const tokens = analyzer.split(chinese)
+          const chunks = chinese.length === 0 ? [] : chunksOf(utterance, chinese, tokens)
+          const spotlight = utterance.spotlight ?? null
+          const dotted = new Set<string>()
+          let chunk = 0
+          const words = tokens.map((token): WordView => {
+            while (chunk + 1 < chunks.length && token.start >= chunks[chunk]!.end) chunk++
+            const state = token.learnable ? knowledge.getState(token.text) : null
+            const first = token.learnable && !shown.has(token.text) && !dotted.has(token.text)
+            if (token.learnable) dotted.add(token.text)
+            return { ...token, state, spotlight: spotlight !== null && spotlight.start === token.start && spotlight.word === token.text, dots: state === 'practising' && first, chunk }
+          })
+          for (const word of dotted) shown.add(word)
+          out.push({ id: utterance.id, words, chunks })
+        }
+      }
+      return out
+    },
+
+    refineLines: async (ids) => {
+      const targets = ids ?? Array.from(pendingRefine)
+      for (const id of targets) pendingRefine.delete(id)
+      const utterances = targets.map((id) => log.get(id)).filter((utterance): utterance is Utterance => utterance !== undefined)
+      try {
+        return await refineLines(utterances, log, analyzer, gemini())
+      } catch {
+        return 0
+      }
+    },
   }
 }

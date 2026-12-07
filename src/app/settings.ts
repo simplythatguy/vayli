@@ -1,12 +1,23 @@
 // Ting's settings: one small store with synchronous reads, persisted on every change.
 // The API key goes to the SecureStore; everything else is one JSON value in plain storage.
 import { useSyncExternalStore } from 'react'
-import type { Ear } from '../live/types'
+import type { Ear, OutputMode } from '../live/types'
 import { defaultReadingAid, type ReadingAid } from '../theme/tokens'
 import type { SecureStore } from './secureStore'
 
-/** Where the two translations play. Maps to the engine's `OutputMode` (`split` is `splitEars`). */
-export type OutputModeSetting = 'split' | 'bothEars' | 'earsAndSpeaker'
+/**
+ * Where the two translations play: the engine's own `OutputMode` names.
+ * - `auto` (default): chosen by the AirPods in the owner's ears. None → `speakerTurns`, one → `earsAndSpeaker`,
+ *   two → `splitEars`. iOS cannot say how many buds are in, so the engine guesses and Live offers a correction.
+ * - `earsAndSpeaker`: English in the AirPod, Chinese from the phone speaker.
+ * - `splitEars`: one AirPod each (English in the owner's ear, Chinese in the other).
+ * - `bothEars`: both languages in both ears.
+ * - `speakerTurns`: no AirPods: both translations from the phone, each after its speaker finishes.
+ */
+export type OutputModeSetting = OutputMode
+
+/** Every output mode, `auto` first (Settings › Output lists them in this order). */
+export const OUTPUT_MODES: readonly OutputModeSetting[] = ['auto', 'earsAndSpeaker', 'splitEars', 'bothEars', 'speakerTurns']
 
 export interface Settings {
   /** Gemini API key; '' when none is set (the demo conversation runs). */
@@ -22,18 +33,25 @@ export interface Settings {
   /** Keep each utterance's microphone audio so saved lines can be replayed. */
   readonly saveClips: boolean
   readonly firstRunDone: boolean
+  /**
+   * Two AirPods have been used with Ting (the engine reported both in, or one AirPod each played). Settings shows
+   * "Your ear" and "Both ears in English" only after that (calm transcript, section 6).
+   */
+  readonly twoAirPodsSeen?: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
   ownerEar: 'left',
-  // English in the owner's AirPod, Chinese from the phone speaker: the owner's main mode (2026-12-07; they have one AirPod).
-  outputMode: 'earsAndSpeaker',
+  // Picked by the AirPods in the ears (owner, 2026-12-07): none → turn by turn from the phone, one → English in
+  // the AirPod and Chinese from the phone speaker, two → one AirPod each.
+  outputMode: 'auto',
   readingAid: defaultReadingAid,
   speakerNames: {},
   hskSeedLevel: 0,
   saveClips: true,
   firstRunDone: false,
+  twoAirPodsSeen: false,
 }
 
 /** Plain synchronous string storage (nitro-mmkv or a Map in tests). */
@@ -52,8 +70,14 @@ export interface SettingsStore {
 const SETTINGS_KEY = 'settings'
 const API_KEY = 'geminiApiKey'
 
-const READING_AIDS: readonly ReadingAid[] = ['soundItOut', 'pinyin', 'both', 'none']
-const OUTPUT_MODES: readonly OutputModeSetting[] = ['split', 'bothEars', 'earsAndSpeaker']
+// "None" is retired (the app decides when an aid shows; the setting chooses the spelling): a stored 'none' reads as Sound it out.
+const READING_AIDS: readonly ReadingAid[] = ['soundItOut', 'pinyin', 'both']
+
+/** A stored output mode; settings saved before the engine names were adopted said `split`. */
+function parseOutputMode(value: unknown): OutputModeSetting | undefined {
+  if (value === 'split') return 'splitEars'
+  return OUTPUT_MODES.includes(value as OutputModeSetting) ? (value as OutputModeSetting) : undefined
+}
 
 /** Parses stored JSON field by field, so a missing or damaged field falls back to its default alone. */
 function parse(raw: string | undefined): Omit<Settings, 'apiKey'> {
@@ -73,12 +97,13 @@ function parse(raw: string | undefined): Omit<Settings, 'apiKey'> {
   }
   return {
     ownerEar: value.ownerEar === 'right' ? 'right' : value.ownerEar === 'left' ? 'left' : d.ownerEar,
-    outputMode: OUTPUT_MODES.includes(value.outputMode as OutputModeSetting) ? (value.outputMode as OutputModeSetting) : d.outputMode,
+    outputMode: parseOutputMode(value.outputMode) ?? d.outputMode,
     readingAid: READING_AIDS.includes(value.readingAid as ReadingAid) ? (value.readingAid as ReadingAid) : d.readingAid,
     speakerNames: names,
     hskSeedLevel: typeof value.hskSeedLevel === 'number' && value.hskSeedLevel >= 0 && value.hskSeedLevel <= 6 ? Math.floor(value.hskSeedLevel) : d.hskSeedLevel,
     saveClips: typeof value.saveClips === 'boolean' ? value.saveClips : d.saveClips,
     firstRunDone: typeof value.firstRunDone === 'boolean' ? value.firstRunDone : d.firstRunDone,
+    twoAirPodsSeen: typeof value.twoAirPodsSeen === 'boolean' ? value.twoAirPodsSeen : d.twoAirPodsSeen,
   }
 }
 

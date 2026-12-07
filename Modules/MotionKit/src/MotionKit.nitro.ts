@@ -22,4 +22,15 @@ export declare class MotionKit extends HybridObject {
   stopFrameMeter(): FrameStats
   /** Development: run every animation in the app's window at this speed (1 normal, 0.1 ten times slower). */
   setAnimationSpeed(speed: number): void
+  /**
+   * True while the phone lies flat, face up and still (on a table), from the gravity vector (Core Motion on
+   * iOS, the gravity sensor on Android). With hysteresis: it turns true after 2 s flat and still, and false
+   * after 0.5 s tilted or moving. Always false where there is no motion sensor (the simulator).
+   */
+  isLyingFlat(): boolean
+  /**
+   * Called when `isLyingFlat` changes. Listening starts the motion updates (10 per second); pass
+   * `undefined` to stop them.
+   */
+  setLyingFlatListener(listener?: (flat: boolean) => void): void
 }

@@ -1,7 +1,7 @@
-// Press feedback (DESIGN-SYSTEM.md section 9, docs/MOTION.md "Press"): two cues on every pressable
-// control, a scale to 0.97 and a 10% state layer, applied directly to the native view so a press never
-// re-renders React. Both arrive in 90 ms and leave over 280 ms: the control answers the finger at once
-// and settles back without hurry. Under Reduce Motion the state layer still fades; the scale is dropped.
+// Press feedback (DESIGN-SYSTEM.md section 9, docs/MOTION.md "Press"): a 10% state layer on every pressable
+// control, applied directly to the native view so a press never re-renders React. It arrives in 90 ms and
+// leaves over 280 ms. Nothing scales (owner, 2026-12-07: "weird powerpoint zoom effect"); `scale` is accepted
+// for callers and ignored.
 //
 // Two recognizer setups, because NitroUI 0.4.0 recognizers never run simultaneously and a tap reports
 // no touch location:
@@ -22,7 +22,6 @@ import {
 import { press as pressToken } from '../theme/tokens'
 import { transparent, withAlpha } from './color'
 import { pressedFill } from './math'
-import { isReducedMotion } from './settings'
 
 const LONG_PRESS_MS = 500
 
@@ -36,7 +35,7 @@ export interface PressOptions {
   readonly rest?: number
   /** The resting fill is light (white primary, destructive pill): darken with black instead of white. */
   readonly lightFill?: boolean
-  /** Scale to 0.96 while pressed. Default true. The state layer always shows. */
+  /** Ignored: presses never scale. Kept so existing callers compile. */
   readonly scale?: boolean
   readonly mode?: 'hold' | 'tap'
 }
@@ -49,23 +48,20 @@ function restFill(options: PressOptions): number {
   return options.rest
 }
 
-function settle(view: ViewSpec, duration: number, fill: number, scale: number | undefined): void {
+function settle(view: ViewSpec, duration: number, fill: number): void {
   view
     .animate(duration, AnimationCurve.EaseOut, () => {
       view.setBackgroundColor(fill)
-      if (scale !== undefined) view.setScale(scale, scale, 1)
     })
     .startAnimation()
 }
 
 export function pressIn(view: ViewSpec, options: PressOptions): void {
-  const scale = options.scale !== false && !isReducedMotion() ? pressToken.scale : undefined
-  settle(view, pressToken.in.duration, pressedFill(options.rest, options.lightFill === true), scale)
+  settle(view, pressToken.in.duration, pressedFill(options.rest, options.lightFill === true))
 }
 
 export function pressOut(view: ViewSpec, options: PressOptions): void {
-  const scale = options.scale !== false && !isReducedMotion() ? 1 : undefined
-  settle(view, pressToken.out.duration, restFill(options), scale)
+  settle(view, pressToken.out.duration, restFill(options))
 }
 
 /**
@@ -151,8 +147,5 @@ export function usePress(options: PressOptions): PressRecognizer[] {
 
 /** Static pressed visuals for the Gallery ("pressed where forceable"). */
 export function forcedPressStyle(options: PressOptions): { background: number; scale: number } {
-  return {
-    background: pressedFill(options.rest, options.lightFill === true),
-    scale: options.scale === false ? 1 : pressToken.scale,
-  }
+  return { background: pressedFill(options.rest, options.lightFill === true), scale: 1 }
 }

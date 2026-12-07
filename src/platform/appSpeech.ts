@@ -1,0 +1,103 @@
+// The app's `Speech` (src/app/speech.ts) on the native player: replaces `createStubSpeech`. Chinese
+// goes through the core's speech (recording, cached natural clip, Gemini clip, device voice); English
+// and explicit clips play directly. `getPlaying().durationMs` is the real length once the sound starts.
+
+import type { Speech, SpeechPlaying, SpeechTarget } from '../app/speech'
+import { SLOW_RATE, type Speech as CoreSpeech } from '../core/speech'
+import type { PlatformSpeechPlayer } from './speechPlayer'
+
+export interface PlatformSpeechOptions {
+  readonly player: PlatformSpeechPlayer
+  /** The core's speech, built with the same player (`createSpeech({ player, cache, learning, gemini })`). */
+  readonly speech: Pick<CoreSpeech, 'play' | 'stop'>
+}
+
+const MS_PER_CHINESE_CHAR = 260
+const MS_PER_ENGLISH_CHAR = 65
+/** Length changes smaller than this do not re-render the sound buttons. */
+const DURATION_EPSILON_MS = 40
+
+export function createPlatformSpeech({ player, speech }: PlatformSpeechOptions): Speech {
+  let playing: SpeechPlaying | undefined
+  let pending: { id: number; nativeId: number | undefined; resolve: () => void } | undefined
+  let plays = 0
+  const listeners = new Set<() => void>()
+  const notify = () => {
+    for (const listener of [...listeners]) listener()
+  }
+
+  const finish = (id: number) => {
+    if (pending?.id !== id) return
+    const done = pending.resolve
+    pending = undefined
+    playing = undefined
+    notify()
+    done()
+  }
+
+  const setDuration = (id: number, durationMs: number) => {
+    if (playing === undefined || playing.id !== id) return
+    if (Math.abs(playing.durationMs - durationMs) < DURATION_EPSILON_MS) return
+    playing = { ...playing, durationMs }
+    notify()
+  }
+
+  player.onEnd((end) => {
+    if (pending === undefined) return
+    // id 0: a play that could not start at all.
+    if (end.id === pending.nativeId || (end.id === 0 && pending.nativeId === undefined)) finish(pending.id)
+  })
+  player.onProgress((progress) => {
+    if (pending !== undefined && progress.id === pending.nativeId) setDuration(pending.id, progress.durationMs)
+  })
+
+  const begin = async (target: SpeechTarget, slow: boolean) => {
+    const rate = slow ? SLOW_RATE : 1
+    if (target.audioPath !== undefined && target.audioPath.length > 0) return player.start(target.audioPath, rate)
+    if (target.language === 'en') return player.speakIn(target.text, 'en-US', rate)
+    const source = await speech.play(target.text, slow ? 'slow' : 'normal')
+    return source === null ? undefined : player.current()
+  }
+
+  const stop = () => {
+    speech.stop()
+    player.stop()
+    if (pending !== undefined) finish(pending.id)
+  }
+
+  return {
+    play: (input, options) => {
+      if (pending !== undefined) finish(pending.id)
+      const target: SpeechTarget = typeof input === 'string' ? { text: input } : input
+      const slow = options?.slow === true
+      plays += 1
+      const id = plays
+      const perChar = (target.language ?? 'zh') === 'zh' ? MS_PER_CHINESE_CHAR : MS_PER_ENGLISH_CHAR
+      playing = { target, slow, durationMs: Math.max(400, target.text.length * perChar) * (slow ? 1 / SLOW_RATE : 1), id }
+      notify()
+      return new Promise<void>((resolve) => {
+        pending = { id, nativeId: undefined, resolve }
+        begin(target, slow).then(
+          (started) => {
+            if (pending?.id !== id) return
+            if (started === undefined) {
+              finish(id)
+              return
+            }
+            pending.nativeId = started.id
+            setDuration(id, started.durationMs)
+          },
+          () => finish(id),
+        )
+      })
+    },
+    stop,
+    getPlaying: () => playing,
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+}

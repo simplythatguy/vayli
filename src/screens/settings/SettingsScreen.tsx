@@ -1,6 +1,8 @@
 // Settings main list (settings-01). Groups 24 apart with no group titles; every row shows its current
 // value and opens its page, except the ear choice, which is chosen in place. Every setting takes effect
 // at once and persists; there is no Save.
+// The ear group (Your ear, Output) shows once two AirPods have been in use, or while the owner has picked
+// an output by hand: with one AirPod or none, Automatic has nothing for them to decide (14.8).
 
 import { useSyncExternalStore } from 'react'
 import { ListRow, Segmented } from '../../ui'
@@ -8,6 +10,7 @@ import { useDeps } from '../history/deps'
 import { devStateOf, withDevState, type ScreenProps } from '../history/devState'
 import { useStack } from '../history/nav'
 import { Group, Page, useDeferred, useLatency, useSetting, useStorage } from './common'
+import { earSettingsShown } from './budsSeen'
 import { bytes, hskLabel, keyHint, listSpeakers, outputModeLabel, readingAidLabel } from './model'
 
 const EARS = [
@@ -16,7 +19,7 @@ const EARS = [
 ]
 
 function SettingsScreen({ route }: ScreenProps) {
-  const { settings, engine, history, clipFiles, now } = useDeps()
+  const { core, settings, engine, history, clipFiles, buds, now } = useDeps()
   const devState = devStateOf(route)
   const navigation = useStack()
   const go = (name: string) => () => navigation.push(name, { devState })
@@ -30,7 +33,7 @@ function SettingsScreen({ route }: ScreenProps) {
   const version = useSyncExternalStore(history.subscribe, () => history.version)
   const latency = useLatency(engine)
 
-  const speakers = useDeferred(() => listSpeakers({ days: history.days, byDay: history.visibleOn }, () => true, names, now()).length, [version, names])
+  const speakers = useDeferred(() => listSpeakers(core.log, names, now(), history.forgotten()).length, [version, names])
   const storage = useStorage(history, clipFiles, version)
   const storageValue = storage === undefined ? undefined : bytes(storage.stats.transcriptBytes + (storage.clipBytes ?? 0))
 
@@ -38,15 +41,17 @@ function SettingsScreen({ route }: ScreenProps) {
     <Page title="Settings">
       <Group>
         <ListRow title="Gemini key" value={keyHint(apiKey)} chevron onPress={go('SettingsKey')} />
-      </Group>
-      <Group>
-        <ListRow
-          title="Your ear"
-          trailing={<Segmented options={EARS} value={ownerEar} onChange={(ear) => settings.set({ ownerEar: ear })} />}
-        />
-        <ListRow title="Output" value={outputModeLabel(outputMode)} chevron onPress={go('SettingsOutput')} />
         <ListRow title="Speakers" value={speakers === undefined || speakers === 0 ? undefined : String(speakers)} chevron onPress={go('SettingsSpeakers')} />
       </Group>
+      {earSettingsShown(buds.twoSeen(), outputMode) ? (
+        <Group>
+          <ListRow
+            title="Your ear"
+            trailing={<Segmented options={EARS} value={ownerEar} onChange={(ear) => settings.set({ ownerEar: ear })} />}
+          />
+          <ListRow title="Output" value={outputModeLabel(outputMode)} chevron onPress={go('SettingsOutput')} />
+        </Group>
+      ) : null}
       <Group>
         <ListRow title="Words you know" value={hskLabel(hsk)} chevron onPress={go('SettingsWords')} />
         <ListRow title="Reading aid" value={readingAidLabel(aid)} chevron onPress={go('SettingsReadingAid')} />

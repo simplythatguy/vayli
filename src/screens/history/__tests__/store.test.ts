@@ -38,11 +38,23 @@ describe('History store', () => {
     expect(again.title('2026-12-07/1')).toBeUndefined()
   })
 
-  test('delete all hides everything logged so far, but not what is heard next', () => {
+  test('delete erases the lines from the core log and returns their clip paths', () => {
+    const f = createHistoryFixture()
+    f.core.finalizeUtterance({ id: 'a', time: at(0, 21, 40), speaker: 'S1', language: 'zh', text: '冰箱里的牛奶是谁的？', translation: 'Whose milk?', audioPath: 'clips/a.wav' })
+    f.core.finalizeUtterance({ id: 'b', time: at(0, 21, 41), speaker: 'S1', language: 'zh', text: '我的', translation: 'Mine' })
+    expect(f.history.remove('2026-12-07/a')).toEqual(['clips/a.wav'])
+    expect(f.core.log.get('a')).toBeUndefined()
+    expect(f.core.log.get('b')).toBeUndefined()
+    expect(f.core.log.byWord('牛奶')).toEqual([])
+    expect(f.history.hasAny()).toBe(false)
+  })
+
+  test('delete all erases everything logged so far, but not what is heard next', () => {
     const f = createHistoryFixture()
     f.log('1', at(1, 8, 0), 'S1', '早上好', 'Good morning')
-    f.log('2', at(0, 8, 0), 'S1', '你好', 'Hello')
-    f.history.removeAll()
+    f.core.finalizeUtterance({ id: '2', time: at(0, 8, 0), speaker: 'S1', language: 'zh', text: '你好', translation: 'Hello', audioPath: 'clips/2.wav' })
+    expect(f.history.removeAll()).toEqual(['clips/2.wav'])
+    expect(f.core.log.days()).toEqual([])
     expect(f.history.hasAny()).toBe(false)
     expect(f.history.stats().conversations).toBe(0)
     f.log('3', f.now + MIN, 'S1', '晚安', 'Good night')

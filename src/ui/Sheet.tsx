@@ -2,11 +2,10 @@
 // inset 24, bottom padding = safe area + 16. Hugs its content up to 90% of the screen; put a ScrollView
 // inside for longer content.
 //
-// Motion (docs/MOTION.md, "Word sheet"): the page behind recedes: it defocuses (blur 5) and dims (black
-// 40%) instead of sitting under a flat scrim, so the transcript is still there, further away. The panel
-// glides up without changing shape on a curve that settles with no overshoot, and its content comes into
-// focus a beat later. Leaving reverses it: the panel falls away and the page refocuses.
-// Close: swipe down past 25% of its height or faster than 800 pt/s, tap the page behind, or tap the
+// Motion (docs/MOTION.md, "Word sheet"): the page behind recedes by defocus and dim only (blur 5, black 40%),
+// never by shrinking, so the transcript is still there, further away. The panel comes into focus where it
+// rests: no slide, no scale. Leaving, it goes out of focus while the page refocuses.
+// Close: a downward swipe past 25% of its height or faster than 800 pt/s, a tap on the page behind, or the
 // handle. Reduce Motion: the panel fades in place and the page dims without blur.
 
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
@@ -19,11 +18,10 @@ import {
 } from 'nitro-ui-renderer'
 import { choreo, color, radius, size, space } from '../theme/tokens'
 import { a11yProps } from './a11y'
-import { frameOf, setLook, stepIn, stepTo } from './motion/animate'
+import { stepIn, stepOut } from './motion/animate'
 import { Depth } from './motion/Depth'
 import { usePresence } from './motion/hooks'
 import { MotionViewHost, type MotionView } from './motion/native'
-import { isReducedMotion } from './settings'
 
 const DISMISS_FRACTION = 0.25
 const DISMISS_VELOCITY = 800
@@ -81,27 +79,15 @@ export function Sheet({ visible, onClose, children, label }: SheetProps) {
   const mounted = usePresence(visible, LEAVE_MS)
   const insets = useSafeAreaInsets()
   const panel = useRef<MotionView | null>(null)
-  const content = useRef<MotionView | null>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
 
+  // The panel comes into focus where it rests and goes out of focus to leave: no slide, no scale.
+  // (stepIn and stepOut reduce to an opacity change under Reduce Motion.)
   useLayoutEffect(() => {
-    const p = panel.current
     if (!mounted) return
-    const reduced = isReducedMotion()
-    const height = frameOf(p).height
-    if (visible) {
-      if (reduced) {
-        stepIn(p, { look: { opacity: 0 }, duration: 0.2, ease: 'settle' })
-      } else {
-        setLook(p, { translateY: height })
-        stepTo(p, {}, 'sheet')
-        stepIn(content.current, 'sheetContent')
-      }
-      return
-    }
-    if (reduced) stepTo(p, { opacity: 0 }, 'sheetLeave')
-    else stepTo(p, { translateY: height }, 'sheetLeave')
+    if (visible) stepIn(panel.current, 'sheet')
+    else stepOut(panel.current, 'sheetLeave')
   }, [visible, mounted])
 
   const behindTap = useMemo(() => {
@@ -110,23 +96,16 @@ export function Sheet({ visible, onClose, children, label }: SheetProps) {
     return tap
   }, [])
 
+  // A downward swipe closes the sheet. The panel does not follow the finger (nothing slides); it goes out of
+  // focus once the swipe is long or fast enough.
   const drag = useMemo(() => {
     const pan = new PanGestureRecognizer()
     pan.onPan = (recognizer, view) => {
-      const p = panel.current
+      if (recognizer.state !== GestureRecognizerState.Ended) return
       const ty = Math.max(0, recognizer.translation(view).y)
-      if (recognizer.state === GestureRecognizerState.Changed) {
-        setLook(p, { translateY: ty })
-        return
-      }
-      if (recognizer.state !== GestureRecognizerState.Ended && recognizer.state !== GestureRecognizerState.Cancelled) return
       const height = view.getFrame().height
       const fast = recognizer.velocity(view).y > DISMISS_VELOCITY
-      if (recognizer.state === GestureRecognizerState.Ended && (fast || ty > height * DISMISS_FRACTION)) {
-        closeRef.current()
-      } else {
-        stepTo(p, {}, 'sheet')
-      }
+      if (fast || ty > height * DISMISS_FRACTION) closeRef.current()
     }
     pan.gestureRecognizerShouldBegin = (recognizer, view) => {
       const t = recognizer.translation(view)
@@ -146,7 +125,7 @@ export function Sheet({ visible, onClose, children, label }: SheetProps) {
       >
         <MotionViewHost ref={panel} layout={{ flexShrink: 1 }}>
           <SheetSurface onHandlePress={onClose} bottomInset={insets.bottom}>
-            <MotionViewHost ref={content} layout={{ flexShrink: 1 }}>
+            <MotionViewHost layout={{ flexShrink: 1 }}>
               {children}
             </MotionViewHost>
           </SheetSurface>

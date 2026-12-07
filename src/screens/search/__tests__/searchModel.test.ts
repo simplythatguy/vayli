@@ -3,7 +3,6 @@ import { createTestCore } from '../../../core/__tests__/helpers'
 import { createMemoryStorage } from '../../../core'
 import { createSearch, type Search, type TranslateResult } from '../../../core/search'
 import { createSearchModel, TRANSLATE_DELAY_MS, type Timers } from '../searchModel'
-import { searchLearning } from '../searchLearning'
 
 /** Timers the test advances by hand. */
 function fakeTimers() {
@@ -33,7 +32,7 @@ function fakeTimers() {
 
 function setup(translate?: (text: string) => Promise<TranslateResult>) {
   const { core, clock } = createTestCore()
-  const real = createSearch({ learning: searchLearning(core), storage: createMemoryStorage(), now: () => clock.now })
+  const real = createSearch({ learning: core, storage: createMemoryStorage(), now: () => clock.now })
   const asked: string[] = []
   const search: Search = {
     ...real,
@@ -122,32 +121,33 @@ describe('search view model', () => {
     expect(model.getView().translated).toBeNull()
   })
 
-  test('result mapping: marks, reading and where it was heard', () => {
+  test('result mapping: dots for saved, no state colour, reading and where it was heard', () => {
     const { core, clock, model } = setup()
     core.finalizeUtterance({ id: 'u1', time: clock.now - 1000, speaker: 'S2', language: 'zh', text: '冰箱里有牛奶。', translation: '' })
     core.practise('牛奶')
     model.setQuery('牛奶')
     const milk = model.getView().rows.find((r) => r.text === '牛奶')!
-    expect(milk.mark).toBe('practising')
+    expect(milk.dots).toBe(true)
     expect(milk.fact).toBe('Heard from Speaker 2, today')
     expect(milk.reading.syllables.length).toBe(2)
     expect(milk.reading.pinyin).toBe('niúnǎi')
     model.setQuery('fridge')
     const fridge = model.getView().rows.find((r) => r.text === '冰箱')!
-    expect(fridge.mark).toBe('new')
+    // A New word is plain like every other result.
+    expect(fridge.dots).toBe(false)
   })
 
-  test('saved state: refresh re-reads marks after a save', () => {
+  test('saved state: refresh re-reads the dots after a save and after removing it', () => {
     const { core, model } = setup()
     model.setQuery('fridge')
-    expect(model.getView().rows.find((r) => r.text === '冰箱')!.mark).toBe('new')
+    const fridge = () => model.getView().rows.find((r) => r.text === '冰箱')!
+    expect(fridge().dots).toBe(false)
     core.practise('冰箱')
     model.refresh()
-    expect(model.getView().rows.find((r) => r.text === '冰箱')!.mark).toBe('practising')
-    core.markKnown('冰箱')
+    expect(fridge().dots).toBe(true)
     core.stopPractising('冰箱')
     model.refresh()
-    expect(model.getView().rows.find((r) => r.text === '冰箱')!.mark).toBe('known')
+    expect(fridge().dots).toBe(false)
   })
 
   test('recent searches: remembered on submit or open, newest first, removable', () => {

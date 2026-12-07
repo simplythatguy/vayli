@@ -1,9 +1,8 @@
 // Words you know: seeding HSK words as Known through the learning core (default: none).
 //
 // Raising the level seeds the new levels (`core.seedFromHsk`, which leaves words with any history
-// alone). Lowering it un-marks the seeded words of the dropped levels. The core does not record which
-// Known words came from a seed, so a word is treated as seeded when it is Known and was never heard;
-// a word the owner long-pressed in a transcript has been heard and keeps its mark.
+// alone). Lowering it undoes the seed of the dropped levels (`core.unseedFromHsk`): the core records
+// which Known words came from the seed, so words the owner marked Known keep their mark.
 
 import type { LearningCore } from '../../core'
 import { HSK_LEVELS, cumulative } from './model'
@@ -25,19 +24,7 @@ export function hskCounts(core: LearningCore): number[] {
 
 /** Moves the seed from level `from` to level `to` (0 = none). Returns how many words changed. */
 export function applyHskLevel(core: LearningCore, from: number, to: number): number {
-  if (to > from) {
-    const levels = HSK_LEVELS.filter((l) => l > from && l <= to)
-    return core.seedFromHsk({ levels, as: 'known' })
-  }
-  let changed = 0
-  for (const level of HSK_LEVELS.filter((l) => l > to && l <= from)) {
-    for (const word of levelWords(core, level)) {
-      const details = core.describeWord(word)
-      if (details.state === 'known' && details.heardCount === 0) {
-        core.unmarkKnown(word)
-        changed++
-      }
-    }
-  }
-  return changed
+  if (to > from) return core.seedFromHsk({ levels: HSK_LEVELS.filter((l) => l > from && l <= to), as: 'known' })
+  if (to < from) return core.unseedFromHsk({ levels: HSK_LEVELS.filter((l) => l > to && l <= from) })
+  return 0
 }

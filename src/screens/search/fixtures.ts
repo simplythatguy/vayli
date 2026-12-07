@@ -4,7 +4,6 @@
 import type { Search, TranslateResult } from '../../core/search'
 import { conversationDeps } from '../learn/fixtures'
 import type { ScreenDeps } from '../learn/shared/deps'
-import { setPhraseSaved } from '../learn/shared/phraseSaved'
 import { searchFor } from './searchService'
 
 export type SearchFixture = 'recent' | 'english' | 'chinese' | 'sound' | 'sentence' | 'noResult' | 'offline' | 'wordSheet' | 'phraseSaved'
@@ -61,7 +60,7 @@ export function searchFixture(fixture: SearchFixture): SearchFixtureSetup {
       },
     })
   }
-  if (fixture === 'phraseSaved') setPhraseSaved(core, chinese, true)
+  if (fixture === 'phraseSaved') core.savePhrase(chinese, { literal: 'charger at where', meaning: 'Where is the charger?' })
   const search: Search = { ...base, translate }
   return {
     deps,

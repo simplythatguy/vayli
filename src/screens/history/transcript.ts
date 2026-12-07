@@ -1,52 +1,38 @@
-// A logged utterance as one transcript turn, drawn by the kit's TranscriptTurn with the same word marks
-// as Live. History shows final text only, so no word is partial.
+// A logged utterance as one turn of the kit's calm transcript (DESIGN-SYSTEM 14.7): plain Chinese, the
+// spotlight and its gloss, practising words dotted on their first appearance, and the name only where the
+// rule puts it (calmMarks.ts). Final text only, so no word is partial and nothing plays its arrival.
 //
-// Built per row, when the List binds it, and cached by utterance id: a long conversation never builds
-// every line's word runs up front.
+// Built per row, when the List binds it, and cached by utterance id.
 
-import type { Utterance } from '../../core/log'
+import { toLineWords } from '../../app/lineWords'
+import type { ReadingStage } from '../../app/calm'
 import type { WordView } from '../../core/live'
-import type { LineWord, TranscriptLineData } from '../../ui/transcript/types'
+import type { Utterance } from '../../core/log'
+import type { TranscriptLineData } from '../../ui/transcript/types'
+import type { LineMarks } from './calmMarks'
 import { isOwnerUtterance, speakerName } from './model'
 import { chineseOf, englishOf } from './search'
 
-/** The kit adapter from docs/ui-kit.md: punctuation rides on the word before it, spaces drop out. */
-export function toLineWords(lineId: string, words: readonly WordView[]): LineWord[] {
-  const out: LineWord[] = []
-  for (const w of words) {
-    if (w.kind === 'space') continue
-    if (w.kind === 'punct' && out.length > 0) {
-      const prev = out[out.length - 1]!
-      out[out.length - 1] = { ...prev, trailing: (prev.trailing ?? '') + w.text }
-      continue
-    }
-    out.push({
-      id: `${lineId}:${w.start}`,
-      text: w.text,
-      state: w.state,
-      aid: w.readings.length > 0 ? w.readings : undefined,
-      isPartial: false,
-    })
-  }
-  return out
-}
-
 export function toTurn(
   u: Utterance,
-  previousSpeaker: string | undefined,
+  marks: LineMarks | undefined,
   view: (text: string) => readonly WordView[],
   names: Readonly<Record<string, string>>,
+  stage: ReadingStage,
 ): TranscriptLineData {
   const owner = isOwnerUtterance(u)
   const chinese = chineseOf(u)
-  const speakerId = owner ? 'owner' : u.speaker
   return {
     id: u.id,
     source: owner ? 'owner' : 'roommate',
-    speaker: speakerId !== previousSpeaker ? speakerName(speakerId, names) : undefined,
-    words: chinese.length > 0 ? toLineWords(u.id, view(chinese)) : [],
+    ...(marks?.showName === true ? { speaker: speakerName(u.speaker, names) } : {}),
+    words: chinese.length > 0 ? toLineWords(u.id, view(chinese), Number.POSITIVE_INFINITY, undefined, marks) : [],
     english: englishOf(u),
     startedAt: u.time,
+    // A logged line was spoken in full: it is simply there, its words never play their arrival.
+    endedAt: u.time,
+    ...(marks?.gloss !== undefined ? { gloss: marks.gloss, glossVisible: true } : {}),
+    stage,
   }
 }
 

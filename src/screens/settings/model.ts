@@ -1,27 +1,19 @@
 // Settings' pure logic: output-mode availability from the engine's route info, latency figures, key
 // checks, speaker lists and HSK counts. No React, no native modules, so it runs under `bun test`.
 
-import type { OutputModeSetting } from '../../app/settings'
+import { OUTPUT_MODES, type OutputModeSetting } from '../../app/settings'
 import type { Utterance } from '../../core/log'
-import type { AudioRouteInfo, LatencySummary, OutputMode } from '../../live/types'
+import type { AudioRouteInfo, LatencySummary } from '../../live/types'
 import type { ReadingAid } from '../../theme/tokens'
 import { defaultSpeakerName, isOwnerUtterance, relativeDay, speakerName } from '../history/model'
 
 // ---------------------------------------------------------------------------------------------
 // Output mode (Settings › Output)
 
-export const OUTPUT_MODES: readonly OutputModeSetting[] = ['split', 'bothEars', 'earsAndSpeaker']
-
-const ENGINE_MODE: Record<OutputMode, OutputModeSetting> = {
-  splitEars: 'split',
-  bothEars: 'bothEars',
-  earsAndSpeaker: 'earsAndSpeaker',
-}
-
 export interface ModeAvailability {
   readonly mode: OutputModeSetting
   readonly label: string
-  /** What the owner hears in this mode, or why the phone can't do it now. */
+  /** What the owner hears in this mode, or the engine's reason it can't play now. */
   readonly detail: string
   readonly available: boolean
   /** The engine is playing this mode right now. */
@@ -30,8 +22,25 @@ export interface ModeAvailability {
 
 const HEADPHONES = new Set<AudioRouteInfo['output']>(['airpods', 'bluetooth', 'wiredHeadphones'])
 
+const LABELS: Record<OutputModeSetting, string> = {
+  auto: 'Automatic',
+  earsAndSpeaker: 'AirPods and phone speaker',
+  splitEars: 'One AirPod each',
+  bothEars: 'Both ears hear both',
+  speakerTurns: 'Phone speaker, taking turns',
+}
+
+/** Short form for the value on the main Settings page. */
+const SHORT: Record<OutputModeSetting, string> = {
+  auto: 'Automatic',
+  earsAndSpeaker: 'AirPods and speaker',
+  splitEars: 'One AirPod each',
+  bothEars: 'Both ears',
+  speakerTurns: 'Taking turns',
+}
+
 function splitBlocker(route: AudioRouteInfo): string | undefined {
-  if (route.output === 'none') return "Nothing is connected to play audio."
+  if (route.output === 'none') return 'Nothing is connected to play audio.'
   if (!HEADPHONES.has(route.output) || route.warning === 'notHeadphones') return "AirPods aren't connected."
   if (route.isMonoAudioEnabled || route.warning === 'monoAudio') return "Mono Audio is on, so the ears can't be split."
   if (route.warning === 'bluetoothHandsFree') return 'The AirPods are in hands-free mode, which is mono.'
@@ -39,10 +48,20 @@ function splitBlocker(route: AudioRouteInfo): string | undefined {
   return undefined
 }
 
+/** The engine's sentence, as a sentence: capitalised and ending in a full stop. */
+function sentence(text: string): string {
+  const t = text.trim()
+  if (t === '') return t
+  const capital = t[0]!.toUpperCase() + t.slice(1)
+  return /[.!?]$/.test(capital) ? capital : `${capital}.`
+}
+
 /**
- * Each output mode with its real availability on the current route. The third mode is only known
- * once tried: the engine falls back to the split and reports `dualOutputUnavailable` when the phone
- * refuses to open the AirPods and its speaker together. That reason is shown, never hidden.
+ * Each output mode with its real availability on the current route, as the engine reports it.
+ * - Automatic shows the engine's reason for what it picked (`modeReason`), including that it is a guess.
+ * - AirPods and phone speaker shows the engine's own reason (`speakerTierDetail`) whenever it is refused
+ *   or delivered one output at a time; the engine falls back and says so, and that is never hidden.
+ * A mode the phone can't do now stays choosable (the AirPods may connect later).
  */
 export function outputModeAvailability(
   route: AudioRouteInfo | undefined,
@@ -50,43 +69,48 @@ export function outputModeAvailability(
   ownerEar: 'left' | 'right',
 ): ModeAvailability[] {
   const other = ownerEar === 'left' ? 'right' : 'left'
-  const active = route === undefined ? undefined : ENGINE_MODE[route.activeMode]
-  const split = route === undefined ? undefined : splitBlocker(route)
+  const active = route?.activeMode
   const nothing = route?.output === 'none'
-  const refused = route !== undefined && (route.warning === 'dualOutputUnavailable' || (requested === 'earsAndSpeaker' && active !== 'earsAndSpeaker' && active !== undefined))
   const noBuds = route !== undefined && (!HEADPHONES.has(route.output) || route.warning === 'notHeadphones')
+  const split = route === undefined ? undefined : splitBlocker(route)
+  const tierDetail = route?.speakerTierDetail !== undefined && route.speakerTierDetail !== '' ? sentence(route.speakerTierDetail) : undefined
+  const refused =
+    route !== undefined &&
+    (route.warning === 'dualOutputUnavailable' ||
+      route.speakerTier === 'unavailable' ||
+      (requested === 'earsAndSpeaker' && active !== 'earsAndSpeaker'))
 
-  return [
-    {
-      mode: 'split',
-      label: 'One AirPod each',
-      detail: split ?? `English in your ${ownerEar} ear, Chinese in the ${other}`,
-      available: split === undefined,
-      active: active === 'split' && split === undefined,
-    },
-    {
-      mode: 'bothEars',
-      label: 'Both ears hear both',
-      detail: nothing ? 'Nothing is connected to play audio.' : 'English and Chinese in both ears',
+  const detail: Record<OutputModeSetting, { detail: string; available: boolean }> = {
+    auto: {
+      detail:
+        requested === 'auto' && route?.modeReason !== undefined && route.modeReason !== ''
+          ? `${LABELS[route.activeMode]}. ${sentence(route.modeReason)}`
+          : 'Picks by the AirPods in your ears',
       available: !nothing,
-      active: active === 'bothEars',
     },
-    {
-      mode: 'earsAndSpeaker',
-      label: 'AirPods and phone speaker',
-      detail: noBuds
-        ? "AirPods aren't connected."
-        : refused
-          ? "This iPhone won't play the AirPods and its speaker together."
-          : 'English in the AirPods, Chinese from the phone',
-      available: !noBuds && !refused,
-      active: active === 'earsAndSpeaker',
-    },
-  ]
+    earsAndSpeaker: noBuds
+      ? { detail: "AirPods aren't connected.", available: false }
+      : refused
+        ? { detail: tierDetail ?? "This iPhone won't play the AirPods and its speaker together.", available: false }
+        : route?.speakerTier === 'switching' && tierDetail !== undefined
+          ? { detail: tierDetail, available: true }
+          : { detail: 'English in your AirPods, Chinese from the phone', available: true },
+    splitEars: { detail: split ?? `English in your ${ownerEar} ear, Chinese in the ${other}`, available: split === undefined },
+    bothEars: { detail: nothing ? 'Nothing is connected to play audio.' : 'English and Chinese in both ears', available: !nothing },
+    speakerTurns: { detail: 'Both from the phone, each after its speaker finishes', available: true },
+  }
+
+  // The settings store's order: `auto` first.
+  return OUTPUT_MODES.map((mode) => ({
+    mode,
+    label: LABELS[mode],
+    ...detail[mode],
+    active: mode !== 'auto' && active === mode && detail[mode].available,
+  }))
 }
 
 export function outputModeLabel(mode: OutputModeSetting): string {
-  return mode === 'split' ? 'One AirPod each' : mode === 'bothEars' ? 'Both ears' : 'AirPods and speaker'
+  return SHORT[mode]
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -185,30 +209,65 @@ export async function checkGeminiKey(key: string, fetchImpl: FetchStatus, timeou
 // Speakers (Settings › Speakers), learned passively from the log
 
 export interface SpeakerRow {
+  /** The most recently heard voice of this person. */
   readonly id: string
+  /** Every voice id shown under this name: more than one after "Merge with…". */
+  readonly ids: readonly string[]
   readonly name: string
   readonly lastHeard: number
   /** "Heard today", "Heard Sunday". */
   readonly heard: string
 }
 
-/** Every speaker other than the owner in the log, most recently heard first. Scans the whole log. */
+/**
+ * Every person other than the owner in the log, most recently heard first. Scans the whole log.
+ * Voices that share a name are one person (that is what "Merge with…" does), so they are one row.
+ * A forgotten voice is left out until it is heard again after it was forgotten.
+ */
 export function listSpeakers(
   log: { days(): string[]; byDay(day: string): readonly Utterance[] },
-  isVisible: (u: Utterance) => boolean,
   names: Readonly<Record<string, string>>,
   now: number,
+  forgotten: Readonly<Record<string, number>> = {},
 ): SpeakerRow[] {
   const last = new Map<string, number>()
   for (const day of log.days()) {
     for (const u of log.byDay(day)) {
-      if (isOwnerUtterance(u) || !isVisible(u)) continue
+      if (isOwnerUtterance(u)) continue
       if ((last.get(u.speaker) ?? -Infinity) < u.time) last.set(u.speaker, u.time)
     }
   }
-  return [...last.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([id, time]) => ({ id, name: speakerName(id, names), lastHeard: time, heard: `Heard ${relativeDay(time, now)}` }))
+  const people = new Map<string, { ids: string[]; lastHeard: number; id: string }>()
+  for (const [id, time] of [...last.entries()].sort((a, b) => b[1] - a[1])) {
+    if (time <= (forgotten[id] ?? -Infinity)) continue
+    const name = speakerName(id, names)
+    const person = people.get(name)
+    if (person === undefined) people.set(name, { ids: [id], lastHeard: time, id })
+    else person.ids.push(id)
+  }
+  return [...people.entries()].map(([name, p]) => ({ id: p.id, ids: p.ids, name, lastHeard: p.lastHeard, heard: `Heard ${relativeDay(p.lastHeard, now)}` }))
+}
+
+/** "Merge with…": every voice of `from` takes the name of `into`, so the two are one person everywhere. */
+export function mergeSpeakers(names: Readonly<Record<string, string>>, from: SpeakerRow, into: SpeakerRow): Record<string, string> {
+  const next = { ...names }
+  for (const id of from.ids) next[id] = into.name
+  // `into` keeps its name even when it is the default "Speaker N": the merged voices carry it explicitly.
+  return next
+}
+
+/** A rename of a person renames every voice they have. */
+export function renamePerson(names: Readonly<Record<string, string>>, person: SpeakerRow, name: string): Record<string, string> {
+  let next: Record<string, string> = { ...names }
+  for (const id of person.ids) next = renameSpeaker(next, id, name)
+  return next
+}
+
+/** "Forget": the name goes and the person leaves the list until Ting hears them again. */
+export function forgetPerson(names: Readonly<Record<string, string>>, person: SpeakerRow): Record<string, string> {
+  const next = { ...names }
+  for (const id of person.ids) delete next[id]
+  return next
 }
 
 /** A rename: an empty name, or the default "Speaker N", removes the custom name. */
@@ -223,11 +282,11 @@ export function renameSpeaker(names: Readonly<Record<string, string>>, id: strin
 // ---------------------------------------------------------------------------------------------
 // Reading aid
 
-export const READING_AIDS: readonly { readonly value: ReadingAid; readonly label: string }[] = [
+/** The spelling to use wherever an aid appears. "None" is gone: nothing appears unasked to turn off. */
+export const READING_AIDS: readonly { readonly value: Exclude<ReadingAid, 'none'>; readonly label: string }[] = [
   { value: 'soundItOut', label: 'Sound it out' },
   { value: 'pinyin', label: 'Pinyin' },
   { value: 'both', label: 'Both' },
-  { value: 'none', label: 'None' },
 ]
 
 export function readingAidLabel(value: ReadingAid): string {

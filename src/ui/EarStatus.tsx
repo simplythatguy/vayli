@@ -1,18 +1,29 @@
-// Ear status (13.6): a 32 pt row under the status bar. Each side names the language in that ear and
-// turns white while audio actually plays there (the engine's per-ear output activity), `inkQuiet` while
-// silent. Earbuds are Apple's own symbols in hierarchical rendering (section 11).
+// Ear status (13.6): a 32 pt row under the status bar. Each side names a language and where it plays (an
+// AirPod or the phone), and turns white while audio actually plays there (the engine's per-output activity),
+// `inkQuiet` while silent. So the row also says which output mode is active:
+//   split    [◖ English            中文 ◗]   one AirPod each
+//   speaker  [◖ English          中文 iPhone]  English in the AirPod, Chinese from the phone speaker
+//   turns    [iPhone English     中文 iPhone]  no AirPods: each translation from the phone after its speaker
+//   both     [◖◗ Both ears hear both languages]
+// When the engine guessed the mode from a bud count it cannot see, `onCorrect` adds one centred control,
+// the two-AirPods symbol: a tap says "both are in" (one AirPod each). Symbols are Apple's own (section 11).
 
 import { memo, type ReactNode } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
 import { color, en, size, space } from '../theme/tokens'
 import { a11yProps } from './a11y'
 import { Icon, type IconName } from './Icon'
+import { IconButton } from './IconButton'
 import { usePress } from './press'
 
 export type EarMode =
   /** One ear English (the owner's), the other Chinese. */
   | 'split'
-  /** "Both ears in English" is on: the owner wears both buds. */
+  /** English in the owner's AirPod, Chinese from the phone speaker (`earsAndSpeaker`). */
+  | 'speaker'
+  /** No AirPods: both translations from the phone, each after its speaker finishes (`speakerTurns`). */
+  | 'turns'
+  /** Older name of `speaker`, kept for callers. */
   | 'englishOnly'
   /** The split is impossible right now (mono audio, no AirPods, no stereo). */
   | 'both'
@@ -27,9 +38,12 @@ export interface EarStatusProps {
   /** Audio is playing in the roommate's ear (Chinese) right now. */
   readonly chineseActive: boolean
   readonly onPress?: () => void
+  /** The bud count is a guess: show the one-tap correction ("both AirPods are in"). */
+  readonly onCorrect?: () => void
 }
 
 const ICON = 16
+const CORRECT_HIT = 48
 
 function Side({
   icon,
@@ -62,8 +76,15 @@ function Side({
 }
 
 export const EarStatus = memo(function EarStatus(props: EarStatusProps) {
-  const { mode, ownerEar, englishActive, chineseActive, onPress } = props
+  const { mode, ownerEar, englishActive, chineseActive, onPress, onCorrect } = props
   const recognizers = usePress({ onPress, scale: false })
+
+  const correction =
+    onCorrect !== undefined ? (
+      <View layout={{ position: 'absolute', top: (size.earStatusHeight - CORRECT_HIT) / 2, left: '50%', marginLeft: -CORRECT_HIT / 2 }}>
+        <IconButton icon="budsBoth" label="Both AirPods are in" glyph={ICON + 4} color={color.inkSecondary} onPress={onCorrect} />
+      </View>
+    ) : null
 
   const row = (children: ReactNode, label: string) => (
     <View
@@ -78,6 +99,7 @@ export const EarStatus = memo(function EarStatus(props: EarStatusProps) {
       {...a11yProps({ label, role: 'button' })}
     >
       {children}
+      {correction}
     </View>
   )
 
@@ -99,10 +121,20 @@ export const EarStatus = memo(function EarStatus(props: EarStatusProps) {
   if (mode === 'both') {
     return row(<Side icon="route" label="Both ears hear both languages" active={false} iconFirst />, 'Both ears hear both languages')
   }
-  if (mode === 'englishOnly') {
+  if (mode === 'speaker' || mode === 'englishOnly' || mode === 'turns') {
+    const turns = mode === 'turns'
+    const english = <Side icon={turns ? 'phoneSpeaker' : ownerEar === 'left' ? 'earLeft' : 'earRight'} label="English" active={englishActive} iconFirst />
+    const chinese = <Side icon="phoneSpeaker" label="中文" active={chineseActive} iconFirst={false} />
+    const where = turns ? 'from the phone' : 'in your AirPod'
+    const spoken =
+      `English ${where}, ${englishActive ? 'playing' : 'quiet'}. ` +
+      `Chinese from the phone${turns ? ' after each person finishes' : ''}, ${chineseActive ? 'playing' : 'quiet'}`
     return row(
-      <Side icon="route" label="English" active={englishActive} iconFirst />,
-      `English in both ears, ${englishActive ? 'playing' : 'quiet'}`,
+      <>
+        {english}
+        {chinese}
+      </>,
+      spoken,
     )
   }
 

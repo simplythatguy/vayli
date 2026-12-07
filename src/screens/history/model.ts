@@ -182,7 +182,8 @@ export function conversationRow(
   names: Readonly<Record<string, string>>,
   customTitle: string | undefined,
 ): ConversationRowData {
-  const who = c.speakers.length > 0 ? joinNames(c.speakers.map((id) => speakerName(id, names))) : 'You'
+  // Merged voices share a name: list each person once.
+  const who = c.speakers.length > 0 ? joinNames([...new Set(c.speakers.map((id) => speakerName(id, names)))]) : 'You'
   const title = customTitle !== undefined && customTitle.trim().length > 0 ? customTitle.trim() : c.firstLine
   return {
     id: c.id,

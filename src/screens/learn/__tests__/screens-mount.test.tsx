@@ -3,85 +3,15 @@
 // the same). It proves each state renders without throwing and shows the words its mockup shows. It
 // says nothing about native layout or pixels: the coordinator's simulator screenshots do that.
 
-import { beforeAll, describe, expect, mock, test } from 'bun:test'
+// The shared native stubs first: they must be registered before anything reaches NitroUI.
+import './nativeHarness'
+import { useDevGlobals } from './nativeHarness'
+import { beforeAll, describe, expect, test } from 'bun:test'
 import { createRequire } from 'node:module'
 import type { ComponentType } from 'react'
 import { createElement } from 'react'
-import { createLearningCore, createMemoryStorage, loadDictionary } from '../../../core'
-import { createStubSpeech } from '../../../app/speech'
-import { DEFAULT_SETTINGS } from '../../../app/settings'
 
-class StubRecognizer {
-  isEnabled = true
-  state = 0
-  minimumPressDuration = 0.5
-  onTap?: unknown
-  onLongPress?: unknown
-  onPan?: unknown
-  gestureRecognizerShouldBegin?: unknown
-}
-
-mock.module('nitro-ui-renderer', () => ({
-  View: 'View',
-  Text: 'Text',
-  Image: 'Image',
-  MaskedView: 'MaskedView',
-  ScrollView: 'ScrollView',
-  ScrollViewContent: 'ScrollViewContent',
-  TextInput: 'TextInput',
-  TapGestureRecognizer: StubRecognizer,
-  LongPressGestureRecognizer: StubRecognizer,
-  PanGestureRecognizer: StubRecognizer,
-  GestureRecognizerState: { Possible: 0, Began: 1, Changed: 2, Ended: 3, Cancelled: 4, Failed: 5 },
-  AnimationCurve: { Linear: 0, EaseIn: 1, EaseOut: 2, EaseInOut: 3 },
-  Keyboard: { dismiss: () => Promise.resolve() },
-  useSafeAreaInsets: () => ({ top: 47, right: 0, bottom: 34, left: 0 }),
-  useKeyboardInset: () => 0,
-}))
-mock.module('nitro-ui-renderer/hybrids', () => ({ ImageFactory: { loadFromSymbol: () => ({}) } }))
-mock.module('nitro-ui-core', () => ({ Platform: { OS: 'ios' } }))
-mock.module('app-motionkit', () => ({
-  MotionViewHost: 'MotionViewHost',
-  MotionBackdropHost: 'MotionBackdropHost',
-  MotionKit: class {
-    isReduceMotionEnabled() {
-      return false
-    }
-    setReduceMotionListener() {}
-  },
-}))
-mock.module('nitro-mmkv', () => ({
-  MMKV: class {
-    private readonly map = new Map<string, string>()
-    getString(key: string) {
-      return this.map.get(key)
-    }
-    set(key: string, value: string) {
-      this.map.set(key, value)
-    }
-    remove(key: string) {
-      this.map.delete(key)
-    }
-    getAllKeys() {
-      return [...this.map.keys()]
-    }
-  },
-}))
-const navigation = {
-  goBack: () => {},
-  navigate: () => {},
-  addListener: () => () => {},
-}
-mock.module('nitro-ui-navigation', () => ({ useNavigation: () => navigation, useRoute: () => ({ params: undefined }) }))
-const appCore = createLearningCore({ dictionary: loadDictionary(), storage: createMemoryStorage() })
-mock.module('../../../app/services', () => ({
-  core: appCore,
-  speech: createStubSpeech(),
-  settings: { get: () => DEFAULT_SETTINGS, set() {}, subscribe: () => () => {} },
-  useSetting: (key: keyof typeof DEFAULT_SETTINGS) => DEFAULT_SETTINGS[key],
-  useSettings: () => DEFAULT_SETTINGS,
-}))
-;(globalThis as { __DEV__?: boolean }).__DEV__ = true
+useDevGlobals()
 
 interface Host {
   type: string
@@ -250,8 +180,8 @@ describe('every state mounts and shows what its mockup shows', () => {
     const t = await mount('Learn', { fixture: 'queue' })
     expect(t).toContain('Learn')
     expect(t).toContain('红烧肉')
-    // The core's daily limit of 20 new cards decides how much of the fixture's 18 texts is due.
-    expect(t).toMatch(/\d+ words and 3 phrases from this week/)
+    // No count line under the wall: "Review N" and the wall already say it.
+    expect(t).not.toMatch(/from this week/)
     expect(t).toMatch(/Review \d+/)
   })
   test('learn-02 nothing due', async () => {
@@ -272,7 +202,10 @@ describe('every state mounts and shows what its mockup shows', () => {
   })
   test('learn-04 revealed with grades', async () => {
     const t = await mount('ReviewSession', { fixture: 'listenRevealed' })
-    for (const s of ['红烧肉', 'I made braised pork, and made too much.', 'Again', 'Hard', 'Good', 'Easy']) expect(t).toContain(s)
+    const all = t.replaceAll(' | ', '')
+    for (const s of ['我做了红烧肉，做多了。', 'I made braised pork, and made too much.', 'Again', 'Hard', 'Good', 'Easy']) expect(all).toContain(s)
+    // The card's word is the spotlight, and its gloss line follows the English.
+    expect(t).toContain('红烧肉 | hoong | - | shao | - | roh | red braised pork')
   })
   test('learn-05 speaking card ready', async () => {
     const t = await mount('ReviewSession', { fixture: 'speak' })
@@ -298,13 +231,16 @@ describe('every state mounts and shows what its mockup shows', () => {
   })
   test('learn-08 session end', async () => {
     const t = await mount('ReviewSession', { fixture: 'done' })
-    for (const s of ['You know 4 more words', '红烧肉', '冰箱', '14 more reviewed. Next review on Tuesday.', 'Done']) expect(t).toContain(s)
+    // The numbers are their own labels so they can count up in place: "You know | 4 | 4 | more words".
+    for (const s of ['You know  | 4 | 4 |  more words', '红烧肉', '冰箱', '14 | 14 |  more reviewed. Next review on Tuesday.', 'Done']) expect(t).toContain(s)
   })
   test('phrases-01 list', async () => {
     const t = await mount('Phrases', { fixture: 'list' })
     expect(t).toContain('Phrases')
     expect(t).toContain('做多了')
-    expect(t).toMatch(/Heard from (Lin|Speaker 2), /)
+    // Rows keep the phrase, its reading and meaning; where it was heard and the literal meaning are in the sheet.
+    expect(t).not.toMatch(/Heard from /)
+    expect(t).not.toContain('literally')
   })
   test('phrases-02 empty', async () => {
     const t = await mount('Phrases', { fixture: 'empty' })

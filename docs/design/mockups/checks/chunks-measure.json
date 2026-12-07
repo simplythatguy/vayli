@@ -1,0 +1,569 @@
+{
+ "calm-scale-24": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 1121,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "history-02-conversation": {
+  "feed": 699,
+  "turnsWhole": 4,
+  "chunksWhole": 6,
+  "chunksCrisp": 5,
+  "turnsCrisp": 3,
+  "exchange": 1121,
+  "edges": [
+   0,
+   1
+  ]
+ },
+ "live-01-listening-empty": null,
+ "live-02-connecting": null,
+ "live-03-speaking": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 5,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 989,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "live-04-both-ears": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 5,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 1006,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "live-05-reconnecting": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 1099,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "live-06-paused": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 1099,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "live-07-demo-no-key": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 1099,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "live-08-route-problem": {
+  "feed": 555,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 396,
+  "edges": [
+   0.16,
+   0
+  ]
+ },
+ "live-09-mic-permission": null,
+ "live-10-suggestion": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 845,
+  "edges": [
+   1,
+   1
+  ]
+ },
+ "live-11-menu-open": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 1099,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "live-12-scrolled-back": {
+  "feed": 591,
+  "turnsWhole": 3,
+  "chunksWhole": 5,
+  "chunksCrisp": 4,
+  "turnsCrisp": 2,
+  "exchange": 1225,
+  "edges": [
+   1,
+   1
+  ]
+ },
+ "live-13-reading-aid-both": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 1126,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "live-14-pause": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 1099,
+  "edges": [
+   1,
+   0
+  ],
+  "inkRows": [
+   [
+    20,
+    33.5
+   ],
+   [
+    107.5,
+    129
+   ],
+   [
+    130,
+    132
+   ],
+   [
+    181,
+    203
+   ],
+   [
+    218.5,
+    236
+   ],
+   [
+    257,
+    262
+   ],
+   [
+    266,
+    282.5
+   ],
+   [
+    307,
+    328.5
+   ],
+   [
+    344,
+    361.5
+   ],
+   [
+    386.5,
+    410
+   ],
+   [
+    424,
+    441.5
+   ],
+   [
+    451.5,
+    464.5
+   ],
+   [
+    492.5,
+    516
+   ],
+   [
+    528,
+    548.5
+   ],
+   [
+    564,
+    581.5
+   ],
+   [
+    734,
+    798
+   ],
+   [
+    831,
+    836
+   ]
+  ]
+ },
+ "live-15-hold-word": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 1126,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "live-16-table": {
+  "feed": 631,
+  "turnsWhole": 0,
+  "chunksWhole": 3,
+  "chunksCrisp": 2,
+  "turnsCrisp": 0,
+  "exchange": 1644,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "live-17-intermediate": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 5,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 1006,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "live-18-back-and-forth": {
+  "feed": 631,
+  "turnsWhole": 4,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 4,
+  "exchange": 710,
+  "edges": [
+   1,
+   0
+  ],
+  "inkRows": [
+   [
+    20,
+    33.5
+   ],
+   [
+    114,
+    131.5
+   ],
+   [
+    180,
+    197.5
+   ],
+   [
+    210.5,
+    232.5
+   ],
+   [
+    284.5,
+    307.5
+   ],
+   [
+    322,
+    339.5
+   ],
+   [
+    388,
+    405.5
+   ],
+   [
+    418.5,
+    441.5
+   ],
+   [
+    492.5,
+    514.5
+   ],
+   [
+    530,
+    544.5
+   ],
+   [
+    734,
+    798
+   ],
+   [
+    831,
+    836
+   ]
+  ]
+ },
+ "live-19-short": {
+  "feed": 631,
+  "turnsWhole": 2,
+  "chunksWhole": 2,
+  "chunksCrisp": 2,
+  "turnsCrisp": 2,
+  "exchange": 236,
+  "edges": [
+   0,
+   0
+  ]
+ },
+ "live-20-returned": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 927,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "phrases-01-list": {
+  "feed": 707,
+  "turnsWhole": 0,
+  "chunksWhole": 0,
+  "chunksCrisp": 0,
+  "turnsCrisp": 0,
+  "exchange": 0,
+  "edges": [
+   0,
+   1
+  ]
+ },
+ "calm-scale-21": {
+  "feed": 631,
+  "turnsWhole": 4,
+  "chunksWhole": 0,
+  "chunksCrisp": 0,
+  "turnsCrisp": 4,
+  "exchange": 701,
+  "edges": [
+   0,
+   0
+  ]
+ },
+ "calm-scale-28": {
+  "feed": 631,
+  "turnsWhole": 3,
+  "chunksWhole": 0,
+  "chunksCrisp": 0,
+  "turnsCrisp": 3,
+  "exchange": 867,
+  "edges": [
+   0,
+   0
+  ]
+ },
+ "calm-scale-32": {
+  "feed": 631,
+  "turnsWhole": 2,
+  "chunksWhole": 0,
+  "chunksCrisp": 0,
+  "turnsCrisp": 2,
+  "exchange": 937,
+  "edges": [
+   0,
+   0
+  ]
+ },
+ "chunks-0-before": {
+  "feed": 631,
+  "turnsWhole": 3,
+  "chunksWhole": 0,
+  "chunksCrisp": 0,
+  "turnsCrisp": 3,
+  "exchange": 565,
+  "edges": [
+   0,
+   0
+  ]
+ },
+ "chunks-A-spacing-only": {
+  "feed": 631,
+  "turnsWhole": 3,
+  "chunksWhole": 0,
+  "chunksCrisp": 0,
+  "turnsCrisp": 3,
+  "exchange": 597,
+  "edges": [
+   0,
+   0
+  ]
+ },
+ "chunks-B-chat-sides": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 1099,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "chunks-plain-1-speaking": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 5,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 989,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "chunks-plain-2-pause": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 1099,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "chunks-plain-3-scrolling": {
+  "feed": 591,
+  "turnsWhole": 3,
+  "chunksWhole": 5,
+  "chunksCrisp": 4,
+  "turnsCrisp": 2,
+  "exchange": 1225,
+  "edges": [
+   1,
+   1
+  ]
+ },
+ "chunks-plain-4-returned": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 927,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "live-B-floating-dock": {
+  "feed": 631,
+  "turnsWhole": 0,
+  "chunksWhole": 0,
+  "chunksCrisp": 0,
+  "turnsCrisp": 0,
+  "exchange": 0,
+  "edges": [
+   0,
+   0
+  ]
+ },
+ "live-C-focus-line": {
+  "feed": 615,
+  "turnsWhole": 0,
+  "chunksWhole": 0,
+  "chunksCrisp": 0,
+  "turnsCrisp": 0,
+  "exchange": 0,
+  "edges": [
+   0,
+   0
+  ]
+ },
+ "fit-hand-before": {
+  "feed": 631,
+  "turnsWhole": 3,
+  "chunksWhole": 0,
+  "chunksCrisp": 0,
+  "turnsCrisp": 3,
+  "exchange": 807,
+  "edges": [
+   0,
+   0
+  ]
+ },
+ "fit-hand-chunks-bottom": {
+  "feed": 631,
+  "turnsWhole": 2,
+  "chunksWhole": 6,
+  "chunksCrisp": 6,
+  "turnsCrisp": 2,
+  "exchange": 1121,
+  "edges": [
+   0,
+   0
+  ]
+ },
+ "fit-hand-chunks-focus": {
+  "feed": 631,
+  "turnsWhole": 1,
+  "chunksWhole": 4,
+  "chunksCrisp": 4,
+  "turnsCrisp": 1,
+  "exchange": 1121,
+  "edges": [
+   1,
+   0
+  ]
+ },
+ "fit-table-before": {
+  "feed": 631,
+  "turnsWhole": 2,
+  "chunksWhole": 0,
+  "chunksCrisp": 0,
+  "turnsCrisp": 2,
+  "exchange": 1268,
+  "edges": [
+   0,
+   0
+  ]
+ },
+ "fit-table-chunks-focus": {
+  "feed": 631,
+  "turnsWhole": 0,
+  "chunksWhole": 3,
+  "chunksCrisp": 2,
+  "turnsCrisp": 0,
+  "exchange": 1666,
+  "edges": [
+   1,
+   0
+  ]
+ }
+}

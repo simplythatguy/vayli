@@ -1,8 +1,8 @@
 // Pure layout and style math for the transcript. No native imports, so `bun test` runs it.
 // docs/DESIGN-SYSTEM.md sections 2, 5, 6, 7, 13.7.
 
-import { color, dottedUnderline, readingAid, size, zh, type ReadingAid, type TypeStyle } from '../../theme/tokens'
-import type { AidSyllable, LineVariant, LineWord, WordMark } from './types'
+import { color, dottedUnderline, zh, type ReadingAid, type TypeStyle } from '../../theme/tokens'
+import type { AidSyllable, LineVariant, LineWord } from './types'
 
 // ---------------------------------------------------------------------------------------------
 // Pitch lines (tone shown as a drawn stroke above each respelled syllable, section 6).
@@ -14,7 +14,7 @@ export const pitchLine = {
 } as const
 export type PitchSize = keyof typeof pitchLine
 
-/** Band height a pitch line takes above the ruby (5 high + 2 above the letters); included in `readingAid.band`. */
+/** Height a pitch line takes above the ruby (5 high + 2 above the letters); part of `readingAid.peekBand`. */
 export const PITCH_ROOM = pitchLine.ruby.height + pitchLine.ruby.gap
 
 /** One straight stroke of a pitch line, as an absolutely positioned, rotated, rounded View. */
@@ -79,38 +79,33 @@ export function pitchSegments(tone: number, width: number, height: number, strok
 }
 
 // ---------------------------------------------------------------------------------------------
-// Line metrics
+// Line metrics (calm transcript: no aid band, no gap between words, one box per character)
+
+/** Hand-held or lying on the table (DESIGN-SYSTEM section 2, "Transcript size"). */
+export type TranscriptScale = 'hand' | 'table'
 
 export interface LineMetrics {
-  /** Band reserved above the glyphs for the reading aid (always reserved, even when no word shows one). */
-  readonly band: number
   readonly glyph: TypeStyle
-  /** band + glyph line: the height of every word box, which is also its touch height. */
-  readonly box: number
-  /** Horizontal padding on each side of a word box. Boxes touch, so hit areas tile the line. */
-  readonly hitPad: number
 }
 
-/** Whether a mode shows the sound-it-out respelling (and with it the pitch lines). */
+const METRICS = {
+  live: { hand: { glyph: zh.live }, table: { glyph: zh.liveTable } },
+  suggestion: { hand: { glyph: zh.suggestion }, table: { glyph: zh.suggestion } },
+  sentence: { hand: { glyph: zh.row }, table: { glyph: zh.row } },
+} as const satisfies Record<LineVariant, Record<TranscriptScale, LineMetrics>>
+
+/** Glyph style by where the line is drawn and how the phone is used. Shared objects (memo-friendly). */
+export function lineMetrics(variant: LineVariant = 'live', scale: TranscriptScale = 'hand'): LineMetrics {
+  return METRICS[variant][scale]
+}
+
+/** Whether a spelling mode shows the sound-it-out respelling (and with it the pitch lines). */
 export function showsRespelling(mode: ReadingAid): boolean {
-  return mode === 'soundItOut' || mode === 'both'
-}
-
-/** Band height by mode. The token already includes the pitch line's room in the respelling modes. */
-export function bandHeight(mode: ReadingAid): number {
-  return readingAid.band[mode]
-}
-
-export function lineMetrics(mode: ReadingAid, variant: LineVariant = 'live'): LineMetrics {
-  const glyph = variant === 'suggestion' ? zh.suggestion : variant === 'sentence' ? zh.row : zh.live
-  // The sheet's sentence is a compact reading line: no aid band, words keep a 6 pt spacing only.
-  const band = variant === 'sentence' ? 0 : bandHeight(mode)
-  const hitPad = variant === 'sentence' ? 0 : size.wordGap / 2
-  return { band, glyph, box: band + glyph.lineHeight, hitPad }
+  return mode !== 'pinyin'
 }
 
 // ---------------------------------------------------------------------------------------------
-// Reading aid content
+// Reading aid content (the held word's peek, the gloss, the suggestion's sound line)
 
 export interface AidContent {
   /** Respelled syllables with their tones, joined by `readingAid.joiner` when drawn. Null if hidden by mode. */
@@ -121,9 +116,12 @@ export interface AidContent {
 
 const NO_AID: AidContent = { syllables: null, pinyin: null }
 
-/** What the band above a word shows in `mode`. Respellings are displayed exactly as given. */
+/**
+ * What a reading aid shows in `mode`. Respellings are displayed exactly as given. `none` is retired and reads
+ * as Sound it out (the app decides when an aid shows; the setting only chooses the spelling).
+ */
 export function aidContent(aid: readonly AidSyllable[] | undefined, mode: ReadingAid): AidContent {
-  if (aid === undefined || aid.length === 0 || mode === 'none') return NO_AID
+  if (aid === undefined || aid.length === 0) return NO_AID
   const syllables = showsRespelling(mode)
     ? aid.filter((s) => s.respelling.length > 0).map((s) => ({ text: s.respelling, tone: s.tone }))
     : null
@@ -135,141 +133,66 @@ export function aidContent(aid: readonly AidSyllable[] | undefined, mode: Readin
 }
 
 // ---------------------------------------------------------------------------------------------
-// Word appearance (section 5)
+// Word appearance (section 5): spotlight, dots, plain or partial. Word state never colours the running text.
 
 export type Underline = 'none' | 'dotted' | 'solid'
 
 export interface WordAppearance {
   readonly ink: number
-  /** The word reserves space for its aid (its box is sized for it). */
-  readonly reservesAid: boolean
-  /** The aid is drawn. False while partial: space is held, letters appear when final. */
-  readonly aidVisible: boolean
-  /** Colour of the respelling (or of the pinyin in Pinyin mode) and its pitch lines. */
-  readonly aidInk: number
-  /** Colour of the pinyin when it sits under the respelling (Both mode). */
-  readonly aidSecondInk: number
   readonly underline: Underline
-  /** Tap opens the word sheet. */
-  readonly tappable: boolean
-  /** Long press marks it known. */
-  readonly longPressable: boolean
 }
 
 export interface AppearanceInput {
-  readonly state: WordMark | null
-  readonly isPartial: boolean
-  readonly hasAid: boolean
-  readonly mode: ReadingAid
+  readonly word: Pick<LineWord, 'isPartial' | 'spotlight' | 'dots'>
   readonly variant: LineVariant
-  /** The word sheet's sentence highlights its target word. */
+  /** The word sheet's sentence highlights its target word; the transcript underlines a held word. */
   readonly highlighted?: boolean
 }
 
-export function wordAppearance(input: AppearanceInput): WordAppearance {
-  const { state, isPartial, hasAid, mode, variant } = input
-  const aidPossible = hasAid && mode !== 'none'
+const PARTIAL: WordAppearance = { ink: color.inkTertiary, underline: 'none' }
+const PLAIN: WordAppearance = { ink: color.ink, underline: 'none' }
+const SPOTLIGHT: WordAppearance = { ink: color.accent, underline: 'none' }
+const DOTTED: WordAppearance = { ink: color.ink, underline: 'dotted' }
+const HELD: WordAppearance = { ink: color.ink, underline: 'solid' }
+const SENTENCE: WordAppearance = { ink: color.inkSecondary, underline: 'none' }
+const SUGGESTION: WordAppearance = { ink: color.inkSecondary, underline: 'none' }
 
-  if (variant === 'sentence') {
-    const highlighted = input.highlighted === true
-    return {
-      ink: highlighted ? color.ink : color.inkSecondary,
-      reservesAid: false,
-      aidVisible: false,
-      aidInk: color.inkTertiary,
-      aidSecondInk: color.inkTertiary,
-      underline: highlighted ? 'solid' : 'none',
-      tappable: true,
-      longPressable: false,
-    }
-  }
-
-  if (variant === 'suggestion') {
-    // The owner is about to say it: an aid over every word, all quiet.
-    return {
-      ink: color.inkSecondary,
-      reservesAid: aidPossible,
-      aidVisible: aidPossible && !isPartial,
-      aidInk: color.inkTertiary,
-      aidSecondInk: color.inkTertiary,
-      underline: 'none',
-      tappable: true,
-      longPressable: false,
-    }
-  }
-
-  // Live transcript. Word state is known from the dictionary even while partial, so the box is sized
-  // for the aid from the first frame; colour, aid and underline arrive when the text is final.
-  const reservesAid = aidPossible && state === 'new'
-  if (isPartial) {
-    return {
-      ink: color.inkTertiary,
-      reservesAid,
-      aidVisible: false,
-      aidInk: color.accent,
-      aidSecondInk: color.inkTertiary,
-      underline: 'none',
-      tappable: false,
-      longPressable: false,
-    }
-  }
-  const learnable = state !== null
-  return {
-    ink: state === 'new' || state === 'heard' ? color.accent : color.ink,
-    reservesAid,
-    aidVisible: reservesAid,
-    aidInk: color.accent,
-    aidSecondInk: color.inkTertiary,
-    underline: state === 'practising' ? 'dotted' : 'none',
-    // Every final word opens the sheet (particles too: their meaning helps); only learnable words can be marked known.
-    tappable: true,
-    longPressable: learnable && state !== 'known',
-  }
+/** Shared objects, so a word's appearance compares by identity. */
+export function wordAppearance({ word, variant, highlighted = false }: AppearanceInput): WordAppearance {
+  if (variant === 'sentence') return highlighted ? HELD : SENTENCE
+  if (variant === 'suggestion') return SUGGESTION
+  // Live: marks arrive when the text is final; while partial the word is grey.
+  if (word.isPartial) return PARTIAL
+  if (word.spotlight === true) return highlighted ? { ...SPOTLIGHT, underline: 'solid' } : SPOTLIGHT
+  if (highlighted) return HELD
+  return word.dots === true ? DOTTED : PLAIN
 }
 
 // ---------------------------------------------------------------------------------------------
-// Word box (sections 2 and 13.7)
+// Characters (13.7): each character is its own box, grouped by word; trailing punctuation rides in the
+// last character's box so a line never starts with it.
 
-export interface WordBoxPlan {
-  /** Content width of the box (excluding hit padding). */
-  readonly width: number
-  /** Aid start, relative to the box's content start. */
-  readonly aidX: number
-  /** Glyph start, relative to the box's content start. Always 0: glyphs keep their natural start. */
-  readonly glyphX: number
+export interface CharCell {
+  /** What the box draws: one character, plus the word's punctuation in the last box. */
+  readonly text: string
+  /** The character alone (the part dots and underlines sit under). */
+  readonly glyph: string
+  readonly first: boolean
+  readonly last: boolean
 }
 
-/**
- * The aid-wider-than-word rule. The box is as wide as the wider of glyphs and aid, and never narrower
- * than a width it was locked at. A narrower aid is centred over the glyphs; a wider one starts at
- * the glyphs' edge, so the extra width falls after the word.
- */
-export function planWordBox(glyphWidth: number, aidWidth: number, lockedWidth = 0): WordBoxPlan {
-  const width = Math.max(glyphWidth, aidWidth, lockedWidth)
-  const aidX = aidWidth < glyphWidth ? (glyphWidth - aidWidth) / 2 : 0
-  return { width, aidX, glyphX: 0 }
+export function charCells(word: Pick<LineWord, 'text' | 'trailing'>): CharCell[] {
+  const glyphs = [...word.text]
+  const trailing = word.trailing ?? ''
+  if (glyphs.length === 0) return trailing === '' ? [] : [{ text: trailing, glyph: '', first: true, last: true }]
+  return glyphs.map((glyph, i) => {
+    const last = i === glyphs.length - 1
+    return { text: last ? glyph + trailing : glyph, glyph, first: i === 0, last }
+  })
 }
 
-/** A width lock: the box never shrinks while the same text is shown in the same mode. */
-export interface WidthLock {
-  readonly key: string
-  readonly width: number
-}
-
-export function lockKey(word: Pick<LineWord, 'text' | 'trailing'>, mode: ReadingAid, variant: LineVariant): string {
-  return `${word.text}|${word.trailing ?? ''}|${mode}|${variant}`
-}
-
-/** Next lock after a layout pass measured `width`. A new key (revised text, new mode) starts over. */
-export function nextLock(previous: WidthLock | undefined, key: string, width: number): WidthLock {
-  if (previous === undefined || previous.key !== key) return { key, width }
-  return width > previous.width ? { key, width } : previous
-}
-
-/** The minWidth to render with: the lock's width if it belongs to the current key. */
-export function lockedMinWidth(lock: WidthLock | undefined, key: string): number | undefined {
-  return lock !== undefined && lock.key === key ? lock.width : undefined
-}
+/** Dots stop this far in from a word's ends, so two neighbouring dotted words stay apart with no gap between them. */
+export const DOT_INSET = 2
 
 // ---------------------------------------------------------------------------------------------
 // Dotted underline (section 5)
@@ -286,7 +209,7 @@ function isFullWidth(code: number): boolean {
   )
 }
 
-/** Width of a word's glyphs: exact for Han text (1 em per character), an estimate for anything else. */
+/** Width of glyphs: exact for Han text (1 em per character), an estimate for anything else. */
 export function glyphWidth(text: string, fontSize: number): number {
   let width = 0
   for (const ch of text) {

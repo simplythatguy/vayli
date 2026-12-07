@@ -1,7 +1,7 @@
 [
   {
     "name": "calm-scale-24",
-    "title": "Calm transcript at Chinese 24 / English 19 (chosen, in the hand)",
+    "title": "Calm transcript at Chinese 24 / English 19 (chosen, in the hand), in chunks",
     "png": "calm-scale-24.png"
   },
   {
@@ -31,7 +31,7 @@
   },
   {
     "name": "history-02-conversation",
-    "title": "History: one conversation",
+    "title": "History: one conversation (from the top; the bottom edge is soft because more follows)",
     "png": "history-02-conversation.png"
   },
   {
@@ -96,7 +96,7 @@
   },
   {
     "name": "live-03-speaking",
-    "title": "Live: Lin speaking, beginner (partial text dim, no reading aids)",
+    "title": "Live: Lin speaking a paragraph, beginner (chunk in progress; earlier chunks recede)",
     "png": "live-03-speaking.png"
   },
   {
@@ -141,7 +141,7 @@
   },
   {
     "name": "live-12-scrolled-back",
-    "title": "Live: owner scrolled up, way back to live",
+    "title": "Live: owner scrolling back (every chunk in focus, both edges soft, way back to live)",
     "png": "live-12-scrolled-back.png"
   },
   {
@@ -151,7 +151,7 @@
   },
   {
     "name": "live-14-pause",
-    "title": "Live: beginner, a pause after Lin’s paragraph (spotlight gloss arrives)",
+    "title": "Live: beginner, a pause after the paragraph (the turn comes into focus; the gloss arrives under its chunk)",
     "png": "live-14-pause.png"
   },
   {
@@ -168,6 +168,21 @@
     "name": "live-17-intermediate",
     "title": "Live: intermediate learner at the same pause",
     "png": "live-17-intermediate.png"
+  },
+  {
+    "name": "live-18-back-and-forth",
+    "title": "Live: a quick back-and-forth of short turns",
+    "png": "live-18-back-and-forth.png"
+  },
+  {
+    "name": "live-19-short",
+    "title": "Live: a short conversation (it fits, so no edge is soft)",
+    "png": "live-19-short.png"
+  },
+  {
+    "name": "live-20-returned",
+    "title": "Live: just after returning to live (the next turn in focus, the rest receded)",
+    "png": "live-20-returned.png"
   },
   {
     "name": "phrases-01-list",
@@ -333,6 +348,41 @@
     "name": "card-C-swipe-stack",
     "title": "Rejected card C: swipe stack with peeking cards",
     "png": "rejected/card-C-swipe-stack.png"
+  },
+  {
+    "name": "chunks-0-before",
+    "title": "Before: each turn one paragraph of Chinese, then one paragraph of English (the screen the owner commented on)",
+    "png": "rejected/chunks-0-before.png"
+  },
+  {
+    "name": "chunks-A-spacing-only",
+    "title": "Rejected chunks A: paragraphs kept, only the spacing and the owner inset changed",
+    "png": "rejected/chunks-A-spacing-only.png"
+  },
+  {
+    "name": "chunks-B-chat-sides",
+    "title": "Rejected chunks B: chunks, the owner on the right like a chat",
+    "png": "rejected/chunks-B-chat-sides.png"
+  },
+  {
+    "name": "chunks-plain-1-speaking",
+    "title": "Plain chunked list (lost to the focus transcript): speaking",
+    "png": "rejected/chunks-plain-1-speaking.png"
+  },
+  {
+    "name": "chunks-plain-2-pause",
+    "title": "Plain chunked list: a pause",
+    "png": "rejected/chunks-plain-2-pause.png"
+  },
+  {
+    "name": "chunks-plain-3-scrolling",
+    "title": "Plain chunked list: scrolling back (identical to the focus transcript while scrolling)",
+    "png": "rejected/chunks-plain-3-scrolling.png"
+  },
+  {
+    "name": "chunks-plain-4-returned",
+    "title": "Plain chunked list: just after returning to live",
+    "png": "rejected/chunks-plain-4-returned.png"
   },
   {
     "name": "live-B-floating-dock",

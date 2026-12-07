@@ -1,4 +1,5 @@
-// Checks a Gemini API key with the cheapest real request: list one model. No tokens are used.
+// The one Gemini key check in the app (first run and Settings › Gemini key both use it): the cheapest
+// authenticated request, listing one model. No tokens are used. The key goes in a header, never in the URL.
 
 export type KeyCheck = 'valid' | 'rejected' | 'offline'
 
@@ -10,7 +11,13 @@ export type KeyFetch = (url: string, init: { method: string; headers: Record<str
 declare function setTimeout(callback: () => void, ms: number): unknown
 
 export const KEY_CHECK_URL = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1'
-const TIMEOUT_MS = 8000
+export const KEY_CHECK_TIMEOUT_MS = 8000
+
+/** What the owner reads after a check that did not pass (design system 14.8 and 14.9). */
+export const KEY_CHECK_COPY = {
+  rejected: 'Google rejected this key. Paste a new one.',
+  offline: 'No internet. The key is saved and will be checked when you’re online.',
+} as const
 
 /**
  * Plausible shape of a pasted key: at least 20 characters, no spaces. Classic keys are 39 ("AIza…");
@@ -21,23 +28,31 @@ export function looksLikeKey(text: string): boolean {
 }
 
 /**
- * `valid`: Google accepted the key (also when it is only rate-limited). `rejected`: Google said the
- * key is wrong. `offline`: no answer, a timeout or a server error, so the key could not be checked.
+ * What an HTTP status from the models list says about the key. 429 means the key works but is over quota;
+ * a server error says nothing about the key, so it reads as offline.
  */
-export async function checkGeminiKey(key: string, fetchImpl: KeyFetch = fetch as unknown as KeyFetch, timeoutMs = TIMEOUT_MS): Promise<KeyCheck> {
+export function classifyKeyStatus(status: number): KeyCheck {
+  if (status >= 200 && status < 300) return 'valid'
+  if (status === 429) return 'valid'
+  if (status === 400 || status === 401 || status === 403) return 'rejected'
+  return 'offline'
+}
+
+/**
+ * `valid`: Google accepted the key (also when it is only rate-limited). `rejected`: Google said the key is
+ * wrong, or it cannot be a key. `offline`: no answer, a timeout or a server error, so it could not be checked.
+ */
+export async function checkGeminiKey(
+  key: string,
+  fetchImpl: KeyFetch = fetch as unknown as KeyFetch,
+  timeoutMs: number = KEY_CHECK_TIMEOUT_MS,
+): Promise<KeyCheck> {
   const trimmed = key.trim()
   if (!looksLikeKey(trimmed)) return 'rejected'
-  try {
-    const response = await Promise.race([
-      fetchImpl(KEY_CHECK_URL, { method: 'GET', headers: { 'x-goog-api-key': trimmed } }),
-      new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), timeoutMs)),
-    ])
-    if (response === 'timeout') return 'offline'
-    if (response.status >= 200 && response.status < 300) return 'valid'
-    if (response.status === 429) return 'valid'
-    if (response.status === 400 || response.status === 401 || response.status === 403) return 'rejected'
-    return 'offline'
-  } catch {
-    return 'offline'
-  }
+  const request = fetchImpl(KEY_CHECK_URL, { method: 'GET', headers: { 'x-goog-api-key': trimmed } }).then(
+    (response) => classifyKeyStatus(response.status),
+    (): KeyCheck => 'offline',
+  )
+  const timeout = new Promise<KeyCheck>((resolve) => setTimeout(() => resolve('offline'), timeoutMs))
+  return Promise.race([request, timeout])
 }

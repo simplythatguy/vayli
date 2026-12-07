@@ -1,19 +1,15 @@
 import { describe, expect, test } from 'bun:test'
-import { color, readingAid, size, zh } from '../../theme/tokens'
+import { color, readingAid, wordMark, zh } from '../../theme/tokens'
 import {
   aidContent,
-  bandHeight,
+  charCells,
   dotOffsets,
   glyphWidth,
   lineMetrics,
-  lockedMinWidth,
-  lockKey,
-  nextLock,
   pitchLine,
   pitchSegments,
-  planWordBox,
   wordAppearance,
-  type AppearanceInput,
+  PITCH_ROOM,
 } from '../transcript/layout'
 
 const HONGSHAOROU = [
@@ -22,190 +18,93 @@ const HONGSHAOROU = [
   { respelling: 'roh', pinyin: 'ròu', tone: 4 },
 ]
 
-describe('line metrics and touch area', () => {
-  test('bands follow section 6: respelling modes add 7 for the pitch line', () => {
-    expect(bandHeight('soundItOut')).toBe(25)
-    expect(bandHeight('both')).toBe(41)
-    expect(bandHeight('pinyin')).toBe(18)
-    expect(bandHeight('none')).toBe(8)
+describe('line metrics (calm transcript: no band, one box per character)', () => {
+  test('live lines use 24/34 in the hand and 34/46 on the table; no band is reserved', () => {
+    expect(lineMetrics('live', 'hand').glyph).toBe(zh.live)
+    expect(lineMetrics('live', 'table').glyph).toBe(zh.liveTable)
+    expect(zh.live.size).toBe(24)
+    expect(zh.live.lineHeight).toBe(34)
+    expect(zh.liveTable.size).toBe(34)
+    expect(Object.keys(lineMetrics('live'))).toEqual(['glyph'])
   })
-
-  test('every live word box is at least the 48 pt minimum target, in every mode', () => {
-    for (const mode of ['soundItOut', 'pinyin', 'both', 'none'] as const) {
-      const m = lineMetrics(mode)
-      expect(m.box).toBe(bandHeight(mode) + zh.live.lineHeight)
-      expect(m.box).toBeGreaterThanOrEqual(size.minTarget)
-    }
-    expect(lineMetrics('none').box).toBe(48)
-    expect(lineMetrics('soundItOut').box).toBe(65)
-    expect(lineMetrics('both').box).toBe(81)
-  })
-
-  test('hit padding on both sides adds up to the word gap, so neighbouring boxes touch', () => {
-    const m = lineMetrics('soundItOut')
-    expect(m.hitPad * 2).toBe(size.wordGap)
-  })
-
-  test('the band holds the stacked aid exactly: pitch + gap + ruby (+ pinyin line in Both)', () => {
-    const pitch = pitchLine.ruby.height + pitchLine.ruby.gap
-    expect(bandHeight('soundItOut')).toBe(pitch + readingAid.ruby.lineHeight)
-    expect(bandHeight('both')).toBe(pitch + readingAid.ruby.lineHeight + readingAid.rubySecond.lineHeight)
-    expect(bandHeight('pinyin')).toBe(readingAid.ruby.lineHeight)
-  })
-
   test('suggestion and sentence variants use their own glyph sizes', () => {
-    expect(lineMetrics('soundItOut', 'suggestion').glyph).toBe(zh.suggestion)
-    const sentence = lineMetrics('soundItOut', 'sentence')
-    expect(sentence.glyph).toBe(zh.row)
-    expect(sentence.band).toBe(0)
+    expect(lineMetrics('suggestion').glyph).toBe(zh.suggestion)
+    expect(zh.suggestion.size).toBe(20)
+    expect(lineMetrics('sentence').glyph).toBe(zh.row)
+  })
+  test('the peek band holds the ruby line, its pitch line and 2 pt around them', () => {
+    expect(readingAid.peekBand).toBe(readingAid.ruby.lineHeight + PITCH_ROOM + 2)
   })
 })
 
-describe('aid content by mode', () => {
+describe('characters: one box each, punctuation in the last', () => {
+  test('a word is split into its characters; the last carries the punctuation', () => {
+    expect(charCells({ text: '红烧肉', trailing: '，' })).toEqual([
+      { text: '红', glyph: '红', first: true, last: false },
+      { text: '烧', glyph: '烧', first: false, last: false },
+      { text: '肉，', glyph: '肉', first: false, last: true },
+    ])
+  })
+  test('a one-character word is first and last', () => {
+    expect(charCells({ text: '吃' })).toEqual([{ text: '吃', glyph: '吃', first: true, last: true }])
+  })
+})
+
+describe('aid content by mode (peek, gloss, suggestion line)', () => {
   test('sound it out shows the respelling as given, with tones, and no pinyin', () => {
     const c = aidContent(HONGSHAOROU, 'soundItOut')
-    expect(c.syllables).toEqual([
-      { text: 'hoong', tone: 2 },
-      { text: 'shaow', tone: 1 },
-      { text: 'roh', tone: 4 },
-    ])
+    expect(c.syllables?.map((x) => x.text)).toEqual(['hoong', 'shaow', 'roh'])
+    expect(c.syllables?.map((x) => x.tone)).toEqual([2, 1, 4])
     expect(c.pinyin).toBeNull()
   })
-
-  test('the kit never adds an accent to a respelling', () => {
-    const c = aidContent([{ respelling: 'shyeh', pinyin: 'xiè', tone: 4 }], 'soundItOut')
-    expect(c.syllables?.[0]?.text).toBe('shyeh')
-  })
-
-  test('pinyin mode shows joined pinyin with its own marks and no syllables (so no pitch lines)', () => {
+  test('pinyin mode shows joined pinyin and no syllables (so no pitch lines)', () => {
     const c = aidContent(HONGSHAOROU, 'pinyin')
     expect(c.syllables).toBeNull()
     expect(c.pinyin).toBe('hóngshāoròu')
   })
-
-  test('both shows respelling and pinyin; none shows nothing', () => {
+  test('both shows respelling and pinyin; the retired "none" reads as sound it out', () => {
     const both = aidContent(HONGSHAOROU, 'both')
-    expect(both.syllables).toHaveLength(3)
+    expect(both.syllables).not.toBeNull()
     expect(both.pinyin).toBe('hóngshāoròu')
-    expect(aidContent(HONGSHAOROU, 'none')).toEqual({ syllables: null, pinyin: null })
-    expect(aidContent(undefined, 'both')).toEqual({ syllables: null, pinyin: null })
+    expect(aidContent(HONGSHAOROU, 'none')).toEqual(aidContent(HONGSHAOROU, 'soundItOut'))
   })
 })
 
-describe('word state → appearance (section 5)', () => {
-  const base: AppearanceInput = { state: 'new', isPartial: false, hasAid: true, mode: 'soundItOut', variant: 'live' }
-
-  test('new: accent glyphs, accent aid shown, no underline', () => {
-    const a = wordAppearance(base)
-    expect(a.ink).toBe(color.accent)
-    expect(a.reservesAid && a.aidVisible).toBe(true)
-    expect(a.aidInk).toBe(color.accent)
-    expect(a.underline).toBe('none')
+describe('word appearance (section 5): spotlight, dots, plain, partial', () => {
+  const final = { isPartial: false }
+  test('every word is plain white whatever its state, unless it is the spotlight or dotted', () => {
+    expect(wordAppearance({ word: final, variant: 'live' })).toEqual({ ink: color.ink, underline: 'none' })
+    expect(wordMark.new.ink).toBe(color.ink)
+    expect(wordMark.heard.ink).toBe(color.ink)
   })
-
-  test('heard: accent glyphs, no aid', () => {
-    const a = wordAppearance({ ...base, state: 'heard' })
-    expect(a.ink).toBe(color.accent)
-    expect(a.reservesAid).toBe(false)
+  test('the spotlight is the only accent', () => {
+    expect(wordAppearance({ word: { ...final, spotlight: true }, variant: 'live' }).ink).toBe(color.accent)
+    expect(wordMark.spotlight.ink).toBe(color.accent)
   })
-
-  test('practising: white with dotted underline; known: plain white', () => {
-    const p = wordAppearance({ ...base, state: 'practising' })
-    expect(p.ink).toBe(color.ink)
-    expect(p.underline).toBe('dotted')
-    const k = wordAppearance({ ...base, state: 'known' })
-    expect(k.ink).toBe(color.ink)
-    expect(k.underline).toBe('none')
-    expect(k.reservesAid).toBe(false)
-    expect(k.longPressable).toBe(false)
+  test('a practising word on first appearance is white with dots', () => {
+    expect(wordAppearance({ word: { ...final, dots: true }, variant: 'live' })).toEqual({ ink: color.ink, underline: 'dotted' })
   })
-
-  test('partial: tertiary, aid space reserved but invisible, no marks, not tappable', () => {
-    const a = wordAppearance({ ...base, isPartial: true })
-    expect(a.ink).toBe(color.inkTertiary)
-    expect(a.reservesAid).toBe(true)
-    expect(a.aidVisible).toBe(false)
-    expect(a.underline).toBe('none')
-    expect(a.tappable).toBe(false)
+  test('partial text is tertiary with no marks, even a spotlight or dotted word', () => {
+    expect(wordAppearance({ word: { isPartial: true, spotlight: true, dots: true }, variant: 'live' })).toEqual({ ink: color.inkTertiary, underline: 'none' })
   })
-
-  test('a partial practising word gets its dots only when final', () => {
-    expect(wordAppearance({ ...base, state: 'practising', isPartial: true }).underline).toBe('none')
+  test('a held word takes a solid underline; the spotlight keeps its colour', () => {
+    expect(wordAppearance({ word: final, variant: 'live', highlighted: true }).underline).toBe('solid')
+    expect(wordAppearance({ word: { ...final, spotlight: true }, variant: 'live', highlighted: true })).toEqual({ ink: color.accent, underline: 'solid' })
   })
-
-  test('the four final states stay apart on two cues (colour group and aid/underline)', () => {
-    const cues = (['new', 'heard', 'practising', 'known'] as const).map((state) => {
-      const a = wordAppearance({ ...base, state })
-      return `${a.ink === color.accent ? 'accent' : 'white'}|${a.aidVisible}|${a.underline}`
-    })
-    expect(new Set(cues).size).toBe(4)
+  test('suggestion is secondary; the sentence highlights its target', () => {
+    expect(wordAppearance({ word: { ...final, spotlight: true }, variant: 'suggestion' }).ink).toBe(color.inkSecondary)
+    expect(wordAppearance({ word: final, variant: 'sentence', highlighted: true })).toEqual({ ink: color.ink, underline: 'solid' })
+    expect(wordAppearance({ word: final, variant: 'sentence' }).ink).toBe(color.inkSecondary)
   })
-
-  test('mode none: no aid even for a new word', () => {
-    expect(wordAppearance({ ...base, mode: 'none' }).reservesAid).toBe(false)
-  })
-
-  test('particles (state null) are white, tappable, never long-pressable', () => {
-    const a = wordAppearance({ ...base, state: null, hasAid: false })
-    expect(a.ink).toBe(color.ink)
-    expect(a.tappable).toBe(true)
-    expect(a.longPressable).toBe(false)
-  })
-
-  test('suggestion: secondary glyphs with a quiet aid over every word', () => {
-    const a = wordAppearance({ ...base, state: null, variant: 'suggestion' })
-    expect(a.ink).toBe(color.inkSecondary)
-    expect(a.aidVisible).toBe(true)
-    expect(a.aidInk).toBe(color.inkTertiary)
-  })
-
-  test('sentence: target word in ink with a solid underline, others secondary', () => {
-    const target = wordAppearance({ ...base, variant: 'sentence', highlighted: true })
-    expect([target.ink, target.underline]).toEqual([color.ink, 'solid'])
-    const other = wordAppearance({ ...base, variant: 'sentence' })
-    expect([other.ink, other.underline]).toEqual([color.inkSecondary, 'none'])
-  })
-})
-
-describe('word box: aid wider than word', () => {
-  test('a narrower aid is centred over the glyphs; the box is the glyph width', () => {
-    expect(planWordBox(64, 40)).toEqual({ width: 64, aidX: 12, glyphX: 0 })
-  })
-
-  test('a wider aid starts at the glyph edge and the box takes its width (extra falls after the word)', () => {
-    expect(planWordBox(64, 90)).toEqual({ width: 90, aidX: 0, glyphX: 0 })
-  })
-
-  test('a locked width keeps the box from shrinking after the aid hides', () => {
-    expect(planWordBox(64, 0, 90).width).toBe(90)
-  })
-})
-
-describe('width lock', () => {
-  const word = { text: '冰箱', trailing: undefined }
-  const key = lockKey(word, 'soundItOut', 'live')
-
-  test('first measure sets the lock; later measures only grow it', () => {
-    const a = nextLock(undefined, key, 90)
-    expect(a.width).toBe(90)
-    expect(nextLock(a, key, 64)).toBe(a)
-    expect(nextLock(a, key, 100).width).toBe(100)
-  })
-
-  test('the lock applies only to the same text in the same mode', () => {
-    const lock = nextLock(undefined, key, 90)
-    expect(lockedMinWidth(lock, key)).toBe(90)
-    expect(lockedMinWidth(lock, lockKey(word, 'both', 'live'))).toBeUndefined()
-    expect(lockedMinWidth(lock, lockKey({ text: '冰', trailing: undefined }, 'soundItOut', 'live'))).toBeUndefined()
-    // A revised partial word starts over, so it may shrink while it is still the line's tail.
-    expect(nextLock(lock, lockKey({ text: '冰', trailing: undefined }, 'soundItOut', 'live'), 32).width).toBe(32)
+  test('appearances are shared objects, so a word compares by identity', () => {
+    expect(wordAppearance({ word: final, variant: 'live' })).toBe(wordAppearance({ word: { isPartial: false }, variant: 'live' }))
   })
 })
 
 describe('dotted underline', () => {
   test('Han glyphs are one em each', () => {
-    expect(glyphWidth('一点', zh.live.size)).toBe(64)
-    expect(glyphWidth('红烧肉', zh.live.size)).toBe(96)
+    expect(glyphWidth('一点', zh.live.size)).toBe(48)
+    expect(glyphWidth('红烧肉', zh.live.size)).toBe(72)
     expect(glyphWidth('谁？', 32)).toBe(64)
   })
 

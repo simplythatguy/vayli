@@ -45,6 +45,12 @@ function symbolImage(symbol: string): NativeImage | null {
   return image
 }
 
+/** How wide `name` is drawn at `size` (its ink box, which can be wider than `size`). For edge alignment. */
+export function iconDrawnWidth(name: IconName, size: number): number {
+  const image = symbolImage(allIcons[name])
+  return image === null ? size : drawnSize(image, size).width
+}
+
 export interface IconProps {
   readonly name: IconName
   /** Glyph box in pt: 24 default, 20 in pills, 16 in the ear status, 32 in 96 pt controls. */
@@ -58,18 +64,37 @@ export interface IconProps {
 
 const HIDDEN: A11y = { hidden: true }
 
+/**
+ * Symbols are drawn the way iOS sizes them: by point size, so every symbol in a row shares one weight and
+ * cap height, and a wide one (tortoise) is wider rather than shrunk. `size` is the layout box and the symbol's
+ * point size (24 → a 24 pt symbol, as the mockups draw them). `loadFromSymbol` returns the symbol at the default 17 pt, so its
+ * natural size is scaled by pointSize / 17. The drawn image is centred on the box and may overhang it
+ * sideways; the box alone takes layout space, so nothing around an icon moves.
+ */
+const POINT_SIZE_OF_BOX = 1
+const LOADED_POINT_SIZE = 17
+
+function drawnSize(image: NativeImage, size: number): { width: number; height: number } {
+  const k = (size * POINT_SIZE_OF_BOX) / LOADED_POINT_SIZE
+  const width = image.width > 0 ? image.width * k : size
+  const height = image.height > 0 ? image.height * k : size
+  return { width, height }
+}
+
 export const Icon = memo(function Icon({ name, size = 24, color = tokens.ink, a11y = HIDDEN }: IconProps) {
   const image = symbolImage(allIcons[name])
   if (image === null) {
     return <View layout={{ width: size, height: size }} {...a11yProps(a11y)} />
   }
+  const drawn = drawnSize(image, size)
   return (
-    <Image
-      image={image}
-      resizeMode="contain"
-      layout={{ width: size, height: size }}
-      style={{ tintColor: color }}
-      {...a11yProps(a11y)}
-    />
+    <View layout={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }} isUserInteractionEnabled={false} {...a11yProps(a11y)}>
+      <Image
+        image={image}
+        resizeMode="contain"
+        layout={{ position: 'absolute', width: drawn.width, height: drawn.height, left: (size - drawn.width) / 2, top: (size - drawn.height) / 2 }}
+        style={{ tintColor: color }}
+      />
+    </View>
   )
 })

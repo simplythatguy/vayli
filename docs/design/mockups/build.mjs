@@ -218,7 +218,7 @@ const CALM = {
   small: { zh: [21, 30], en: [17, 23], enStep: [16, 21], turn: 20, gloss: [17, 15] },
   table: { zh: [34, 46], en: [26, 33], enStep: [24, 31], turn: 32, gloss: [24, 20] },
 }
-const PEEK_BAND = aid.band.soundItOut + 2 // one row in every mode: respelling (with pitch lines), pinyin in Both, meaning
+const PEEK_BAND = aid.peekBand // one row in every mode: respelling (with pitch lines), pinyin in Both, meaning
 const dots = `background-image:radial-gradient(circle at ${dottedUnderline.dot / 2}px ${dottedUnderline.dot / 2}px,${css(dottedUnderline.color)} ${dottedUnderline.dot / 2}px,transparent ${dottedUnderline.dot / 2 + 0.2}px);background-size:${dottedUnderline.pitch}px ${dottedUnderline.dot}px;background-repeat:repeat-x`
 const calmStyle = `<style>
 .cz{display:flex;flex-wrap:wrap;align-items:flex-end}
@@ -249,11 +249,13 @@ const wordClass = (x, st, o, isSpot) => {
   }
   return st === 'new' || st === 'heard' ? `c-${st}` : st === 'practising' ? 'dots' : ''
 }
-const calmWords = (t, o) => {
+// from / to: the words of one chunk (indices into the whole turn, so partialFrom and the spotlight still apply).
+const calmWords = (t, o, from = 0, to = t.words.length) => {
   const s = CALM[o.scale ?? 'hand']
   const spot = o.mode === 'spot' ? spotOf(t, o) : null
   const ruby = o.ruby && t.who === 'roommate' || o.ruby === 'all'
-  return `<div class="cz" style="font-size:${s.zh[0]}px;line-height:${s.zh[1]}px;${ruby ? `column-gap:${size.wordGap}px` : ''}">${t.words.map((x, i) => {
+  return `<div class="cz" style="font-size:${s.zh[0]}px;line-height:${s.zh[1]}px;${ruby ? `column-gap:${size.wordGap}px;` : ''}${o.zhInk ? `color:var(--${o.zhInk});` : ''}${o.side === 'end' ? 'justify-content:flex-end;' : ''}">${t.words.slice(from, to).map((x, j) => {
+    const i = from + j
     const partial = o.partialFrom !== undefined && i >= o.partialFrom
     const st = x[o.level ?? 'beg']
     const held = o.held === x.h
@@ -281,6 +283,7 @@ const spotOf = (t, o) => (t.who !== 'roommate' ? null : t.words.find((x) => x.h 
 const gloss = (x, [zs, as] = CALM.hand.gloss) => `<div class="gl"><span style="font-size:${zs}px;line-height:${zs + 5}px;color:var(--ink)">${x.h}</span><span style="font-size:${as}px;line-height:${as + 5}px;color:var(--inkSecondary)">${aidHtml(x.p)}</span><span style="font-size:${as}px;line-height:${as + 5}px;color:var(--inkTertiary)">${x.mean}</span></div>`
 const soundLine = (t) => `<div class="sline py-row">${t.words.map((x) => `<span>${aidHtml(x.p)}</span>`).join('')}</div>`
 const calmTurn = (t, o = {}) => {
+  if (o.layout !== 'para') return chunkTurn(t, o)
   const s = CALM[o.scale ?? 'hand']
   const step = (o.level ?? 'beg') === 'mid' && t.who === 'roommate'
   const [es, el] = step ? s.enStep : s.en
@@ -290,28 +293,171 @@ const calmTurn = (t, o = {}) => {
   const chinese = calmWords(t, o) + (o.mode === 'sound' ? soundLine(t) : '')
   const spot = o.mode === 'spot' && o.gloss ? spotOf(t, o) : null
   const body = t.who === 'owner' ? english + `<div style="height:2px"></div>` + chinese : chinese + `<div style="height:4px"></div>` + english + (spot ? gloss(spot, s.gloss) : '')
-  return `<div class="turn" style="margin-bottom:${o.last ? 0 : s.turn}px">${head}${body}</div>`
+  return `<div class="turn" data-turn style="margin-bottom:${o.last ? 0 : o.turnGap ?? s.turn}px;${o.inset && t.who === 'owner' ? `padding-left:${o.inset}px` : ''}">${head}${body}</div>`
 }
 // turns: [turn, options-for-that-turn] pairs merged over the shared options.
+// Chunk layout: `recede` turns on the focus transcript; `focus` is 'chunk' (the newest chunk: someone is speaking),
+// 'turn' (the whole last turn: a pause) or 'all' (the owner is scrolling). Distances count chunks across turns.
 const calmFeed = (turns, o = {}) => {
   const seen = new Set() // practising words already dotted in this conversation
-  return calmStyle + turns.map(([t, own = {}], i) => calmTurn(t, { ...o, ...own, seen, last: i === turns.length - 1 && !o.tail })).join('') + (o.tail ?? '')
+  const count = (t) => (o.layout === 'para' ? 1 : t.ch.length)
+  const n = turns.reduce((a, [t]) => a + count(t), 0)
+  const focusFrom = !o.recede || o.focus === 'all' ? 0 : o.focus === 'turn' ? n - count(turns.at(-1)[0]) : n - 1
+  let g = 0
+  return calmStyle + turns.map(([t, own = {}], i) => {
+    const g0 = g
+    g += count(t)
+    return calmTurn(t, { ...o, ...own, seen, g0, n, focusFrom, last: i === turns.length - 1 && !o.tail })
+  }).join('') + (o.tail ?? '')
+}
+
+// ---------- chunks (owner, 2026-12-07: "theres like no seperation, I think it would be easier to seperate small chunks rather than on big blob of text") ----------
+// A turn is a run of short chunks: one sentence, or one clause of a long sentence, each with its English directly under
+// its Chinese. Three distances, each clearly larger than the last: inside a chunk, between chunks of one speaker, between
+// speakers. The owner's turns sit on an inset in quieter ink. docs/design/calm-transcript.md section 10.
+const CHUNK = {
+  hand: { cpl: 14, inner: 4, chunk: 16, turn: 40, rest: 232, edgeTop: 56, edgeBottom: 40, recedeCap: 2 },
+  table: { cpl: 10, inner: 4, chunk: 24, turn: 56, rest: 272, edgeTop: 72, edgeBottom: 48, recedeCap: 1 },
+}
+const OWNER_INSET = 32
+const CHUNK_MIN = 4 // characters (punctuation excluded): a shorter sentence does not end a chunk, except at the turn's end
+const CLAUSE_MIN = 8 // a clause mark ends a chunk once the chunk holds this many characters
+const SENTENCE_MARK = /[。？！；…?!;]$/
+const CLAUSE_MARK = /[，、：,:]$/
+// The rule on final text that carries punctuation. The pause and length fallbacks (missing punctuation) are in the doc.
+const chunkStarts = (words, cpl) => {
+  const starts = [0]
+  let n = 0
+  words.forEach((x, i) => {
+    n += [...x.h].length
+    const next = words[i + 1]
+    if (!next) return
+    if ((SENTENCE_MARK.test(x.punct) && n >= CHUNK_MIN) || (CLAUSE_MARK.test(x.punct) && n >= CLAUSE_MIN) || n + [...next.h].length > 2 * cpl) {
+      starts.push(i + 1)
+      n = 0
+    }
+  })
+  return starts
+}
+// Ink steps down a ladder as a chunk recedes from the focus: one step per chunk of distance, at most two (one at table).
+const LADDER = ['ink', 'inkSecondary', 'inkTranslation', 'inkTertiary', 'inkQuiet']
+const ink = (base, d) => LADDER[Math.min(base + d, LADDER.length - 1)]
+const chunkGloss = (x, [zs, as], d) => `<div class="gl"><span style="font-size:${zs}px;line-height:${zs + 5}px;color:var(--${ink(0, d)})">${x.h}</span><span style="font-size:${as}px;line-height:${as + 5}px;color:var(--${ink(1, d)})">${aidHtml(x.p)}</span><span style="font-size:${as}px;line-height:${as + 5}px;color:var(--${ink(3, d)})">${x.mean}</span></div>`
+// Per-turn options: en { [chunk]: [final, tail] | [''] (closed, English not arrived: one line reserved) | null (open, none yet) },
+// upto (words shown so far), partialFrom, gloss, held.
+const chunkTurn = (t, o) => {
+  const scale = o.scale ?? 'hand'
+  const s = CALM[scale]
+  const g = CHUNK[scale === 'table' ? 'table' : 'hand']
+  const owner = t.who === 'owner'
+  const step = (o.level ?? 'beg') === 'mid' && !owner
+  const [es, el] = step ? s.enStep : s.en
+  if (!owner) {
+    const want = chunkStarts(t.words, g.cpl).join()
+    const got = t.ch.map(([k]) => k).join()
+    if (want !== got) throw new Error(`chunk rule gives ${want}, data has ${got}: ${t.en}`)
+  }
+  const spot = o.mode === 'spot' ? spotOf(t, o) : null
+  const spotAt = spot ? t.words.indexOf(spot) : -1
+  const head = t.name && o.names !== false ? `<div class="speaker en-meta">${t.name}</div>` : ''
+  const end = o.side === 'end' && owner
+  const chunks = t.ch.map(([from, en], k) => {
+    const gi = (o.g0 ?? 0) + k
+    const d = Math.min(Math.max(0, (o.focusFrom ?? 0) - gi), g.recedeCap)
+    const to = Math.min(t.ch[k + 1]?.[0] ?? t.words.length, o.upto ?? Infinity)
+    if (to <= from) return ''
+    const zhInk = ink(owner ? 1 : 0, d)
+    const enInk = ink(owner ? 3 : step ? 2 : 1, d)
+    const live = o.en && k in o.en ? o.en[k] : [en]
+    const english = live === null ? '' : `<div style="font-size:${es}px;line-height:${el}px;min-height:${el}px;color:var(--${enInk})">${live[0]}${live[1] ? ` <span style="color:var(--inkQuiet)">${live[1]}</span>` : ''}</div>`
+    const chinese = calmWords(t, { ...o, zhInk }, from, to)
+    const glossHere = o.gloss && spotAt >= from && spotAt < to ? chunkGloss(spot, s.gloss, d) : ''
+    const gap = english ? `<div style="height:${g.inner}px"></div>` : ''
+    const body = owner ? english + gap + chinese : chinese + gap + english + glossHere
+    const pin = gi === o.n - 1 ? ' data-pin' : ''
+    return `<div data-chunk${pin}${o.anchor === k ? ' data-anchor' : ''} style="margin-top:${k ? g.chunk : 0}px;${end ? 'text-align:right;' : ''}">${body}</div>`
+  })
+  const inset = owner && o.side !== 'end' && o.side !== 'none' ? `padding-left:${OWNER_INSET}px;` : ''
+  const sideEnd = end ? 'padding-left:48px;' : ''
+  return `<div class="turn" data-turn style="margin-bottom:${o.last ? 0 : g.turn}px;${inset}${sideEnd}">${head}${chunks.join('')}</div>`
+}
+
+// ---------- soft edges (owner, 2026-12-07: "i want it to blur/fade on the top and bottom where text overflows") ----------
+// One component for every scrolling area. An edge exists only where content runs past it. In the band, content goes out
+// of focus and into the black together: a real blur ramp (stacked backdrop blurs, strongest at the edge) under a black
+// fade on a smoothstep curve. The overlay sits inside the scrolling area, so nothing outside it (bars, controls) is touched.
+const EDGE_BLUR = 8 // pt of blur at the very edge
+const EDGE_LAYERS = 6
+const SMOOTH = [0, 0.25, 0.5, 0.75, 1].map((t) => [t, 1 - t * t * (3 - 2 * t)]) // black alpha by distance into the band
+const edge = (side, band) => {
+  const dir = side === 'top' ? 'to bottom' : 'to top'
+  const layers = Array.from({ length: EDGE_LAYERS }, (_, j) => {
+    const i = j + 1
+    const blur = (EDGE_BLUR * (i / EDGE_LAYERS) ** 2).toFixed(2)
+    // Layer i is solid from the edge to a and clear from b: the strongest blur covers only the part nearest the edge.
+    const a = ((1 - i / EDGE_LAYERS) * 100).toFixed(1)
+    const b = ((1 - (i - 1) / EDGE_LAYERS) * 100).toFixed(1)
+    const mask = `linear-gradient(${dir},#000 0%,#000 ${a}%,transparent ${b}%)`
+    return `<i style="-webkit-backdrop-filter:blur(${blur}px);backdrop-filter:blur(${blur}px);-webkit-mask-image:${mask};mask-image:${mask}"></i>`
+  }).join('')
+  const fade = `linear-gradient(${dir},${SMOOTH.map(([t, a]) => `rgba(0,0,0,${a.toFixed(3)}) ${t * 100}%`).join(',')})`
+  return `<div class="edge ${side}" style="height:${band}px">${layers}<b style="background:${fade}"></b></div>`
+}
+const softStyle = `<style>
+.soft{position:absolute;overflow:hidden}
+.soft>.col{position:absolute;left:0;right:0;top:0}
+.edge{position:absolute;left:0;right:0;pointer-events:none;z-index:3;opacity:0}
+.edge.top{top:0}.edge.bottom{bottom:0}
+.edge i,.edge b{position:absolute;inset:0;display:block}
+</style>`
+// mode: rest (Live: the newest chunk's top held on the rest line once the conversation reaches it; a short one starts at
+// the top), top (lists and History: from the top), anchor (scrolled back: the [data-anchor] chunk's top at y).
+const PLACE = `<script>(()=>{const run=()=>{for(const f of document.querySelectorAll('[data-soft]')){
+const col=f.querySelector('.col'),H=f.clientHeight,h=col.offsetHeight,m=f.dataset.soft;let top=0;
+if(m==='rest'){const pin=col.querySelector('[data-pin]');const restY=Math.max(H-+f.dataset.rest,H/2);if(pin){const pt=pin.offsetTop,pb=pt+pin.offsetHeight;top=pt>restY?restY-pt:0;if(top+pb>H-8)top=H-8-pb}}
+if(m==='anchor'){top=+f.dataset.y-col.querySelector('[data-anchor]').offsetTop}
+if(m==='bottom'){top=Math.min(0,H-h)}
+col.style.transform='translateY('+top+'px)';
+const s=(v,b)=>Math.max(0,Math.min(1,v/b));
+f.querySelector('.edge.top').style.opacity=s(-top,+f.dataset.et);f.querySelector('.edge.bottom').style.opacity=s(top+h-H,+f.dataset.eb);
+f.dataset.top=top;f.dataset.h=h}};run();addEventListener('load',run)})()</script>`
+const soft = (html, { top = SAFE_TOP + size.earStatusHeight + space.s8, bottom = CONTENT_BOTTOM, left = M, right = M, mode = 'rest', y = 0, scale = 'hand' } = {}) => {
+  const g = CHUNK[scale === 'table' ? 'table' : 'hand']
+  return `${softStyle}<div class="soft" data-soft="${mode}" data-y="${y}" data-rest="${g.rest}" data-et="${g.edgeTop}" data-eb="${g.edgeBottom}" style="top:${top}px;bottom:${bottom}px;left:${left}px;right:${right}px"><div class="col">${html}</div>${edge('top', g.edgeTop)}${edge('bottom', g.edgeBottom)}</div>${PLACE}`
 }
 
 const CONVO = {
-  dinner: { who: 'roommate', name: 'Lin', en: 'Are you eating at home tonight?', spot: { beg: '在家', mid: null }, words: [cw('你', 'nǐ', 'known'), cw('今天', 'jīntiān', 'heard', 'known'), cw('晚上', 'wǎnshang', 'new', 'practising'), cw('在家', 'zàijiā', 'new', 'known', '', 'at home'), cw('吃饭', 'chīfàn', 'heard', 'known'), cw('吗', 'ma', null, null, '？')] },
-  yes: { who: 'owner', en: 'Yes, I am.', words: [cw('对', 'duì', 'heard', 'known', '，'), cw('我', 'wǒ', 'known'), cw('在家', 'zàijiā', 'new', 'known', '。')] },
-  pork: { who: 'roommate', name: 'Lin', en: 'I made braised pork and made too much. Do you want some?', spot: { beg: '一点', mid: '红烧肉' }, words: [cw('我', 'wǒ', 'known'), cw('做了', 'zuòle', 'new', 'known'), cw('红烧肉', 'hóngshāoròu', 'new', 'new', '，', 'braised pork'), cw('做', 'zuò', 'new', 'known'), cw('多了', 'duōle', 'new', 'known', '，'), cw('你', 'nǐ', 'known'), cw('要不要', 'yàobuyào', 'new', 'practising'), cw('吃', 'chī', 'heard', 'known'), cw('一点', 'yìdiǎn', 'new', 'practising', '？', 'a little')] },
-  you: { who: 'owner', en: 'Sure, I’d love some. Thank you!', words: [cw('好啊', 'hǎoa', 'heard', 'known', '，'), cw('我', 'wǒ', 'known'), cw('想', 'xiǎng', 'new', 'known'), cw('吃', 'chī', 'heard', 'known'), cw('一点', 'yìdiǎn', 'new', 'practising', '。'), cw('谢谢', 'xièxie', 'practising', 'known', '！')] },
-  milk: { who: 'roommate', en: 'Whose milk is in the fridge? It’s about to expire. If nobody wants it, I’ll throw it out tomorrow. If it’s yours, finish it tonight.', spot: { beg: '牛奶', mid: '过期' }, words: [
+  dinner: { who: 'roommate', name: 'Lin', ch: [[0, 'Are you eating at home tonight?']], en: 'Are you eating at home tonight?', spot: { beg: '在家', mid: null }, words: [cw('你', 'nǐ', 'known'), cw('今天', 'jīntiān', 'heard', 'known'), cw('晚上', 'wǎnshang', 'new', 'practising'), cw('在家', 'zàijiā', 'new', 'known', '', 'at home'), cw('吃饭', 'chīfàn', 'heard', 'known'), cw('吗', 'ma', null, null, '？')] },
+  yes: { who: 'owner', ch: [[0, 'Yes, I am.']], en: 'Yes, I am.', words: [cw('对', 'duì', 'heard', 'known', '，'), cw('我', 'wǒ', 'known'), cw('在家', 'zàijiā', 'new', 'known', '。')] },
+  pork: { who: 'roommate', name: 'Lin', ch: [[0, 'I made braised pork and made too much.'], [5, 'Do you want some?']], en: 'I made braised pork and made too much. Do you want some?', spot: { beg: '一点', mid: '红烧肉' }, words: [cw('我', 'wǒ', 'known'), cw('做了', 'zuòle', 'new', 'known'), cw('红烧肉', 'hóngshāoròu', 'new', 'new', '，', 'braised pork'), cw('做', 'zuò', 'new', 'known'), cw('多了', 'duōle', 'new', 'known', '，'), cw('你', 'nǐ', 'known'), cw('要不要', 'yàobuyào', 'new', 'practising'), cw('吃', 'chī', 'heard', 'known'), cw('一点', 'yìdiǎn', 'new', 'practising', '？', 'a little')] },
+  you: { who: 'owner', ch: [[0, 'Sure, I’d love some.'], [5, 'Thank you!']], en: 'Sure, I’d love some. Thank you!', words: [cw('好啊', 'hǎoa', 'heard', 'known', '，'), cw('我', 'wǒ', 'known'), cw('想', 'xiǎng', 'new', 'known'), cw('吃', 'chī', 'heard', 'known'), cw('一点', 'yìdiǎn', 'new', 'practising', '。'), cw('谢谢', 'xièxie', 'practising', 'known', '！')] },
+  milk: { who: 'roommate', ch: [[0, 'Whose milk is in the fridge?'], [7, 'It’s about to expire.'], [10, 'If nobody wants it, I’ll throw it out tomorrow.'], [17, 'If it’s yours, finish it tonight.']], en: 'Whose milk is in the fridge? It’s about to expire. If nobody wants it, I’ll throw it out tomorrow. If it’s yours, finish it tonight.', spot: { beg: '牛奶', mid: '过期' }, words: [
     cw('冰箱', 'bīngxiāng', 'new', 'practising', '', 'fridge'), cw('里', 'lǐ', 'new', 'known', '', 'in'), cw('的', 'de', null), cw('牛奶', 'niúnǎi', 'heard', 'known', '', 'milk'), cw('是', 'shì', 'heard', 'known'), cw('谁', 'shéi', 'new', 'known', '', 'who'), cw('的', 'de', null, null, '？'),
     cw('快', 'kuài', 'new', 'practising', '', 'about to'), cw('过期', 'guòqī', 'new', 'new', '', 'expire'), cw('了', 'le', null, null, '。'),
     cw('如果', 'rúguǒ', 'new', 'known', '', 'if'), cw('没人', 'méirén', 'new', 'heard', '', 'nobody'), cw('要', 'yào', 'new', 'known', '，', 'wants'), cw('我', 'wǒ', 'known'), cw('明天', 'míngtiān', 'new', 'known', '', 'tomorrow'), cw('就', 'jiù', 'new', 'known'), cw('扔了', 'rēngle', 'new', 'new', '。', 'throw out'),
     cw('你', 'nǐ', 'known'), cw('要是', 'yàoshi', 'new', 'heard', '', 'if'), cw('喝', 'hē', 'heard', 'known', '', 'drink'), cw('的话', 'dehuà', 'new', 'practising', '，'), cw('今天', 'jīntiān', 'heard', 'known'), cw('晚上', 'wǎnshang', 'new', 'practising', '', 'evening'), cw('喝完', 'hēwán', 'new', 'known', '', 'finish drinking'), cw('吧', 'ba', null, null, '。')] },
 }
-// Each pair: the conversation the owner rejected (2026-12-07), at the moment Lin's paragraph has just ended (a pause).
-const CALM_PAUSE = (o = {}) => calmFeed([[{ ...CONVO.pork }, { gloss: true }], [CONVO.you], [{ ...CONVO.milk }, { gloss: true }]], { mode: 'spot', ...o })
-const CALM_SPEAKING = (o = {}) => calmFeed([[CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { partialFrom: 17, enPartial: ['Whose milk is in the fridge? It’s about to expire. If nobody wants it, I’ll throw it out tomorrow.', 'If you'] }]], { mode: 'spot', ...o })
+// A quick back-and-forth of short turns (one roommate, so the name shows on the first turn only), and the next turn.
+const BACK = [
+  { who: 'roommate', name: 'Lin', ch: [[0, 'Have you eaten?']], spot: { beg: '吃饭', mid: null }, words: [cw('你', 'nǐ', 'known'), cw('吃饭', 'chīfàn', 'heard', 'known', '', 'eat, have a meal'), cw('了', 'le', null), cw('吗', 'ma', null, null, '？')] },
+  { who: 'owner', ch: [[0, 'Not yet.']], words: [cw('还没', 'háiméi', 'new', 'known', '。')] },
+  { who: 'roommate', ch: [[0, 'Then let’s eat together!']], words: [cw('那', 'nà', 'known'), cw('一起', 'yìqǐ', 'practising', 'known'), cw('吃', 'chī', 'known'), cw('吧', 'ba', null, null, '！')] },
+  { who: 'owner', ch: [[0, 'Sure. What are we having?']], words: [cw('好', 'hǎo', 'known', 'known', '。'), cw('我们', 'wǒmen', 'known'), cw('吃', 'chī', 'known'), cw('什么', 'shénme', 'heard', 'known', '？')] },
+  { who: 'roommate', ch: [[0, 'Dumplings, I made them myself.']], spot: { beg: '饺子', mid: '饺子' }, words: [cw('饺子', 'jiǎozi', 'new', 'new', '，', 'dumplings'), cw('我', 'wǒ', 'known'), cw('自己', 'zìjǐ', 'heard', 'known'), cw('包', 'bāo', 'new', 'heard', '', 'wrap'), cw('的', 'de', null, null, '。')] },
+  { who: 'owner', ch: [[0, 'Wow, thank you!']], words: [cw('哇', 'wa', 'known', 'known', '，'), cw('谢谢', 'xièxie', 'known'), cw('你', 'nǐ', 'known', 'known', '！')] },
+  { who: 'roommate', ch: [[0, 'You’re welcome. Come and eat!']], words: [cw('不', 'bù', 'known'), cw('客气', 'kèqi', 'known', 'known', '。'), cw('快', 'kuài', 'known'), cw('来', 'lái', 'known', 'known', '！')] },
+]
+const NEXT = { who: 'roommate', ch: [[0, 'Let’s clean the kitchen together this weekend.']], words: [cw('周末', 'zhōumò', 'heard', 'known'), cw('我们', 'wǒmen', 'known'), cw('一起', 'yìqǐ', 'practising', 'known'), cw('打扫', 'dǎsǎo', 'new', 'new'), cw('一下', 'yíxià', 'known'), cw('厨房', 'chúfáng', 'new', 'heard'), cw('吧', 'ba', null, null, '。')] }
+// Live is the focus transcript: chunks recede from the newest; the soft edges show where there is more.
+const LIVE = { mode: 'spot', recede: true }
+const LONG = [[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork, { gloss: true, names: false }], [CONVO.you]]
+// The conversation the owner rejected (2026-12-07), at a pause just after the paragraph, and while it is being spoken.
+const CALM_PAUSE = (o = {}) => calmFeed([...LONG, [CONVO.milk, { gloss: true }]], { ...LIVE, focus: 'turn', ...o })
+const SPEAKING_MILK = [CONVO.milk, { upto: 23, partialFrom: 20, en: { 2: ['If nobody wants it, I’ll throw it out', 'tomorrow.'], 3: null } }]
+const CALM_SPEAKING = (o = {}) => calmFeed([...LONG, SPEAKING_MILK], { ...LIVE, focus: 'chunk', ...o })
+const SCROLLED = (o = {}) => calmFeed([[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork, { gloss: true, anchor: 0 }], [CONVO.you], [CONVO.milk, { gloss: true }], [NEXT, { upto: 4, partialFrom: 3, en: { 0: ['This weekend', 'let’s'] } }]], { ...LIVE, focus: 'all', ...o })
+const RETURNED = (o = {}) => calmFeed([...LONG.slice(2), [CONVO.milk, { gloss: true }], [NEXT, { upto: 6, partialFrom: 4, en: { 0: ['This weekend let’s', 'clean'] } }]], { ...LIVE, focus: 'chunk', ...o })
+const LATEST = `<div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px;display:flex;justify-content:center;z-index:6"><span class="tbtn en-button">${icon('arrow.down', 18, 2)}Latest</span></div>`
 
 // The reply suggestion: the lightbulb and the sound pair share one row; the Chinese is plain and quieter than the transcript;
 // how to say it is one respelled line under it (no per-word ruby, so the characters keep even spacing); then the English.
@@ -378,27 +524,29 @@ const LIVE_FULL = T.dinner + T.pork + T.you + T.milk
 S['live-02-connecting'] = ['Live: first connection', liveBar('connecting')]
 // Calm Live (calm-transcript.md). The ear row is hidden while the route is as expected; its 32 pt band stays empty so
 // nothing moves when it appears. The Learn count hides while a conversation is going on and returns when Live is quiet.
-S['live-03-speaking'] = ['Live: Lin speaking, beginner (partial text dim, no reading aids)', feed(CALM_SPEAKING()) + liveBar('speaking', { badge: '' })]
-S['live-04-both-ears'] = ['Live: intermediate learner, route shown after the AirPod connects', ear(true, false) + feed(CALM_PAUSE({ level: 'mid' })) + liveBar('speaking', { badge: '' })]
-S['live-05-reconnecting'] = ['Live: reconnecting', feed(CALM_PAUSE()) + liveBar('reconnecting', { badge: '' })]
-S['live-06-paused'] = ['Live: paused (Learn count back)', feed(CALM_PAUSE()) + liveBar('paused')]
+S['live-03-speaking'] = ['Live: Lin speaking a paragraph, beginner (chunk in progress; earlier chunks recede)', soft(CALM_SPEAKING()) + liveBar('speaking', { badge: '' })]
+S['live-04-both-ears'] = ['Live: intermediate learner, route shown after the AirPod connects', ear(true, false) + soft(CALM_PAUSE({ level: 'mid' })) + liveBar('speaking', { badge: '' })]
+S['live-05-reconnecting'] = ['Live: reconnecting', soft(CALM_PAUSE()) + liveBar('reconnecting', { badge: '' })]
+S['live-06-paused'] = ['Live: paused (Learn count back)', soft(CALM_PAUSE()) + liveBar('paused')]
 S['live-07-demo-no-key'] = ['Live: no key yet, demo conversation',
-  `<div class="ear en-meta" style="color:var(--inkTertiary)">Demo conversation</div>` + feed(CALM_PAUSE()) + liveBar('key', { badge: '' })]
+  `<div class="ear en-meta" style="color:var(--inkTertiary)">Demo conversation</div>` + soft(CALM_PAUSE()) + liveBar('key', { badge: '' })]
 S['live-08-route-problem'] = ['Live: split not possible (Mono Audio on)',
-  `<div class="ear en-sec"><span>${icon('airpods', 16)}Both ears hear both languages</span></div>` + feed(calmFeed([[CONVO.pork, { gloss: true }], [CONVO.you]], { mode: 'spot' }), undefined, CONTENT_BOTTOM - space.s16 + ERROR_DOCK + space.s16) +
+  `<div class="ear en-sec"><span>${icon('airpods', 16)}Both ears hear both languages</span></div>` + soft(calmFeed([[CONVO.pork, { gloss: true }], [CONVO.you]], { ...LIVE, focus: 'turn' }), { bottom: CONTENT_BOTTOM - space.s16 + ERROR_DOCK + space.s16 }) +
   errorLine('Mono Audio is on, so the ears can’t be split.', 'Fix') + liveBar('speaking', { badge: '' })]
 S['live-09-mic-permission'] = ['Live: microphone permission needed',
   mid(`<div class="en-title">Ting can’t hear the room</div><div class="en-sec" style="color:var(--inkTertiary)">Microphone access is off for Ting.</div>`, FREE_TOP.plain, FREE_BOTTOM.bar, 6) + liveBar('allow', { badge: '' })]
-S['live-10-suggestion'] = ['Live: reply suggestion after Lin asks', feed(calmFeed([[CONVO.you], [CONVO.milk, { gloss: true }]], { mode: 'spot', tail: suggestion() })) + liveBar('idle', { badge: '' })]
+S['live-10-suggestion'] = ['Live: reply suggestion after Lin asks', soft(calmFeed([[CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true }]], { ...LIVE, focus: 'turn', tail: suggestion() })) + liveBar('idle', { badge: '' })]
 // The route lives one step away: the menu's first row shows it while the ear row is hidden.
-S['live-11-menu-open'] = ['Live: more menu open', feed(CALM_PAUSE()) + liveBar('idle', { pressed: 'more', badge: '' }) +
+S['live-11-menu-open'] = ['Live: more menu open', soft(CALM_PAUSE()) + liveBar('idle', { pressed: 'more', badge: '' }) +
   `<div class="menu en-body" style="right:${M}px;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px">${[['airpod.right', 'AirPod and iPhone'], ['magnifyingglass', 'Search'], ['text.quote', 'Phrases'], ['clock', 'History'], ['gearshape', 'Settings']].map(([i, l]) => `<div class="row">${i.startsWith('airpod') ? `<span style="width:24px;display:flex;justify-content:center">${icon(i, 20)}</span>` : icon(i)}<span>${l}</span></div>`).join('')}</div>`]
-S['live-12-scrolled-back'] = ['Live: owner scrolled up, way back to live', feed(calmFeed([[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork, { gloss: true }]], { mode: 'spot' }), undefined, CONTENT_BOTTOM + 40) +
-  `<div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px;display:flex;justify-content:center;z-index:6"><span class="tbtn en-button">${icon('arrow.down', 18, 2)}Latest</span></div>` + liveBar('speaking', { badge: '' })]
-S['live-14-pause'] = ['Live: beginner, a pause after Lin’s paragraph (spotlight gloss arrives)', feed(CALM_PAUSE()) + liveBar('idle', { badge: '' })]
-S['live-15-hold-word'] = ['Live: holding 过期 opens its line with how it sounds and what it means', feed(calmFeed([[CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true, held: '过期', peekEnd: true }]], { mode: 'spot' })) + liveBar('idle', { badge: '' })]
-S['live-16-table'] = ['Live: phone lying flat on the table (table size)', feed(calmFeed([[CONVO.you], [CONVO.milk, { gloss: true }]], { mode: 'spot', scale: 'table' })) + liveBar('idle', { badge: '' })]
-S['live-17-intermediate'] = ['Live: intermediate learner at the same pause', feed(CALM_PAUSE({ level: 'mid' })) + liveBar('idle', { badge: '' })]
+S['live-12-scrolled-back'] = ['Live: owner scrolling back (every chunk in focus, both edges soft, way back to live)', soft(SCROLLED(), { mode: 'anchor', y: 150, bottom: CONTENT_BOTTOM + 40 }) + LATEST + liveBar('speaking', { badge: '' })]
+S['live-14-pause'] = ['Live: beginner, a pause after the paragraph (the turn comes into focus; the gloss arrives under its chunk)', soft(CALM_PAUSE()) + liveBar('idle', { badge: '' })]
+S['live-15-hold-word'] = ['Live: holding 过期 opens its line with how it sounds and what it means', soft(calmFeed([...LONG, [CONVO.milk, { gloss: true, held: '过期' }]], { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
+S['live-16-table'] = ['Live: phone lying flat on the table (table size)', soft(calmFeed([...LONG, [CONVO.milk, { gloss: true }]], { ...LIVE, focus: 'turn', scale: 'table' }), { scale: 'table' }) + liveBar('idle', { badge: '' })]
+S['live-17-intermediate'] = ['Live: intermediate learner at the same pause', soft(CALM_PAUSE({ level: 'mid' })) + liveBar('idle', { badge: '' })]
+S['live-18-back-and-forth'] = ['Live: a quick back-and-forth of short turns', soft(calmFeed(BACK.map((t) => [t]), { ...LIVE, focus: 'chunk' })) + liveBar('speaking', { badge: '' })]
+S['live-19-short'] = ['Live: a short conversation (it fits, so no edge is soft)', soft(calmFeed([[CONVO.dinner, { gloss: true }], [CONVO.yes]], { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
+S['live-20-returned'] = ['Live: just after returning to live (the next turn in focus, the rest receded)', soft(RETURNED()) + liveBar('speaking', { badge: '' })]
 
 // The word sheet: one word or phrase. Its first row is the Chinese with the sound pair at the end, on one centre line.
 // `source` is where the owner heard it (speaker, time, sentence); a phrase from Search has none.
@@ -413,7 +561,7 @@ const sheet = ({ zh, phrase = false, py, meaning, literal, source, saved, markKn
  <div style="display:flex;align-items:center;gap:16px;margin-top:32px">${markKnown ? '<span class="tbtn en-button" style="color:var(--inkSecondary)">Mark known</span>' : ''}
  ${saved ? `<div class="pill flex outline en-button" style="color:var(--ink)">${icon('checkmark', 20)}Saved</div>` : `<div class="pill flex en-button">Save</div>`}</div></div>`
 const PORK = { zh: '红烧肉', py: 'hóngshāoròu', meaning: 'braised pork', literal: 'red-cooked meat', source: { who: 'Lin, 9:40 PM', segs: [['我', 'dim'], ['做了', 'dim'], ['红烧肉', 'match'], ['，做多了。', 'dim']], en: 'I made braised pork, and made too much.' } }
-const wordSheet = (saved) => feed(calmFeed([[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork]], { mode: 'spot', practise: saved ? ['红烧肉'] : [] }), undefined, 844 - 360) + liveBar('idle', { badge: '' }) + sheet({ ...PORK, saved })
+const wordSheet = (saved) => soft(calmFeed([[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork]], { ...LIVE, focus: 'turn', practise: saved ? ['红烧肉'] : [] }), { bottom: 844 - 360, mode: 'bottom' }) + liveBar('idle', { badge: '' }) + sheet({ ...PORK, saved })
 
 // A result or phrase row: the Chinese with its word mark and the respelling beside it, the meaning, then quiet facts.
 // state: new | heard (accent glyphs) | practising (saved: dotted underline) | known | plain (white).
@@ -497,16 +645,16 @@ S['learn-08-done'] = ['Learn: end of session', mid(`<div class="en-title">You kn
   <div class="en-sec" style="color:var(--inkTertiary);margin-top:${space.s40}px">14 more reviewed. Next review on Tuesday.</div>`, FREE_TOP.plain, FREE_BOTTOM.bar) + bottomPill('Done')]
 
 // Phrase bank
-const phrases = [['你好', 'níhǎo', 'Hello', 'you good'], ['吃了吗？', 'chīle ma', 'Hi, how’s it going?', 'eaten yet?'], ['做多了', 'zuò duōle', 'made too much', 'made many'], ['快过期了', 'kuài guòqī le', 'about to go off', 'quickly past the date'], ['辛苦了', 'xīnkǔ le', 'thanks for all your work', 'it was bitter work'], ['慢慢来', 'mànmàn lái', 'take your time', 'slowly slowly come']]
+const phrases = [['你好', 'níhǎo', 'Hello', 'you good'], ['吃了吗？', 'chīle ma', 'Hi, how’s it going?', 'eaten yet?'], ['做多了', 'zuò duōle', 'made too much', 'made many'], ['快过期了', 'kuài guòqī le', 'about to go off', 'quickly past the date'], ['不好意思', 'bù hǎoyìsi', 'excuse me, sorry', 'not good meaning'], ['没关系', 'méi guānxi', 'it doesn’t matter', 'no connection'], ['等一下', 'děng yíxià', 'wait a moment', 'wait one time'], ['辛苦了', 'xīnkǔ le', 'thanks for all your work', 'it was bitter work'], ['慢慢来', 'mànmàn lái', 'take your time', 'slowly slowly come']]
 S['phrases-01-list'] = ['Phrase bank', header('Phrases', `<div class="ib" style="width:48px;height:48px">${icon('magnifyingglass', 22, 2)}</div>`) +
-  `<div class="body" style="padding-top:${space.s16}px">${phrases.map(([z, py, m, l]) => resultRow({ zh: z, py, meaning: m, state: 'plain' })).join('')}</div>`]
+  soft(`<div style="padding-top:${space.s16}px">${phrases.map(([z, py, m]) => resultRow({ zh: z, py, meaning: m, state: 'plain' })).join('')}</div>`, { top: SAFE_TOP + size.headerHeight, bottom: SAFE_BOTTOM, mode: 'top' })]
 S['phrases-02-empty'] = ['Phrase bank, empty', header('Phrases', '', true, true) + mid(`<div class="en-title">No phrases yet</div>`, FREE_TOP.header, FREE_BOTTOM.none)]
 
 // History
 const hist = { Today: [['9:40 PM', '冰箱里的牛奶是谁的？', 'Lin and Speaker 2, 14 min'], ['8:12 AM', '早上好，你要喝咖啡吗？', 'Lin, 3 min']], Yesterday: [['10:05 PM', '周末我们一起打扫一下厨房吧', 'Lin, 26 min'], ['7:30 PM', '你今天晚上在家吃饭吗？', 'Lin, 9 min']], 'Monday, 1 December': [['8:14 PM', '快递到了，在门口。', 'Speaker 2, 2 min']] }
 S['history-01-days'] = ['History by day', header('History', `<div class="ib" style="width:48px;height:48px">${icon('magnifyingglass', 22, 2)}</div>`) +
   `<div class="body" style="padding-top:${space.s16}px">${Object.entries(hist).map(([d, rows]) => `<div class="group"><div class="day en-meta">${d}</div>${rows.map(([t, z, m]) => `<div class="row" style="min-height:${size.rowTwo}px;align-items:flex-start;padding-top:10px"><span class="en-sec tab" style="color:var(--inkTertiary);width:44px;padding-top:5px">${t}</span><div class="lbl" style="min-width:0"><div class="zh-row" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${z}</div><div class="en-sec" style="color:var(--inkTranslation)">${m}</div></div></div>`).join('')}</div>`).join('')}</div>`]
-S['history-02-conversation'] = ['History: one conversation', header('Today, 9:40 PM', `<div class="ib" style="width:48px;height:48px">${icon('ellipsis', 22)}</div>`) + feed(calmFeed([[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true }]], { mode: 'spot' }), SAFE_TOP + size.headerHeight + space.s8, SAFE_BOTTOM).replace('flex-direction:column;', 'flex-direction:column;justify-content:flex-start;').replace('class="feed" style="', 'class="feed" style="justify-content:flex-start;')]
+S['history-02-conversation'] = ['History: one conversation (from the top; the bottom edge is soft because more follows)', header('Today, 9:40 PM', `<div class="ib" style="width:48px;height:48px">${icon('ellipsis', 22)}</div>`) + soft(calmFeed([[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true }]], { mode: 'spot' }), { top: SAFE_TOP + size.headerHeight + space.s8, bottom: SAFE_BOTTOM, mode: 'top' })]
 S['history-03-search'] = ['History: search by word',
   `<div class="header" style="left:${M}px;right:${M - 4}px;gap:12px"><div class="field focus" style="flex:1">${icon('magnifyingglass', 20, 2)}<span class="en-body">牛奶</span></div><span class="tbtn en-button">Cancel</span></div>
   <div class="body" style="padding-top:${space.s24}px">${[['Today, 9:40 PM', [['冰箱里的', 'dim'], ['牛奶', 'match'], ['是谁的？', 'dim']], 'Whose milk is in the fridge?'], ['Today, 8:12 AM', [['你要', 'dim'], ['牛奶', 'match'], ['还是咖啡？', 'dim']], 'Do you want milk or coffee?'], ['Saturday, 29 November', [['我去买', 'dim'], ['牛奶', 'match'], ['。', 'dim']], 'I’m going to buy milk.']].map(([d, segs, e]) => `<div style="margin:12px 0 18px"><div class="en-meta" style="color:var(--inkTertiary)">${d}</div><div class="flow" style="column-gap:0">${segs.map(([h, s]) => `<span class="w ${s}"><span class="g zh-row"><span class="h">${h}</span></span></span>`).join('')}</div><div class="en-sec" style="color:var(--inkTranslation)">${e}</div></div>`).join('')}</div>`]
@@ -601,16 +749,34 @@ R['calm-0-before'] = ['Before: every New word marigold with its reading aid (the
 const CALM_DIRECTIONS = { A: ['touch-to-read', { mode: 'plain' }, 'nothing marked; every aid waits for a touch'], C: ['sound-line', { mode: 'sound' }, 'every state coloured, a respelled line under each Chinese line'], D: ['pause-opens', { mode: 'marks', ruby: 'all' }, 'every state coloured, aids open over New words at each pause'] }
 for (const [k, [slug, o, what]] of Object.entries(CALM_DIRECTIONS)) for (const level of ['beg', 'mid'])
   R[`calm-${k}-${slug}-${level === 'beg' ? 'beginner' : 'intermediate'}`] = [`Rejected calm ${k}, ${level === 'beg' ? 'beginner' : 'intermediate'}: ${what}`,
-    feed(calmFeed([[CONVO.pork], [CONVO.you], [CONVO.milk]], { ...o, level })) + liveBar('idle', { badge: '' })]
+    feed(calmFeed([[CONVO.pork], [CONVO.you], [CONVO.milk]], { ...o, level, layout: 'para' })) + liveBar('idle', { badge: '' })]
 // Three sizes for the chosen direction on a longer exchange, so how much fits shows. 24 is chosen; 28 and 21 lost.
 const SCALE_TURNS = [[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true }]]
-S['calm-scale-24'] = ['Calm transcript at Chinese 24 / English 19 (chosen, in the hand)', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'hand' })) + liveBar('idle', { badge: '' })]
-R['calm-scale-28'] = ['Calm transcript at Chinese 28 / English 20', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'large' })) + liveBar('idle', { badge: '' })]
-R['calm-scale-32'] = ['Calm transcript at the old size, Chinese 32 / English 20', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'old' })) + liveBar('idle', { badge: '' })]
-R['calm-scale-21'] = ['Calm transcript at Chinese 21 / English 17', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'small' })) + liveBar('idle', { badge: '' })]
+S['calm-scale-24'] = ['Calm transcript at Chinese 24 / English 19 (chosen, in the hand), in chunks', soft(calmFeed(SCALE_TURNS, { ...LIVE, focus: 'turn', scale: 'hand' })) + liveBar('idle', { badge: '' })]
+R['calm-scale-28'] = ['Calm transcript at Chinese 28 / English 20', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'large', layout: 'para' })) + liveBar('idle', { badge: '' })]
+R['calm-scale-32'] = ['Calm transcript at the old size, Chinese 32 / English 20', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'old', layout: 'para' })) + liveBar('idle', { badge: '' })]
+R['calm-scale-21'] = ['Calm transcript at Chinese 21 / English 17', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'small', layout: 'para' })) + liveBar('idle', { badge: '' })]
+
+// Chunks (owner, 2026-12-07): the screen they commented on, the two structures that lost, and the plain chunked list
+// that the focus transcript was judged against, in the same four moments.
+R['chunks-0-before'] = ['Before: each turn one paragraph of Chinese, then one paragraph of English (the screen the owner commented on)', feed(calmFeed([[CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true }]], { mode: 'spot', layout: 'para' })) + liveBar('idle', { badge: '' })]
+R['chunks-A-spacing-only'] = ['Rejected chunks A: paragraphs kept, only the spacing and the owner inset changed', feed(calmFeed([[CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true }]], { mode: 'spot', layout: 'para', turnGap: CHUNK.hand.turn, inset: OWNER_INSET })) + liveBar('idle', { badge: '' })]
+R['chunks-B-chat-sides'] = ['Rejected chunks B: chunks, the owner on the right like a chat', soft(calmFeed([...LONG, [CONVO.milk, { gloss: true }]], { mode: 'spot', side: 'end' })) + liveBar('idle', { badge: '' })]
+R['chunks-plain-1-speaking'] = ['Plain chunked list (lost to the focus transcript): speaking', soft(CALM_SPEAKING({ recede: false })) + liveBar('speaking', { badge: '' })]
+R['chunks-plain-2-pause'] = ['Plain chunked list: a pause', soft(CALM_PAUSE({ recede: false })) + liveBar('idle', { badge: '' })]
+R['chunks-plain-3-scrolling'] = ['Plain chunked list: scrolling back (identical to the focus transcript while scrolling)', soft(SCROLLED({ recede: false }), { mode: 'anchor', y: 150, bottom: CONTENT_BOTTOM + 40 }) + LATEST + liveBar('speaking', { badge: '' })]
+R['chunks-plain-4-returned'] = ['Plain chunked list: just after returning to live', soft(RETURNED({ recede: false })) + liveBar('speaking', { badge: '' })]
+// Measured only (checks/): how much of the same five-turn exchange fits, before and after.
+const FIT = {
+  'fit-hand-before': feed(calmFeed(SCALE_TURNS, { mode: 'spot', layout: 'para' })) + liveBar('idle', { badge: '' }),
+  'fit-hand-chunks-bottom': feed(calmFeed(SCALE_TURNS, { mode: 'spot' })) + liveBar('idle', { badge: '' }),
+  'fit-hand-chunks-focus': soft(calmFeed(SCALE_TURNS, { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' }),
+  'fit-table-before': feed(calmFeed(SCALE_TURNS, { mode: 'spot', layout: 'para', scale: 'table' })) + liveBar('idle', { badge: '' }),
+  'fit-table-chunks-focus': soft(calmFeed(SCALE_TURNS, { ...LIVE, focus: 'turn', scale: 'table' }), { scale: 'table' }) + liveBar('idle', { badge: '' }),
+}
 
 AID = 'both'
-S['live-13-reading-aid-both'] = ['Live: reading aid set to Both, holding 过期', feed(calmFeed([[CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true, held: '过期', aid: 'both', peekEnd: true }]], { mode: 'spot' })) + liveBar('idle', { badge: '' })]
+S['live-13-reading-aid-both'] = ['Live: reading aid set to Both, holding 过期', soft(calmFeed([...LONG, [CONVO.milk, { gloss: true, held: '过期', aid: 'both' }]], { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
 AID = 'soundItOut'
 
 S['live-01-listening-empty'] = ['Live: listening, nothing said yet', mid(`<div class="en-tr" style="color:var(--inkQuiet)">Listening</div>`, FREE_TOP.ear, FREE_BOTTOM.bar) + liveBar('idle')]
@@ -625,6 +791,7 @@ const out = (dir, set) => {
   })
 }
 const pages = [...out(here, S), ...out(join(here, 'rejected'), R)]
+const fitPages = out(join(here, 'checks'), Object.fromEntries(Object.entries(FIT).map(([k, v]) => [k, [k, v]])))
 writeFileSync(join(here, 'index.json'), JSON.stringify(pages.map(({ name, title, png }) => ({ name, title, png: png.replace(here + '/', '') })), null, 2))
 
 const pwDir = process.argv[2]
@@ -634,14 +801,52 @@ if (pwDir) {
   mkdirSync(join(here, 'checks'), { recursive: true })
   const browser = await webkit.launch()
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
-  for (const p of pages) {
+  // Counts what is readable in the transcript: whole turns and chunks inside the area, and chunks clear of a soft edge.
+  const measure = () => page.evaluate(() => {
+    const f = document.querySelector('[data-soft]') ?? document.querySelector('.feed')
+    if (!f) return null
+    const fr = f.getBoundingClientRect()
+    const strength = (side) => parseFloat(f.querySelector(`.edge.${side}`)?.style.opacity || 0)
+    const crispTop = fr.top + (f.dataset.et ? +f.dataset.et * strength('top') : 0)
+    const crispBottom = fr.bottom - (f.dataset.eb ? +f.dataset.eb * strength('bottom') : 0)
+    const inside = (sel, a, b) => [...f.querySelectorAll(sel)].filter((el) => { const r = el.getBoundingClientRect(); return r.top >= a - 0.5 && r.bottom <= b + 0.5 }).length
+    const turns = [...f.querySelectorAll('[data-turn]')].map((el) => el.getBoundingClientRect())
+    return { feed: Math.round(fr.height), turnsWhole: inside('[data-turn]', fr.top, fr.bottom), chunksWhole: inside('[data-chunk]', fr.top, fr.bottom), chunksCrisp: inside('[data-chunk]', crispTop, crispBottom), turnsCrisp: inside('[data-turn]', crispTop, crispBottom), exchange: turns.length ? Math.round(turns.at(-1).bottom - turns[0].top) : 0, edges: [strength('top'), strength('bottom')].map((v) => +v.toFixed(2)) }
+  })
+  // Rows of ink in the transcript column (x 20 to 370), for the measured gaps between lines, chunks and turns.
+  const inkRows = async (png) => {
+    const scan = await browser.newPage()
+    const rows = await scan.evaluate(async (src) => {
+      const img = new Image(); img.src = src; await img.decode()
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height
+      const x = c.getContext('2d'); x.drawImage(img, 0, 0)
+      const d = x.getImageData(0, 0, c.width, c.height).data, out = []
+      for (let y = 0; y < c.height; y++) { let ink = false; for (let px = 40; px < 740 && !ink; px++) { const k = (y * c.width + px) * 4; if (d[k] + d[k + 1] + d[k + 2] > 150) ink = true } out.push(ink) }
+      const runs = []; let start = -1
+      out.forEach((v, y) => { if (v && start < 0) start = y; if (!v && start >= 0) { runs.push([start / 2, y / 2]); start = -1 } })
+      return runs
+    }, 'data:image/png;base64,' + png.toString('base64'))
+    await scan.close()
+    return rows
+  }
+  const report = {}
+  for (const p of [...pages, ...fitPages]) {
     await page.goto(pathToFileURL(p.file).href)
-    await page.screenshot({ path: p.png, clip: { x: 0, y: 0, width: 390, height: 844 } })
+    const shot = await page.screenshot({ path: p.png, clip: { x: 0, y: 0, width: 390, height: 844 } })
+    if (/^(live-|calm-scale|chunks-|fit-|history-02|phrases-01)/.test(p.name)) report[p.name] = await measure()
+    if (['live-14-pause', 'live-18-back-and-forth'].includes(p.name)) report[p.name].inkRows = await inkRows(shot)
+    if (['live-14-pause', 'live-18-back-and-forth', 'live-03-speaking', 'live-16-table'].includes(p.name)) {
+      await page.addStyleTag({ content: '.screen{filter:grayscale(1)}' })
+      await page.screenshot({ path: join(here, 'checks', `${p.name}-greyscale.png`), clip: { x: 0, y: 0, width: 390, height: 844 } })
+      await page.addStyleTag({ content: '.screen{filter:grayscale(1) blur(4px)}' })
+      await page.screenshot({ path: join(here, 'checks', `${p.name}-squint.png`), clip: { x: 0, y: 0, width: 390, height: 844 } })
+    }
     if (p.name === 'live-04-both-ears') {
       await page.addStyleTag({ content: '.screen{filter:grayscale(1)}' })
       await page.screenshot({ path: join(here, 'checks', 'live-04-both-ears-greyscale.png'), clip: { x: 0, y: 0, width: 390, height: 844 } })
     }
   }
   await browser.close()
+  writeFileSync(join(here, 'checks', 'chunks-measure.json'), JSON.stringify(report, null, 1))
 }
 console.log(`${pages.length} mockups${pwDir ? ' rendered' : ' written'}`)

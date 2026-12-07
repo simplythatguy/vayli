@@ -4,11 +4,13 @@
 
 import { createContext, useContext } from 'react'
 import { MMKV } from 'nitro-mmkv'
-import { core, engine, settings, speech } from '../../app/services'
+import type { CalmCore } from '../../app/calm'
+import { calm, core, engine, settings, speech } from '../../app/services'
 import type { SettingsStore } from '../../app/settings'
 import type { Speech } from '../../app/speech'
 import type { LearningCore } from '../../core'
 import type { LiveEngine } from '../../live/types'
+import { createBudsSeen, type BudsSeen } from '../settings/budsSeen'
 import { createHistoryStore, noClipFiles, type ClipFiles, type HistoryStore } from './store'
 
 /** The engine calls these screens use. */
@@ -21,6 +23,10 @@ export interface DataDeps {
   readonly engine: EngineLike
   readonly speech: Speech
   readonly clipFiles: ClipFiles
+  /** The calm transcript's spotlight, meanings and reading stage (src/app/calm.ts). */
+  readonly calm: CalmCore
+  /** Whether two AirPods have been in use (Settings shows the ear choices then). */
+  readonly buds: BudsSeen
   /** Clock for day labels; fixtures pin it. */
   now(): number
 }
@@ -38,6 +44,12 @@ export function setClipFiles(files: ClipFiles): void {
 
 let live: DataDeps | undefined
 
+/** Learned from every route the engine reports, from startup, whether or not Settings is open. */
+const buds = createBudsSeen(new MMKV({ id: 'ting-seen' }))
+engine.subscribe((event) => {
+  if (event.type === 'route') buds.note(event.event)
+})
+
 function liveDeps(): DataDeps {
   live ??= {
     core,
@@ -46,6 +58,8 @@ function liveDeps(): DataDeps {
     engine,
     speech,
     clipFiles,
+    calm,
+    buds,
     now: () => Date.now(),
   }
   return live

@@ -19,13 +19,14 @@ import { useSetting } from '../../app/services'
 import { useAppNavigation } from '../../app/navigation'
 import type { Search } from '../../core/search'
 import { color, en, size, space } from '../../theme/tokens'
-import { a11yProps, Icon, usePress } from '../../ui'
+import { a11yProps, Icon, Reveal, usePress } from '../../ui'
 import { DepsProvider, useDeps } from '../learn/shared/deps'
 import { ItemSheet, type SheetItem } from '../learn/shared/ItemSheet'
-import { ResultRow, type ResultRowData } from '../learn/shared/ResultRow'
+import type { ResultRowData } from '../learn/shared/ResultRow'
 import { Statement } from '../learn/shared/Statement'
 import { useRowMenu } from '../learn/shared/useRowMenu'
 import { searchFixture, type SearchFixture, type SearchFixtureSetup } from './fixtures'
+import { ResultList } from './ResultList'
 import { SearchField } from './SearchField'
 import { createSearchModel } from './searchModel'
 import { searchFor } from './searchService'
@@ -57,11 +58,6 @@ function SearchBody({ setup }: { readonly setup?: SearchFixtureSetup }) {
   const model = useMemo(() => createSearchModel({ search, now: deps.now, speakerName: deps.speakerName }), [search, deps])
   useEffect(() => () => model.dispose(), [model])
   const view = useSyncExternalStore(model.subscribe, model.getView)
-
-  // Build the indexes while the owner starts typing, in slices that leave frames free.
-  useEffect(() => {
-    void search.warmUp()
-  }, [search])
 
   const input = useRef<TextInputRef | null>(null)
   const container = useRef<ViewRef | null>(null)
@@ -117,8 +113,10 @@ function SearchBody({ setup }: { readonly setup?: SearchFixtureSetup }) {
 
   const recentMenu = useRowMenu<string>(container, [{ key: 'remove', label: 'Remove', icon: 'trash' }], (_, query) => model.forget(query))
 
-  const bottom = Math.max(keyboard, insets.bottom)
+  // The keyboard inset is what the keyboard covers of the safe area, so it adds to the bottom inset.
+  const bottom = insets.bottom + keyboard
   const empty = view.query.trim() === ''
+  const results = useMemo(() => (view.translated === null ? view.rows : [view.translated, ...view.rows]), [view.translated, view.rows])
 
   return (
     <View ref={container} layout={{ flex: 1 }} style={{ background: color.page }}>
@@ -132,7 +130,7 @@ function SearchBody({ setup }: { readonly setup?: SearchFixtureSetup }) {
         autoFocus={setup === undefined || setup.keyboard}
       />
       {view.noMatch ? (
-        <View layout={{ flex: 1, paddingBottom: keyboard }}>
+        <View layout={{ flex: 1, paddingBottom: bottom }}>
           <Statement title={`No match for “${view.query.trim()}”`} />
         </View>
       ) : (
@@ -144,16 +142,22 @@ function SearchBody({ setup }: { readonly setup?: SearchFixtureSetup }) {
             if (keyboard > 0 && event.contentOffset.y > space.s8) void Keyboard.dismiss({ keepFocus: false })
           }}
         >
-          <ScrollViewContent layout={{ paddingTop: space.s16 - space.s12, paddingBottom: bottom + space.s16 }}>
+          {/* Results start 16 under the field row; result rows carry 12 of it themselves, recent rows none. */}
+          <ScrollViewContent layout={{ paddingTop: empty ? space.s16 : space.s16 - space.s12, paddingBottom: bottom + space.s16 }}>
             {empty
-              ? view.recents.map((query) => <RecentRow key={query} query={query} onRun={runRecent} onLongPress={recentMenu.open} />)
+              ? view.recents.map((query, i) => (
+                  <Reveal key={query} step="row" order={i}>
+                    <RecentRow query={query} onRun={runRecent} onLongPress={recentMenu.open} />
+                  </Reveal>
+                ))
               : null}
-            {view.notice !== null ? <Notice kind={view.notice} /> : null}
-            {view.translated !== null ? <ResultRow row={view.translated} mode={mode} onPress={open} /> : null}
+            {view.notice !== null ? (
+              <Reveal key={view.notice} step="row">
+                <Notice kind={view.notice} />
+              </Reveal>
+            ) : null}
             {/* Rows pad 12 above and below, so they sit 24 apart (13.20). */}
-            {view.rows.map((row) => (
-              <ResultRow key={row.key} row={row} mode={mode} onPress={open} />
-            ))}
+            <ResultList rows={results} mode={mode} onPress={open} />
           </ScrollViewContent>
         </ScrollView>
       )}

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { ScrollView, ScrollViewContent, Text, View, useKeyboardInset, useSafeAreaInsets } from 'nitro-ui-renderer'
 import type { Settings, SettingsStore } from '../../app/settings'
 import type { AudioRouteInfo } from '../../live/types'
-import { HeaderRow } from '../../ui'
+import { HeaderRow, Reveal } from '../../ui'
 import { color, en, size, space } from '../../theme/tokens'
 import type { EngineLike } from '../history/deps'
 import type { ClipFiles, HistoryStats, HistoryStore } from '../history/store'
@@ -43,7 +43,10 @@ export function Page({ title, children, footer, centred = false }: PageProps) {
         <View layout={{ flex: 1, paddingBottom: insets.bottom }}>{children}</View>
       ) : (
         <ScrollView layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
-          <ScrollViewContent layout={{ paddingBottom: (footer === undefined ? insets.bottom : 0) + space.s24 }}>{children}</ScrollViewContent>
+          <ScrollViewContent layout={{ paddingBottom: (footer === undefined ? insets.bottom : 0) + space.s24 }}>
+            {/* The page's content comes into focus as the push lands (MOTION.md, "Moving between screens"). */}
+            <Reveal step="screenContent">{children}</Reveal>
+          </ScrollViewContent>
         </ScrollView>
       )}
       {footer !== undefined ? (
@@ -51,7 +54,8 @@ export function Page({ title, children, footer, centred = false }: PageProps) {
           layout={{
             paddingHorizontal: space.margin,
             paddingTop: space.s8,
-            paddingBottom: Math.max(insets.bottom + size.bottomBarLift, keyboard + space.s8),
+            // The keyboard inset is what the keyboard covers of the safe area: it adds to the bottom inset.
+            paddingBottom: keyboard > 0 ? insets.bottom + keyboard + space.s8 : insets.bottom + size.bottomBarLift,
             flexDirection: 'row',
           }}
         >

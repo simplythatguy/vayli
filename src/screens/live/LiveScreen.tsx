@@ -1,17 +1,46 @@
-// Live (design system 14.2): the home screen. Ear status, the transcript, and the bottom bar
+// Live (design system 14.2): the home screen. The ear band, the transcript, and the bottom bar
 // [Learn] [listen control] [⋯]. Everything comes from the engine's real state through the live session;
 // captions reach only their own List row, and the meter is pushed to the control without React.
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { Linking } from 'nitro-ui-core'
+//
+// Calm transcript (section 1, "What shows when"): the ear row shows only for 4 s after the route changes and
+// while a guess, a problem or the demo lasts (its band is always reserved); the Learn count hides from the first
+// speech of a conversation and returns when paused or after 2 minutes of quiet; the transcript switches to the
+// table size when the phone lies flat and still, at a pause.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
 import type { LiveAction, LiveView } from '../../app/liveStatus'
 import { meterLevels } from '../../app/liveStatus'
 import type { LiveSession, Store, SuggestionData } from '../../app/liveSession'
 import { openRoute, openSettings, useAppNavigation } from '../../app/navigation'
-import { core, live, speakerName, useSetting } from '../../app/services'
+import { ROOMMATE_SPEAKER } from '../../app/liveFeed'
+import { renamedSpeakers } from '../../app/speakerNames'
+import type { LearningCore } from '../../core'
+import { core, flushLearning, live, openExternal, settings, speakerName, useSetting } from '../../app/services'
 import { color, en, size, space } from '../../theme/tokens'
-import { EarStatus, Icon, IconButton, ListenControl, Menu, TextButton, type LineWord, type MenuItem, type TranscriptLineData } from '../../ui'
+import {
+  EarStatus,
+  Icon,
+  IconButton,
+  ListenControl,
+  Menu,
+  MotionViewHost,
+  Reveal,
+  stepIn,
+  stepOut,
+  TextButton,
+  useLyingFlat,
+  usePresence,
+  type EarMode,
+  type IconName,
+  type LineWord,
+  type MenuItem,
+  type MotionView,
+  type TranscriptLineData,
+  type TranscriptScale,
+} from '../../ui'
+import { lineText } from './wordSheetModel'
 import { Feed } from './Feed'
+import { SpeakerRename } from './SpeakerRename'
 import { createFixtureSession, isLiveFixture, type FixtureScreen } from './fixtures'
 import { WordSheet, type WordSheetTarget } from './WordSheet'
 
@@ -19,29 +48,50 @@ function useStore<T>(store: Store<T>): T {
   return useSyncExternalStore(store.subscribe, store.get)
 }
 
-const MENU: readonly MenuItem[] = [
+const PLACES: readonly MenuItem[] = [
   { key: 'Search', label: 'Search', icon: 'search' },
   { key: 'Phrases', label: 'Phrases', icon: 'phrases' },
   { key: 'History', label: 'History', icon: 'history' },
   { key: 'Settings', label: 'Settings', icon: 'settings' },
 ]
 
+/** The ⋯ menu's first row: where the languages play now, one touch from Settings at the ears (13.9). */
+const ROUTE_ROW: Readonly<Record<EarMode, { label: string; icon: IconName }>> = {
+  speaker: { label: 'AirPod and iPhone', icon: 'earLeft' },
+  englishOnly: { label: 'AirPod and iPhone', icon: 'earLeft' },
+  split: { label: 'One AirPod each', icon: 'route' },
+  both: { label: 'Both ears hear both', icon: 'route' },
+  turns: { label: 'iPhone, taking turns', icon: 'phoneSpeaker' },
+  demo: { label: 'Demo conversation', icon: 'phoneSpeaker' },
+}
+
+function menuFor(mode: EarMode): readonly MenuItem[] {
+  return [{ key: 'Route', ...ROUTE_ROW[mode] }, ...PLACES]
+}
+
+/** How long the ear row shows after the route changes. */
+const EAR_ROW_MS = 4000
+const EAR_ROW_LEAVE_MS = 220
+
 function openSystemSettings(): void {
-  Linking.openURL('app-settings:').catch(() => {})
+  openExternal('app-settings:')
 }
 
 /** One centred line above the bar: a route or connection problem, with its fix (live-08). */
 function Notice({ message, fix, onFix }: { message: string; fix?: string; onFix: () => void }) {
+  // Keyed by its message where it is used, so a new problem resolves in rather than swapping text in place.
   return (
-    <View layout={{ alignItems: 'center', paddingHorizontal: space.margin, marginBottom: space.s8 }}>
-      <View layout={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-        <Icon name="alert" size={18} color={color.error} />
-        <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.ink} textAlign="center" iosRenderer="label">
-          {message}
-        </Text>
+    <Reveal step="message" layout={{ alignSelf: 'stretch', paddingHorizontal: space.margin, marginBottom: space.s8 }}>
+      <View layout={{ alignItems: 'center' }}>
+        <View layout={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+          <Icon name="alert" size={18} color={color.error} />
+          <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.ink} textAlign="center" iosRenderer="label">
+            {message}
+          </Text>
+        </View>
+        {fix !== undefined ? <TextButton label={fix} onPress={onFix} align="center" /> : null}
       </View>
-      {fix !== undefined ? <TextButton label={fix} onPress={onFix} /> : null}
-    </View>
+    </Reveal>
   )
 }
 
@@ -49,12 +99,16 @@ function Notice({ message, fix, onFix }: { message: string; fix?: string; onFix:
 function MicrophoneNeeded() {
   return (
     <View layout={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: space.margin, gap: 6 }}>
-      <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink} textAlign="center" iosRenderer="label">
-        Ting can’t hear the room
-      </Text>
-      <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} textAlign="center" iosRenderer="label">
-        Microphone access is off for Ting.
-      </Text>
+      <Reveal step="message">
+        <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink} textAlign="center" iosRenderer="label">
+          Ting can’t hear the room
+        </Text>
+      </Reveal>
+      <Reveal step="message" order={1}>
+        <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} textAlign="center" iosRenderer="label">
+          Microphone access is off for Ting.
+        </Text>
+      </Reveal>
     </View>
   )
 }
@@ -66,35 +120,77 @@ function ListeningPlaceholder() {
       isUserInteractionEnabled={false}
       layout={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'center', alignItems: 'center' }}
     >
-      <Text fontSize={en.translation.size} lineHeight={en.translation.lineHeight} color={color.inkQuiet} numberOfLines={1} iosRenderer="core-text">
-        Listening
-      </Text>
+      <Reveal step="message">
+        <Text fontSize={en.translation.size} lineHeight={en.translation.lineHeight} color={color.inkQuiet} numberOfLines={1} iosRenderer="core-text">
+          Listening
+        </Text>
+      </Reveal>
     </View>
   )
 }
 
-/** The ear row, subscribed to per-ear activity by itself so Live does not re-render when audio starts or stops. */
-function EarRow({ session, mode, onPress }: { session: LiveSession; mode: LiveView['ears']; onPress: () => void }) {
+/** A key that changes when where the languages play changes. */
+function routeKeyOf(session: LiveSession): string {
+  const route = session.snapshot.get().route
+  return route === undefined ? '' : `${route.activeMode}|${route.output}|${route.warning}`
+}
+
+/**
+ * The ear row, in its always-reserved 32 pt band (13.6). It shows for 4 s after the route changes and while
+ * the bud count is a guess, the split is impossible or the demo runs; it comes into focus and defocuses away.
+ * Subscribed to per-ear activity by itself so Live does not re-render when audio starts or stops.
+ */
+function EarRow({ session, mode, guessed, onPress, ear, always }: { session: LiveSession; mode: LiveView['ears']; guessed: boolean; onPress: () => void; ear?: 'left' | 'right'; always?: boolean }) {
   const ears = useStore(session.ears)
   const ownerEar = useSetting('ownerEar')
-  return <EarStatus mode={mode} ownerEar={ownerEar} englishActive={ears.english} chineseActive={ears.chinese} onPress={onPress} />
+  const correct = useCallback(() => session.correctBuds(), [session])
+  const routeKey = useSyncExternalStore(session.snapshot.subscribe, () => routeKeyOf(session))
+  const [recent, setRecent] = useState(false)
+  useEffect(() => {
+    if (routeKey === '') return
+    setRecent(true)
+    const timer = setTimeout(() => setRecent(false), EAR_ROW_MS)
+    return () => clearTimeout(timer)
+  }, [routeKey])
+  const visible = always === true || recent || guessed || mode === 'demo' || mode === 'both'
+  const mounted = usePresence(visible, EAR_ROW_LEAVE_MS)
+  const row = useRef<MotionView | null>(null)
+  useLayoutEffect(() => {
+    if (!visible && mounted) stepOut(row.current, 'leave')
+  }, [visible, mounted])
+  return (
+    <View layout={{ height: size.earStatusHeight }}>
+      {mounted ? (
+        <Reveal ref={row} step="snackbar">
+          <EarStatus
+            mode={mode}
+            ownerEar={ear ?? ownerEar}
+            englishActive={ears.english}
+            chineseActive={ears.chinese}
+            onPress={onPress}
+            {...(guessed ? { onCorrect: correct } : {})}
+          />
+        </Reveal>
+      ) : null}
+    </View>
+  )
 }
 
 /** Reviews due now, for the Learn badge. Read when Live gains focus and when a word changes state. */
-function useDueCount(enabled: boolean): number {
+function useDueCount(learning: LearningCore, enabled: boolean): number {
   const navigation = useAppNavigation()
-  const [due, setDue] = useState(() => (enabled ? core.summary().dueNow : 0))
+  const [due, setDue] = useState(() => (enabled ? learning.summary().dueNow : 0))
   useEffect(() => {
     if (!enabled) return
-    const read = () => setDue(core.summary().dueNow)
+    const read = () => setDue(learning.summary().dueNow)
     read()
     const stopFocus = navigation.addListener('focus', read)
-    const stopStates = core.onWordStateChange(read)
+    const stopStates = learning.onWordStateChange(read)
     return () => {
       stopFocus()
       stopStates()
     }
-  }, [enabled, navigation])
+  }, [enabled, navigation, learning])
   return due
 }
 
@@ -104,24 +200,52 @@ export interface LiveScreenProps {
 
 export function LiveScreen({ route }: LiveScreenProps) {
   const fixtureName = __DEV__ ? route?.params?.fixture : undefined
-  const fixture = useMemo(() => (isLiveFixture(fixtureName) ? createFixtureSession(core, fixtureName) : undefined), [fixtureName])
+  // Fixtures run on their own memory core, so screenshots never touch the owner's learning data.
+  const fixture = useMemo(() => (isLiveFixture(fixtureName) ? createFixtureSession(fixtureName) : undefined), [fixtureName])
   useEffect(() => () => fixture?.session.dispose(), [fixture])
-  return <Live session={fixture?.session ?? live} fixture={fixture?.screen} />
+  return <Live session={fixture?.session ?? live} learning={fixture?.core ?? core} fixture={fixture?.screen} />
 }
 
-function Live({ session, fixture }: { session: LiveSession; fixture: FixtureScreen | undefined }) {
+function Live({ session, learning, fixture }: { session: LiveSession; learning: LearningCore; fixture: FixtureScreen | undefined }) {
   const navigation = useAppNavigation()
   const insets = useSafeAreaInsets()
   const view = useStore(session.view)
   const kind = useStore(session.snapshot).kind
   const settingAid = useSetting('readingAid')
   const mode = fixture?.readingAid ?? settingAid
-  const due = useDueCount(kind === 'native')
+  const due = useDueCount(learning, kind === 'native')
+  const activity = useStore(session.activity)
+
+  // Hand or table size: the phone lying flat and still asks for the table size; the switch waits for a pause
+  // and is one deliberate re-layout (the feed defocuses, re-lays out, resolves). Never while someone speaks.
+  const flat = useLyingFlat()
+  const wantTable = fixture?.table ?? flat
+  const [scale, setScale] = useState<TranscriptScale>(fixture?.table === true ? 'table' : 'hand')
+  const feedBox = useRef<MotionView | null>(null)
+  useEffect(() => {
+    const want: TranscriptScale = wantTable ? 'table' : 'hand'
+    if (want === scale || !activity.silent) return
+    const ms = stepOut(feedBox.current, 'rescale')
+    const timer = setTimeout(() => setScale(want), ms)
+    return () => clearTimeout(timer)
+  }, [wantTable, activity.silent, scale])
+  const scaled = useRef(scale)
+  useLayoutEffect(() => {
+    if (scaled.current === scale) return
+    scaled.current = scale
+    stepIn(feedBox.current, 'rescaleIn')
+  }, [scale])
 
   const [menuOpen, setMenuOpen] = useState(fixture?.menuOpen ?? false)
   const [following, setFollowing] = useState(!(fixture?.scrolledBack ?? false))
   const [empty, setEmpty] = useState(session.feed.size === 0)
   const [sheet, setSheet] = useState<WordSheetTarget | null>(null)
+  /** The turn a sheet was opened from: kept in view above the sheet. */
+  const [sheetTurn, setSheetTurn] = useState<string | undefined>(undefined)
+  const [renaming, setRenaming] = useState<string | undefined>(undefined)
+
+  // Leaving Live (a pushed screen, or the app going quiet behind it): write what was learned.
+  useEffect(() => navigation.addListener('blur', flushLearning), [navigation])
 
   // Listening is the default: start when Live first shows (no-op for fixtures and before first run).
   useEffect(() => {
@@ -136,6 +260,7 @@ function Live({ session, fixture }: { session: LiveSession; fixture: FixtureScre
       const hit = line.words.find((item) => item.text === word)
       if (hit !== undefined) {
         setSheet({ text: hit.text, word: hit, source: { line, speaker: line.source === 'owner' ? 'You' : 'Lin' } })
+        setSheetTurn(line.id)
         return
       }
     }
@@ -158,7 +283,7 @@ function Live({ session, fixture }: { session: LiveSession; fixture: FixtureScre
           openSystemSettings()
           return
         case 'openBluetooth':
-          Linking.openURL('App-prefs:Bluetooth').catch(openSystemSettings)
+          openExternal('App-prefs:Bluetooth', openSystemSettings)
           return
       }
     },
@@ -171,13 +296,38 @@ function Live({ session, fixture }: { session: LiveSession; fixture: FixtureScre
     [session],
   )
 
+  const speakerOf = (line: TranscriptLineData) => (line.source === 'owner' ? 'You' : speakerName(ROOMMATE_SPEAKER))
   const onWordPress = useCallback((word: LineWord, line: TranscriptLineData) => {
-    setSheet({ text: word.text, word, source: { line, speaker: line.source === 'owner' ? 'You' : speakerName('S1') } })
+    setSheet({ text: word.text, word, source: { line, speaker: speakerOf(line) } })
+    setSheetTurn(line.id)
   }, [])
-  const onWordLongPress = useCallback((word: LineWord) => core.markKnown(word.text), [])
+  // Tapping the English opens the whole sentence in the sheet's phrase layout (Save phrase).
+  const onSentencePress = useCallback((line: TranscriptLineData) => {
+    const sentence = lineText(line)
+    if (sentence === '') return
+    setSheet({ text: sentence, source: { line, speaker: speakerOf(line) } })
+    setSheetTurn(line.id)
+  }, [])
   const onSuggestionWordPress = useCallback((word: LineWord, _suggestion: SuggestionData) => setSheet({ text: word.text, word }), [])
-  const closeSheet = useCallback(() => setSheet(null), [])
+  const closeSheet = useCallback(() => {
+    setSheet(null)
+    setSheetTurn(undefined)
+  }, [])
   const onScrolledBack = useCallback(() => setFollowing(false), [])
+  // The engine reports language, not identity, so every roommate turn is speaker S1 for now.
+  const onSpeakerPress = useCallback((line: TranscriptLineData) => {
+    if (line.source === 'roommate') setRenaming(line.id)
+  }, [])
+  const finishRename = useCallback((name: string) => {
+    setRenaming(undefined)
+    const names = settings.get().speakerNames
+    const next = renamedSpeakers(names, ROOMMATE_SPEAKER, name)
+    if (JSON.stringify(next) !== JSON.stringify(names)) settings.set({ speakerNames: next })
+  }, [])
+  const renameField = useMemo(
+    () => (renaming === undefined ? undefined : { lineId: renaming, editor: <SpeakerRename key={renaming} name={speakerName(ROOMMATE_SPEAKER)} onDone={finishRename} /> }),
+    [renaming, finishRename],
+  )
   const followLatest = useCallback(() => setFollowing(true), [])
 
   const openLearn = useCallback(() => openRoute(navigation, 'Learn'), [navigation])
@@ -187,43 +337,60 @@ function Live({ session, fixture }: { session: LiveSession; fixture: FixtureScre
     (key: string) => {
       setMenuOpen(false)
       if (key === 'Settings') openSettings(navigation)
+      else if (key === 'Route') openSettings(navigation, 'Output')
       else openRoute(navigation, key)
     },
     [navigation],
   )
-  const openEarSetting = useCallback(() => openSettings(navigation), [navigation])
+  const openEarSetting = useCallback(() => openSettings(navigation, 'Output'), [navigation])
 
   const barBottom = insets.bottom + size.bottomBarLift
   const micNeeded = view.page === 'micNeeded'
   const notice = view.notice
 
   return (
-    <View layout={{ flex: 1, paddingTop: insets.top }} style={{ background: color.page }}>
+    <View layout={{ flex: 1 }} style={{ background: color.page }}>
+      {/* Live comes into focus once, when it first shows (after first run, at launch); never again on return. */}
+      <Reveal step="screenContent" layout={{ flex: 1, paddingTop: insets.top }}>
       {micNeeded ? (
         <MicrophoneNeeded />
       ) : (
         <>
-          <EarRow session={session} mode={view.ears} onPress={openEarSetting} />
-          <View layout={{ flex: 1 }}>
+          <EarRow
+            session={session}
+            mode={view.ears}
+            guessed={view.budsGuessed}
+            onPress={openEarSetting}
+            {...(fixture === undefined ? {} : { ear: 'left' as const })}
+            {...(fixture?.earRow === true ? { always: true } : {})}
+          />
+          <MotionViewHost ref={feedBox} layout={{ flex: 1 }}>
             <Feed
               session={session}
               mode={mode}
+              scale={scale}
               following={following}
               onWordPress={onWordPress}
-              onWordLongPress={onWordLongPress}
+              onSentencePress={onSentencePress}
+              {...(sheetTurn === undefined ? {} : { focusTurnId: sheetTurn })}
+              {...(fixture?.holdWord === undefined ? {} : { holdWord: fixture.holdWord })}
               onSuggestionWordPress={onSuggestionWordPress}
               onScrolledBack={onScrolledBack}
               onEmptyChange={setEmpty}
+              onSpeakerPress={onSpeakerPress}
+              {...(renameField === undefined ? {} : { renaming: renameField })}
             />
             {empty && view.control.state === 'listening' ? <ListeningPlaceholder /> : null}
-          </View>
+          </MotionViewHost>
           {!following ? (
-            <View layout={{ alignItems: 'center', marginBottom: space.s8 }}>
-              <TextButton label="Latest" icon="latest" onPress={followLatest} />
-            </View>
+            <Reveal step="row" layout={{ alignSelf: 'stretch', marginBottom: space.s8 }}>
+              <View layout={{ alignItems: 'center' }}>
+                <TextButton label="Latest" icon="latest" onPress={followLatest} align="center" />
+              </View>
+            </Reveal>
           ) : null}
           {notice !== undefined ? (
-            <Notice message={notice.message} fix={notice.fix?.label} onFix={() => notice.fix !== undefined && run(notice.fix.action)} />
+            <Notice key={notice.message} message={notice.message} fix={notice.fix?.label} onFix={() => notice.fix !== undefined && run(notice.fix.action)} />
           ) : null}
         </>
       )}
@@ -238,8 +405,8 @@ function Live({ session, fixture }: { session: LiveSession; fixture: FixtureScre
           gap: size.bottomBarGap,
         }}
       >
-        <IconButton icon="learn" label="Learn" hit={56} badge={kind === 'native' && !micNeeded ? due : 0} onPress={openLearn} />
-        <View layout={{ flex: 1 }}>
+        <IconButton icon="learn" label="Learn" hit={56} badge={kind === 'native' && !micNeeded && !activity.conversation ? due : 0} onPress={openLearn} />
+        <View layout={{ flex: 1, flexDirection: 'row' }}>
           <ListenControl
             state={view.control.state}
             subscribeLevels={subscribeLevels}
@@ -253,13 +420,22 @@ function Live({ session, fixture }: { session: LiveSession; fixture: FixtureScre
 
       <Menu
         visible={menuOpen}
-        items={MENU}
+        items={menuFor(view.ears)}
         onChoose={choose}
         onClose={closeMenu}
         right={space.margin}
         bottom={barBottom + size.bottomBarHeight + space.s8}
       />
+      {/* The ⋯ button stays in front of the receding page while its menu is open (live-11: its pressed circle shows). */}
+      {menuOpen ? (
+        <View
+          layout={{ position: 'absolute', right: space.margin, bottom: barBottom, height: size.bottomBarHeight, justifyContent: 'center' }}
+        >
+          <IconButton icon="more" label="More" hit={56} active onPress={closeMenu} />
+        </View>
+      ) : null}
       <WordSheet target={sheet} onClose={closeSheet} {...(fixture?.sheetSaved ? { forceSaved: true } : {})} />
+      </Reveal>
     </View>
   )
 }

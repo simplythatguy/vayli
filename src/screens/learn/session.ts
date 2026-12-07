@@ -9,7 +9,7 @@
 // - `summarize` names the words that crossed into Known during the session and the next review.
 // - `startPractice` is speaking only, from recent phrases, and never touches the scheduler.
 
-import type { LearningCore, ReviewCard, ReviewRating, WordState } from '../../core'
+import type { LearningCore, NextReview, ReviewCard, ReviewRating, WordState } from '../../core'
 
 export interface SessionItem {
   /** Scheduler card; `null` for an ungraded practice item. */
@@ -39,12 +39,6 @@ export interface SessionState {
 
 export interface KnownWord {
   readonly text: string
-}
-
-export interface NextReview {
-  readonly at: number
-  /** Cards due on that local day, when the core can say. */
-  readonly count?: number
 }
 
 export interface SessionSummary {
@@ -124,29 +118,7 @@ function appendDueAgain(core: LearningCore, state: SessionState): SessionState {
   return { ...state, items, statesBefore: recordStates(core, again, new Map(state.statesBefore)) }
 }
 
-/**
- * The next review time. The core's own `nextReview()` is used when it has one (see
- * docs/screens-learn.md, "Asks of the learning core"); until then the earliest due time among the
- * cards graded this session stands in. That fallback cannot see cards that were not due today.
- */
-export function nextReviewOf(core: LearningCore, graded: readonly GradedItem[], now: number): NextReview | null {
-  const fromCore = coreNextReview(core)
-  if (fromCore !== undefined) return fromCore()
-  let at = Infinity
-  for (const g of graded) if (g.after.due > now && g.after.due < at) at = g.after.due
-  return at === Infinity ? null : { at }
-}
-
-type NextReviewApi = () => NextReview | null
-
-/** The core's `nextReview()` when it exists. Typed loosely on purpose: the core does not have it yet. */
-export function coreNextReview(core: LearningCore): NextReviewApi | undefined {
-  const candidate = (core as { readonly nextReview?: unknown }).nextReview
-  if (typeof candidate !== 'function') return undefined
-  return () => (candidate as (this: LearningCore) => NextReview | null).call(core)
-}
-
-export function summarize(core: LearningCore, state: SessionState, now: number): SessionSummary {
+export function summarize(core: LearningCore, state: SessionState): SessionSummary {
   const knownWords: KnownWord[] = []
   const seen = new Set<string>()
   for (const { item } of state.graded) {
@@ -156,6 +128,6 @@ export function summarize(core: LearningCore, state: SessionState, now: number):
     if (before !== 'known' && core.getState(item.text) === 'known') knownWords.push({ text: item.text })
   }
   const done = state.mode === 'review' ? state.graded.length : state.index
-  const next = state.mode === 'review' ? nextReviewOf(core, state.graded, now) : null
+  const next = state.mode === 'review' ? core.nextReview() : null
   return { mode: state.mode, knownWords, done, next }
 }

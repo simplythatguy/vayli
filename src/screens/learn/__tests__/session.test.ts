@@ -5,7 +5,6 @@ import {
   currentItem,
   grade,
   isFinished,
-  nextReviewOf,
   spreadSiblings,
   startPractice,
   startReview,
@@ -110,7 +109,7 @@ describe('end-of-session summary', () => {
       seen.add(card.id)
     }
     expect(isFinished(state)).toBeTrue()
-    const summary = summarize(core, state, clock.now)
+    const summary = summarize(core, state)
     expect(core.getState('冰箱')).toBe('known')
     expect(summary.knownWords).toEqual([{ text: '冰箱' }])
     expect(summary.done).toBe(state.graded.length)
@@ -126,23 +125,19 @@ describe('end-of-session summary', () => {
     let state = startReview(core, clock.now)
     expect(state.items.map((i) => i.text)).toEqual(['冰箱', '冰箱'])
     while (!isFinished(state)) state = grade(core, state, 4)
-    expect(summarize(core, state, clock.now).knownWords).toEqual([{ text: '冰箱' }])
+    expect(summarize(core, state).knownWords).toEqual([{ text: '冰箱' }])
   })
 
-  test('next review falls back to the earliest graded due time', () => {
+  test("the summary's next review is the core's: the earliest due time after now, counted in cards", () => {
     const { core, clock } = createTestCore()
     core.practise('冰箱')
     let state = startReview(core, clock.now)
     state = grade(core, state, 3)
-    const at = nextReviewOf(core, state.graded, clock.now)!.at
-    expect(at).toBe(state.graded[0]!.after.due)
-    expect(at - clock.now).toBeLessThan(DAY)
-  })
-
-  test("the core's own nextReview wins when it exists", () => {
-    const { core, clock } = createTestCore()
-    const withApi = Object.assign(Object.create(core) as typeof core, { nextReview: () => ({ at: 42, count: 9 }) })
-    expect(nextReviewOf(withApi, [], clock.now)).toEqual({ at: 42, count: 9 })
+    const next = summarize(core, state).next!
+    expect(next).toEqual(core.nextReview()!)
+    expect(next.at).toBe(state.graded[0]!.after.due)
+    expect(next.at - clock.now).toBeLessThan(DAY)
+    expect(next.count).toBeGreaterThanOrEqual(1)
   })
 })
 
@@ -159,7 +154,7 @@ describe('practice', () => {
     state = grade(core, state, 3)
     expect(state.index).toBe(1)
     expect(core.summary().reviewedToday).toBe(reviewedBefore)
-    const summary = summarize(core, state, clock.now)
+    const summary = summarize(core, state)
     expect(summary.mode).toBe('practice')
     expect(summary.next).toBeNull()
     expect(summary.done).toBe(1)

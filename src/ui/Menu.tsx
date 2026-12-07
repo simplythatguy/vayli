@@ -2,16 +2,16 @@
 // and an `en.body` label; a pressed row fills white 10% at radius 12 (20 − 8, concentric).
 // Anchored above its trigger with 8 between, end-aligned. Closes on choice or outside tap.
 //
-// Motion (docs/MOTION.md, "Menu"): the word sheet's language at a smaller scale. The page behind recedes
-// a little (blur 4, black 25%); the panel resolves out of the corner nearest the ⋯ button (from a soft
-// blur and 97% size, never from nothing); its rows come into focus in order. It leaves by defocusing.
+// Motion (docs/MOTION.md, "Menu"): the page behind recedes a little by defocus and dim (blur 4, black 25%);
+// the panel comes into focus where it rests, rows and all at once. No scale and no movement. It leaves by
+// going out of focus.
 
 import { memo, useLayoutEffect, useMemo, useRef } from 'react'
 import { TapGestureRecognizer, Text, View, type LayoutLength } from 'nitro-ui-renderer'
 import { choreo, color, en, radius, size } from '../theme/tokens'
 import { a11yProps } from './a11y'
 import { Icon, type IconName } from './Icon'
-import { frameOf, stepIn, stepOut } from './motion/animate'
+import { stepIn, stepOut } from './motion/animate'
 import { Depth } from './motion/Depth'
 import { usePresence } from './motion/hooks'
 import { MotionViewHost, type MotionView } from './motion/native'
@@ -102,20 +102,12 @@ export function Menu({ visible, items, onChoose, onClose, right, bottom }: MenuP
   const closeRef = useRef(onClose)
   closeRef.current = onClose
 
+  // The panel comes into focus where it rests, its rows with it (no grow, no corner origin, no cascade), and
+  // goes out of focus to leave.
   useLayoutEffect(() => {
-    const p = panel.current
     if (!mounted) return
-    if (visible) {
-      // Scale around the centre, offset toward the bottom-right corner: it grows out of the ⋯ button.
-      const { width, height } = frameOf(p)
-      const s = choreo.menu.look.scale ?? 1
-      stepIn(p, {
-        ...choreo.menu,
-        look: { ...choreo.menu.look, translateX: (width * (1 - s)) / 2, translateY: (height * (1 - s)) / 2 },
-      })
-      return
-    }
-    stepOut(p, 'menuLeave')
+    if (visible) stepIn(panel.current, 'menu')
+    else stepOut(panel.current, 'menuLeave')
   }, [visible, mounted])
 
   const outside = useMemo(() => {
@@ -130,7 +122,6 @@ export function Menu({ visible, items, onChoose, onClose, right, bottom }: MenuP
       <Depth deep={visible} step="menuDepth" leaveStep="menuLeave" gestureRecognizers={[outside]} />
       <MotionViewHost ref={panel} layout={{ position: 'absolute', right, bottom }}>
         <MenuSurface
-          animateRows
           items={items}
           onChoose={(key) => {
             onChoose(key)

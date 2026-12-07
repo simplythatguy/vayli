@@ -21,14 +21,14 @@ Every screen imports these from one module:
 | --- | --- | --- |
 | `apiKey` | `string` (`''` = none, demo runs) | `''` |
 | `ownerEar` | `'left' \| 'right'` | `'left'` |
-| `outputMode` | `'split' \| 'bothEars' \| 'earsAndSpeaker'` | `'split'` |
+| `outputMode` | the engine's names: `'auto' \| 'earsAndSpeaker' \| 'splitEars' \| 'bothEars' \| 'speakerTurns'` (`OUTPUT_MODES`); a stored `'split'` reads as `'splitEars'` | `'auto'` |
 | `readingAid` | `'soundItOut' \| 'pinyin' \| 'both' \| 'none'` (the kit's type) | `'soundItOut'` |
 | `speakerNames` | `Record<speakerId, name>` | `{}` |
 | `hskSeedLevel` | `0`–`6` (0 seeds nothing) | `0` |
 | `saveClips` | `boolean` | `true` |
 | `firstRunDone` | `boolean` | `false` |
 
-Everything except the key is one JSON value in MMKV store `ting-settings`; a damaged field falls back to its own default. A change to the ear, output mode or clip saving restarts a running engine. `outputMode` maps to the engine's `OutputMode` (`split` → `splitEars`).
+Everything except the key is one JSON value in MMKV store `ting-settings`; a damaged field falls back to its own default. A new output mode applies in place through `engine.setOutputMode` (no restart, no dropped speech); a new ear or clip choice restarts a running engine. `auto` lets the engine pick by the AirPods in the ears (none → turn by turn from the phone, earbuds → English in the AirPod and Chinese from the phone speaker; iOS cannot say whether one or two buds are in, so that is a guess Live offers to correct).
 
 ### The API key and `secureStore`
 
@@ -38,7 +38,8 @@ The key never sits in the settings JSON. It goes through the `SecureStore` inter
 
 - One native stack (`nitro-ui-navigation`), `headerShown: false`; screens draw the kit's header row.
 - Each area exports its routes as the default export of `src/screens/<area>/routes.ts`: `{ name, component, options? }[]`. Route names: `Live`, `FirstRun`, `Learn`, `ReviewSession`, `Phrases`, `Search`, `History`, `Conversation`, `Settings`, `Settings<Page>`.
-- Live is the root. `FirstRun` is the initial route until `firstRunDone`; finishing it resets the stack to Live.
+- Live is the root. First run is its own navigator until `firstRunDone`; finishing it (`firstRunFinished()` in `src/app/firstRun.ts`) swaps to the app's navigator with Live as its root. Not `navigation.reset`: on the simulator a reset of the one-route stack left FirstRun on screen while the JS state said `["Live"]`.
+- The word sheet is registered for History at startup (`registerWordSheet(HistoryWordSheet)`), so the app has one word sheet.
 - `openSettings(navigation, 'Key')` opens `SettingsKey` when registered, else `Settings` with `{ page: 'Key' }`. `openRoute(navigation, name)` pushes a registered route and ignores a missing one, so a stub area never crashes Live.
 - Dark appearance is forced with `Appearance.setColorScheme('dark')` at module load and again when the app mounts (text fields then draw white text).
 - **Portrait only needs a native setting this unit does not own:** in `ios/NitroUI/Info.plist`, `UISupportedInterfaceOrientations` = `UIInterfaceOrientationPortrait` only (and the iPad key if the app ships there); on Android, `android:screenOrientation="portrait"` on the main activity.
@@ -73,6 +74,13 @@ The List keeps the newest row aligned to its bottom edge with `anchorItem` (alig
 
 Reply suggestion: after a roommate's final line, `core.suggestReplies` runs at once and the first reply shows after 1.5 s of silence. It is removed when speech is detected or a new utterance starts.
 
+## Calm transcript (stand-ins until the core supplies them)
+
+- `src/app/calm.ts` (`createCalmStandIn`): the spotlight rule (calm-transcript section 3: learnable New or Heard, 1–3 characters, not spotlighted in this conversation; heard most at home, then lowest HSK level within the owner's + 2, then shortest), the meaning in the sentence (the core's in-context gloss), and the reading stage (≥ 80% of words with a state known or practising → `reading`; approximated from `summary().words`, not a two-week window). **Stand-in**: the core worker is building these into `LiveLine` snapshots (`WordView.spotlight`, `dots`, `chunk`, `LineSnapshot.chunks`); swap when `docs/learning-core.md` documents them.
+- `src/app/chunks.ts` (`chunkTurn`): a turn as chunks of one sentence each, the k-th Chinese sentence with the k-th English sentence; a chunk closes when both are complete, and the feed freezes closed chunks. **Stand-in** for the core's chunking and alignment (clause splits, alignment by meaning).
+- `src/app/liveFeed.ts` keeps per-conversation state (a new conversation after a 10-minute gap): spotlighted words, a practising word's first appearance (only that one is dotted), the roommates who have spoken, and the stage fixed at the start. Speaker names: the roommate's first turn, and every change once two roommates have spoken; "You" never. `revealGloss(turnId)` shows a turn's gloss.
+- `src/app/liveSession.ts`: `activity` (`silent`: nobody has spoken for 1.5 s; `conversation`: speech within 2 minutes and not paused). The gloss of a turn with a spotlight arrives at the first such pause. Live hides the Learn count during a conversation, waits for `silent` before switching to the table size, and shows the ear row for 4 s after a route change (and while a guess, a problem or the demo lasts).
+
 ## Word sheet (`src/screens/live/WordSheet.tsx`)
 
 For any screen:
@@ -84,20 +92,24 @@ sheet.open({ text: word.text, word, source: { line, speaker } }) // from a trans
 return <View layout={{ flex: 1 }}>{screen}{sheet.element}</View>  // last, in a full-screen container
 ```
 
-`SoundPair` (`src/screens/live/SoundPair.tsx`) is the play / play-slowly pair (13.19), exported for every screen that plays a word or phrase.
+Saved state is the core's (`isSaved`); the body scrolls when taller than the sheet, with the actions row pinned. Opened from a word on Live, the tapped turn is kept in view above the sheet; tapping a turn's English opens the whole sentence (Save phrase). `SoundPair` (`src/screens/live/SoundPair.tsx`) connects the kit's sound pair to the speech service (`useSpeechPair`), for every screen that plays a word or phrase.
 
 ## First run (`src/screens/first-run/FirstRunScreen.tsx`)
 
-Key → microphone → ear, then Live listening. "Paste key" checks the key with one real request (`GET v1beta/models?pageSize=1`, `x-goog-api-key` header, 8 s timeout, no tokens): `valid` saves it, `rejected` shows "Google rejected this key. Paste a new one.", `offline` saves it and moves on. NitroUI 0.4.0 has no clipboard API, so with an empty field the pill focuses the field for the system Paste menu.
+Key → microphone → (ear, only when the output mode is `splitEars`), then Live listening. The key field is centred (`TextField textAlign="center"`; its hairline turns red on a rejected key). There is one key checker in the app: `src/app/geminiKey.ts` (`checkGeminiKey`, `classifyKeyStatus`, `KEY_CHECK_COPY`); Settings should import it instead of its own. "Paste key" checks the key with one real request (`GET v1beta/models?pageSize=1`, `x-goog-api-key` header, 8 s timeout, no tokens): `valid` saves it, `rejected` shows "Google rejected this key. Paste a new one.", `offline` saves it and moves on. NitroUI 0.4.0 has no clipboard API, so with an empty field the pill focuses the field for the system Paste menu.
 
 ## Development fixtures
 
 Set `DEV_LAUNCH` in `src/app/devLaunch.ts` and reload:
 
-- `{ route: 'Live', params: { fixture: '<name>' } }`, names in `src/screens/live/fixtures.ts`: `live-01-listening-empty` … `live-13-reading-aid-both`, `sheet-01-word`, `sheet-02-word-saved`.
+- `{ route: 'Live', params: { fixture: '<name>' } }`, names in `src/screens/live/fixtures.ts`: `live-01` … `live-17` as in the mockups (`live-14-pause`, `live-15-hold-word`, `live-16-table`, `live-17-intermediate`), plus `live-18-turn-by-turn`, `live-19-airpod-and-speaker`, `live-20-buds-guess`, `sheet-01-word`, `sheet-02-word-saved`. Fixtures run on their own memory learning core with the mockups' word states and preset spotlights, never the owner's data.
 - `{ route: 'FirstRun', params: { step: 'key' | 'checking' | 'rejected' | 'offline' | 'mic' | 'ear' } }`.
 
 Fixtures never listen and never write to the conversation log. Ignored in release builds.
+
+## Leaving the foreground
+
+NitroUI 0.4.0 gives JavaScript no app-lifecycle event. `flushLearning()` writes the core's pending changes wherever the app can tell it may be leaving or going quiet: before opening another app (`openExternal`: Settings, Bluetooth, the key page), when Live loses focus, when the engine stops or fails, and when first run ends. A native "will resign active" event should call it too (platform module).
 
 ## Tests
 

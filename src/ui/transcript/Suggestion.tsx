@@ -1,41 +1,63 @@
-// Reply suggestion (14.4): a lightbulb alone marks it (no label text; owner, 2026-12-06), then the Chinese
-// at `zh.suggestion` in `inkSecondary` with a quiet reading aid over every word, the English in
-// `en.secondary` `inkTertiary`, and a trailing play button. Quieter than every transcript line.
+// Reply suggestion (14.4, calm transcript). First row, 48 tall: a lightbulb alone marks it (no label text;
+// owner, 2026-12-06) and the sound pair (13.19) sits at the end in `inkSecondary`, pulled to the edge. Then the
+// Chinese at `zh.suggestion`, plain and evenly set; under it how to say it as one respelled line with pitch
+// lines (`gloss.aid`, `inkTertiary`); then the English. Quieter than every transcript line.
 // It arrives on its own after a silence, so it comes into focus slowly (`choreo.suggestion`).
 
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import { View } from 'nitro-ui-renderer'
-import { color, en, space, type ReadingAid } from '../../theme/tokens'
+import { color, en, gloss, space, type ReadingAid } from '../../theme/tokens'
 import { Icon } from '../Icon'
 import { Reveal } from '../motion/Reveal'
-import { IconButton } from '../IconButton'
+import { SoundPair, type SoundPairPlaying } from '../SoundPair'
 import { EnglishLine } from './EnglishLine'
+import { aidContent } from './layout'
+import { RespelledLine } from './ReadingAid'
 import { TranscriptLine } from './TranscriptLine'
 import type { LineWord } from './types'
 
 export interface SuggestionProps {
   readonly words: readonly LineWord[]
   readonly english: string
+  /** The spelling of the sound line (Sound it out, Pinyin, Both). */
   readonly mode: ReadingAid
-  readonly onPlay?: () => void
+  /** Plays the suggested reply; `slow` true for the tortoise. Without it the sound pair is not drawn. */
+  readonly onPlay?: (slow: boolean) => void
+  /** What the sound pair is playing now, if anything. */
+  readonly playing?: SoundPairPlaying
   readonly onWordPress?: (word: LineWord) => void
 }
 
 const LIGHTBULB = 15
+const FIRST_ROW = 48
 
-export const Suggestion = memo(function Suggestion({ words, english, mode, onPlay, onWordPress }: SuggestionProps) {
-  // The owner is about to say it, so a reading aid always shows; "None" falls back to sound-it-out here.
-  const aidMode: ReadingAid = mode === 'none' ? 'soundItOut' : mode
+export const Suggestion = memo(function Suggestion({ words, english, mode, onPlay, playing, onWordPress }: SuggestionProps) {
+  // The owner is about to say it, so how to say it shows, on its own line under the Chinese.
+  const sound = useMemo(() => {
+    const spelling: ReadingAid = mode === 'pinyin' ? 'pinyin' : 'soundItOut'
+    const out: { text: string; tone: number }[][] = []
+    for (const word of words) {
+      const aid = aidContent(word.aid, spelling)
+      if (aid.syllables !== null) out.push([...aid.syllables])
+      else if (aid.pinyin !== null) out.push([{ text: aid.pinyin, tone: 0 }])
+    }
+    return out
+  }, [words, mode])
   return (
-    <Reveal step="suggestion" layout={{ flexDirection: 'row', alignItems: 'center' }} a11y={{ label: 'Suggested reply' }}>
-      <View layout={{ flex: 1 }}>
-        <View layout={{ marginBottom: space.s4 }}>
-          <Icon name="suggestion" size={LIGHTBULB} color={color.inkTertiary} />
-        </View>
-        <TranscriptLine words={words} mode={aidMode} variant="suggestion" onWordPress={onWordPress} />
-        <EnglishLine text={english} ink={color.inkTertiary} type={en.secondary} />
+    <Reveal step="suggestion" a11y={{ label: 'Suggested reply' }}>
+      <View layout={{ height: FIRST_ROW, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Icon name="suggestion" size={LIGHTBULB} color={color.inkTertiary} />
+        {onPlay !== undefined ? (
+          <SoundPair onPlay={onPlay} ink={color.inkSecondary} align="end" label="suggested reply" {...(playing === undefined ? {} : { playing })} />
+        ) : null}
       </View>
-      <IconButton icon="play" label="Play suggested reply" color={color.inkSecondary} onPress={onPlay} />
+      <TranscriptLine words={words} mode={mode} variant="suggestion" {...(onWordPress === undefined ? {} : { onWordPress })} />
+      {sound.length > 0 ? (
+        <View layout={{ marginTop: space.s4 }}>
+          <RespelledLine words={sound} ink={color.inkTertiary} type={gloss.aid} />
+        </View>
+      ) : null}
+      <EnglishLine text={english} ink={color.inkTertiary} type={en.secondary} />
     </Reveal>
   )
 })

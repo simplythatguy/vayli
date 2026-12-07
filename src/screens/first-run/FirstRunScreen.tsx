@@ -1,49 +1,72 @@
 // First run (design system 14.9): key → microphone → ear, then straight into listening. Shown once,
 // before Live. Each step is one question, a centred composition (section 7) in the space between the
 // status bar and the pill (the bottom safe area on the ear step, which has no pill). No step numbers.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Linking } from 'nitro-ui-core'
+//
+// Motion (docs/MOTION.md, "First run and centred statements"): each block comes into focus where it sits,
+// the title first and its supporting parts after it; moving on, the block defocuses away and the next one
+// resolves in its place. The pill never moves.
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Text, View, useKeyboardInset, useSafeAreaInsets, type TextInputRef } from 'nitro-ui-renderer'
-import { checkGeminiKey } from '../../app/geminiKey'
-import { useAppNavigation } from '../../app/navigation'
-import { requestMicrophonePermission, settings } from '../../app/services'
+import { checkGeminiKey, KEY_CHECK_COPY } from '../../app/geminiKey'
+import { firstRunFinished } from '../../app/firstRun'
+import { flushLearning, openExternal, requestMicrophonePermission, settings } from '../../app/services'
 import type { Ear } from '../../live/types'
 import { color, en, size, space } from '../../theme/tokens'
-import { haptic, Icon, Pill, TextButton, TextField, usePress } from '../../ui'
+import { haptic, Icon, Pill, Reveal, stepOut, TextButton, TextField, usePress, type MotionView } from '../../ui'
 
 export type FirstRunStep = 'key' | 'mic' | 'ear'
 /** Development fixtures: first-01 … first-04 plus the error states. */
 export type FirstRunFixture = FirstRunStep | 'checking' | 'rejected' | 'offline'
 
 const GET_A_KEY = 'https://aistudio.google.com/apikey'
-const COPY = {
-  rejected: 'Google rejected this key. Paste a new one.',
-  offline: 'No internet. The key is saved and will be checked when you’re online.',
-  empty: 'Paste your key into the field.',
-} as const
+const COPY = { ...KEY_CHECK_COPY, empty: 'Paste your key into the field.' } as const
 
 function Title({ text }: { text: string }) {
   return (
-    <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink} textAlign="center" iosRenderer="label">
-      {text}
-    </Text>
+    <Reveal step="message">
+      <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink} textAlign="center" iosRenderer="label">
+        {text}
+      </Text>
+    </Reveal>
+  )
+}
+
+/** The current step's block, so a step can send it away before the next one shows. */
+const BlockContext = createContext<{ current: MotionView | null }>({ current: null })
+
+/** Defocuses the current block away, then runs `next` (at once under Reduce Motion). */
+function useLeave(): (next: () => void) => void {
+  const block = useContext(BlockContext)
+  return useCallback(
+    (next: () => void) => {
+      const ms = stepOut(block.current, 'leave')
+      if (ms === 0) next()
+      else setTimeout(next, ms)
+    },
+    [block],
   )
 }
 
 /** The block between the top area and the bottom action, centred both ways. */
 function Centred({ children }: { children: ReactNode }) {
-  return <View layout={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: space.margin }}>{children}</View>
+  const block = useContext(BlockContext)
+  return (
+    <View layout={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: space.margin }}>
+      {/* Holds the block so it can leave as one; its parts bring themselves into focus. */}
+      <Reveal ref={(view) => void (block.current = view)} play={false} layout={{ alignSelf: 'stretch', alignItems: 'center' }}>
+        {children}
+      </Reveal>
+    </View>
+  )
 }
 
 function useFinish() {
-  const navigation = useAppNavigation()
-  return useCallback(
-    (patch: Parameters<typeof settings.set>[0] = {}) => {
-      settings.set({ ...patch, firstRunDone: true })
-      navigation.reset({ index: 0, routes: [{ name: 'Live' }] })
-    },
-    [navigation],
-  )
+  return useCallback((patch: Parameters<typeof settings.set>[0] = {}) => {
+    settings.set({ ...patch, firstRunDone: true })
+    flushLearning()
+    // The shell swaps to the app's navigator with Live as its root (src/app/firstRun.ts says why not reset).
+    firstRunFinished()
+  }, [])
 }
 
 function KeyStep({ onDone, fixture }: { onDone: () => void; fixture?: FirstRunFixture }) {
@@ -51,7 +74,9 @@ function KeyStep({ onDone, fixture }: { onDone: () => void; fixture?: FirstRunFi
   const keyboard = useKeyboardInset()
   const finish = useFinish()
   const input = useRef<TextInputRef>(null)
-  const text = useRef(settings.get().apiKey)
+  const leave = useLeave()
+  // The checking/error fixtures show a pasted key (a made-up one, never a real key).
+  const text = useRef(fixture !== undefined && fixture !== 'key' && fixture !== 'mic' && fixture !== 'ear' ? 'AIzaSyD4••••••••••••••7Qx' : settings.get().apiKey)
   const [checking, setChecking] = useState(fixture === 'checking')
   const [error, setError] = useState<string | undefined>(fixture === 'rejected' ? COPY.rejected : fixture === 'offline' ? COPY.offline : undefined)
 
@@ -78,23 +103,26 @@ function KeyStep({ onDone, fixture }: { onDone: () => void; fixture?: FirstRunFi
       return
     }
     settings.set({ apiKey: key })
-    if (result === 'offline') setError(COPY.offline)
-    onDone()
-  }, [onDone])
+    if (result === 'offline') {
+      // Say so before moving on: the key is kept and checked later.
+      setError(COPY.offline)
+      setTimeout(() => leave(onDone), 1600)
+      return
+    }
+    leave(onDone)
+  }, [onDone, leave])
 
-  const getKey = useCallback(() => {
-    Linking.openURL(GET_A_KEY).catch(() => {})
-  }, [])
-  const tryDemo = useCallback(() => finish(), [finish])
+  const getKey = useCallback(() => openExternal(GET_A_KEY), [])
+  const tryDemo = useCallback(() => leave(() => finish()), [finish, leave])
 
   return (
     <View layout={{ flex: 1, paddingBottom: Math.max(insets.bottom + size.bottomBarLift, keyboard + space.s8) }}>
       <Centred>
         <Title text="Paste your Gemini key" />
         <View layout={{ alignSelf: 'stretch', marginTop: 28 }}>
-          <TextField placeholder="API key" defaultValue={text.current} onChangeText={onChangeText} inputRef={input} />
+          <TextField placeholder="API key" defaultValue={text.current} onChangeText={onChangeText} inputRef={input} textAlign="center" invalid={error !== undefined && error !== COPY.offline} {...(checking ? { focused: true } : {})} />
         </View>
-        <View layout={{ marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+        <Reveal step="message" order={1} layout={{ marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
           {error !== undefined && error !== COPY.offline ? <Icon name="alert" size={18} color={color.error} /> : null}
           <Text
             fontSize={en.secondary.size}
@@ -105,11 +133,11 @@ function KeyStep({ onDone, fixture }: { onDone: () => void; fixture?: FirstRunFi
           >
             {error ?? 'Stored only on this iPhone.'}
           </Text>
-        </View>
-        <View layout={{ marginTop: space.s20, flexDirection: 'row', justifyContent: 'center', gap: space.s32 }}>
+        </Reveal>
+        <Reveal step="message" order={2} layout={{ marginTop: space.s20, flexDirection: 'row', justifyContent: 'center', gap: space.s32 }}>
           <TextButton label="Get a key" onPress={getKey} disabled={checking} />
           <TextButton label="Try the demo" tone="escape" onPress={tryDemo} disabled={checking} />
-        </View>
+        </Reveal>
       </Centred>
       <View layout={{ paddingHorizontal: space.margin, flexDirection: 'row' }}>
         <Pill label={checking ? 'Checking' : 'Paste key'} icon="paste" loading={checking} onPress={checking ? undefined : () => void paste()} />
@@ -121,14 +149,15 @@ function KeyStep({ onDone, fixture }: { onDone: () => void; fixture?: FirstRunFi
 function MicStep({ onDone }: { onDone: () => void }) {
   const insets = useSafeAreaInsets()
   const finish = useFinish()
+  const leave = useLeave()
   const allow = useCallback(async () => {
     const granted = await requestMicrophonePermission()
-    if (granted) onDone()
+    if (granted) leave(onDone)
     else {
       haptic('warning')
-      finish() // Live opens in the microphone-needed state
+      leave(() => finish()) // Live opens in the microphone-needed state
     }
-  }, [finish, onDone])
+  }, [finish, onDone, leave])
   return (
     <View layout={{ flex: 1, paddingBottom: insets.bottom + size.bottomBarLift }}>
       <Centred>
@@ -162,12 +191,13 @@ function EarTarget({ ear, onChoose }: { ear: Ear; onChoose: (ear: Ear) => void }
 function EarStep() {
   const insets = useSafeAreaInsets()
   const finish = useFinish()
+  const leave = useLeave()
   const choose = useCallback(
     (ear: Ear) => {
       haptic('selection')
-      finish({ ownerEar: ear })
+      leave(() => finish({ ownerEar: ear }))
     },
-    [finish],
+    [finish, leave],
   )
   // The targets' extra height (176 around a 64 icon and a 34 label) hangs past the centred block, so the
   // visible gap from the title to the symbols is 40.
@@ -176,10 +206,10 @@ function EarStep() {
     <View layout={{ flex: 1, paddingBottom: insets.bottom }}>
       <Centred>
         <Title text="Which ear is yours?" />
-        <View layout={{ alignSelf: 'stretch', flexDirection: 'row', marginTop: space.s40 - slack, marginBottom: -slack }}>
+        <Reveal step="message" order={1} layout={{ alignSelf: 'stretch', flexDirection: 'row', marginTop: space.s40 - slack, marginBottom: -slack }}>
           <EarTarget ear="left" onChoose={choose} />
           <EarTarget ear="right" onChoose={choose} />
-        </View>
+        </Reveal>
       </Centred>
     </View>
   )
@@ -197,14 +227,17 @@ export function FirstRunScreen({ route }: FirstRunScreenProps) {
   useEffect(() => setStep(initial), [initial])
   const toMic = useCallback(() => setStep('mic'), [])
   const finish = useFinish()
-  // "Which ear is yours?" only matters when one AirPod each is the chosen mode. The default mode plays
-  // English in the owner's AirPod and Chinese from the phone speaker, so first run ends after the microphone.
-  const afterMic = useCallback(() => (settings.get().outputMode === 'split' ? setStep('ear') : finish()), [finish])
+  // "Which ear is yours?" only matters while one AirPod each is the chosen mode. The default (`auto`) picks
+  // by the AirPods in the ears, so first run ends after the microphone.
+  const afterMic = useCallback(() => (settings.get().outputMode === 'splitEars' ? setStep('ear') : finish()), [finish])
+  const block = useRef<MotionView | null>(null)
   return (
-    <View layout={{ flex: 1, paddingTop: insets.top }} style={{ background: color.page }}>
-      {step === 'key' ? <KeyStep onDone={toMic} {...(requested === undefined ? {} : { fixture: requested })} /> : null}
-      {step === 'mic' ? <MicStep onDone={afterMic} /> : null}
-      {step === 'ear' ? <EarStep /> : null}
-    </View>
+    <BlockContext.Provider value={block}>
+      <View layout={{ flex: 1, paddingTop: insets.top }} style={{ background: color.page }}>
+        {step === 'key' ? <KeyStep key="key" onDone={toMic} {...(requested === undefined ? {} : { fixture: requested })} /> : null}
+        {step === 'mic' ? <MicStep key="mic" onDone={afterMic} /> : null}
+        {step === 'ear' ? <EarStep key="ear" /> : null}
+      </View>
+    </BlockContext.Provider>
   )
 }

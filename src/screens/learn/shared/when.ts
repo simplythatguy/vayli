@@ -55,8 +55,12 @@ export function speakerLabel(id: string, names: Readonly<Record<string, string>>
   return numbered === null ? id : `Speaker ${numbered[1]}`
 }
 
-/** "3 words", "1 phrase". Counts use commas from 1,000. */
+/** "1,204": counts use commas from 1,000. */
+export function digits(n: number): string {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+}
+
+/** "3 words", "1 phrase". */
 export function count(n: number, one: string, many: string): string {
-  const digits = String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-  return `${digits} ${n === 1 ? one : many}`
+  return `${digits(n)} ${n === 1 ? one : many}`
 }

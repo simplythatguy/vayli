@@ -7,6 +7,7 @@ import { checkGeminiKey, KEY_CHECK_URL, type KeyFetch } from '../geminiKey'
 import { liveView, INITIAL_SNAPSHOT, earMode, meterLevels, type LiveSnapshot } from '../liveStatus'
 import { createMemorySecureStore } from '../secureStore'
 import { createSettingsStore, DEFAULT_SETTINGS } from '../settings'
+import { renamedSpeakers } from '../speakerNames'
 import { SwitchingLiveEngine } from '../switchingEngine'
 
 function memoryStrings() {
@@ -35,6 +36,26 @@ describe('settings store', () => {
 
     reopened.set({ apiKey: '' })
     expect(secure.map.has('geminiApiKey')).toBeFalse()
+  })
+
+  test('output mode: auto by default, engine names, and the old "split" read as splitEars', () => {
+    expect(DEFAULT_SETTINGS.outputMode).toBe('auto')
+    const plain = memoryStrings()
+    plain.set('settings', JSON.stringify({ outputMode: 'split' }))
+    expect(createSettingsStore(plain, createMemorySecureStore()).get().outputMode).toBe('splitEars')
+    plain.set('settings', JSON.stringify({ outputMode: 'speakerTurns' }))
+    expect(createSettingsStore(plain, createMemorySecureStore()).get().outputMode).toBe('speakerTurns')
+    plain.set('settings', JSON.stringify({ outputMode: 'loud' }))
+    expect(createSettingsStore(plain, createMemorySecureStore()).get().outputMode).toBe('auto')
+  })
+
+  test('the retired "none" reading aid reads as sound it out; two AirPods seen persists', () => {
+    const plain = memoryStrings()
+    plain.set('settings', JSON.stringify({ readingAid: 'none', twoAirPodsSeen: true }))
+    const store = createSettingsStore(plain, createMemorySecureStore())
+    expect(store.get().readingAid).toBe('soundItOut')
+    expect(store.get().twoAirPodsSeen).toBeTrue()
+    expect(DEFAULT_SETTINGS.twoAirPodsSeen).toBeFalse()
   })
 
   test('damaged fields fall back to their defaults one by one', () => {
@@ -79,11 +100,31 @@ describe('live status', () => {
     expect(liveView(snap({ state: 'listening', route: route({ warning: 'monoOutput' }) })).notice?.fix).toBeUndefined()
   })
 
-  test('the three output modes show in the ear row', () => {
+  test('the ear row shows the output mode actually playing', () => {
     expect(earMode({ kind: 'native', route: route({ activeMode: 'splitEars' }) })).toBe('split')
     expect(earMode({ kind: 'native', route: route({ activeMode: 'bothEars' }) })).toBe('both')
-    expect(earMode({ kind: 'native', route: route({ activeMode: 'earsAndSpeaker' }) })).toBe('englishOnly')
+    expect(earMode({ kind: 'native', route: route({ activeMode: 'earsAndSpeaker' }) })).toBe('speaker')
+    expect(earMode({ kind: 'native', route: route({ activeMode: 'speakerTurns', output: 'speaker', warning: 'notHeadphones' }) })).toBe('turns')
+    expect(earMode({ kind: 'native', route: undefined })).toBe('speaker')
     expect(earMode({ kind: 'demo', route: route() })).toBe('demo')
+  })
+
+  test('turn by turn and a single AirPod are not route problems', () => {
+    const turns = liveView(snap({ state: 'listening', route: route({ activeMode: 'speakerTurns', output: 'speaker', warning: 'notHeadphones' }) }))
+    expect(turns.notice).toBeUndefined()
+    const oneBud = liveView(snap({ state: 'listening', route: route({ activeMode: 'earsAndSpeaker', warning: 'monoOutput' }) }))
+    expect(oneBud.notice).toBeUndefined()
+    expect(oneBud.ears).toBe('speaker')
+    // Asked for AirPods + speaker with no AirPods: say so.
+    expect(liveView(snap({ state: 'listening', route: route({ activeMode: 'earsAndSpeaker', warning: 'notHeadphones' }) })).notice?.fix?.label).toBe('Connect')
+  })
+
+  test('a guessed bud count offers the correction only while listening with the real engine', () => {
+    const guessed = route({ activeMode: 'earsAndSpeaker', isModeGuess: true, budsInEar: 'unknown', requestedMode: 'auto' })
+    expect(liveView(snap({ state: 'listening', route: guessed })).budsGuessed).toBeTrue()
+    expect(liveView(snap({ state: 'listening', route: { ...guessed, isModeGuess: false } })).budsGuessed).toBeFalse()
+    expect(liveView(snap({ state: 'connecting', route: guessed })).budsGuessed).toBeFalse()
+    expect(liveView(snap({ kind: 'demo', state: 'listening', route: guessed })).budsGuessed).toBeFalse()
   })
 
   test('meter bars follow the real level and are quiet at silence', () => {
@@ -143,6 +184,30 @@ describe('switching engine', () => {
     expect(engine.isRunning).toBeTrue()
     expect(states.filter((state) => state === 'connecting').length).toBe(2)
     await engine.stop()
+  })
+
+  test('the output mode changes in place, and the auto guess is reported until corrected', async () => {
+    const engine = new SwitchingLiveEngine('', () => new DemoLiveEngine({ timeScale: 0.01, loop: false }) as LiveEngine)
+    const routes: AudioRouteInfo[] = []
+    engine.subscribe((event) => {
+      if (event.type === 'route') routes.push(event.event)
+    })
+    await engine.start({ ...DEFAULT_LIVE_CONFIG, apiKey: '' })
+    expect(routes.at(-1)?.requestedMode).toBe('auto')
+    expect(routes.at(-1)?.isModeGuess).toBeTrue()
+    expect(engine.setOutputMode('splitEars')).toBeTrue()
+    expect(routes.at(-1)?.activeMode).toBe('splitEars')
+    expect(routes.at(-1)?.isModeGuess).toBeFalse()
+    expect(engine.isRunning).toBeTrue()
+    await engine.stop()
+  })
+})
+
+describe('speaker rename', () => {
+  test('a new name is kept; empty or the default name removes it', () => {
+    expect(renamedSpeakers({}, 'S1', 'Lin')).toEqual({ S1: 'Lin' })
+    expect(renamedSpeakers({ S1: 'Lin', S2: 'Wei' }, 'S1', '')).toEqual({ S2: 'Wei' })
+    expect(renamedSpeakers({ S1: 'Lin' }, 'S1', 'Speaker 1')).toEqual({})
   })
 })
 

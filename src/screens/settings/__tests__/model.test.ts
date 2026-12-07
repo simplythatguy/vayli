@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { AudioRouteInfo, LatencySummary } from '../../../live/types'
+import type { AudioRouteInfo, LatencySummary, OutputMode } from '../../../live/types'
 import {
   bytes,
   checkGeminiKey,
@@ -7,8 +7,11 @@ import {
   cumulative,
   keyHint,
   latencyView,
+  forgetPerson,
   listSpeakers,
   looksLikeKey,
+  mergeSpeakers,
+  renamePerson,
   maskKey,
   outputModeAvailability,
   renameSpeaker,
@@ -21,45 +24,70 @@ const AIRPODS: AudioRouteInfo = {
   outputLatencyMs: 180, warning: 'none', activeMode: 'splitEars', isEchoCancelledInput: false,
 }
 
-function modes(route: AudioRouteInfo | undefined, requested: 'split' | 'bothEars' | 'earsAndSpeaker' = 'split') {
+function modes(route: AudioRouteInfo | undefined, requested: OutputMode = 'splitEars') {
   return Object.fromEntries(outputModeAvailability(route, requested, 'left').map((m) => [m.mode, m]))
 }
 
 describe('output mode availability from route info', () => {
-  test('stereo AirPods: all three can be chosen; the split is the one playing', () => {
-    const m = modes(AIRPODS)
-    expect([m.split!.available, m.bothEars!.available, m.earsAndSpeaker!.available]).toEqual([true, true, true])
-    expect(m.split!.active).toBe(true)
-    expect(m.split!.detail).toBe('English in your left ear, Chinese in the right')
-    expect(m.earsAndSpeaker!.detail).toBe('English in the AirPods, Chinese from the phone')
+  test('Automatic first, then the four manual modes, in the settings order', () => {
+    expect(outputModeAvailability(AIRPODS, 'auto', 'left').map((m) => m.mode)).toEqual(['auto', 'earsAndSpeaker', 'splitEars', 'bothEars', 'speakerTurns'])
   })
 
-  test('the phone refuses AirPods + speaker: the engine falls back, and its reason shows on that row', () => {
-    const refused = modes({ ...AIRPODS, warning: 'dualOutputUnavailable', activeMode: 'splitEars' }, 'earsAndSpeaker')
+  test('stereo AirPods: every mode can be chosen; the split is the one playing', () => {
+    const m = modes(AIRPODS)
+    expect(Object.values(m).every((x) => x.available)).toBe(true)
+    expect(m.splitEars!.active).toBe(true)
+    expect(m.splitEars!.detail).toBe('English in your left ear, Chinese in the right')
+    expect(m.earsAndSpeaker!.detail).toBe('English in your AirPods, Chinese from the phone')
+  })
+
+  test("Automatic shows what the engine picked and its reason, including that it's a guess", () => {
+    const m = modes({ ...AIRPODS, activeMode: 'earsAndSpeaker', requestedMode: 'auto', isModeGuess: true, modeReason: 'AirPods connected; how many are in is unknown, so one is assumed' }, 'auto')
+    expect(m.auto!.detail).toBe('AirPods and phone speaker. AirPods connected; how many are in is unknown, so one is assumed.')
+    expect(m.auto!.active).toBe(false)
+    expect(m.earsAndSpeaker!.active).toBe(true)
+    expect(modes(undefined, 'auto').auto!.detail).toBe('Picks by the AirPods in your ears')
+  })
+
+  test("the phone refuses AirPods + speaker: the engine's own reason shows on that row", () => {
+    const refused = modes(
+      { ...AIRPODS, warning: 'dualOutputUnavailable', activeMode: 'splitEars', speakerTier: 'unavailable', speakerTierDetail: 'this phone would not switch to its speaker' },
+      'earsAndSpeaker',
+    )
     expect(refused.earsAndSpeaker!.available).toBe(false)
-    expect(refused.earsAndSpeaker!.detail).toBe("This iPhone won't play the AirPods and its speaker together.")
-    expect(refused.split!.active).toBe(true)
+    expect(refused.earsAndSpeaker!.detail).toBe('This phone would not switch to its speaker.')
+    expect(refused.splitEars!.active).toBe(true)
+    // Without the engine's words, a plain reason still shows.
+    expect(modes({ ...AIRPODS, warning: 'dualOutputUnavailable', activeMode: 'splitEars' }, 'earsAndSpeaker').earsAndSpeaker!.detail).toBe(
+      "This iPhone won't play the AirPods and its speaker together.",
+    )
     // Requested but the engine reports a different active mode: also refused, even without the warning.
     expect(modes({ ...AIRPODS, activeMode: 'splitEars' }, 'earsAndSpeaker').earsAndSpeaker!.available).toBe(false)
     expect(modes({ ...AIRPODS, activeMode: 'earsAndSpeaker' }, 'earsAndSpeaker').earsAndSpeaker!.active).toBe(true)
   })
 
+  test('one output at a time: still available, and the engine says why', () => {
+    const m = modes({ ...AIRPODS, activeMode: 'earsAndSpeaker', speakerTier: 'switching', speakerTierDetail: 'iOS 26.2 is needed, so the sound switches' }, 'earsAndSpeaker')
+    expect(m.earsAndSpeaker).toMatchObject({ available: true, active: true, detail: 'IOS 26.2 is needed, so the sound switches.' })
+  })
+
   test('mono audio, hands-free Bluetooth and a mono output block only the split', () => {
-    expect(modes({ ...AIRPODS, isMonoAudioEnabled: true, warning: 'monoAudio' }).split).toMatchObject({
+    expect(modes({ ...AIRPODS, isMonoAudioEnabled: true, warning: 'monoAudio' }).splitEars).toMatchObject({
       available: false,
       detail: "Mono Audio is on, so the ears can't be split.",
       active: false,
     })
-    expect(modes({ ...AIRPODS, warning: 'bluetoothHandsFree' }).split!.detail).toBe('The AirPods are in hands-free mode, which is mono.')
-    expect(modes({ ...AIRPODS, isStereo: false, warning: 'monoOutput' }).split!.detail).toBe("This output can't play stereo.")
+    expect(modes({ ...AIRPODS, warning: 'bluetoothHandsFree' }).splitEars!.detail).toBe('The AirPods are in hands-free mode, which is mono.')
+    expect(modes({ ...AIRPODS, isStereo: false, warning: 'monoOutput' }).splitEars!.detail).toBe("This output can't play stereo.")
     expect(modes({ ...AIRPODS, warning: 'monoAudio' }).bothEars!.available).toBe(true)
   })
 
-  test('no AirPods: split and AirPods + speaker wait for them; both ears plays from the speaker', () => {
+  test('no AirPods: split and AirPods + speaker wait for them; the phone speaker modes play', () => {
     const m = modes({ ...AIRPODS, output: 'speaker', warning: 'notHeadphones' })
-    expect(m.split).toMatchObject({ available: false, detail: "AirPods aren't connected." })
+    expect(m.splitEars).toMatchObject({ available: false, detail: "AirPods aren't connected." })
     expect(m.earsAndSpeaker).toMatchObject({ available: false, detail: "AirPods aren't connected." })
     expect(m.bothEars!.available).toBe(true)
+    expect(m.speakerTurns!.available).toBe(true)
     const none = modes({ ...AIRPODS, output: 'none' })
     expect(none.bothEars!.available).toBe(false)
   })
@@ -70,7 +98,8 @@ describe('output mode availability from route info', () => {
   })
 
   test('the right ear swaps the split description', () => {
-    expect(outputModeAvailability(AIRPODS, 'split', 'right')[0]!.detail).toBe('English in your right ear, Chinese in the left')
+    expect(modes(AIRPODS, 'splitEars').splitEars!.detail).toBe('English in your left ear, Chinese in the right')
+    expect(outputModeAvailability(AIRPODS, 'splitEars', 'right').find((m) => m.mode === 'splitEars')!.detail).toBe('English in your right ear, Chinese in the left')
   })
 })
 
@@ -139,12 +168,46 @@ describe('speakers learned passively', () => {
     f.log('2', at(0, 8, 0), 'S1', '早上好', 'Good morning')
     f.log('3', at(0, 9, 0), 'owner', '早', 'Morning')
     f.log('4', at(0, 7, 0), 'S2', '我走了', "I'm off")
-    const rows = listSpeakers({ days: f.history.days, byDay: f.history.visibleOn }, () => true, { S1: 'Lin' }, f.now)
+    const rows = listSpeakers(f.core.log, { S1: 'Lin' }, f.now)
     expect(rows.map((r) => [r.name, r.heard])).toEqual([
       ['Lin', 'Heard today'],
       ['Speaker 2', 'Heard today'],
       ['Speaker 3', 'Heard Friday'],
     ])
+  })
+
+  test('merge: two voices become one person under one name, everywhere names are shown', () => {
+    const f = createHistoryFixture()
+    f.log('1', at(0, 21, 0), 'S1', '你好', 'Hi')
+    f.log('2', at(0, 21, 5), 'S2', '吃了吗', 'Eaten?')
+    f.log('3', at(1, 9, 0), 'S3', '早', 'Morning')
+    let names: Record<string, string> = { S1: 'Lin' }
+    const [two, lin] = [listSpeakers(f.core.log, names, f.now)[0]!, listSpeakers(f.core.log, names, f.now)[1]!]
+    expect([two.name, lin.name]).toEqual(['Speaker 2', 'Lin'])
+    names = mergeSpeakers(names, two, lin)
+    const rows = listSpeakers(f.core.log, names, f.now)
+    expect(rows.map((r) => [r.name, r.ids])).toEqual([
+      ['Lin', ['S2', 'S1']],
+      ['Speaker 3', ['S3']],
+    ])
+    // Renaming the person renames both voices.
+    names = renamePerson(names, rows[0]!, 'Lin Wei')
+    expect(names).toEqual({ S1: 'Lin Wei', S2: 'Lin Wei' })
+    // Merging into an unnamed person keeps that default name for both.
+    expect(mergeSpeakers({}, listSpeakers(f.core.log, {}, f.now)[2]!, listSpeakers(f.core.log, {}, f.now)[0]!)).toEqual({ S3: 'Speaker 2' })
+  })
+
+  test('forget: the name goes and the row leaves until that voice is heard again', () => {
+    const f = createHistoryFixture()
+    f.log('1', at(0, 21, 0), 'S1', '你好', 'Hi')
+    f.log('2', at(0, 21, 5), 'S2', '吃了吗', 'Eaten?')
+    const names = { S1: 'Lin' }
+    const lin = listSpeakers(f.core.log, names, f.now).find((r) => r.name === 'Lin')!
+    f.history.forget(lin.ids, f.now)
+    expect(forgetPerson(names, lin)).toEqual({})
+    expect(listSpeakers(f.core.log, {}, f.now, f.history.forgotten()).map((r) => r.id)).toEqual(['S2'])
+    f.log('3', f.now + 60_000, 'S1', '我回来了', "I'm back")
+    expect(listSpeakers(f.core.log, {}, f.now, f.history.forgotten()).map((r) => r.id)).toEqual(['S1', 'S2'])
   })
 
   test('renaming; an empty name or "Speaker N" goes back to the default', () => {

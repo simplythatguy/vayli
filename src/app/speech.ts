@@ -14,6 +14,10 @@ export interface SpeechTarget {
 export interface SpeechPlaying {
   readonly target: SpeechTarget
   readonly slow: boolean
+  /** How long it plays, so a sound button can draw its playback line at the speed of the audio. */
+  readonly durationMs: number
+  /** New on every play. */
+  readonly id: number
 }
 
 export interface Speech {
@@ -31,6 +35,7 @@ const SLOW_FACTOR = 1.8
 
 export function createStubSpeech(): Speech {
   let playing: SpeechPlaying | undefined
+  let plays = 0
   let finish: (() => void) | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const listeners = new Set<() => void>()
@@ -56,7 +61,8 @@ export function createStubSpeech(): Speech {
       const slow = options?.slow === true
       const perChar = (target.language ?? 'zh') === 'zh' ? MS_PER_CHINESE_CHAR : MS_PER_ENGLISH_CHAR
       const duration = Math.max(400, target.text.length * perChar) * (slow ? SLOW_FACTOR : 1)
-      playing = { target, slow }
+      plays += 1
+      playing = { target, slow, durationMs: duration, id: plays }
       notify()
       return new Promise<void>((resolve) => {
         finish = resolve

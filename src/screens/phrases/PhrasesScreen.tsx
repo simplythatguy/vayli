@@ -1,30 +1,33 @@
 // Phrases (DESIGN-SYSTEM 14.6, phrases-01 and phrases-02): phrases from real conversations as result
 // rows. Tapping one opens it in the word sheet layout with the sound pair and "Practise" (adds it to the
 // speaking deck). Long press offers Delete. The header's search opens Search; it hides on an empty list.
-//
-// Delete hides the phrase for as long as the app runs: the core has no call to remove a phrase from its
-// bank yet (docs/screens-learn.md asks for `deletePhrase`).
+// Delete forgets the phrase in the core (`deletePhrase`): its counts, meaning, saved flag and cards.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ScrollView, ScrollViewContent, View, useSafeAreaInsets, type ViewRef } from 'nitro-ui-renderer'
 import { useSetting } from '../../app/services'
 import { openRoute, useAppNavigation } from '../../app/navigation'
 import { color, space } from '../../theme/tokens'
-import { HeaderRow } from '../../ui'
+import { HeaderRow, Reveal } from '../../ui'
 import { blankDeps, conversationDeps } from '../learn/fixtures'
 import { CenteredHeader } from '../learn/shared/CenteredHeader'
 import { DepsProvider, useDeps, type ScreenDeps } from '../learn/shared/deps'
 import { ItemSheet, type SheetItem } from '../learn/shared/ItemSheet'
-import { setPhraseSaved } from '../learn/shared/phraseSaved'
 import { ResultRow, type ResultRowData } from '../learn/shared/ResultRow'
 import { Statement } from '../learn/shared/Statement'
 import { useRowMenu } from '../learn/shared/useRowMenu'
 import { phraseRows } from './phrasesModel'
 
-export type PhrasesRouteParams = { readonly fixture?: 'list' | 'empty' | 'sheet' } | undefined
+const PHRASES: readonly (readonly [string, string])[] = [
+  ['慢慢来', 'take your time'],
+  ['辛苦了', 'thanks for all your work'],
+  ['快过期了', 'about to go off'],
+  ['做多了', 'made too much'],
+  ['吃了吗？', 'Hi, how’s it going?'],
+  ['你好', 'Hello'],
+]
 
-/** Deleted phrases, until the core can delete them itself. */
-const hidden = new Set<string>()
+export type PhrasesRouteParams = { readonly fixture?: 'list' | 'empty' | 'sheet' } | undefined
 
 export function PhrasesScreen({ route }: { readonly route?: { readonly params?: PhrasesRouteParams } }) {
   const fixture = __DEV__ ? route?.params?.fixture : undefined
@@ -32,7 +35,8 @@ export function PhrasesScreen({ route }: { readonly route?: { readonly params?: 
     if (fixture === 'empty') return blankDeps()
     if (fixture === undefined) return null
     const d = conversationDeps()
-    for (const p of ['你好', '做多了', '辛苦了', '慢慢来']) setPhraseSaved(d.core, p, true)
+    // The mockup's phrases, with the meanings Gemini gives them (the fixture core is offline).
+    for (const [p, meaning] of PHRASES) d.core.savePhrase(p, { literal: meaning, meaning })
     return d
   }, [fixture])
   const body = <PhrasesBody openFirst={fixture === 'sheet'} />
@@ -40,13 +44,13 @@ export function PhrasesScreen({ route }: { readonly route?: { readonly params?: 
 }
 
 function PhrasesBody({ openFirst }: { readonly openFirst: boolean }) {
-  const { core, now, speakerName } = useDeps()
+  const { core } = useDeps()
   const navigation = useAppNavigation()
   const mode = useSetting('readingAid')
   const insets = useSafeAreaInsets()
   const container = useRef<ViewRef | null>(null)
 
-  const load = useCallback(() => phraseRows(core, now(), speakerName, hidden), [core, now, speakerName])
+  const load = useCallback(() => phraseRows(core), [core])
   const [rows, setRows] = useState(load)
   const refresh = useCallback(() => setRows(load()), [load])
   useEffect(() => navigation.addListener('focus', refresh), [navigation, refresh])
@@ -58,8 +62,7 @@ function PhrasesBody({ openFirst }: { readonly openFirst: boolean }) {
   const search = useMemo(() => ({ icon: 'search' as const, label: 'Search', onPress: () => openRoute(navigation, 'Search') }), [navigation])
 
   const menu = useRowMenu<string>(container, [{ key: 'delete', label: 'Delete', icon: 'trash', destructive: true }], (_, text) => {
-    hidden.add(text)
-    setPhraseSaved(core, text, false)
+    core.deletePhrase(text)
     refresh()
   })
   const longPress = useCallback((row: ResultRowData, view: ViewRef | null) => menu.open(row.text, view), [menu])
@@ -79,9 +82,11 @@ function PhrasesBody({ openFirst }: { readonly openFirst: boolean }) {
       <ScrollView layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
         {/* Rows pad 12 above and below, so they sit 24 apart (13.20). */}
         <ScrollViewContent layout={{ paddingTop: space.s12, paddingBottom: insets.bottom + space.s16 }}>
-          {rows.map((row) => (
-            <ResultRow key={row.key} row={row} mode={mode} onPress={open} onLongPress={longPress} />
-          ))}
+          <Reveal step="screenContent">
+            {rows.map((row) => (
+              <ResultRow key={row.key} row={row} mode={mode} onPress={open} onLongPress={longPress} />
+            ))}
+          </Reveal>
         </ScrollViewContent>
       </ScrollView>
       {menu.element}

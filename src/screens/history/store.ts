@@ -1,12 +1,12 @@
-// The History store: conversations read from the learning core's log, plus what the owner changed
-// about them (titles, deletions), persisted in its own small key-value store.
+// The History store: conversations read from the learning core's log, plus the owner's titles for them,
+// persisted in its own small key-value store.
 //
-// Deleting: the core's ConversationLog has no remove API yet (docs/screens-data.md, "Core gaps"). A
-// deleted conversation's utterance ids, and a "deleted everything before" watermark for "Delete all
-// conversations", are recorded here and every History query filters them out. Clip references are
-// cleared in the log itself (`log.update(id, { audioPath: '' })`), and the files go through ClipFiles.
+// Deleting erases: `remove` and `removeAll` delete the lines from the core's log for good (`log.remove`,
+// `log.clear`), which also drops everything that came only from them (docs/learning-core.md, "Delete
+// conversation lines"). Both return the deleted lines' clip paths; the caller hands them to ClipFiles,
+// which deletes the audio files.
 
-import type { Utterance } from '../../core/log'
+import type { RemovedLines, Utterance } from '../../core/log'
 import { dayKey } from '../../core/time'
 import { conversationId, dayOfConversation, groupConversations, type Conversation } from './model'
 
@@ -17,6 +17,8 @@ export interface LogLike {
   get(id: string): Utterance | undefined
   byWord(word: string): Utterance[]
   update(id: string, patch: { translation?: string; audioPath?: string }): Utterance | undefined
+  remove(ids: Iterable<string>): RemovedLines
+  clear(options?: { before?: number }): RemovedLines
 }
 
 /** Plain synchronous string storage (nitro-mmkv, or a Map in tests). */
@@ -55,21 +57,24 @@ export interface ConversationDetail {
 export interface HistoryStore {
   /** Days that have visible conversations are found lazily; this is every logged day, newest first. */
   days(): string[]
-  /** A day's visible utterances, oldest first. */
-  visibleOn(day: string): Utterance[]
-  /** A day's visible conversations, newest first. */
+  /** A day's conversations, newest first. */
   conversationsOn(day: string): Conversation[]
   conversation(id: string): ConversationDetail | undefined
   /** The conversation an utterance belongs to (for search results). */
   conversationOf(utterance: Pick<Utterance, 'id' | 'time'>, day: string): Conversation | undefined
-  isVisible(u: Pick<Utterance, 'id' | 'time'>): boolean
-  /** True when at least one visible conversation exists. Stops at the first one found. */
+  /** True when at least one conversation exists. */
   hasAny(): boolean
   title(id: string): string | undefined
   titles(): Readonly<Record<string, string>>
   rename(id: string, title: string): void
-  remove(id: string): void
-  removeAll(): void
+  /** Erases a conversation's lines from the log. Returns their clip paths for ClipFiles to delete. */
+  remove(id: string): readonly string[]
+  /** Erases every logged line. Returns their clip paths for ClipFiles to delete. */
+  removeAll(): readonly string[]
+  /** Voices the owner forgot, with when (Settings › Speakers). */
+  forgotten(): Readonly<Record<string, number>>
+  /** Forgets these voices as of `at`: they leave the Speakers list until heard again. */
+  forget(speakerIds: readonly string[], at: number): void
   /** Scans every day. For Settings › Data and privacy, not for scrolling. */
   stats(): HistoryStats
   deleteClips(utteranceIds: readonly string[]): void
@@ -82,22 +87,21 @@ export interface HistoryStore {
 
 interface Persisted {
   titles: Record<string, string>
-  hidden: string[]
-  clearedBefore: number
+  /** Speaker id → when the owner forgot that voice (Settings › Speakers). */
+  forgotten: Record<string, number>
 }
 
 const KEY = 'history'
 
 function load(storage: StringStorage): Persisted {
-  const empty: Persisted = { titles: {}, hidden: [], clearedBefore: 0 }
+  const empty: Persisted = { titles: {}, forgotten: {} }
   const raw = storage.getString(KEY)
   if (raw === undefined) return empty
   try {
     const value = JSON.parse(raw) as Partial<Persisted>
     return {
       titles: value.titles !== null && typeof value.titles === 'object' ? { ...value.titles } : {},
-      hidden: Array.isArray(value.hidden) ? value.hidden.filter((id): id is string => typeof id === 'string') : [],
-      clearedBefore: typeof value.clearedBefore === 'number' ? value.clearedBefore : 0,
+      forgotten: value.forgotten !== null && typeof value.forgotten === 'object' ? { ...value.forgotten } : {},
     }
   } catch {
     return empty
@@ -108,14 +112,13 @@ export function createHistoryStore(options: { log: LogLike; storage: StringStora
   const { log, storage } = options
   const now = options.now ?? (() => Date.now())
   const persisted = load(storage)
-  const hidden = new Set(persisted.hidden)
   const listeners = new Set<() => void>()
   /** Past days never change except by deletion, which clears this cache. Today is always re-read. */
   const dayCache = new Map<string, Conversation[]>()
   let version = 0
 
   const save = () => {
-    storage.set(KEY, JSON.stringify({ titles: persisted.titles, hidden: [...hidden], clearedBefore: persisted.clearedBefore }))
+    storage.set(KEY, JSON.stringify({ titles: persisted.titles, forgotten: persisted.forgotten }))
   }
   /** Something visible changed that conversations do not depend on (a title). */
   const notify = () => {
@@ -128,13 +131,10 @@ export function createHistoryStore(options: { log: LogLike; storage: StringStora
     notify()
   }
 
-  const isVisible = (u: Pick<Utterance, 'id' | 'time'>) => u.time >= persisted.clearedBefore && !hidden.has(u.id)
-
   const conversationsOn = (day: string): Conversation[] => {
     const cached = dayCache.get(day)
     if (cached !== undefined) return cached
-    const visible = log.byDay(day).filter(isVisible)
-    const result = groupConversations(day, visible)
+    const result = groupConversations(day, log.byDay(day))
     if (day !== dayKey(now())) dayCache.set(day, result)
     return result
   }
@@ -143,7 +143,6 @@ export function createHistoryStore(options: { log: LogLike; storage: StringStora
 
   const store: HistoryStore = {
     days: () => log.days(),
-    visibleOn: (day) => log.byDay(day).filter(isVisible),
     conversationsOn,
     conversation: (id) => {
       const conversation = find(id)
@@ -157,12 +156,15 @@ export function createHistoryStore(options: { log: LogLike; storage: StringStora
     },
     conversationOf: (utterance, day) =>
       conversationsOn(day).find((c) => utterance.time >= c.start && utterance.time <= c.end && c.utteranceIds.includes(utterance.id)),
-    isVisible,
-    hasAny: () => {
-      for (const day of log.days()) if (conversationsOn(day).length > 0) return true
-      return false
-    },
+    hasAny: () => log.days().length > 0,
     title: (id) => persisted.titles[id],
+    forgotten: () => persisted.forgotten,
+    forget: (ids, at) => {
+      persisted.forgotten = { ...persisted.forgotten }
+      for (const id of ids) persisted.forgotten[id] = at
+      save()
+      notify()
+    },
     titles: () => persisted.titles,
     rename: (id, title) => {
       const trimmed = title.trim()
@@ -174,18 +176,19 @@ export function createHistoryStore(options: { log: LogLike; storage: StringStora
     },
     remove: (id) => {
       const conversation = find(id)
-      if (conversation === undefined) return
-      for (const uid of conversation.utteranceIds) hidden.add(uid)
+      if (conversation === undefined) return []
+      const removed = log.remove(conversation.utteranceIds)
       delete persisted.titles[id]
       save()
       changed()
+      return removed.clipPaths
     },
     removeAll: () => {
-      persisted.clearedBefore = now() + 1
+      const removed = log.clear()
       persisted.titles = {}
-      hidden.clear()
       save()
       changed()
+      return removed.clipPaths
     },
     stats: () => {
       let conversations = 0
@@ -194,10 +197,8 @@ export function createHistoryStore(options: { log: LogLike; storage: StringStora
       const clipPaths: string[] = []
       const clipUtteranceIds: string[] = []
       for (const day of log.days()) {
-        const visible = log.byDay(day).filter(isVisible)
-        if (visible.length === 0) continue
         conversations += conversationsOn(day).length
-        for (const u of visible) {
+        for (const u of log.byDay(day)) {
           utterances++
           transcriptBytes += 2 * (u.text.length + u.translation.length) + 64
           if (u.audioPath !== undefined && u.audioPath.length > 0) {

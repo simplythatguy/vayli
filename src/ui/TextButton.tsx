@@ -19,6 +19,8 @@ export interface TextButtonProps {
   readonly pressMode?: 'hold' | 'tap'
   readonly forcePressed?: boolean
   readonly a11y?: A11y
+  /** Where it sits in a column: at the start edge (default) or on the centre line (centred compositions). */
+  readonly align?: 'start' | 'center'
 }
 
 export const TextButton = memo(function TextButton(props: TextButtonProps) {
@@ -38,7 +40,7 @@ export const TextButton = memo(function TextButton(props: TextButtonProps) {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
-        alignSelf: 'flex-start',
+        alignSelf: props.align === 'center' ? 'center' : 'flex-start',
       }}
       style={{ background: forced?.background, cornerRadius: 12, scale: forced?.scale }}
       {...a11yProps(props.a11y ?? { label, role: 'button', state: { disabled } })}

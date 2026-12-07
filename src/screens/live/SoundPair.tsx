@@ -1,29 +1,18 @@
-// Sound pair (design system 13.19): play at normal speed, then play slowly, as two bare icon buttons on
-// one centre line. Tapping either while it plays stops it. Built here because the kit has no sound pair
-// yet; exported for every screen that plays a word or phrase.
-import { memo, useCallback } from 'react'
-import { View } from 'nitro-ui-renderer'
+// The kit's sound pair (13.19) connected to the app's speech service: play at normal speed or slowly,
+// tap either while it plays to stop it, and the playing glyph draws its playback line at the speed of the
+// audio. Every screen that plays a word or phrase uses this (or `useSpeechPair` with the kit pair).
+import { memo, useCallback, useSyncExternalStore } from 'react'
 import { speech, type SpeechTarget } from '../../app/services'
-import { color } from '../../theme/tokens'
-import { haptic, IconButton } from '../../ui'
+import { haptic, SoundPair as KitSoundPair, type SoundPairPlaying } from '../../ui'
 
-export interface SoundPairProps {
-  readonly target: SpeechTarget
-  /** `ink` by default; `inkSecondary` inside the reply suggestion. */
-  readonly ink?: number
-  /** Pull the pair out by its hit slack so the glyph lines up with a text edge. */
-  readonly align?: 'start' | 'end'
-  readonly label?: string
-}
-
-/** Hit slack between a 48 hit area and its 24 glyph. */
-const SLACK = (48 - 24) / 2
-
-export const SoundPair = memo(function SoundPair({ target, ink = color.ink, align, label }: SoundPairProps) {
-  const play = useCallback(
+/** What the speech service is playing for `target`, and the `onPlay(slow)` handler for a sound pair. */
+export function useSpeechPair(target: SpeechTarget): { playing: SoundPairPlaying | undefined; onPlay: (slow: boolean) => void } {
+  const current = useSyncExternalStore(speech.subscribe, speech.getPlaying)
+  const mine = current !== undefined && current.target.text === target.text ? current : undefined
+  const onPlay = useCallback(
     (slow: boolean) => {
-      const playing = speech.getPlaying()
-      if (playing !== undefined && playing.target.text === target.text) {
+      const now = speech.getPlaying()
+      if (now !== undefined && now.target.text === target.text) {
         speech.stop()
         haptic('selection')
         return
@@ -32,20 +21,33 @@ export const SoundPair = memo(function SoundPair({ target, ink = color.ink, alig
     },
     [target],
   )
-  const normal = useCallback(() => play(false), [play])
-  const slowly = useCallback(() => play(true), [play])
-  const name = label ?? target.text
+  return { playing: mine === undefined ? undefined : { slow: mine.slow, durationMs: mine.durationMs, id: mine.id }, onPlay }
+}
+
+export interface SoundPairProps {
+  readonly target: SpeechTarget
+  /** `ink` by default; `inkSecondary` inside the reply suggestion. */
+  readonly ink?: number
+  /** Pull the pair out by its hit slack so the glyph lines up with a text edge. */
+  readonly align?: 'start' | 'end'
+  readonly label?: string
+  /** `large` only on the front of the listening card. */
+  readonly size?: 'regular' | 'large'
+  /** While the microphone records on a speaking card. */
+  readonly disabled?: boolean
+}
+
+export const SoundPair = memo(function SoundPair({ target, ink, align, label, size, disabled }: SoundPairProps) {
+  const { playing, onPlay } = useSpeechPair(target)
   return (
-    <View
-      layout={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        ...(align === 'start' ? { marginLeft: -SLACK } : align === 'end' ? { marginRight: -SLACK } : {}),
-        gap: 0,
-      }}
-    >
-      <IconButton icon="replay" label={`Play ${name}`} hit={48} color={ink} onPress={normal} />
-      <IconButton icon="slower" label={`Play ${name} slowly`} hit={48} color={ink} onPress={slowly} />
-    </View>
+    <KitSoundPair
+      onPlay={onPlay}
+      label={label ?? target.text}
+      {...(playing === undefined ? {} : { playing })}
+      {...(ink === undefined ? {} : { ink })}
+      {...(align === undefined ? {} : { align })}
+      {...(size === undefined ? {} : { size })}
+      {...(disabled === undefined ? {} : { disabled })}
+    />
   )
 })

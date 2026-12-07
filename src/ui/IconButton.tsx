@@ -20,8 +20,10 @@ export interface IconButtonProps {
   /** Required: icon-only controls need a spoken name ("More", "Back", "Learn, 12 due"). */
   readonly label: string
   readonly onPress?: () => void
-  /** 56 in the bottom bar, 48 elsewhere. */
-  readonly hit?: 48 | 56
+  /** 56 in the bottom bar, 48 elsewhere; 72 for the large sound pair (13.19). */
+  readonly hit?: 48 | 56 | 72
+  /** A hit area wider than tall (the sound pair's 52 × 48). Defaults to `hit`. */
+  readonly hitWidth?: number
   readonly glyph?: number
   readonly color?: number
   readonly badge?: number
@@ -53,6 +55,7 @@ const PlaybackLine = memo(function PlaybackLine({ durationMs, width, top, ink }:
 
 export const IconButton = memo(function IconButton(props: IconButtonProps) {
   const { icon, label, onPress, hit = 48, glyph = size.icon, badge, disabled = false, toggles = false, active = false } = props
+  const width = props.hitWidth ?? hit
   const rest = active ? color.pressedOnPage : undefined
   const press = {
     onPress:
@@ -73,7 +76,7 @@ export const IconButton = memo(function IconButton(props: IconButtonProps) {
   return (
     <View
       gestureRecognizers={recognizers}
-      layout={{ width: hit, height: hit, alignItems: 'center', justifyContent: 'center' }}
+      layout={{ width, height: hit, alignItems: 'center', justifyContent: 'center' }}
       style={{ background: forced?.background ?? rest, cornerRadius: hit / 2, scale: forced?.scale }}
       {...a11yProps({ label: spoken, role: 'button', state: { disabled } })}
     >
@@ -82,7 +85,7 @@ export const IconButton = memo(function IconButton(props: IconButtonProps) {
         <PlaybackLine key={props.playback.id} durationMs={props.playback.durationMs} width={glyph} top={hit / 2 + glyph / 2 + 4} ink={ink} />
       ) : null}
       {badge !== undefined ? (
-        <View layout={{ position: 'absolute', top: hit === 56 ? 8 : 4, left: hit / 2 + 2 }} isUserInteractionEnabled={false}>
+        <View layout={{ position: 'absolute', top: hit === 56 ? 8 : 4, left: width / 2 + 2 }} isUserInteractionEnabled={false}>
           <Badge count={badge} />
         </View>
       ) : null}

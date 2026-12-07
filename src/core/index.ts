@@ -15,7 +15,7 @@ export function loadDictionary(): Dictionary {
 }
 
 export { createLearningCore } from './core'
-export type { FinalUtterance, LearningCore, LearningCoreOptions, LearningSummary, WordDetails } from './core'
+export type { FinalUtterance, Gloss, LearningCore, LearningCoreOptions, LearningSummary, LineRef, LineView, SpotlightTurn, Understanding, WordDetails, WordInLine } from './core'
 export { Dictionary, shortGloss } from './dict/dictionary'
 export type { DictionaryEntry, Reading } from './dict/dictionary'
 export type { DictionaryData, PackedSearch } from './dict/format'
@@ -27,11 +27,11 @@ export { DEFAULT_READING_AID, FINALS, INITIALS, MANDARIN_SYLLABLES, readingAidLi
 export type { ReadingAid } from './respell'
 export { Analyzer } from './analyzer'
 export { LiveLine, STABLE_LOOKBACK } from './live'
-export type { LineSnapshot, WordView } from './live'
+export type { Chunk, LineSnapshot, WordView } from './live'
 export { HEARD_AFTER_UTTERANCES } from './knowledge'
 export type { KnownSource, WordRecord, WordState, WordStateChange, WordStateListener } from './knowledge'
 export { ConversationLog } from './log'
-export type { Language, RemovedLines, Utterance, UtteranceWord } from './log'
+export type { Language, LoggedChunk, LoggedSpotlight, RemovedLines, Utterance, UtterancePatch, UtteranceWord } from './log'
 export { KNOWN_STABILITY_DAYS, cardId } from './srs'
 export type { CardDirection, CardKind, CardStage, DailySummary, NextReview, ReviewCard, ReviewRating } from './srs'
 export { phraseCandidates } from './phrases'
@@ -45,6 +45,32 @@ export type { KeyValueStorage, MmkvLike, Scheduler } from './storage'
 export { markSyllable, numberedToMarked, parseNumbered } from './pinyin'
 export type { Syllable, Tone } from './pinyin'
 export { dayKey } from './time'
+
+// Calm transcript
+export {
+  CONVERSATION_GAP_MS,
+  READING_ENTER_SHARE,
+  READING_LEAVE_SHARE,
+  SPOTLIGHT_COMMON_COST,
+  SPOTLIGHT_COOLDOWN_DAYS,
+  SPOTLIGHT_HEARD_CAP,
+  SPOTLIGHT_MAX_CHARS,
+  SPOTLIGHT_SPACING_TURNS,
+  UNDERSTANDING_MIN_WORDS,
+  UNDERSTANDING_WINDOW_DAYS,
+  completeSentencesEnd,
+  decideSpotlight,
+  nextReadingStage,
+  sameConversation,
+  splitConversations,
+  spotlightCooldownMs,
+} from './calm'
+export type { ReadingStage, Spotlight, SpotlightDecision, SpotlightFacts, SpotlightReason, SpotlightRejection } from './calm'
+export { CHUNK_RULES, Chunker, EnglishAligner, alignFinal, chunkFinal, chunkIndexAt } from './chunks'
+export type { AlignedChunk, ChunkEnd, ChunkRange } from './chunks'
+export { MAX_MEANING_LENGTH, meaningInSentence } from './sense'
+export type { MeaningSource, SentenceMeaning } from './sense'
+export { REFINE_BATCH } from './refine'
 
 export { RECENT_LIMIT, compactChinese, createSearch, plainLetters } from './search'
 export type { HeardAt, IndexStats, MatchKind, RecentSearch, Search, SearchLearning, SearchOptions, SearchResponse, SearchResult, TranslatedPhrase, TranslateResult } from './search'

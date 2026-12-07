@@ -51,6 +51,15 @@ export function conversationDeps(): ScreenDeps {
   return depsFor(conversationCore(now), now)
 }
 
+/** Nothing due now, with reviews scheduled later (learn-02's "Next review on …"). */
+export function scheduledDeps(): ScreenDeps {
+  const deps = conversationDeps()
+  const { core } = deps
+  for (const w of ['冰箱', '过期', '红烧肉', '牛奶', '周末']) core.practise(w)
+  for (const card of core.dueCards()) core.review(card.id, 4)
+  return deps
+}
+
 /** Nothing heard at all: Phrases empty, Learn with nothing to practise. */
 export function blankDeps(): ScreenDeps {
   const now = Date.now()
@@ -91,6 +100,6 @@ export function doneFixture(now: number): SessionSummary {
     mode: 'review',
     knownWords: [{ text: '红烧肉' }, { text: '冰箱' }, { text: '过期' }, { text: '在家' }],
     done: 18,
-    next: { at: tuesday.getTime() },
+    next: { at: tuesday.getTime(), count: 9 },
   }
 }

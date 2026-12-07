@@ -2,7 +2,7 @@
 // the demo conversation when not, and swaps between them when the key changes, so screens can
 // hold `engine` once and never re-subscribe.
 import { LiveListeners } from '../live/listeners'
-import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEngineKind, LiveEvent } from '../live/types'
+import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEngineKind, LiveEvent, OutputMode } from '../live/types'
 
 export class SwitchingLiveEngine implements LiveEngine {
   private current: LiveEngine
@@ -65,6 +65,17 @@ export class SwitchingLiveEngine implements LiveEngine {
   stop(): Promise<void> {
     this.running = undefined
     return this.current.stop()
+  }
+
+  /**
+   * Changes where the translations play while listening, without restarting the sessions. Returns false
+   * when the engine underneath cannot (then restart it with the new config).
+   */
+  setOutputMode(mode: OutputMode): boolean {
+    if (this.current.setOutputMode === undefined) return false
+    this.current.setOutputMode(mode)
+    if (this.running !== undefined) this.running = { ...this.running, outputMode: mode }
+    return true
   }
 
   subscribe(listener: (event: LiveEvent) => void): () => void {

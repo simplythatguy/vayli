@@ -27,6 +27,11 @@ export interface LiveView {
     readonly icon?: IconName
   }
   readonly ears: EarMode
+  /**
+   * The engine picked the output from a bud count it could not see (`auto`, `isModeGuess`): the ear row
+   * offers the one-tap correction.
+   */
+  readonly budsGuessed: boolean
   /** One centred line above the bar (route problem, connection problem), with an optional fix. */
   readonly notice?: { readonly message: string; readonly fix?: { readonly label: string; readonly action: LiveAction } }
 }
@@ -74,24 +79,57 @@ function issueNotice(issue: LiveIssue): LiveView['notice'] {
   }
 }
 
+/** What the ear row shows: which output mode is actually playing (the engine's `activeMode`). */
 export function earMode(snapshot: Pick<LiveSnapshot, 'kind' | 'route'>): EarMode {
   if (snapshot.kind === 'demo') return 'demo'
   const route = snapshot.route
-  if (route === undefined) return 'split'
-  if (SPLIT_IMPOSSIBLE.has(route.warning)) return 'both'
-  if (route.activeMode === 'bothEars') return 'both'
-  if (route.activeMode === 'earsAndSpeaker') return 'englishOnly'
-  return 'split'
+  // Before the first route event: the owner's usual setup, English in the AirPod and Chinese on the speaker.
+  if (route === undefined) return 'speaker'
+  switch (route.activeMode) {
+    case 'speakerTurns':
+      return 'turns'
+    case 'earsAndSpeaker':
+      return 'speaker'
+    case 'bothEars':
+      return 'both'
+    case 'splitEars':
+    case 'auto':
+      return SPLIT_IMPOSSIBLE.has(route.warning) ? 'both' : 'split'
+  }
+}
+
+/** A route warning that matters for the mode playing. Turn by turn needs no AirPods; a single AirPod for English needs no stereo. */
+function relevantWarning(route: AudioRouteInfo): RouteWarning {
+  switch (route.activeMode) {
+    case 'speakerTurns':
+      return 'none'
+    case 'earsAndSpeaker':
+      return route.warning === 'notHeadphones' ? route.warning : 'none'
+    default:
+      return route.warning
+  }
+}
+
+function budsGuessed(snapshot: Pick<LiveSnapshot, 'kind' | 'route'>): boolean {
+  return snapshot.kind === 'native' && snapshot.route?.isModeGuess === true
 }
 
 export function liveView(snapshot: LiveSnapshot): LiveView {
+  const view = baseView(snapshot)
+  const guessed = view.page === 'feed' && view.control.state === 'listening' && budsGuessed(snapshot)
+  return guessed === view.budsGuessed ? view : { ...view, budsGuessed: guessed }
+}
+
+function baseView(snapshot: LiveSnapshot): LiveView {
   const ears = earMode(snapshot)
+  const budsGuessed = false
   const { state, issue } = snapshot
 
   if (issue === 'microphonePermission') {
     return {
       page: 'micNeeded',
       ears,
+      budsGuessed,
       control: snapshot.micRefused
         ? { state: 'action', action: 'openSettings', label: 'Open Settings', icon: 'mic' }
         : { state: 'action', action: 'allowMic', label: 'Allow microphone', icon: 'mic' },
@@ -99,27 +137,27 @@ export function liveView(snapshot: LiveSnapshot): LiveView {
   }
 
   if (snapshot.kind === 'demo' || issue === 'noKey') {
-    return { page: 'feed', ears, control: { state: 'action', action: 'addKey', label: 'Add your key', icon: 'key' } }
+    return { page: 'feed', ears, budsGuessed, control: { state: 'action', action: 'addKey', label: 'Add your key', icon: 'key' } }
   }
 
   if (state === 'error') {
     const notice = issueNotice(issue)
     if (issue === 'keyRejected') {
-      return { page: 'feed', ears, control: { state: 'action', action: 'addKey', label: 'Add your key', icon: 'key' }, ...(notice ? { notice } : {}) }
+      return { page: 'feed', ears, budsGuessed, control: { state: 'action', action: 'addKey', label: 'Add your key', icon: 'key' }, ...(notice ? { notice } : {}) }
     }
-    return { page: 'feed', ears, control: { state: 'action', action: 'retry', label: 'Try again', icon: 'retry' }, ...(notice ? { notice } : {}) }
+    return { page: 'feed', ears, budsGuessed, control: { state: 'action', action: 'retry', label: 'Try again', icon: 'retry' }, ...(notice ? { notice } : {}) }
   }
 
   if (state === 'idle') {
-    return { page: 'feed', ears, control: { state: snapshot.paused ? 'paused' : 'connecting', action: 'toggle' } }
+    return { page: 'feed', ears, budsGuessed, control: { state: snapshot.paused ? 'paused' : 'connecting', action: 'toggle' } }
   }
   if (state === 'connecting' || state === 'reconnecting') {
-    return { page: 'feed', ears, control: { state, action: 'toggle' } }
+    return { page: 'feed', ears, budsGuessed, control: { state, action: 'toggle' } }
   }
 
   // Listening. A route that cannot keep the languages apart says so above the bar; translation goes on.
-  const notice = snapshot.route === undefined ? undefined : routeNotice(snapshot.route.warning)
-  return { page: 'feed', ears, control: { state: 'listening', action: 'toggle' }, ...(notice ? { notice } : {}) }
+  const notice = snapshot.route === undefined ? undefined : routeNotice(relevantWarning(snapshot.route))
+  return { page: 'feed', ears, budsGuessed, control: { state: 'listening', action: 'toggle' }, ...(notice ? { notice } : {}) }
 }
 
 /** Five meter bars from the engine's one input level: a fixed centre-high envelope times the real level. */

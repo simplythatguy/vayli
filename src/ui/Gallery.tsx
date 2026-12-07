@@ -28,6 +28,7 @@ import { EnglishLine } from './transcript/EnglishLine'
 import { PitchLine } from './transcript/PitchLine'
 import { RespelledSyllables } from './transcript/ReadingAid'
 import { Suggestion } from './transcript/Suggestion'
+import { SoundPair, type SoundPairPlaying } from './SoundPair'
 import { TranscriptLine } from './transcript/TranscriptLine'
 import { TranscriptTurn } from './transcript/TranscriptTurn'
 import type { AidSyllable, LineWord, TranscriptLineData, WordMark } from './transcript/types'
@@ -98,9 +99,9 @@ const ROOMMATE: TranscriptLineData = {
     w('a', '冰箱', 'new', A.bingxiang),
     w('b', '里', 'known'),
     w('c', '的', null),
-    w('d', '牛奶', 'heard', A.niunai),
+    { ...w('d', '牛奶', 'heard', A.niunai), spotlight: true, meaning: 'milk' },
     w('e', '是', 'known'),
-    w('f', '谁', 'practising', undefined),
+    { ...w('f', '谁', 'practising', undefined), dots: true },
     w('g', '的', null, undefined, '？'),
     w('h', '快', 'practising'),
     w('i', '过期', 'new', A.guoqi),
@@ -109,12 +110,23 @@ const ROOMMATE: TranscriptLineData = {
   english: 'Whose milk is in the fridge? It’s about to',
   englishPartial: 'expire.',
   startedAt: NOW,
+  gloss: { wordId: 'd', meaning: 'milk' },
+  glossVisible: true,
+}
+
+/** The same turn as two chunks: each sentence with its own English under it. */
+const ROOMMATE_CHUNKED: TranscriptLineData = {
+  ...ROOMMATE,
+  id: 't1c',
+  chunks: [
+    { id: 't1c#0', words: ROOMMATE.words.slice(0, 7), english: 'Whose milk is in the fridge?', closed: true },
+    { id: 't1c#1', words: ROOMMATE.words.slice(7), english: 'It’s about to', englishPartial: 'expire.', closed: false },
+  ],
 }
 
 const OWNER: TranscriptLineData = {
   id: 't2',
   source: 'owner',
-  speaker: 'You',
   words: [w('a', '好啊', 'known', undefined, '，'), w('b', '我', 'known'), w('c', '想', 'known'), w('d', '吃', 'known'), w('e', '一点', 'practising', undefined, '。')],
   english: 'Sure, I’d love some.',
   startedAt: NOW,
@@ -276,18 +288,19 @@ export function Gallery() {
   const [menu, setMenu] = useState(false)
   const [aidMode, setAidMode] = useState<ReadingAid>('soundItOut')
   const [lastTap, setLastTap] = useState('Tap or long-press a word')
-  const [known, setKnown] = useState<ReadonlySet<string>>(new Set())
+  // The sound pair's playing state: the line under the glyph runs for a made-up clip length.
+  const [pairPlaying, setPairPlaying] = useState<SoundPairPlaying | undefined>(undefined)
+  const playPair = useCallback((slow: boolean) => {
+    const durationMs = slow ? 1600 : 900
+    const id = Date.now()
+    setPairPlaying({ slow, durationMs, id })
+    setTimeout(() => setPairPlaying((now) => (now?.id === id ? undefined : now)), durationMs)
+  }, [])
   const liveLevels = useLevels(listen === 'listening')
 
   const onWordPress = useCallback((word: LineWord) => setLastTap(`Tapped ${word.text}`), [])
-  const onWordLongPress = useCallback((word: LineWord) => {
-    setLastTap(`Marked ${word.text} known`)
-    setKnown((k) => new Set(k).add(word.id))
-  }, [])
-  const interactive = useMemo<TranscriptLineData>(
-    () => ({ ...LONG_AID, id: 'tap', words: LONG_AID.words.map((x) => (known.has(x.id) ? { ...x, state: 'known' } : x)) }),
-    [known],
-  )
+  const onPeek = useCallback((word: LineWord | null) => setLastTap(word === null ? 'Peek closed' : `Holding ${word.text}`), [])
+  const interactive = useMemo<TranscriptLineData>(() => ({ ...LONG_AID, id: 'tap', words: LONG_AID.words.map((x) => (x.text === '红烧肉' ? { ...x, meaning: 'braised pork' } : x)) }), [])
 
   return (
     <View layout={{ flex: 1 }} style={{ background: color.page }}>
@@ -301,12 +314,14 @@ export function Gallery() {
 
           {/* ------------------------------------------------------------------ transcript */}
           <Section title="Transcript">
-            <Caption>Word marks: new (aid), heard, practising (dots), known, particle, partial tail</Caption>
+            <Caption>Calm: plain text, the spotlight (牛奶) in accent, practising dots on first appearance, partial tail, the gloss</Caption>
             <TranscriptTurn line={ROOMMATE} mode="soundItOut" />
-            <Caption>Owner turn: English first, then Chinese</Caption>
+            <Caption>The same turn in chunks: each sentence with its own English</Caption>
+            <TranscriptTurn line={ROOMMATE_CHUNKED} mode="soundItOut" />
+            <Caption>Owner turn: English first (quieter), then Chinese; no "You"</Caption>
             <TranscriptTurn line={OWNER} mode="soundItOut" />
-            <Caption>Aid wider than its word (冰箱) and about as wide (红烧肉); long-press marks known, box keeps its width</Caption>
-            <TranscriptTurn line={interactive} mode="soundItOut" onWordPress={onWordPress} onWordLongPress={onWordLongPress} />
+            <Caption>Tap a word; hold one (0.35 s) for its peek: 红烧肉 held</Caption>
+            <TranscriptTurn line={interactive} mode="soundItOut" onWordPress={onWordPress} onPeek={onPeek} holdWord="红烧肉" />
             <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary}>
               {lastTap}
             </Text>
@@ -329,7 +344,16 @@ export function Gallery() {
             />
             <CaptionSimulator mode={aidMode} />
             <Caption>Reply suggestion (lightbulb only, quiet aid over every word)</Caption>
-            <Suggestion words={SUGGESTION} english="It’s mine, I’ll finish it tomorrow." mode="soundItOut" onWordPress={onWordPress} />
+            <Suggestion
+              words={SUGGESTION}
+              english="It’s mine, I’ll finish it tomorrow."
+              mode="soundItOut"
+              onWordPress={onWordPress}
+              onPlay={playPair}
+              {...(pairPlaying === undefined ? {} : { playing: pairPlaying })}
+            />
+            <Caption>Speaker name tappable (rename in place on Live)</Caption>
+            <TranscriptTurn line={ROOMMATE} mode="none" spacing={0} onSpeakerPress={() => setLastTap('speaker name')} />
             <Caption>Word sheet sentence: target word in ink with a solid underline</Caption>
             <TranscriptLine words={SENTENCE} mode="none" variant="sentence" highlightId="c" onWordPress={onWordPress} />
           </Section>
@@ -397,7 +421,9 @@ export function Gallery() {
             <Caption>Owner right, Chinese playing; both ears English; split impossible; demo</Caption>
             <Bleed>
               <EarStatus mode="split" ownerEar="right" englishActive={false} chineseActive />
-              <EarStatus mode="englishOnly" ownerEar="left" englishActive chineseActive={false} />
+              <EarStatus mode="speaker" ownerEar="left" englishActive chineseActive={false} />
+              <EarStatus mode="speaker" ownerEar="left" englishActive={false} chineseActive={false} onCorrect={() => {}} />
+              <EarStatus mode="turns" ownerEar="left" englishActive={false} chineseActive />
               <EarStatus mode="both" ownerEar="left" englishActive chineseActive />
               <EarStatus mode="demo" ownerEar="left" englishActive={false} chineseActive={false} />
             </Bleed>
@@ -445,6 +471,17 @@ export function Gallery() {
               <IconButton icon="replay" label="Play Lin saying it" disabled />
               <IconButton icon="back" label="Back" glyph={22} />
             </Row>
+          </Section>
+
+          <Section title="Sound pair">
+            <Caption>Regular (52 × 48 hits, no gap), playing slowly, quiet ink, disabled, large (72)</Caption>
+            <Row gap={space.s16}>
+              <SoundPair label="饺子" onPlay={playPair} {...(pairPlaying === undefined ? {} : { playing: pairPlaying })} />
+              <SoundPair label="饺子" playing={{ slow: true, durationMs: 60000, id: 'gallery' }} />
+              <SoundPair label="饺子" ink={color.inkSecondary} />
+              <SoundPair label="饺子" disabled />
+            </Row>
+            <SoundPair label="饺子" size="large" onPlay={playPair} />
           </Section>
 
           <Section title="Text buttons">
@@ -508,7 +545,7 @@ export function Gallery() {
                   />
                 }
               />
-              <ListRow title="Both ears in English" trailing={<Switch value={english} onChange={setEnglish} label="Both ears in English" />} />
+              <ListRow title="Save audio clips" trailing={<Switch value={english} onChange={setEnglish} label="Save audio clips" />} />
               <ListRow
                 title="Reduce motion (kit setting)"
                 trailing={
@@ -551,6 +588,7 @@ export function Gallery() {
             <Caption>Placeholder only, labelled with reveal icon, focused, error</Caption>
             <View layout={{ gap: space.s24 }}>
               <TextField placeholder="API key" supporting="Stored only on this iPhone." />
+              <TextField placeholder="API key" supporting="Stored only on this iPhone." textAlign="center" />
               <TextField label="API key" defaultValue="AIzaSyD4•••••••••••••7Qx" trailingIcon="reveal" trailingLabel="Show key" />
               <TextField label="Name" defaultValue="Lin" focused />
               <TextField label="API key" defaultValue="AIzaSyD4•••••••••••••7Qx" error="Google rejected this key. Paste a new one." />

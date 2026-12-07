@@ -1,6 +1,6 @@
 # Learn, Phrases and Search screens
 
-The learning side of Ting: Learn (today's queue), the review session (listening and speaking cards, tone feedback, the session end), Phrases, and Search. Built against `docs/DESIGN-SYSTEM.md` at commit `4bddd84` (sections 7, 13.19–13.22, 14.3, 14.5, 14.6, 14.11) and the mockups of that commit.
+The learning side of Ting: Learn (today's queue), the review session (listening and speaking cards, tone feedback, the session end), Phrases, and Search. Built against `docs/DESIGN-SYSTEM.md` at commit `4bddd84` (sections 7, 13.19–13.22, 14.3, 14.5, 14.6, 14.11) and the mockups of that commit. Integrated on 2026-12-07 with the core's new calls and `docs/MOTION.md` (see [Motion](#motion)).
 
 Code: `src/screens/learn/`, `src/screens/phrases/`, `src/screens/search/`. Each exports its routes from `routes.ts`: `Learn`, `ReviewSession`, `Phrases`, `Search`.
 
@@ -48,10 +48,12 @@ Search also has a "needs your Gemini key" notice (no key set, a sentence typed) 
 ### Where the data comes from
 
 - **Learn queue:** `core.dueCards()` in the scheduler's order. The wall shows each text once; "Review N" counts cards (a word has a listen and a speak card). The line under the wall counts words and phrases and adds "from this week" only when every due card was created in the last 7 days.
+- **Nothing due:** `core.nextReview()`. Its count is cards, so the line says "Next review on Tuesday, 9 cards" (never "words" for a card count).
 - **Listening card:** the newest logged Chinese line containing the card's text, preferring a roommate's line (`shared/context.ts`). Its clip plays once when the card appears; "Lin, Tuesday" is that line's speaker and day.
 - **Speaking card:** the same line, and the line just before it from a different speaker within two minutes: that is what the roommate asked ("Lin asked" for a question, "Lin said" otherwise). The reply's syllables, spoken tones and respellings come from `core.view(text)` (`reply.ts`).
-- **Phrases:** saved phrases first, then `core.topPhrases(60)` in the core's ranking. "Heard from Lin, Tuesday" is the newest logged line the phrase was heard in.
-- **Search:** `createSearch` from `src/core/search.ts`, one instance per core (`search/searchService.ts`), recent searches in their own MMKV store (`ting-search`). `searchModel.ts` drives it.
+- **Phrases:** `core.savedPhrases()` first, then `core.topPhrases(60)` in the core's ranking. "Heard from Lin, Tuesday" is the newest logged line the phrase was heard in. Delete is `core.deletePhrase`.
+- **Sheet saved state:** `core.isSaved(text)`; saving a phrase is `core.savePhrase(text, meaning?)`, passing the translation's meaning for a translated sentence (no second Gemini request).
+- **Search:** `createSearch({ learning: core, … })` from `src/core/search.ts`, one instance per core (`search/searchService.ts`), recent searches in their own MMKV store (`ting-search`). `searchModel.ts` drives it. An English sentence's word-by-word rows are the core's `in-sentence` results; the translate row follows `offerTranslation`.
 
 ## How the session works
 
@@ -62,7 +64,7 @@ Search also has a "needs your Gemini key" notice (no key set, a sentence typed) 
 - When the queue runs out, cards that came due again during the session (Again is due a minute later) are appended, so a session ends with nothing due.
 - A listening card is graded with the four-cell bar. A speaking card is graded from its tone result when the owner taps Next: every tone right is Good, at least half is Hard, less is Again (`gradeFromFeedback`). Easy is never given automatically. Without a recorder the speaking card uses the grade bar.
 - "Practise speaking" (nothing due) builds a session of speaking items from `core.topPhrases(8)`. Practice never calls the scheduler.
-- The session end lists the words whose state was not Known when they entered the session and is Known now, each once.
+- The session end lists the words whose state was not Known when they entered the session and is Known now, each once. Its next review is `core.nextReview()`.
 
 ## What the native tone recorder must provide
 
@@ -105,17 +107,7 @@ Register it once at startup: `setToneRecorder(nativeRecorder)`.
 
 ## Asks of the learning core
 
-The screens work without these, with the fallback named. Each is a one-line wrapper over code the core already has.
-
-| Ask | Why | Fallback until then |
-|---|---|---|
-| `nextReview(): { at: number; count: number } \| null` — the earliest due time after now, and how many cards are due on that local day | "Next review on Tuesday, 9 words" on Learn's empty state, and the session end | Session end: the earliest due time among the cards graded this session (it cannot see cards not due today). Learn's empty state: the line is left out |
-| `isPhraseSaved(text)` and `savedPhrases()` (the PhraseBank's `isSaved` and `saved()`) | The sheet's Saved/Practising state for a phrase; Phrases lists saved phrases first; the core's search needs `isSaved` | Phrases saved during this run of the app are remembered in memory (`shared/phraseSaved.ts`); after a restart, saved phrases are not listed and show "Save" |
-| `deletePhrase(text)` | Phrases' long-press Delete | The phrase is hidden until the app restarts, and unsaved |
-| Search ranking for sound-it-out spellings | `search-04` shows 谢谢 first for "sheeyeh"; the core returns only single syllables (谢 写 些 鞋 …) | None in the screen: rows show what the core returns |
-| Dictionary search for an English sentence | "where is the charger" returns no rows from `search()`; `search-07` shows 充电器, 在, 哪里 | `searchModel.dictionaryResponse` looks up each content word and keeps its best result |
-
-`src/screens/learn/session.ts` (`coreNextReview`) and `shared/phraseSaved.ts` already call these methods when they exist, so adding them to `LearningCore` needs no screen change.
+All landed and adopted; the fallbacks that stood in for them are deleted (`shared/phraseSaved.ts`, `search/searchLearning.ts`, the sentence lookup in `searchModel.ts`, the next-review fallback in `session.ts`).
 
 ## Deviations from the design system
 
@@ -123,12 +115,13 @@ The screens work without these, with the fallback named. Each is a one-line wrap
 |---|---|---|
 | 14.5 speaking card, "you: née" under a wrong syllable | "you" followed by a small pitch line of the tone the owner made | Respellings carry no accents (owner, 2026-12-07); the tone is drawn. A respelling alone would say nothing about the tone |
 | 14.5 speaking card, ready: pitch lines on the respelling | Each syllable's large pitch line (16 × 8) sits in the 22 pt slot where the 40 × 22 contour appears when recording starts | One slot, so the reply never moves between ready, recording and result (principle 3) |
-| 13.19 large sound pair, 72 × 72 hit areas | Each glyph is a kit `IconButton` (hit 56) centred in a 72 × 72 box | `IconButton` offers hits of 48 or 56 only; the kit is not this unit's to change. The 72 boxes keep the spacing |
-| 13.19 regular sound pair, hit 52 × 48, no gap | The Live builder's `SoundPair` (48 hits, 4 apart) everywhere except the large and disabled pairs | One sound pair in the app. The 52 hit belongs in that shared component |
 | 13.21 return key "search" | System default return key; the query is remembered when a result is opened or a recent search is run | NitroUI 0.4.0 `TextInput` has no return-key type or submit event |
 | 13.21 query text `en.body` `ink`, placeholder `inkQuiet` | System colours in dark appearance | `TextInput` has no colour props (docs/ui-kit.md) |
 | 14.6 "every phrase here is saved" | Saved phrases first, then the core's phrase bank from real conversations | The brief asks for "the phrase bank from real conversations, ranked by the core"; until `savedPhrases()` exists, a list of saved phrases alone would be empty after every restart |
 | 14.5 Learn: "Review 18" equals the wall | "Review N" is the number of cards; the wall shows each text once | A new word has a listen and a speak card; both are due |
+| 14.5 Nothing due: "Next review on Tuesday, 9 words" | "…, 9 cards" | `nextReview()` counts cards; a word has two |
+| 14.5 next card: `defaultSpatial` horizontal move | The answered card recedes, the next comes forward out of blur | MOTION.md replaces the side slide |
+| 14.5 session end: 100 ms stagger, 12 pt rise | `wordInOrder` (70 ms apart, blur, no rise); the numbers count up | MOTION.md "Session end" |
 | 14.11 "Search with no match" for a sentence offline | A single word that matches nothing says "No match for “…”"; a sentence says why it cannot be translated | Offline or keyless, a sentence still has an answer later; "No match" would be wrong |
 | Learn queue limited to 20 new cards a day | The core's `dueCards()` default (`newLimit 20`) | The core's rule |
 
@@ -146,15 +139,27 @@ The kit lacked these; they live in `src/screens/learn/shared/` and are used by a
 | `GradeBar` | 14.5 four equal cells, Good as the pill, every cell a full-size target |
 | `MicButton` | 14.5 96 microphone circle morphing to radius 28 with `listenMorph` |
 | `ToneContour` | 14.5 40 × 22 contour: dotted target, solid voice |
-| `SoundPair` | Large (listening card front) and disabled (while recording) forms of 13.19; the regular form is the Live builder's |
 | `ItemSheet` | 14.3 sheet: opens the shared `WordSheet` for a Save sheet on the owner's data; draws the same layout itself for "Practise" (Phrases), a translated sentence, and fixtures |
 | `useRowMenu` | 13.9 long-press menu anchored above a row (Delete, Remove) |
 | `DottedUnderline` | Section 5 Practising mark outside the transcript |
 
+## Motion
+
+| What | How |
+|---|---|
+| Learn queue, Phrases, centred statements | `Reveal` `screenContent` per block; `Statement` titles `message`, the line 80 ms later |
+| Listening card: Show | The front and the Show pill `stepOut('leave')`, then the answer blocks `Reveal step="answer"` 35 ms apart |
+| Next card | `ReviewSessionScreen` keeps the answered card mounted in a `CardFrame` that `stepOut('recede')`s while the next mounts with `advance`; it unmounts after 320 ms. A card's clip stops on unmount only if it is still the one playing |
+| Tone result | `ToneContour` mounts each new voice trace in a `trace` wipe (90 ms apart per syllable in a result, at once while recording); "you" resolves after its trace; the summary line resolves last |
+| Session end | Title `message`; its number counts up in place (`useCountUp`, the final value laid out invisibly to hold the width); words `wordInOrder`; the line follows, its count counting too |
+| Search rows | `search/ResultList.tsx` + `presence.ts`: a row arrives once (`row`, 25 ms apart), keeps its view while it matches, and a row that stops matching defocuses where it is (`leave`, 220 ms) before the rows close up |
+| A row saved | `ResultRow` cross-fades its Chinese (`mark`) when its mark changes |
+| Sound buttons | The kit `SoundPair` through `screens/live/SoundPair.tsx`: the playing glyph draws its playback line at the clip's speed |
+
 ## Tests
 
 ```sh
-bun test --isolate src/screens/learn src/screens/phrases src/screens/search
+bun test src/screens/learn src/screens/phrases src/screens/search
 ```
 
 - `session.test.ts`: session order against the real FSRS scheduler (siblings spread, nothing lost), each grade reaching the scheduler at once, Again cards coming back, the end-of-session summary naming exactly the words that crossed into Known (and not one already Known), the next-review fallback and the core's own `nextReview` winning, practice never grading.
@@ -164,7 +169,7 @@ bun test --isolate src/screens/learn src/screens/phrases src/screens/search
 - `phrasesModel.test.ts`: rows, who said it, saved first, deleted hidden, empty.
 - `screens-mount.test.tsx`: mounts all 22 fixture states above under React's reconciler with NitroUI's native modules stubbed, and checks each shows its mockup's words. It proves the states render without throwing; it does not prove layout or pixels.
 
-Use `--isolate`: without it, bun shares one module registry across files, and another file's stub of `nitro-ui-renderer` (without `Keyboard`) breaks this file's imports.
+The mount tests share one set of native stubs, `learn/__tests__/nativeHarness.ts` (History's render test uses it too), and no longer stub `app/services`: the real services load on stubbed native packages. Each file calls `useDevGlobals()` so `__DEV__` is true for its tests whatever other files set. One leak is left outside these areas: `src/ui/__tests__/transcript-hot-path.test.tsx` registers its own smaller `nitro-ui-renderer` stub, and when it loads first the screens' named imports (`Keyboard`, `List`) fail. Switching it to the shared harness fixes the whole suite (checked with a copy of it: 344 pass).
 
 ## What to check first on a device
 

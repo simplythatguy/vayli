@@ -25,21 +25,25 @@ export { Progress, type ProgressProps } from './Progress'
 export { Badge } from './Badge'
 export { HeaderRow, type HeaderRowProps } from './HeaderRow'
 export { Spinner, type SpinnerProps } from './Spinner'
+export { SoundPair, type SoundPairPlaying, type SoundPairProps } from './SoundPair'
+export { SoftEdges, useSoftEdges, type SoftEdgesControl, type SoftEdgesProps } from './SoftEdges'
 
-export type { AidSyllable, LineVariant, LineWord, TranscriptLineData, WordMark } from './transcript/types'
+export type { AidSyllable, LineVariant, LineWord, TranscriptChunk, TranscriptLineData, WordMark } from './transcript/types'
 export { TranscriptLine, type TranscriptLineProps } from './transcript/TranscriptLine'
 export { TranscriptTurn, turnContentEqual, type TranscriptTurnProps } from './transcript/TranscriptTurn'
 export { EnglishLine, type EnglishLineProps } from './transcript/EnglishLine'
 export { Suggestion, type SuggestionProps } from './transcript/Suggestion'
 export { PitchLine, type PitchLineProps } from './transcript/PitchLine'
-export { RespelledSyllables, type RespelledSyllablesProps } from './transcript/ReadingAid'
-export { aidContent, bandHeight, lineMetrics, pitchLine, wordAppearance } from './transcript/layout'
+export { PeekContent, RespelledLine, RespelledSyllables, type PeekContentProps, type RespelledLineProps, type RespelledSyllablesProps } from './transcript/ReadingAid'
+export { aidContent, lineMetrics, pitchLine, wordAppearance, type TranscriptScale } from './transcript/layout'
+export { closePeek, isPeekOpen } from './transcript/peek'
 
 // The Gallery is a development screen: import it from './Gallery' so the app bundle never carries it.
 
 // Motion primitives (docs/MOTION.md). The MotionLab is a development screen: import it from './MotionLab'.
 export {
   Reveal,
+  Swap,
   Depth,
   WaveDots,
   stepIn,
@@ -50,12 +54,14 @@ export {
   useMounted,
   usePresence,
   useCountUp,
+  useLyingFlat,
   entranceOf,
   timeToLegible,
   motionKit,
   MotionViewHost,
   MotionBackdropHost,
   type RevealProps,
+  type SwapProps,
   type DepthProps,
   type WaveDotsProps,
   type StepOptions,

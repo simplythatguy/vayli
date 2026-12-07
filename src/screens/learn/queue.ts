@@ -1,11 +1,8 @@
 // What Learn shows: today's queue as a wall of words, or nothing due. Pure; `bun test` runs it.
 
-import type { LearningCore, ReviewCard } from '../../core'
+import type { LearningCore, NextReview } from '../../core'
 import { color } from '../../theme/tokens'
-import { coreNextReview, type NextReview } from './session'
 import { count, nextReviewWhen } from './shared/when'
-
-const WEEK_MS = 7 * 86_400_000
 
 export interface WallItem {
   readonly text: string
@@ -17,14 +14,12 @@ export type LearnView =
   | {
       readonly kind: 'queue'
       readonly wall: readonly WallItem[]
-      /** "15 words and 3 phrases from this week" */
-      readonly line: string
       /** Cards in the session, for "Review 18". */
       readonly reviews: number
     }
   | {
       readonly kind: 'empty'
-      /** "Next review on Tuesday, 9 words", or undefined when it is not known. */
+      /** "Next review on Tuesday, 9 cards", or undefined when nothing is scheduled. */
       readonly line?: string
       /** Recent phrases exist to practise speaking with. */
       readonly canPractise: boolean
@@ -36,31 +31,16 @@ export function wallInk(position: number): number {
   return INK_STEPS[Math.min(INK_STEPS.length - 1, Math.floor(position / 4))]!
 }
 
-export function queueLine(cards: readonly ReviewCard[], now: number): string {
-  const words = new Set<string>()
-  const phrases = new Set<string>()
-  let recent = cards.length > 0
-  for (const c of cards) {
-    ;(c.kind === 'word' ? words : phrases).add(c.text)
-    if (now - c.createdAt > WEEK_MS) recent = false
-  }
-  const parts: string[] = []
-  if (words.size > 0) parts.push(count(words.size, 'word', 'words'))
-  if (phrases.size > 0) parts.push(count(phrases.size, 'phrase', 'phrases'))
-  return parts.join(' and ') + (recent ? ' from this week' : '')
-}
-
+/** The core counts cards (a new word has a listen and a speak card), so the line says cards, as "Review 18" does. */
 export function emptyLine(next: NextReview | null, now: number): string | undefined {
   if (next === null) return undefined
-  const when = `Next review ${nextReviewWhen(next.at, now)}`
-  return next.count === undefined ? when : `${when}, ${count(next.count, 'word', 'words')}`
+  return `Next review ${nextReviewWhen(next.at, now)}, ${count(next.count, 'card', 'cards')}`
 }
 
 export function learnView(core: LearningCore, now: number): LearnView {
   const due = core.dueCards()
   if (due.length === 0) {
-    const next = coreNextReview(core)?.() ?? null
-    return { kind: 'empty', line: emptyLine(next, now), canPractise: core.topPhrases(1).length > 0 }
+    return { kind: 'empty', line: emptyLine(core.nextReview(), now), canPractise: core.topPhrases(1).length > 0 }
   }
   const seen = new Set<string>()
   const wall: WallItem[] = []
@@ -69,5 +49,6 @@ export function learnView(core: LearningCore, now: number): LearnView {
     seen.add(c.text)
     wall.push({ text: c.text, ink: wallInk(wall.length) })
   }
-  return { kind: 'queue', wall, line: queueLine(due, now), reviews: due.length }
+  // No count line under the wall: "Review 18" and the wall already say it (calm-transcript.md section 6).
+  return { kind: 'queue', wall, reviews: due.length }
 }

@@ -1,7 +1,8 @@
 // Search's view model (DESIGN-SYSTEM 14.11). Pure apart from the `Search` it drives, so `bun test` runs it
 // with a real core and fake timers.
 //
-// - Every keystroke runs the offline dictionary search at once (synchronous, never the network).
+// - Every keystroke runs the offline dictionary search at once (synchronous, never the network). For an
+//   English sentence the core already lists the best word for each word of it (`in-sentence`).
 // - When the core says the query is a phrase or sentence it cannot answer whole, the Gemini translation
 //   is asked for once typing pauses for 400 ms. Its row goes first; while offline, a one-line notice
 //   takes its place and the dictionary rows stay.
@@ -9,7 +10,7 @@
 // - `refresh()` re-reads the rows after a save or "Mark known", so marks change at once.
 
 import type { Search, SearchResponse, SearchResult, TranslatedPhrase, TranslateResult } from '../../core/search'
-import type { ResultRowData, RowMark } from '../learn/shared/ResultRow'
+import type { ResultRowData } from '../learn/shared/ResultRow'
 import type { Reading } from '../learn/shared/reading'
 import { heardDay } from '../learn/shared/when'
 
@@ -64,12 +65,6 @@ export interface SearchModel {
   dispose(): void
 }
 
-export function markOf(result: Pick<SearchResult, 'state' | 'saved' | 'kind'>): RowMark {
-  if (result.saved) return 'practising'
-  if (result.kind === 'phrase' || result.state === null) return 'plain'
-  return result.state
-}
-
 function readingOf(readings: SearchResult['readings'], pinyin: string): Reading {
   return {
     syllables: readings.filter((r) => r.respelling !== '').map((r) => ({ text: r.respelling, tone: r.tone })),
@@ -82,7 +77,8 @@ export function resultRow(result: SearchResult, now: number, speakerName: (id: s
     key: `${result.kind}:${result.text}`,
     text: result.text,
     reading: readingOf(result.readings, result.pinyin),
-    mark: markOf(result),
+    // No accent in results: a saved word keeps its dots; where it was heard is its fact line.
+    dots: result.saved,
     meaning: result.meaning,
     fact: result.heard === null ? undefined : `Heard from ${speakerName(result.heard.speaker)}, ${heardDay(result.heard.time, now)}`,
   }
@@ -95,32 +91,11 @@ export function translatedRow(phrase: TranslatedPhrase): ResultRowData {
     key: `translated:${phrase.chinese}`,
     text: phrase.chinese,
     reading: readingOf(phrase.readings, phrase.pinyin),
-    mark: phrase.saved ? 'practising' : 'plain',
+    dots: phrase.saved,
     meaning: phrase.meaning,
     literal: differs ? literal : undefined,
     fact: 'Translated',
   }
-}
-
-/** Small words an English sentence is built with; they find nothing worth learning on their own. */
-const SENTENCE_GLUE = new Set(['a', 'an', 'the', 'is', 'are', 'am', 'was', 'be', 'to', 'of', 'it', 'do', 'does', 'i', 'you', 'my', 'your', 'and', 'or', 'in', 'on', 'at', 'for'])
-
-/**
- * The dictionary's answer for one query. For an English sentence the core finds the sentence whole or
- * not at all, so when it finds nothing each content word is looked up and its best result kept: what
- * the owner can learn from the sentence while the translation is on its way, or offline.
- */
-export function dictionaryResponse(search: Search, query: string): SearchResponse {
-  const whole = search.search(query)
-  if (whole.results.length > 0 || whole.mode !== 'latin') return whole
-  const words = query.toLowerCase().split(/[^a-z']+/).filter((w) => w.length > 1 && !SENTENCE_GLUE.has(w))
-  if (words.length < 2) return whole
-  const results: SearchResult[] = []
-  for (const word of words) {
-    const best = search.search(word, { limit: 1 }).results[0]
-    if (best !== undefined && !results.some((r) => r.text === best.text)) results.push(best)
-  }
-  return { ...whole, results }
 }
 
 export function createSearchModel(options: SearchModelOptions): SearchModel {
@@ -200,7 +175,7 @@ export function createSearchModel(options: SearchModelOptions): SearchModel {
       if (timer !== undefined) timers.clear(timer)
       timer = undefined
       translation = null
-      response = dictionaryResponse(search, next)
+      response = search.search(next)
       translating = response.offerTranslation
       if (response.offerTranslation) {
         const asked = next
@@ -215,7 +190,7 @@ export function createSearchModel(options: SearchModelOptions): SearchModel {
       search.remember(query)
     },
     refresh() {
-      response = dictionaryResponse(search, query)
+      response = search.search(query)
       if (translation?.status === 'ok') {
         translation = { ...translation, phrase: { ...translation.phrase, saved: search.isSaved(translation.phrase.chinese) } }
       }

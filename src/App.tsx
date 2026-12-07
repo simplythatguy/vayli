@@ -1,13 +1,16 @@
 // Ting's shell: one native stack, no native header (each screen draws the kit's header row), dark
 // appearance forced, Live as the root. First run shows before Live until it is done.
-import { useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { createStackNavigator, NavigationContainer } from 'nitro-ui-navigation'
 import { Appearance } from 'nitro-ui-renderer'
 import { DEV_LAUNCH } from './app/devLaunch'
+import { onFirstRunFinished } from './app/firstRun'
 import { registerRouteNames, type AppRoutes, type ScreenRoute } from './app/navigation'
 import { settings } from './app/services'
 import firstRunRoutes from './screens/first-run/routes'
 import historyRoutes from './screens/history/routes'
+import { registerWordSheet } from './screens/history/wordSheet'
+import { HistoryWordSheet } from './screens/live/WordSheet'
 import learnRoutes from './screens/learn/routes'
 import liveRoutes from './screens/live/routes'
 import phrasesRoutes from './screens/phrases/routes'
@@ -29,8 +32,13 @@ function collect(...areas: readonly (readonly ScreenRoute[])[]): ScreenRoute[] {
   return out
 }
 
+// One word sheet in the app: History opens the same sheet as Live, Search and Phrases.
+registerWordSheet(HistoryWordSheet)
+
 const ROUTES = collect(liveRoutes, firstRunRoutes, learnRoutes, phrasesRoutes, searchRoutes, historyRoutes, settingsRoutes)
 registerRouteNames(ROUTES.map((route) => route.name))
+const FIRST_RUN = ROUTES.filter((route) => route.name === 'FirstRun')
+const MAIN = ROUTES.filter((route) => route.name !== 'FirstRun')
 
 function forceDark(): void {
   try {
@@ -43,15 +51,20 @@ forceDark()
 
 export function App() {
   useLayoutEffect(forceDark, [])
-  const [initial] = useState<{ route: string; params?: object }>(() => {
-    const launch = __DEV__ ? DEV_LAUNCH : undefined
-    if (launch !== undefined && ROUTES.some((route) => route.name === launch.route)) return launch
-    return { route: settings.get().firstRunDone ? 'Live' : 'FirstRun' }
-  })
+  const launch = __DEV__ ? DEV_LAUNCH : undefined
+  const launchable = launch !== undefined && ROUTES.some((route) => route.name === launch.route) ? launch : undefined
+  // Two navigators: first run alone, then the app with Live as its root. Finishing first run swaps them
+  // (a fresh native stack), because resetting a one-route native stack leaves the old screen showing.
+  const [phase, setPhase] = useState<'firstRun' | 'main'>(() =>
+    launchable?.route === 'FirstRun' || (launchable === undefined && !settings.get().firstRunDone) ? 'firstRun' : 'main',
+  )
+  useEffect(() => onFirstRunFinished(() => setPhase('main')), [])
+  const initial = phase === 'firstRun' ? { route: 'FirstRun', params: launchable?.params } : launchable?.route !== undefined && launchable.route !== 'FirstRun' ? launchable : { route: 'Live' }
+  const routes = phase === 'firstRun' ? FIRST_RUN : MAIN
   return (
-    <NavigationContainer>
+    <NavigationContainer key={phase}>
       <Stack.Navigator initialRouteName={initial.route} screenOptions={{ headerShown: false }}>
-        {ROUTES.map((route) => (
+        {routes.map((route) => (
           <Stack.Screen
             key={route.name}
             name={route.name}

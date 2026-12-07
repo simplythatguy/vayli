@@ -1,7 +1,7 @@
 // The motion language's rules that can be checked without a device (docs/MOTION.md).
 
 import { describe, expect, test } from 'bun:test'
-import { choreo, ease, motion, type ChoreoName } from '../../theme/tokens'
+import { choreo, ease, motion, press, type ChoreoName } from '../../theme/tokens'
 import { countAt, curveAt, entranceOf, reducedStep, timeToLegible } from '../motion/timing'
 import { LAB_PARAGRAPH, LAB_TURNS, TurnStream } from '../labStream'
 
@@ -37,10 +37,66 @@ describe('motion tokens', () => {
     }
   })
 
-  test('nothing scales in from nothing: any start scale is within 3% of rest', () => {
-    for (const step of Object.values(choreo)) {
-      if (step.look.scale !== undefined) expect(Math.abs(1 - step.look.scale)).toBeLessThanOrEqual(0.03 + 1e-9)
+  // Owner, 2026-12-07: "text overlaps each other, has weird powerpoint zoom effect". The one arrival gesture is
+  // the blur resolve in place; nothing scales and nothing moves. The transcript's rescale at a pause is the one
+  // documented re-layout, and it too is out of focus → re-laid out unseen → in focus, with no transform.
+  test('no step scales or moves anything', () => {
+    for (const [name, step] of Object.entries(choreo)) {
+      const look = step.look as { scale?: number; translateX?: number; translateY?: number }
+      expect([name, look.scale ?? 1, look.translateX ?? 0, look.translateY ?? 0]).toEqual([name, 1, 0, 0])
     }
+  })
+
+  test('press feedback never scales', () => {
+    expect(press.scale).toBe(1)
+    expect(motion.pressScale).toBe(1)
+  })
+
+  test('no cascades: nothing staggers its siblings', () => {
+    for (const [name, step] of Object.entries(choreo)) {
+      // Pitch lines and tone traces draw in time order (the direction the voice moved), not as a cascade of arrivals.
+      if (name === 'pitch' || name === 'trace') continue
+      expect([name, step.stagger ?? 0]).toEqual([name, 0])
+    }
+  })
+
+  test('replacements are strictly out then in: the incoming step waits for the outgoing one to finish', () => {
+    const pairs: [ChoreoName, ChoreoName][] = [
+      ['recede', 'advance'], // a review card advancing
+      ['leave', 'answer'], // a review card's front going, then its answer
+    ]
+    for (const [out, arrive] of pairs) expect(choreo[arrive].delay ?? 0).toBeGreaterThanOrEqual(choreo[out].duration)
+    // Steps that take something away end fully invisible, so nothing is left behind the new content.
+    for (const name of ['leave', 'swapOut', 'peekOut', 'recede', 'menuLeave', 'sheetLeave', 'rescale', 'aidLeave'] as ChoreoName[]) {
+      expect([name, choreo[name].look.opacity]).toEqual([name, 0])
+    }
+  })
+})
+
+describe('kit sources', () => {
+  // A guard over the kit's own code: no component calls a scale or translation transform for motion. The Switch
+  // handle's size is its state (13.12), not an entrance, and is the one exception.
+  test('no scale or translation is set or animated anywhere in the kit', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const root = join(import.meta.dir, '..')
+    const files: string[] = []
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          if (entry.name !== '__tests__') walk(join(dir, entry.name))
+        } else if (/\.tsx?$/.test(entry.name) && !['Gallery.tsx', 'MotionLab.tsx', 'Switch.tsx'].includes(entry.name)) {
+          files.push(join(dir, entry.name))
+        }
+      }
+    }
+    walk(root)
+    const offenders: string[] = []
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8')
+      if (/setScale\(|setTranslation\(|translate[XY]\s*:|scale\s*:\s*0\.\d/.test(text)) offenders.push(file.slice(root.length))
+    }
+    expect(offenders).toEqual([])
   })
 })
 

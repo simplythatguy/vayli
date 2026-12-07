@@ -1,9 +1,13 @@
-// One conversation's transcript (history-02): the same turn layout and word marks as Live, final text
-// only, read from the top. Header "Today, 9:40 PM" (or the owner's title) with ⋯: Rename, Delete.
+// One conversation's transcript (history-02): the same calm transcript as Live (the kit's TranscriptTurn),
+// final text only, read from the top. Plain Chinese, each roommate turn's spotlight with its gloss, practising
+// words dotted on first appearance, names only where the rule puts them (calmMarks.ts). Tap a word for the
+// word sheet; hold one for its peek (the kit draws it); tap the English for the sentence in the sheet's
+// phrase layout, with its clip and Save phrase. Header "Today, 9:40 PM" (or the owner's title) with ⋯:
+// Rename, Delete.
 //
-// Rows are utterances in a native List. A row builds its word runs when the List binds it (cached by
-// utterance id), never all at once. A word-state change (long press, Save in the word sheet) rebuilds
-// only the rows that show that word.
+// Rows are utterances in a native List; a row builds its turn when the List binds it, cached by utterance
+// id. The marks are decided for the whole conversation (they depend on what came before), so a change in
+// what they depend on (lines, names, a word's state) rebuilds every turn.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
@@ -21,14 +25,16 @@ import type { Utterance } from '../../core/log'
 import { HeaderRow, Menu, TranscriptTurn, type MenuItem } from '../../ui'
 import type { LineWord, TranscriptLineData } from '../../ui/transcript/types'
 import { color, size, space } from '../../theme/tokens'
+import { WordSheet, type WordSheetTarget } from '../live/WordSheet'
+import { lineText } from '../live/wordSheetModel'
+import { conversationMarks, type LineMarks } from './calmMarks'
 import { ConfirmSheet } from './ConfirmSheet'
 import { useDeps } from './deps'
 import { withDevState, type ScreenProps } from './devState'
-import { dayAndClock, isOwnerUtterance } from './model'
+import { dayAndClock, speakerName } from './model'
 import { useStack, type ConversationParams } from './nav'
 import { CentredStatement } from './rows'
-import { toTurn, turnWords } from './transcript'
-import { WordSheetHost } from './wordSheet'
+import { toTurn } from './transcript'
 
 const MENU: readonly MenuItem[] = [
   { key: 'rename', label: 'Rename' },
@@ -37,15 +43,11 @@ const MENU: readonly MenuItem[] = [
 const MENU_HEIGHT = 2 * size.menuRow + 2 * size.menuInset
 
 type Types = {
-  turn: { readonly u: Utterance; readonly prev: string | undefined; readonly v: number }
-}
-
-function speakerKey(u: Utterance): string {
-  return isOwnerUtterance(u) ? 'owner' : u.speaker
+  turn: { readonly u: Utterance; readonly v: number }
 }
 
 function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
-  const { core, history, settings, clipFiles, now } = useDeps()
+  const { core, history, settings, clipFiles, calm, now } = useDeps()
   const navigation = useStack()
   const insets = useSafeAreaInsets()
   const params = route?.params
@@ -54,90 +56,85 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
   const mode = useSyncExternalStore(settings.subscribe, () => settings.get().readingAid)
   const names = useSyncExternalStore(settings.subscribe, () => settings.get().speakerNames)
   const detail = useMemo(() => history.conversation(id), [history, id, version])
+  // The English step is decided when a conversation is opened, never while reading it.
+  const [stage] = useState(() => calm.readingStage())
 
   const [menuOpen, setMenuOpen] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const [sheet, setSheet] = useState<{ word: LineWord; line: TranscriptLineData } | null>(null)
+  const [sheet, setSheet] = useState<WordSheetTarget | null>(null)
   const root = useRef<ViewRef | null>(null)
   const [menuBottom, setMenuBottom] = useState(0)
 
-  // Turns are built on bind and cached; the cache knows which words each turn shows.
-  const cache = useRef(new Map<string, { turn: TranscriptLineData; words: Set<string>; v: number }>())
-  /** Per-utterance bumps (word-state changes) plus a generation for changes that touch every turn. */
-  const versions = useRef(new Map<string, number>())
+  // Marks for the whole conversation, and each turn built on bind from them.
+  const marks = useRef(new Map<string, LineMarks>())
+  const cache = useRef(new Map<string, { turn: TranscriptLineData; v: number }>())
   const generation = useRef(0)
   const [source] = useState(() =>
     createListDataSource<Types>({
-      isContentEqualByType: { turn: (a, b) => a.data.u === b.data.u && a.data.v === b.data.v && a.data.prev === b.data.prev },
+      isContentEqualByType: { turn: (a, b) => a.data.u === b.data.u && a.data.v === b.data.v },
     }),
   )
-
-  const items = useCallback(
-    (utterances: readonly Utterance[]) =>
-      utterances.map((u, i) => ({
-        type: 'turn' as const,
-        key: u.id,
-        data: { u, prev: i === 0 ? undefined : speakerKey(utterances[i - 1]!), v: generation.current * 1_000_000 + (versions.current.get(u.id) ?? 0) },
-      })),
-    [],
-  )
-
-  // New lines, the reading-aid mode or a speaker's name change how every turn draws: drop the cache and
-  // rebind. A rename changes only the title and leaves the rows alone.
-  const lines = detail?.conversation.utteranceIds.join('\n') ?? ''
   const detailRef = useRef(detail)
   detailRef.current = detail
-  useEffect(() => {
+
+  const rebuild = useCallback(() => {
+    const current = detailRef.current
+    if (current === undefined) return
+    marks.current = conversationMarks(current.utterances, core.view, calm)
     cache.current.clear()
     generation.current++
-    const current = detailRef.current
-    if (current !== undefined) source.replaceData(items(current.utterances))
-  }, [lines, mode, names, items, source])
+    const v = generation.current
+    source.replaceData(current.utterances.map((u) => ({ type: 'turn' as const, key: u.id, data: { u, v } })))
+  }, [core, calm, source])
 
-  // A word changed state: rebuild only the turns that show it.
-  useEffect(
-    () =>
-      core.onWordStateChange((changes) => {
-        const current = detailRef.current
-        if (current === undefined) return
-        const changed = new Set(changes.map((c) => c.word))
-        let touched = false
-        for (const [uid, entry] of cache.current) {
-          if (![...changed].some((w) => entry.words.has(w))) continue
-          cache.current.delete(uid)
-          versions.current.set(uid, (versions.current.get(uid) ?? 0) + 1)
-          touched = true
-        }
-        if (touched) source.replaceData(items(current.utterances))
-      }),
-    [core, items, source],
-  )
+  // New lines, the reading-aid mode or a speaker's name change how turns draw; so does a word changing
+  // state (a spotlight or a dot may move). A title rename changes only the header.
+  const lines = detail?.conversation.utteranceIds.join('\n') ?? ''
+  useEffect(rebuild, [lines, mode, names, rebuild])
+  useEffect(() => core.onWordStateChange(rebuild), [core, rebuild])
 
-  const onWordPress = useCallback((word: LineWord, line: TranscriptLineData) => setSheet({ word, line }), [])
-  const onWordLongPress = useCallback(
-    (word: LineWord) => {
-      if (word.state !== null && word.state !== 'known') core.markKnown(word.text)
+  const clipOf = useCallback(
+    (line: TranscriptLineData) => {
+      const path = core.log.get(line.id)?.audioPath
+      return path !== undefined && path !== '' ? path : undefined
     },
     [core],
   )
-  const latest = useRef({ mode, names, onWordPress, onWordLongPress })
-  latest.current = { mode, names, onWordPress, onWordLongPress }
+  const sourceOf = useCallback(
+    (line: TranscriptLineData) => {
+      const u = core.log.get(line.id)
+      const speaker = line.source === 'owner' ? 'You' : speakerName(u?.speaker ?? '', settings.get().speakerNames)
+      const clip = clipOf(line)
+      return { line, speaker, ...(clip === undefined ? {} : { clip }) }
+    },
+    [core, settings, clipOf],
+  )
+  const onWordPress = useCallback((word: LineWord, line: TranscriptLineData) => setSheet({ text: word.text, word, source: sourceOf(line) }), [sourceOf])
+  // The English of a turn: the whole sentence in the sheet's phrase layout, with its clip and Save phrase.
+  const onSentencePress = useCallback(
+    (line: TranscriptLineData) => {
+      const sentence = lineText(line)
+      if (sentence !== '') setSheet({ text: sentence, source: sourceOf(line) })
+    },
+    [sourceOf],
+  )
+  const latest = useRef({ mode, names, stage, onWordPress, onSentencePress })
+  latest.current = { mode, names, stage, onWordPress, onSentencePress }
 
   const renderers = useMemo<ListRenderers<Types>>(
     () => ({
       turn: ({ item }) => {
-        const { u, prev, v } = item.data
+        const { u, v } = item.data
         const l = latest.current
         let entry = cache.current.get(u.id)
         if (entry === undefined || entry.v !== v) {
-          const turn = toTurn(u, prev, core.view, l.names)
-          entry = { turn, words: turnWords(turn), v }
+          entry = { turn: toTurn(u, marks.current.get(u.id), core.view, l.names, l.stage), v }
           cache.current.set(u.id, entry)
         }
         return (
           <View layout={{ paddingHorizontal: space.margin }}>
-            <TranscriptTurn line={entry.turn} mode={l.mode} onWordPress={l.onWordPress} onWordLongPress={l.onWordLongPress} />
+            <TranscriptTurn line={entry.turn} mode={l.mode} onWordPress={l.onWordPress} onSentencePress={l.onSentencePress} />
           </View>
         )
       },
@@ -231,13 +228,11 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
         message="Its lines and clips will be deleted. This can't be undone."
         onClose={() => setConfirming(false)}
         onConfirm={() => {
-          const clips = detail.utterances.flatMap((u) => (u.audioPath ? [u.audioPath] : []))
-          history.remove(id)
-          void clipFiles.remove(clips)
+          void clipFiles.remove(history.remove(id))
           navigation.goBack()
         }}
       />
-      <WordSheetHost visible={sheet !== null} word={sheet?.word ?? null} line={sheet?.line ?? null} onClose={() => setSheet(null)} />
+      <WordSheet target={sheet} onClose={() => setSheet(null)} />
     </View>
   )
 }

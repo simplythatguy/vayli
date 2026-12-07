@@ -4,7 +4,7 @@
 
 import { memo } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
-import { HeaderRow, usePress } from '../../ui'
+import { HeaderRow, Reveal, usePress } from '../../ui'
 import { color, en, size, space, zh, type TypeStyle } from '../../theme/tokens'
 import type { ConversationRowData } from './model'
 import type { Segment } from './search'
@@ -181,13 +181,15 @@ export function CenteredHeader({ title, onBack }: { readonly title: string; read
   )
 }
 
-/** One statement in the centre of the space it is given (section 7). */
+/** One statement in the centre of the space it is given (section 7), coming into focus where it sits. */
 export function CentredStatement({ text, type = en.title }: { readonly text: string; readonly type?: TypeStyle }) {
   return (
     <View layout={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: space.margin }}>
-      <Text fontSize={type.size} lineHeight={type.lineHeight} fontWeight={type.weight} color={color.ink} textAlign="center">
-        {text}
-      </Text>
+      <Reveal step="message">
+        <Text fontSize={type.size} lineHeight={type.lineHeight} fontWeight={type.weight} color={color.ink} textAlign="center">
+          {text}
+        </Text>
+      </Reveal>
     </View>
   )
 }

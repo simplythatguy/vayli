@@ -148,7 +148,8 @@ export const ListenControl = memo(function ListenControl(props: ListenControlPro
       ref={ref}
       gestureRecognizers={recognizers}
       layout={{
-        flex: 1,
+        // Grows from its own size (not `flex: 1`, whose zero basis collapses it to its border in a column parent).
+        flexGrow: 1,
         height: size.listenControl,
         borderWidth: BORDER,
         flexDirection: 'row',

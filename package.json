@@ -9,7 +9,8 @@
     "nitro-ui-navigation": "0.4.0",
     "nitro-ui-renderer": "0.4.0",
     "react": "19.3.0",
-    "ts-fsrs": "6.0.1"
+    "ts-fsrs": "6.0.1",
+    "app-platform": "workspace:*"
   },
   "workspaces": [
     "Modules/*"

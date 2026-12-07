@@ -4,12 +4,15 @@
 
 import type { ReadingAid } from '../../theme/tokens'
 
-/** How well the owner knows a word. `null` = not learnable (particle, number, Latin, punctuation). */
+/**
+ * How well the owner knows a word. `null` = not learnable (particle, number, Latin, punctuation). It does not
+ * colour the running transcript (only the spotlight does); it colours a held word's peek.
+ */
 export type WordMark = 'new' | 'heard' | 'practising' | 'known'
 
 /** One syllable of a word's reading aid, as the learning core returns it. */
 export interface AidSyllable {
-  /** English-style respelling, e.g. "shyèh" (tone mark optional; the kit adds it from `tone`). */
+  /** Plain-letter respelling with no accent marks, e.g. "sheeyeh"; the kit draws the tone as a pitch line. */
   readonly respelling: string
   /** Pinyin with tone mark, e.g. "xiè". */
   readonly pinyin: string
@@ -26,8 +29,28 @@ export interface LineWord {
   readonly aid?: readonly AidSyllable[]
   /** True while the recogniser may still revise this word. */
   readonly isPartial: boolean
-  /** Punctuation that follows the word ("，", "。"). Drawn beside it, never underlined. */
+  /** Punctuation that follows the word ("，", "。"). Drawn in its last character's box, never underlined. */
   readonly trailing?: string
+  /** The turn's spotlight word (at most one per roommate turn): drawn in `accent`. */
+  readonly spotlight?: boolean
+  /** A practising word on its first appearance in the conversation: drawn with the dotted underline. */
+  readonly dots?: boolean
+  /** What the word means in this sentence, for the peek when it is held. */
+  readonly meaning?: string
+}
+
+/**
+ * One short piece of a turn (a sentence, or a clause of a long sentence): its Chinese with its own English
+ * directly under it (the owner's English above). Chunk ids are stable; a closed chunk never changes again, so it
+ * never moves or re-breaks. The chunk still being spoken is open and its partial text is dimmed.
+ */
+export interface TranscriptChunk {
+  readonly id: string
+  readonly words: readonly LineWord[]
+  readonly english: string
+  /** Still-revising tail of this chunk's English, drawn in `inkQuiet`. */
+  readonly englishPartial?: string
+  readonly closed: boolean
 }
 
 /** One turn of the conversation: the Chinese words and the English that goes with them. */
@@ -37,6 +60,11 @@ export interface TranscriptLineData {
   readonly source: 'roommate' | 'owner'
   /** Shown above the turn only on a change of speaker; omit to hide. */
   readonly speaker?: string
+  /**
+   * The turn as short chunks, each Chinese with its own English. When present the turn is drawn chunk by chunk;
+   * `words` and `english` still hold the whole turn (the word sheet's sentence, History, search).
+   */
+  readonly chunks?: readonly TranscriptChunk[]
   readonly words: readonly LineWord[]
   /** Final English text (the translation for a roommate, the owner's own words for the owner). */
   readonly english: string
@@ -45,6 +73,17 @@ export interface TranscriptLineData {
   /** Epoch ms. */
   readonly startedAt: number
   readonly endedAt?: number
+  /**
+   * The spotlight word's gloss (word, how it sounds, meaning in this sentence). Drawn under the English once
+   * `glossVisible` is set, at the first pause after the turn.
+   */
+  readonly gloss?: { readonly wordId: string; readonly meaning: string }
+  readonly glossVisible?: boolean
+  /**
+   * `beginner`: the English under a roommate's Chinese is close to it in weight (it carries the meaning).
+   * `reading`: the owner reads most of what is said, so the English steps down and the Chinese leads.
+   */
+  readonly stage?: 'beginner' | 'reading'
 }
 
 /** Where a line is drawn: the live transcript, a reply suggestion, or the word sheet's sentence. */

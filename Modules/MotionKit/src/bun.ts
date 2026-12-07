@@ -24,4 +24,8 @@ export class MotionKit {
     return { frames: 0, durationMs: 0, expectedMs: 0, hitches: 0, droppedFrames: 0, longestMs: 0, p50Ms: 0, p95Ms: 0, p99Ms: 0 }
   }
   setAnimationSpeed(): void {}
+  isLyingFlat(): boolean {
+    return false
+  }
+  setLyingFlatListener(): void {}
 }

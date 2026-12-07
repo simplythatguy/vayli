@@ -3,8 +3,10 @@
 //
 // Chinese queries use the core's word index (`log.byWord`): the query is split into words, the
 // utterances that contain all of its learnable words are intersected, then kept when their Chinese
-// contains the query itself. English (and Chinese with no learnable word, such as 的) falls back to a
-// scan of the log, newest day first, one day per step.
+// contains the query itself. Latin letters are also read as pinyin without tones (14.7): the core names
+// the heard words that sound like it (`heardWordsBySound`, "jiaozi" → 饺子) and their lines come first,
+// the word underlined. English (and Chinese with no learnable word, such as 的) is a scan of the log,
+// newest day first, one day per step.
 
 import type { Utterance } from '../../core/log'
 import { dayKey } from '../../core/time'
@@ -34,9 +36,10 @@ export interface SplitToken {
 
 export interface SearchSource {
   readonly log: Pick<LogLike, 'days' | 'byDay' | 'byWord'>
-  isVisible(u: Pick<Utterance, 'id' | 'time'>): boolean
   /** The core's word splitter (`core.split`). */
   split(text: string): readonly SplitToken[]
+  /** The core's heard words that sound like a pinyin query, ignoring tones (`core.heardWordsBySound`). */
+  heardWordsBySound(pinyin: string): readonly string[]
 }
 
 export function chineseOf(u: Utterance): string {
@@ -90,7 +93,7 @@ export function* searchHistory(rawQuery: string, source: SearchSource, limit = 2
       const others = lists.slice(1).map((list) => new Set(list.map((u) => u.id)))
       const hits: SearchHit[] = []
       for (const u of lists[0]!) {
-        if (!source.isVisible(u) || others.some((set) => !set.has(u.id))) continue
+        if (others.some((set) => !set.has(u.id))) continue
         const h = hit(dayKey(u.time), u, query, true)
         if (h !== undefined) hits.push(h)
       }
@@ -100,13 +103,33 @@ export function* searchHistory(rawQuery: string, source: SearchSource, limit = 2
     }
   }
 
-  let found = 0
+  // Pinyin without tones: lines with a heard word that sounds like the query, its word underlined.
+  const bySound = new Set<string>()
+  if (!chineseQuery) {
+    const hits: SearchHit[] = []
+    for (const word of source.heardWordsBySound(query)) {
+      for (const u of source.log.byWord(word)) {
+        if (bySound.has(u.id)) continue
+        const chinese = chineseOf(u)
+        const ranges = findRanges(chinese, word, false)
+        if (ranges.length === 0) continue
+        bySound.add(u.id)
+        hits.push({ utteranceId: u.id, day: dayKey(u.time), time: u.time, chinese, english: englishOf(u), matchIn: 'zh', ranges })
+      }
+    }
+    hits.sort((a, b) => b.time - a.time)
+    const first = hits.slice(0, limit)
+    if (first.length > 0) yield first
+    if (first.length >= limit) return
+  }
+
+  let found = bySound.size
   for (const day of source.log.days()) {
     const batch: SearchHit[] = []
     const lines = source.log.byDay(day)
     for (let i = lines.length - 1; i >= 0 && found < limit; i--) {
       const u = lines[i]!
-      if (!source.isVisible(u)) continue
+      if (bySound.has(u.id)) continue
       const h = hit(day, u, query, chineseQuery)
       if (h !== undefined) {
         batch.push(h)
@@ -116,11 +139,6 @@ export function* searchHistory(rawQuery: string, source: SearchSource, limit = 2
     yield batch
     if (found >= limit) return
   }
-}
-
-/** "1 line", "3 lines", "1,204 lines". */
-export function countLabel(n: number): string {
-  return `${n.toLocaleString('en-US')} ${n === 1 ? 'line' : 'lines'}`
 }
 
 // ---------------------------------------------------------------------------------------------

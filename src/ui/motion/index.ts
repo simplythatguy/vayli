@@ -3,10 +3,12 @@
 
 export { MotionViewHost, MotionBackdropHost, motionKit, type MotionView, type MotionBackdrop, type FrameStats } from './native'
 export { Reveal, type RevealProps } from './Reveal'
+export { Swap, type SwapProps } from './Swap'
 export { Depth, type DepthProps } from './Depth'
 export { WaveDots, type WaveDotsProps } from './WaveDots'
 export { stepIn, stepOut, stepTo, crossfade, setLook, setWave, setDepth, frameOf, type StepOptions } from './animate'
 export { useChange, useMounted, usePresence, useCountUp } from './hooks'
+export { useLyingFlat } from './flat'
 export {
   countAt,
   curveAt,

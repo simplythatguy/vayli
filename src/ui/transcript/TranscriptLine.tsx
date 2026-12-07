@@ -1,31 +1,50 @@
-// A line of Chinese laid out as word runs (13.7): a wrapping row of word boxes. Boxes are as tall as the
-// line box (band + glyph line) and carry half the word gap as padding on each side, so they touch: the
-// whole line is covered by hit areas, wrapped lines touch, and the visible gap between glyphs is 6 pt.
+// A line of Chinese (13.7, calm transcript): a wrapping row of character boxes, plain and evenly set, with no
+// reading aid and no gap between words. Chinese breaks between any two characters; punctuation rides in the
+// box before it.
 //
 // Words are keyed by their stable id and memoised (Word.tsx), so appending or revising the last words
 // re-renders only those words. The line itself is memoised on its words array.
+//
+// The peek. Holding a word for 0.35 s opens a 27 pt band above the visual row it sits on (that row's boxes
+// take the band as a top margin, so the lines above move up and nothing below moves), and the word's sound
+// and meaning resolve into the band. Holding another word moves the peek there, strictly out then in (the old
+// peek is fully gone before the new one resolves); a tap anywhere, a scroll or another line's peek closes it
+// (`closePeek`). NitroUI 0.4.0 gestures report no touch location, so the peek
+// cannot follow a finger sliding along the line; holding the next word moves it instead.
 
-import { memo, useMemo, useRef } from 'react'
-import { View } from 'nitro-ui-renderer'
-import type { ReadingAid } from '../../theme/tokens'
-import { lineMetrics } from './layout'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { View, type ViewRef } from 'nitro-ui-renderer'
+import { color, readingAid, type ReadingAid } from '../../theme/tokens'
+import { haptic } from '../haptics'
+import { stepOut } from '../motion/animate'
+import { MotionViewHost, type MotionView } from '../motion/native'
+import { entranceOf } from '../motion/timing'
+import { isReducedMotion } from '../settings'
+import { aidContent, lineMetrics, type TranscriptScale } from './layout'
+import { claimPeek, closePeek, releasePeek } from './peek'
+import { PeekContent } from './ReadingAid'
 import type { LineVariant, LineWord } from './types'
 import { sameWord, Word, type WordEvents } from './Word'
 
 export interface TranscriptLineProps {
   readonly words: readonly LineWord[]
+  /** The spelling the peek uses (Sound it out, Pinyin, Both). The line itself never shows an aid. */
   readonly mode: ReadingAid
   readonly variant?: LineVariant
   /** Sentence variant: the word drawn in `ink` with a solid underline. */
   readonly highlightId?: string
   readonly onWordPress?: (word: LineWord) => void
-  /** Live variant: long press marks a learnable word known (a selection haptic plays). */
-  readonly onWordLongPress?: (word: LineWord) => void
+  /** The peek opened on a word, moved to another, or closed (`null`). */
+  readonly onPeek?: (word: LineWord | null) => void
   /**
-   * The line is being spoken now: words that mount resolve into focus (docs/MOTION.md, "Live caption").
+   * The line is being spoken now: characters that mount resolve into focus (docs/MOTION.md, "Live caption").
    * Off for scrolled-back and saved lines, which simply are there. Read by each word when it mounts.
    */
   readonly live?: boolean
+  /** Hand-held or table size (live variant). */
+  readonly scale?: TranscriptScale
+  /** Development (fixtures, Gallery): open the peek on the first word with this text, as if held. */
+  readonly holdWord?: string
 }
 
 function wordsEqual(a: readonly LineWord[], b: readonly LineWord[]): boolean {
@@ -36,54 +55,184 @@ function wordsEqual(a: readonly LineWord[], b: readonly LineWord[]): boolean {
 }
 
 function propsEqual(a: TranscriptLineProps, b: TranscriptLineProps): boolean {
-  // A new callback identity re-renders the line (cheap: its words bail out, their events object is stable).
   // `live` is not compared: it only matters to words mounting, and a turn ending must not re-render.
   return (
     wordsEqual(a.words, b.words) &&
     a.mode === b.mode &&
     a.variant === b.variant &&
+    a.scale === b.scale &&
     a.highlightId === b.highlightId &&
     a.onWordPress === b.onWordPress &&
-    a.onWordLongPress === b.onWordLongPress
+    a.onPeek === b.onPeek &&
+    a.holdWord === b.holdWord
   )
 }
 
+interface Peek {
+  readonly word: LineWord
+  /** Top of the band, in the line's coordinates. */
+  readonly top: number
+  /** The held word's edges on its row. */
+  readonly left: number
+  readonly right: number
+  readonly lineWidth: number
+  /** Character indices on the held row, by word id. */
+  readonly lift: ReadonlyMap<string, readonly number[]>
+  /** It replaced another word's peek. */
+  readonly moved: boolean
+}
+
+const BAND = readingAid.peekBand
+const NO_LIFT: ReadonlyMap<string, readonly number[]> = new Map()
+
+/** Where the peek starts: at the word's first character, or ending at its last when it would pass the margin. */
+function anchorOf(peek: Peek): { left: number } | { right: number } {
+  return peek.left > peek.lineWidth * 0.55 ? { right: Math.max(0, peek.lineWidth - peek.right) } : { left: peek.left }
+}
+
 export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLineProps) {
-  const { words, mode, variant = 'live', highlightId } = props
+  const { words, mode, variant = 'live', highlightId, scale = 'hand' } = props
   const latest = useRef(props)
   latest.current = props
+  const metrics = lineMetrics(variant, scale)
 
-  // One stable events object per line: words never re-render because a parent passed new lambdas.
+  const cells = useRef(new Map<string, MotionView>())
+  const container = useRef<ViewRef | null>(null)
+  const overlay = useRef<MotionView | null>(null)
+  const content = useRef<MotionView | null>(null)
+  const owner = useMemo(() => ({}), [])
+  const [peek, setPeek] = useState<Peek | null>(null)
+  const peekRef = useRef(peek)
+  peekRef.current = peek
+
+  const close = useCallback(() => {
+    if (peekRef.current === null) return
+    releasePeek(owner)
+    // The peek defocuses, then its band closes.
+    const ms = stepOut(content.current, 'aidLeave')
+    const shown = peekRef.current
+    setTimeout(() => setPeek((now) => (now === shown ? null : now)), ms)
+    latest.current.onPeek?.(null)
+  }, [owner])
+
+  /** The held word's row: which characters sit on it, where the word is, and where the band starts. */
+  const measure = useCallback((word: LineWord, index: number, current: Peek | null, moved: boolean): Peek | null => {
+    const view = cells.current.get(`${word.id}:${index}`)
+    const box = container.current
+    if (view == null || box == null) return null
+    const y = view.getFrame().y
+    const lift = new Map<string, number[]>()
+    let left = Number.POSITIVE_INFINITY
+    let right = Number.NEGATIVE_INFINITY
+    for (const [key, cell] of cells.current) {
+      const f = cell.getFrame()
+      if (Math.abs(f.y - y) > 1) continue
+      const at = key.lastIndexOf(':')
+      const id = key.slice(0, at)
+      const list = lift.get(id) ?? []
+      list.push(Number(key.slice(at + 1)))
+      lift.set(id, list)
+      if (id === word.id) {
+        left = Math.min(left, f.x)
+        right = Math.max(right, f.x + f.width)
+      }
+    }
+    for (const list of lift.values()) list.sort((a, b) => a - b)
+    // A row that already carries the band sits `BAND` lower than its top; a row below an open band too.
+    const liftedNow = current?.lift.get(word.id)?.includes(index) === true
+    const belowBand = current !== null && !liftedNow && y > current.top
+    const top = liftedNow || belowBand ? y - BAND : y
+    return { word, top, left, right, lineWidth: box.getFrame().width, lift, moved }
+  }, [])
+
   const events = useMemo<WordEvents>(
     () => ({
-      press: (word) => latest.current.onWordPress?.(word),
-      longPress: (word) => latest.current.onWordLongPress?.(word),
+      press: (word) => {
+        closePeek()
+        latest.current.onWordPress?.(word)
+      },
+      hold: (word, index) => {
+        const current = peekRef.current
+        if (current?.word.id === word.id) return
+        const next = measure(word, index, current, current !== null)
+        if (next === null) return
+        claimPeek(owner, close)
+        haptic('selection')
+        latest.current.onPeek?.(word)
+        if (current === null) {
+          setPeek(next)
+          return
+        }
+        // Another word: the old peek goes fully out of focus first, then the new one resolves in its place.
+        // Two peeks are never on screen together.
+        const ms = stepOut(content.current, 'peekOut')
+        setTimeout(() => setPeek(next), ms)
+      },
+      register: (key, view) => {
+        if (view === null) cells.current.delete(key)
+        else cells.current.set(key, view)
+      },
     }),
-    [],
+    [close, measure, owner],
   )
-  const metrics = useMemo(() => lineMetrics(mode, variant), [mode, variant])
 
+  // Live captions while a peek is open: the held row can gain characters; keep them on the band.
+  useLayoutEffect(() => {
+    const current = peekRef.current
+    if (current === null) return
+    const word = words.find((w) => w.id === current.word.id)
+    if (word === undefined) {
+      close()
+      return
+    }
+    const first = current.lift.get(word.id)?.[0] ?? 0
+    const next = measure(word, first, current, false)
+    if (next !== null && (next.lift.size !== current.lift.size || next.top !== current.top)) setPeek({ ...next, moved: false })
+  }, [words, close, measure])
+
+  // Development: a fixture holds a word.
+  const holdWord = props.holdWord
+  useLayoutEffect(() => {
+    if (holdWord === undefined) return
+    const word = words.find((w) => w.text === holdWord)
+    if (word !== undefined) events.hold(word, 0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holdWord])
+
+  const lift = peek?.lift ?? NO_LIFT
+  const reduced = isReducedMotion()
   return (
-    <View
-      layout={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'flex-start',
-        marginHorizontal: -metrics.hitPad,
-      }}
-    >
+    <View ref={container} layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' }}>
       {words.map((word) => (
         <Word
           key={word.id}
           word={word}
-          mode={mode}
           variant={variant}
           metrics={metrics}
           events={events}
-          highlighted={word.id === highlightId}
+          highlighted={word.id === highlightId || word.id === peek?.word.id}
+          lift={lift.get(word.id)}
+          band={BAND}
           arrive={props.live === true}
         />
       ))}
+      {peek !== null ? (
+        <MotionViewHost
+          ref={overlay}
+          isUserInteractionEnabled={false}
+          layout={{ position: 'absolute', top: peek.top, height: BAND, maxWidth: peek.lineWidth, justifyContent: 'flex-end', paddingBottom: 2, ...anchorOf(peek) }}
+        >
+          <MotionViewHost key={peek.word.id} ref={content} entrance={entranceOf('aid', 0, 0, reduced)}>
+            <PeekContent
+              content={aidContent(peek.word.aid, mode)}
+              ink={peek.word.state === 'new' || peek.word.state === 'heard' ? color.accent : color.ink}
+              meaningInk={color.inkSecondary}
+              drawIn
+              {...(peek.word.meaning === undefined ? {} : { meaning: peek.word.meaning })}
+            />
+          </MotionViewHost>
+        </MotionViewHost>
+      ) : null}
     </View>
   )
 }, propsEqual)

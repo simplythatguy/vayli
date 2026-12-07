@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { createTestCore } from '../../../core/__tests__/helpers'
 import { color } from '../../../theme/tokens'
-import { endCopy } from '../endCopy'
-import { emptyLine, learnView, queueLine, wallInk } from '../queue'
+import { endCopy, titleText, type EndCopy } from '../endCopy'
+import { emptyLine, learnView, wallInk } from '../queue'
 import { findHeardContext, isQuestion, meaningOf } from '../shared/context'
 import { contourPoints, polylineDots, polylineStrokes } from '../shared/contourGeometry'
 import { heardDay, nextReviewWhen, speakerLabel } from '../shared/when'
@@ -24,21 +24,12 @@ describe('Learn home', () => {
     expect(view.wall).toHaveLength(6)
     expect(view.wall.map((i) => i.ink)).toEqual([color.ink, color.ink, color.ink, color.ink, color.inkSecondary, color.inkSecondary])
     expect(view.reviews).toBe(12)
-    expect(view.line).toBe('5 words and 1 phrase from this week')
   })
 
   test('ink steps stop at the quietest step', () => {
     expect(wallInk(0)).toBe(color.ink)
     expect(wallInk(12)).toBe(color.inkTertiary)
     expect(wallInk(40)).toBe(color.inkTertiary)
-  })
-
-  test('"from this week" only when every card is from this week', () => {
-    const base = { id: 'x', direction: 'listen', due: 0, stage: 'new', stability: 0, difficulty: 0, reps: 0, lapses: 0, lastReview: null } as const
-    const fresh = { ...base, kind: 'word', text: '冰箱', createdAt: NOW - 86_400_000 } as const
-    const old = { ...base, kind: 'phrase', text: '做多了', createdAt: NOW - 10 * 86_400_000 } as const
-    expect(queueLine([fresh], NOW)).toBe('1 word from this week')
-    expect(queueLine([fresh, old], NOW)).toBe('1 word and 1 phrase')
   })
 
   test('nothing due: practise is offered only when there are phrases to practise', () => {
@@ -50,24 +41,30 @@ describe('Learn home', () => {
   })
 
   test('the next-review line names the day and counts words when the core can', () => {
-    expect(emptyLine({ at: at(2026, 12, 8), count: 9 }, NOW)).toBe('Next review on Tuesday, 9 words')
-    expect(emptyLine({ at: at(2026, 12, 6, 21, 50) }, NOW)).toBe('Next review at 9:50 PM')
+    // The core counts cards, never words.
+    expect(emptyLine({ at: at(2026, 12, 8), count: 9 }, NOW)).toBe('Next review on Tuesday, 9 cards')
+    expect(emptyLine({ at: at(2026, 12, 6, 21, 50), count: 1 }, NOW)).toBe('Next review at 9:50 PM, 1 card')
     expect(emptyLine(null, NOW)).toBeUndefined()
   })
 })
 
+const text = (copy: EndCopy) => ({ title: titleText(copy), line: copy.line })
+
 describe('session end copy', () => {
-  const next = { at: at(2026, 12, 8) }
+  const next = { at: at(2026, 12, 8), count: 9 }
   test('known words first, then what else was reviewed and when to come back', () => {
-    expect(endCopy({ mode: 'review', knownWords: [{ text: 'a' }, { text: 'b' }, { text: 'c' }, { text: 'd' }], done: 18, next }, NOW)).toEqual({
+    expect(text(endCopy({ mode: 'review', knownWords: [{ text: 'a' }, { text: 'b' }, { text: 'c' }, { text: 'd' }], done: 18, next }, NOW))).toEqual({
       title: 'You know 4 more words',
       line: '14 more reviewed. Next review on Tuesday.',
     })
-    expect(endCopy({ mode: 'review', knownWords: [{ text: 'a' }], done: 1, next }, NOW)).toEqual({ title: 'You know 1 more word', line: 'Next review on Tuesday.' })
+    expect(text(endCopy({ mode: 'review', knownWords: [{ text: 'a' }], done: 1, next }, NOW))).toEqual({ title: 'You know 1 more word', line: 'Next review on Tuesday.' })
   })
   test('no new known words, and practice', () => {
-    expect(endCopy({ mode: 'review', knownWords: [], done: 6, next: null }, NOW)).toEqual({ title: '6 cards reviewed', line: undefined })
-    expect(endCopy({ mode: 'practice', knownWords: [], done: 3, next: null }, NOW)).toEqual({ title: '3 phrases practised' })
+    expect(text(endCopy({ mode: 'review', knownWords: [], done: 6, next: null }, NOW))).toEqual({ title: '6 cards reviewed', line: undefined })
+    expect(text(endCopy({ mode: 'practice', knownWords: [], done: 3, next: null }, NOW))).toEqual({ title: '3 phrases practised', line: undefined })
+    // The number is its own part, so it can count up in place.
+    expect(endCopy({ mode: 'review', knownWords: [], done: 1204, next: null }, NOW).title).toEqual({ before: '', number: 1204, after: ' cards reviewed' })
+    expect(titleText(endCopy({ mode: 'review', knownWords: [], done: 1204, next: null }, NOW))).toBe('1,204 cards reviewed')
   })
 })
 

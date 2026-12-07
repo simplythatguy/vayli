@@ -1,3 +1,4 @@
+import type { Spotlight } from './calm'
 import type { KeyValueStorage } from './storage'
 import { dayKey } from './time'
 
@@ -24,7 +25,35 @@ export interface Utterance {
   readonly words: readonly UtteranceWord[]
   /** Path of the saved audio clip, if any. */
   readonly audioPath?: string
+  /**
+   * A roommate turn's spotlight word, chosen once and never changed; null when
+   * the turn has none. Absent on the owner's lines and lines logged before
+   * the calm transcript.
+   */
+  readonly spotlight?: LoggedSpotlight | null
+  /** The turn's chunks with the English under each (see `chunks.ts`). Absent on lines logged before chunks. */
+  readonly chunks?: readonly LoggedChunk[]
+  /** Gemini's meaning of each word in this sentence, keyed by the word's start offset (as a string). */
+  readonly meanings?: Readonly<Record<string, string>>
 }
+
+/** A spotlight as stored with its line, with the gloss meaning once it has been shown. */
+export interface LoggedSpotlight extends Spotlight {
+  /** The meaning the gloss showed; fixed the first time the gloss is read with a translation. */
+  readonly meaning?: string
+}
+
+export interface LoggedChunk {
+  /** UTF-16 offsets into the line's Chinese (`text`, or `translation` for the owner's lines). */
+  readonly start: number
+  readonly end: number
+  readonly english: string
+  /** Shares the English of the chunk before it. */
+  readonly joined: boolean
+}
+
+/** Fields that can change after a line is logged. */
+export type UtterancePatch = Partial<Pick<Utterance, 'translation' | 'audioPath' | 'spotlight' | 'chunks' | 'meanings'>>
 
 /** What `remove` and `clear` deleted. */
 export interface RemovedLines {
@@ -80,8 +109,8 @@ export class ConversationLog {
     return true
   }
 
-  /** Sets fields that arrive after the text: the translation and the audio clip. */
-  update(id: string, patch: { translation?: string; audioPath?: string }): Utterance | undefined {
+  /** Sets fields that arrive after the text: the translation, the audio clip, the chunks' English, Gemini's meanings. */
+  update(id: string, patch: UtterancePatch): Utterance | undefined {
     const current = this.get(id)
     if (current === undefined) return undefined
     const next: Utterance = { ...current, ...patch }
@@ -151,6 +180,23 @@ export class ConversationLog {
   /** Every utterance in which the word was heard ("every sentence where I heard 饺子"). */
   byWord(word: string): Utterance[] {
     return this.resolve(WORD + word)
+  }
+
+  /** The latest utterance with the word, other than `exceptId`. Reads one index entry from its end; no parsing of the others. */
+  lastByWord(word: string, exceptId?: string): Utterance | undefined {
+    const raw = this.storage.getString(WORD + word)
+    if (raw === undefined || raw.length === 0) return undefined
+    let end = raw.length
+    while (end > 0) {
+      const start = raw.lastIndexOf('\n', end - 1) + 1
+      const id = raw.slice(start, end)
+      if (id !== exceptId) {
+        const utterance = this.get(id)
+        if (utterance !== undefined) return utterance
+      }
+      end = start - 1
+    }
+    return undefined
   }
 
   /** Every word that has at least one logged utterance. Scans storage keys. */

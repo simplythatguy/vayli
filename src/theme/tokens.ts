@@ -45,7 +45,7 @@ export const color = {
   onPrimary: ref.black, // glyphs on the white primary fill
   primary: ref.white, // the one filled control on a screen
 
-  accent: ref.marigold, // New and Heard words, the reading aid over New words, the review count
+  accent: ref.marigold, // the turn's spotlight word, and the respelling in a held New or Heard word's peek
   error: ref.coral, // blocked states and errors, always with an icon and text
 
   /** Pressed state layer: content colour at M3's 10%. Never the only pressed cue. */
@@ -53,13 +53,19 @@ export const color = {
   pressedOnPrimary: 0x0000001a,
 } as const
 
-/** Word marks in the Chinese transcript. Each state differs by at least two cues, one of them not hue. */
+/**
+ * Word marks in the Chinese transcript (DESIGN-SYSTEM section 5, calm transcript). A beginner's transcript is
+ * plain white: only the turn's spotlight word is coloured, and a practising word is dotted on its first
+ * appearance in a conversation. The running text carries no reading aid.
+ */
 export const wordMark = {
-  new: { ink: color.accent, readingAid: true, underline: 'none' },
-  heard: { ink: color.accent, readingAid: false, underline: 'none' },
+  new: { ink: color.ink, readingAid: false, underline: 'none' },
+  heard: { ink: color.ink, readingAid: false, underline: 'none' },
   practising: { ink: color.ink, readingAid: false, underline: 'dotted' },
   known: { ink: color.ink, readingAid: false, underline: 'none' },
-  /** Text still being revised by the recogniser. Its box is already sized; colour and reading aid arrive when final. */
+  /** At most one word per roommate turn: the word most worth learning now. */
+  spotlight: { ink: color.accent, readingAid: false, underline: 'none' },
+  /** Text still being revised by the recogniser. Marks arrive when it is final. */
   partial: { ink: color.inkTertiary, readingAid: false, underline: 'none' },
 } as const
 
@@ -86,34 +92,35 @@ const t = (size: number, lineHeight: number, weight: FontWeight = 'regular', tra
 
 /** Han text: system font, which renders PingFang SC on iOS. */
 export const zh = {
-  live: t(32, 40), // transcript, history transcript, revealed review sentence
+  live: t(24, 34), // transcript held in the hand, history transcript, revealed review sentence
+  liveTable: t(34, 46), // transcript while the phone lies flat on the table
   word: t(48, 56), // the word in the word sheet
   card: t(56, 64), // a single word on a review card
-  suggestion: t(24, 32), // reply suggestion
+  suggestion: t(20, 28), // reply suggestion, quieter than the transcript
   row: t(22, 30), // first line of a phrase or conversation row
   wall: t(40, 52), // today's queue on Learn
 } as const
 
 /**
  * Reading aid: the small text that says how a Chinese word sounds.
- * Default is an English-style respelling the owner can sound out (谢谢 → "shyèh-shyeh"), from the learning core.
- * Tone is a mark on the first vowel letter of each respelled syllable, the same four marks pinyin uses; neutral tone has none.
- * Never below 13 pt, so tone marks stay clear.
+ * Default is a phrasebook respelling in plain letters the owner can sound out (谢谢 → "sheeyeh-sheeyeh"), from the
+ * learning core. It carries no accent marks: each syllable's tone is a small pitch line drawn above it (13.22).
+ * Never below 13 pt, so the letters stay clear under their pitch lines.
  */
-export type ReadingAid = 'soundItOut' | 'pinyin' | 'both' | 'none'
+export type ReadingAid = 'soundItOut' | 'pinyin' | 'both' | 'none' // 'none' is retired: read it as 'soundItOut'
 export const defaultReadingAid: ReadingAid = 'soundItOut'
 export const readingAid = {
-  ruby: t(14, 18), // over a New word in the transcript (respelling, or pinyin in Pinyin mode)
-  rubySecond: t(13, 16), // pinyin under the respelling in Both mode
+  ruby: t(14, 18), // the held word's peek above its line; the session end
+  rubySecond: t(13, 16), // pinyin beside the respelling in the peek (Both mode)
   inline: t(22, 28), // the respelling under the word in the word sheet
   inlineSecond: t(15, 20), // quiet pinyin beside it in the word sheet
   syllable: t(17, 22), // over each syllable on a speaking card
   row: t(15, 20), // beside the Chinese in a phrase row
   /**
-   * Band reserved above every Chinese transcript line, by mode. Keeps every word box at least 48 tall.
-   * Respelling modes include the pitch line above the letters (5 high + 2 gap): Sound it out 25, Both 41.
+   * The band a held word's line opens above itself for the peek: the 18 pt aid line, its 5 pt pitch line and
+   * 2 + 2 pt around it. No band is reserved over transcript lines otherwise.
    */
-  band: { soundItOut: 25, pinyin: 18, both: 41, none: 8 },
+  peekBand: 27,
   /** Syllables inside one word are joined with this. */
   joiner: '-',
 } as const
@@ -122,7 +129,10 @@ export const readingAid = {
 export const en = {
   display: t(57, 64), // one number that is the screen's major thing (latency)
   title: t(28, 34, 'medium'), // screen titles, beside the back button
-  translation: t(20, 26), // English under a Chinese line
+  translation: t(19, 26), // English in the transcript, held in the hand
+  translationStep: t(17, 23), // English under a roommate's Chinese once the owner reads most of it
+  translationTable: t(26, 33), // English at table size
+  translationTableStep: t(24, 31),
   meaning: t(22, 28), // meaning in the word sheet
   body: t(17, 24), // list labels, values
   button: t(16, 24, 'medium'), // labels on pills and text buttons (M3 Title medium)
@@ -130,6 +140,42 @@ export const en = {
   meta: t(13, 18, 'semibold'), // speaker names, day headers, counts
   badge: t(12, 16, 'semibold'),
 } as const
+
+/**
+ * The gloss line under a roommate turn's English at the first pause: the spotlight word, how it sounds (with
+ * pitch lines) and what it means in this sentence. Table size in `table`.
+ */
+export const gloss = {
+  zh: t(17, 22),
+  aid: t(15, 20),
+  meaning: t(15, 20),
+  table: { zh: t(24, 29), aid: t(20, 25), meaning: t(20, 25) },
+  /** Under the English. */
+  gap: 8,
+  /** Between the word, its sound and its meaning. */
+  partGap: 10,
+} as const
+
+/**
+ * Soft scroll edges (owner, 2026-12-07: "blur/fade on the top and bottom where text overflows so that vision is
+ * concentrated in the important text in the center"). Where a scrolling area has content beyond an edge, that
+ * content fades into the black (and, where the device can, goes progressively out of focus) over `band` pt.
+ * PLACEHOLDERS until the design's "Chunks" section sets the band heights and falloff.
+ */
+export const softEdge = {
+  top: 56,
+  bottom: 40,
+  /** Progressive blur radii from the edge inwards, one strip each (iOS backdrop blur only). */
+  blur: [6, 3, 1.5] as readonly number[],
+  /** How long an edge takes to appear or go when content starts or stops being beyond it. */
+  fade: 0.2,
+} as const
+
+/**
+ * Where the newest chunk rests in the transcript: 1 at the bottom edge, 0.5 in the middle. PLACEHOLDER (1, today's
+ * behaviour) until the design's "Chunks" section sets it; older chunks recede upward into the soft top edge.
+ */
+export const transcript = { restAt: 1 } as const
 
 /** The smallest text anywhere is 13 pt (the badge digit, 12, is the one exception). */
 export const minTextSize = 13
@@ -176,9 +222,16 @@ export const size = {
   bottomBarLift: 12, // above the bottom safe-area inset
   headerHeight: 56, // back button and title on one line
   earStatusHeight: 32,
-  wordGap: 6, // space between Chinese words in the transcript
-  turnGap: 28, // between two turns
-  translationGap: 6, // Chinese line to its English line
+  /**
+   * The transcript's three distances (calm transcript, "Chunks"): inside a chunk (its Chinese to its English),
+   * between chunks of one speaker, between speakers. PLACEHOLDERS until the design's "Chunks" section sets them;
+   * `inner` is `translationGap`, `ownerInner` is `ownerTranslationGap`, between speakers is `turnGap`.
+   */
+  chunk: { inner: 4, ownerInner: 2, between: 14, betweenTable: 20 },
+  turnGap: 24, // between two turns, held in the hand
+  turnGapTable: 32, // between two turns at table size
+  translationGap: 4, // a roommate's Chinese to its English
+  ownerTranslationGap: 2, // the owner's English to the Chinese said for them
   rowOne: 56,
   rowTwo: 72,
   groupGap: 24,
@@ -261,41 +314,52 @@ export const choreo = {
   revise: step({ blur: 2.5, opacity: 0.6 }, 0.16, 'resolve'), // a partial word the recogniser rewrote
   final: step({}, 0.2, 'settle'), // partial grey settling to its final ink (cross-fade)
   mark: step({}, 0.36, 'settle'), // a word's state changing: new, heard, practising, known (cross-fade)
-  aid: step({ opacity: 0, blur: 3 }, 0.28, 'resolve', 0.06), // the reading aid over a new word
-  aidLeave: step({ opacity: 0, blur: 3 }, 0.3, 'settle'), // the aid fading off when the word is no longer new
+  aid: step({ opacity: 0, blur: 3 }, 0.28, 'resolve', 0.06), // a held word's peek coming into focus in its band
+  aidLeave: step({ opacity: 0, blur: 3 }, 0.3, 'settle'), // the peek defocusing before its band closes
+  // Calm transcript (docs/design/calm-transcript.md section 8)
+  gloss: step({ opacity: 0, blur: 6 }, 0.42, 'resolve'), // the spotlight's gloss line arriving at a pause
+  peekOut: step({ opacity: 0, blur: 3 }, 0.14, 'depart'), // holding another word: the old peek goes out first…
+  rescale: step({ opacity: 0, blur: 6 }, 0.18, 'depart'), // hand ↔ table size: the feed defocuses out…
+  rescaleIn: step({ opacity: 0, blur: 6 }, 0.36, 'resolve'), // …re-lays out unseen, and resolves at the new size
+  // Out-then-in replacement (`Swap`): the old content is fully gone before the new begins to resolve
+  swapOut: step({ opacity: 0, blur: 6 }, 0.16, 'depart'),
+  swapIn: step({ opacity: 0, blur: 6 }, 0.28, 'resolve'),
   pitch: step({ reveal: 0 }, 0.3, 'settle', 0.1, 0.07), // each pitch line drawing in the direction of time
   suggestion: step({ opacity: 0, blur: 8 }, 0.6, 'resolve'), // the reply suggestion, arriving after silence
   underline: step({ reveal: 0 }, 0.42, 'settle'), // the practising dots drawing under the word
   // Surfaces
-  sheet: step({}, 0.44, 'glide'), // the sheet rising
-  sheetLeave: step({}, 0.3, 'depart'), // the sheet falling away
+  sheet: step({ opacity: 0, blur: 10 }, 0.36, 'resolve'), // the sheet resolving in place (no slide)
+  sheetLeave: step({ opacity: 0, blur: 10 }, 0.24, 'depart'), // the sheet going out of focus
   depth: step({ blur: 5, opacity: 0.4 }, 0.44, 'glide'), // what is behind a sheet: blur 5, black 40%
   menuDepth: step({ blur: 4, opacity: 0.25 }, 0.3, 'glide'), // what is behind the menu
-  sheetContent: step({ opacity: 0, blur: 8 }, 0.4, 'resolve', 0.1, 0.035), // the sheet's content coming into focus
-  menu: step({ opacity: 0, blur: 8, scale: 0.97 }, 0.3, 'resolve'), // the menu resolving out of its corner
-  menuItem: step({ opacity: 0, blur: 6 }, 0.26, 'resolve', 0.04, 0.03),
-  menuLeave: step({ opacity: 0, blur: 6, scale: 0.98 }, 0.18, 'depart'),
+  sheetContent: step({ opacity: 0, blur: 8 }, 0.4, 'resolve', 0.1), // the sheet's content, all at once
+  menu: step({ opacity: 0, blur: 8 }, 0.28, 'resolve'), // the menu resolving in place, rows with it
+  menuItem: step({ opacity: 0, blur: 6 }, 0.26, 'resolve'),
+  menuLeave: step({ opacity: 0, blur: 6 }, 0.18, 'depart'),
   snackbar: step({ opacity: 0, blur: 6 }, 0.32, 'resolve'),
   // Screens and statements
-  message: step({ opacity: 0, blur: 12, scale: 1.02 }, 0.56, 'resolve', 0, 0.08), // a centred statement arriving
+  message: step({ opacity: 0, blur: 12 }, 0.5, 'resolve'), // a centred statement arriving, all of it at once
   leave: step({ opacity: 0, blur: 10 }, 0.22, 'depart'), // a statement or card leaving
-  screenContent: step({ opacity: 0, blur: 8 }, 0.42, 'resolve', 0.12, 0.04), // a pushed screen's content
-  row: step({ opacity: 0, blur: 6 }, 0.3, 'resolve', 0, 0.025), // search results, list rows arriving
+  screenContent: step({ opacity: 0, blur: 8 }, 0.42, 'resolve', 0.12), // a pushed screen's content, all at once
+  row: step({ opacity: 0, blur: 6 }, 0.3, 'resolve'), // search results, list rows arriving (together)
   // Learn
-  answer: step({ opacity: 0, blur: 10 }, 0.5, 'resolve', 0, 0.035), // a review card's answer coming into focus
-  recede: step({ opacity: 0, blur: 14, scale: 0.97 }, 0.32, 'depart'), // the card that was answered
-  advance: step({ opacity: 0, blur: 14, scale: 1.03 }, 0.48, 'resolve', 0.1), // the next card
+  answer: step({ opacity: 0, blur: 10 }, 0.5, 'resolve', 0.22), // a review card's answer, after its front has gone
+  recede: step({ opacity: 0, blur: 14 }, 0.32, 'depart'), // the card that was answered goes out of focus…
+  advance: step({ opacity: 0, blur: 14 }, 0.48, 'resolve', 0.32), // …and only then the next one resolves
   trace: step({ reveal: 0 }, 0.5, 'settle', 0, 0.09), // the owner's tone trace per syllable
   count: step({}, 0.9, 'resolve'), // numbers counting up on the session end
-  wordInOrder: step({ opacity: 0, blur: 10 }, 0.5, 'resolve', 0.25, 0.07), // words on the session end
+  wordInOrder: step({ opacity: 0, blur: 10 }, 0.5, 'resolve', 0.25), // words on the session end, together
   // Controls
-  stateChange: step({ opacity: 0.35, blur: 6 }, 0.3, 'resolve'), // the listen control's content changing state
+  stateChange: step({ opacity: 0, blur: 6 }, 0.3, 'resolve'), // the listen control's new content refocusing in place
 } as const
 export type ChoreoName = keyof typeof choreo
 
-/** Press feedback (two cues: scale and a 10% state layer). Quick in, unhurried out. */
+/**
+ * Press feedback: a 10% state layer, quick in, unhurried out. Nothing scales (owner, 2026-12-07: no zoom); the
+ * second cue is the control's own result (a haptic, a sheet, a state change).
+ */
 export const press = {
-  scale: 0.97,
+  scale: 1,
   in: { duration: 0.09, ease: 'settle' as EaseName },
   out: { duration: 0.28, ease: 'settle' as EaseName },
 } as const
@@ -309,7 +373,7 @@ export const wave = { period: 1.4, low: 0.3 } as const
  */
 export const motion = {
   pressScale: press.scale,
-  press: { duration: press.in.duration, curve: 'easeOut' }, // scale to 0.97 and back
+  press: { duration: press.in.duration, curve: 'easeOut' }, // the state layer
   listenMorph: { duration: 0.42, dampingRatio: 1 }, // the listen control's radius and fill: no bounce
   fastSpatial: { duration: 0.35, dampingRatio: 1 }, // switches, small moves
   defaultSpatial: { duration: 0.5, dampingRatio: 1 }, // sheets, menus
@@ -350,9 +414,11 @@ export const icon = {
   retry: 'arrow.counterclockwise',
   check: 'checkmark',
   suggestion: 'lightbulb',
-  earLeft: 'airpodpro.left',
-  earRight: 'airpodpro.right',
-  route: 'airpodspro',
+  earLeft: 'airpod.gen3.left',
+  earRight: 'airpod.gen3.right',
+  route: 'airpods.gen4',
+  budsBoth: 'airpods.gen4', // the ear row's one-tap correction: "both AirPods are in"
+  phoneSpeaker: 'iphone', // a language playing from the phone (ear row, earsAndSpeaker and turn-by-turn)
   alert: 'exclamationmark.triangle',
   key: 'key',
   trash: 'trash',
@@ -362,5 +428,5 @@ export const icon = {
   paste: 'doc.on.clipboard',
 } as const
 
-export const theme = { ref, color, wordMark, dottedUnderline, zh, readingAid, en, space, radius, size, motion, ease, choreo, press, wave, haptic, icon } as const
+export const theme = { ref, color, wordMark, dottedUnderline, zh, readingAid, en, gloss, softEdge, transcript, space, radius, size, motion, ease, choreo, press, wave, haptic, icon } as const
 export type Theme = typeof theme

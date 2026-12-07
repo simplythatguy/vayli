@@ -3,10 +3,10 @@
 // (NitroUI's host config calls the same two hooks, createInstance and commitUpdate). The NitroUI native
 // modules are replaced with plain host types, since bun cannot load the native runtime.
 //
-// What it proves: when a word is appended, revised, finalised or changes state, no earlier word's native
-// views receive any update or any motion call, and a word's box keeps its locked width after its aid hides.
-// Motion (docs/MOTION.md): a word arriving in a live line carries the shared caption entrance; a saved
-// line's words carry none; finalising and state changes cross-fade that word only.
+// What it proves (calm transcript): the line draws only characters, one box each; when a word is appended,
+// revised, finalised or becomes the spotlight, no earlier word's native views receive any update or any
+// motion call, and no box changes size. Motion (docs/MOTION.md): a character arriving in a live line carries
+// the shared caption entrance; a saved line's carry none; finalising and the spotlight cross-fade that word only.
 
 import { beforeAll, describe, expect, mock, test } from 'bun:test'
 import { createRequire } from 'node:module'
@@ -57,7 +57,6 @@ interface Host {
   updates: number
 }
 
-const LOCKED_WIDTH = 123
 const log = { created: 0, updated: [] as Host[], motion: [] as { host: Host; call: string }[] }
 
 function makeRenderer() {
@@ -89,8 +88,8 @@ function makeRenderer() {
         parent: null,
         children: [],
         updates: 0,
-        // The width a native layout pass would report; Word locks to it.
-        getFrame: () => ({ x: 0, y: 0, width: LOCKED_WIDTH, height: 65 }),
+        // What a native layout pass would report (the peek measures rows with it).
+        getFrame: () => ({ x: 0, y: 0, width: 24, height: 34 }),
       } as Host & Record<string, unknown>
       if (type === 'MotionView') {
         // The native motion view's methods, recorded so the test sees every motion call and its target.
@@ -183,16 +182,14 @@ function texts(host: Host, out: Host[] = []): Host[] {
   return out
 }
 
-/** The Word's outer box: the nearest ancestor with the word-box hit padding. */
-function wordBox(root: Host, glyphs: string): Host {
-  const text = texts(root).find((t) => t.props.children === glyphs)
-  if (text === undefined) throw new Error(`no Text "${glyphs}"`)
-  let h: Host | null = text
-  while (h !== null && !(h.type === 'View' && (h.props.layout as { paddingHorizontal?: number } | undefined)?.paddingHorizontal === 3)) {
-    h = h.parent
-  }
-  if (h === null) throw new Error(`no word box for "${glyphs}"`)
-  return h
+/** A word's character boxes (the MotionView around each glyph Text). */
+function wordBoxes(root: Host, glyphs: string): Host[] {
+  const all = texts(root)
+  return [...glyphs].map((ch) => {
+    const text = all.find((t) => t.props.children === ch)
+    if (text === undefined || text.parent === null) throw new Error(`no Text "${ch}"`)
+    return text.parent
+  })
 }
 
 function subtree(host: Host, out: Set<Host> = new Set()): Set<Host> {
@@ -201,15 +198,20 @@ function subtree(host: Host, out: Set<Host> = new Set()): Set<Host> {
   return out
 }
 
-function w(id: string, text: string, state: LineWord['state'], isPartial = false, withAid = false): LineWord {
+function hostsOf(root: Host, words: readonly string[]): Set<Host> {
+  const out = new Set<Host>()
+  for (const g of words) for (const box of wordBoxes(root, g)) subtree(box, out)
+  return out
+}
+
+function w(id: string, text: string, state: LineWord['state'], isPartial = false, extra: Partial<LineWord> = {}): LineWord {
   return {
     id,
     text,
     state,
     isPartial,
-    aid: withAid
-      ? [...text].map((_, i) => ({ respelling: i === 0 ? 'bing' : 'shyahng', pinyin: i === 0 ? 'bīng' : 'xiāng', tone: 1 }))
-      : undefined,
+    aid: [...text].map((_, i) => ({ respelling: i === 0 ? 'bing' : 'shyahng', pinyin: i === 0 ? 'bīng' : 'xiāng', tone: 1 })),
+    ...extra,
   }
 }
 
@@ -223,62 +225,62 @@ beforeAll(async () => {
   ;({ createElement } = await import('react'))
 })
 
-describe('caption hot path', () => {
-  const FINAL = [w('1', '冰箱', 'new', false, true), w('2', '里', 'known'), w('3', '的', null), w('4', '牛奶', 'heard'), w('5', '是', 'practising')]
+describe('caption hot path (calm transcript: one box per character)', () => {
+  const FINAL = [w('1', '冰箱', 'new'), w('2', '里', 'known'), w('3', '的', null), w('4', '牛奶', 'heard', false, { spotlight: true }), w('5', '是', 'practising', false, { dots: true })]
+  const EARLIER = ['冰箱', '里', '的', '牛奶', '是']
 
-  test('appending a word creates only that word and updates no earlier word', () => {
+  test('the line draws characters only: no reading aid, whatever the word state', () => {
+    const r = makeRenderer()
+    r.render(createElement(TranscriptLine, { words: FINAL, mode: 'both' }))
+    const shown = texts(r.root).map((t) => t.props.children)
+    expect(shown).toEqual(['冰', '箱', '里', '的', '牛', '奶', '是'])
+  })
+
+  test('appending a word creates only its character boxes and updates no earlier word', () => {
     const r = makeRenderer()
     r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut' }))
-    const earlier = new Set<Host>()
-    for (const g of ['冰箱', '里', '的', '牛奶', '是']) for (const h of subtree(wordBox(r.root, g))) earlier.add(h)
+    const earlier = hostsOf(r.root, EARLIER)
 
     log.created = 0
     log.updated = []
     r.render(createElement(TranscriptLine, { words: [...FINAL.map((x) => ({ ...x })), w('6', '谁', 'practising', true)], mode: 'soundItOut' }))
 
     expect(log.updated.filter((h) => earlier.has(h)).length).toBe(0)
-    // One word: box, motion body, column, band, glyph wrapper, glyph Text.
-    expect(log.created).toBe(6)
+    // One character: its motion box and its glyph Text.
+    expect(log.created).toBe(2)
   })
 
-  test('revising the partial tail touches only the tail word', () => {
+  test('revising the partial tail touches only the tail word, and only its new character is created', () => {
     const r = makeRenderer()
-    const first = [...FINAL, w('6', '打', 'new', true, true)]
-    r.render(createElement(TranscriptLine, { words: first, mode: 'soundItOut' }))
-    const earlier = new Set<Host>()
-    for (const g of ['冰箱', '里', '的', '牛奶', '是']) for (const h of subtree(wordBox(r.root, g))) earlier.add(h)
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打', 'new', true)], mode: 'soundItOut' }))
+    const earlier = hostsOf(r.root, EARLIER)
 
     log.updated = []
-    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', true, true)], mode: 'soundItOut' }))
+    log.created = 0
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', true)], mode: 'soundItOut' }))
     expect(log.updated.filter((h) => earlier.has(h)).length).toBe(0)
-    expect(texts(r.root).some((t) => t.props.children === '打扫')).toBe(true)
+    expect(log.created).toBe(2)
+    expect(texts(r.root).some((t) => t.props.children === '扫')).toBe(true)
 
-    // Final: colour and aid arrive; still nothing earlier changes.
+    // Final: ink arrives; still nothing earlier changes.
     log.updated = []
-    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', false, true)], mode: 'soundItOut' }))
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', false)], mode: 'soundItOut' }))
     expect(log.updated.filter((h) => earlier.has(h)).length).toBe(0)
     expect(log.updated.length).toBeGreaterThan(0)
   })
 
-  test('a word state change updates only that word, and its box keeps the locked width', () => {
+  test('the spotlight arriving updates only that word, in place, and no box changes size', () => {
     const r = makeRenderer()
     r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut' }))
-    const target = wordBox(r.root, '冰箱')
-    const others = new Set<Host>()
-    for (const g of ['里', '的', '牛奶', '是']) for (const h of subtree(wordBox(r.root, g))) others.add(h)
-    // The new word reserved its aid, so it has a band child holding the aid stack.
-    expect(texts(target).some((t) => t.props.children === 'bing')).toBe(true)
+    const target = wordBoxes(r.root, '冰箱')
+    const others = hostsOf(r.root, ['里', '的', '牛奶', '是'])
 
     log.updated = []
-    r.render(createElement(TranscriptLine, { words: [{ ...FINAL[0]!, state: 'known' }, ...FINAL.slice(1)], mode: 'soundItOut' }))
-
+    r.render(createElement(TranscriptLine, { words: [{ ...FINAL[0]!, spotlight: true }, ...FINAL.slice(1)], mode: 'soundItOut' }))
     expect(log.updated.filter((h) => others.has(h)).length).toBe(0)
-    const box = wordBox(r.root, '冰箱')
-    expect(box === target).toBe(true) // same native view, not remounted
-    // The lock sits on the glyph-and-aid column, so punctuation after the word keeps its place too.
-    const column = [...subtree(box)].find((h) => h.type === 'View' && (h.props.layout as { flexDirection?: string } | undefined)?.flexDirection === 'column')!
-    expect((column.props.layout as { minWidth?: number }).minWidth).toBe(LOCKED_WIDTH)
-    expect(texts(box).some((t) => t.props.children === 'bing')).toBe(false) // aid hidden, width held
+    const after = wordBoxes(r.root, '冰箱')
+    expect(after[0] === target[0] && after[1] === target[1]).toBe(true) // same native views, not remounted
+    for (const box of after) expect((box.props.layout as { height: number }).height).toBe(34)
   })
 
   test('re-rendering with equal but new word objects updates nothing at all', () => {
@@ -291,58 +293,74 @@ describe('caption hot path', () => {
     expect(log.created).toBe(0)
   })
 
-  test('changing the reading-aid mode re-lays out the line once (owner asked for it)', () => {
+  test('changing the spelling mode touches no word (the line shows no aid)', () => {
     const r = makeRenderer()
     r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut' }))
+    const words = hostsOf(r.root, EARLIER)
     log.updated = []
     r.render(createElement(TranscriptLine, { words: FINAL, mode: 'both' }))
-    expect(log.updated.length).toBeGreaterThan(0)
-    expect(texts(r.root).some((t) => t.props.children === 'bīngxiāng')).toBe(true)
+    expect(log.updated.filter((h) => words.has(h)).length).toBe(0)
   })
 
   test('a word arriving in a live line resolves in; earlier words get no motion call', () => {
     const r = makeRenderer()
     r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut', live: true }))
-    const earlier = new Set<Host>()
-    for (const g of ['冰箱', '里', '的', '牛奶', '是']) for (const h of subtree(wordBox(r.root, g))) earlier.add(h)
+    const earlier = hostsOf(r.root, EARLIER)
 
     log.motion = []
     r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '谁', 'practising', true)], mode: 'soundItOut', live: true }))
-    const body = [...subtree(wordBox(r.root, '谁'))].find((h) => h.type === 'MotionView')!
-    const entrance = body.props.entrance as { from: { blur: number; opacity: number }; timing: { duration: number } }
+    const box = wordBoxes(r.root, '谁')[0]!
+    expect(box.type).toBe('MotionView')
+    const entrance = box.props.entrance as { from: { blur: number; opacity: number }; timing: { duration: number } }
     expect(entrance.from.blur).toBe(4)
     expect(entrance.from.opacity).toBe(0.2)
     expect(entrance.timing.duration).toBe(0.2)
-    // Every arriving word shares one entrance object: no allocation per word.
-    const first = [...subtree(wordBox(r.root, '冰箱'))].find((h) => h.type === 'MotionView')!
-    expect(first.props.entrance === body.props.entrance).toBe(true)
+    // Every arriving character shares one entrance object: no allocation per character.
+    expect(wordBoxes(r.root, '冰箱')[0]!.props.entrance === box.props.entrance).toBe(true)
     expect(log.motion.filter((m) => earlier.has(m.host)).length).toBe(0)
   })
 
-  test('words of a saved line simply are there: no entrance', () => {
+  test('characters of a saved line simply are there: no entrance', () => {
     const r = makeRenderer()
     r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut' }))
-    const bodies = [...subtree(r.root)].filter((h) => h.type === 'MotionView' && h.parent?.type === 'View')
-    expect(bodies.length).toBeGreaterThan(0)
-    expect(bodies.every((h) => h.props.entrance === undefined)).toBe(true)
+    const boxes = EARLIER.flatMap((g) => wordBoxes(r.root, g))
+    expect(boxes.every((h) => h.props.entrance === undefined)).toBe(true)
   })
 
-  test('finalising and changing state cross-fade that word only', () => {
+  test('finalising and the spotlight arriving cross-fade that word only', () => {
     const r = makeRenderer()
-    const partial = [...FINAL, w('6', '打扫', 'new', true, true)]
-    r.render(createElement(TranscriptLine, { words: partial, mode: 'soundItOut', live: true }))
-    const others = new Set<Host>()
-    for (const g of ['冰箱', '里', '的', '牛奶', '是']) for (const h of subtree(wordBox(r.root, g))) others.add(h)
-    const tail = subtree(wordBox(r.root, '打扫'))
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', true)], mode: 'soundItOut', live: true }))
+    const others = hostsOf(r.root, EARLIER)
+    const tail = () => hostsOf(r.root, ['打扫'])
 
     log.motion = []
-    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', false, true)], mode: 'soundItOut', live: true }))
-    expect(log.motion.some((m) => m.call === 'crossfade' && tail.has(m.host))).toBe(true)
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', false)], mode: 'soundItOut', live: true }))
+    expect(log.motion.some((m) => m.call === 'crossfade' && tail().has(m.host))).toBe(true)
     expect(log.motion.filter((m) => others.has(m.host)).length).toBe(0)
 
     log.motion = []
-    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'known', false, true)], mode: 'soundItOut', live: true }))
-    expect(log.motion.some((m) => m.call === 'crossfade' && subtree(wordBox(r.root, '打扫')).has(m.host))).toBe(true)
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', false, { spotlight: true })], mode: 'soundItOut', live: true }))
+    expect(log.motion.some((m) => m.call === 'crossfade' && tail().has(m.host))).toBe(true)
     expect(log.motion.filter((m) => others.has(m.host)).length).toBe(0)
+  })
+})
+
+describe('Swap: strictly out, then in', () => {
+  test('the new content is not mounted until the old one has gone out; never both at once', async () => {
+    const { Swap } = (await import('../motion/Swap')) as { Swap: ComponentType<{ contentKey: string; children?: unknown }> }
+    const r = makeRenderer()
+    const textOf = () => texts(r.root).map((t) => t.props.children)
+    r.render(createElement(Swap, { contentKey: 'a' }, createElement('Text', null, 'Old label')))
+    expect(textOf()).toEqual(['Old label'])
+
+    log.motion = []
+    r.render(createElement(Swap, { contentKey: 'b' }, createElement('Text', null, 'New label')))
+    // Going out: the old text is still the only text, and it is being animated out.
+    expect(textOf()).toEqual(['Old label'])
+    expect(log.motion.some((m) => m.call === 'animateLook')).toBe(true)
+
+    await new Promise<void>((resolve) => setTimeout(() => resolve(), 260))
+    r.render(createElement(Swap, { contentKey: 'b' }, createElement('Text', null, 'New label')))
+    expect(textOf()).toEqual(['New label'])
   })
 })

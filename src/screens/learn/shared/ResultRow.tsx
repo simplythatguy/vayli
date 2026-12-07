@@ -1,35 +1,32 @@
 // Result row (DESIGN-SYSTEM 13.20): one word or phrase in Search results and in Phrases.
-// Line 1 the Chinese in its word-mark colour with the reading aid beside it, sharing a bottom edge
+// Line 1 the Chinese in `ink` (no accent: a beginner's results are mostly New, and a marigold list is
+// what the owner rejected; a saved word keeps its dots) with the reading aid beside it, sharing a bottom edge
 // (the aid lifted 3 so the baselines meet); line 2 the real meaning; line 3 `literally "…"` when it
 // differs; line 4 one true fact ("Heard from Speaker 2, today" or "Translated"). No box, no inline
 // play: tapping the row opens the word sheet, which has the sound pair.
+// When the owner saves a result, its Chinese cross-fades in place to take its dots (`mark`, docs/MOTION.md
+// "A word changing state"): the row tells them at once what is already saved.
 
 import { memo, useRef } from 'react'
 import { Text, View, type ViewRef } from 'nitro-ui-renderer'
 import { color, en, space, zh, type ReadingAid } from '../../../theme/tokens'
-import { a11yProps, usePress } from '../../../ui'
+import { a11yProps, crossfade, MotionViewHost, useChange, usePress, type MotionView } from '../../../ui'
 import { DottedUnderline } from './DottedUnderline'
 import { ReadingAidText } from './ReadingAidText'
 import type { Reading } from './reading'
-
-/** How the Chinese is marked (section 5): New and Heard in the accent, saved with dots, Known plain. */
-export type RowMark = 'new' | 'heard' | 'practising' | 'known' | 'plain'
 
 export interface ResultRowData {
   readonly key: string
   readonly text: string
   readonly reading: Reading
-  readonly mark: RowMark
+  /** Saved: the dotted underline (section 5). Every other row is plain `ink`. */
+  readonly dots: boolean
   readonly meaning: string
   readonly literal?: string
   readonly fact?: string
 }
 
 const AID_LIFT = 3
-
-function inkOf(mark: RowMark): number {
-  return mark === 'new' || mark === 'heard' ? color.accent : color.ink
-}
 
 export interface ResultRowProps {
   readonly row: ResultRowData
@@ -41,6 +38,8 @@ export interface ResultRowProps {
 
 export const ResultRow = memo(function ResultRow({ row, mode, onPress, onLongPress }: ResultRowProps) {
   const ref = useRef<ViewRef | null>(null)
+  const markView = useRef<MotionView | null>(null)
+  useChange(row.dots, () => crossfade(markView.current, 'mark'))
   const recognizers = usePress({
     onPress: onPress === undefined ? undefined : () => onPress(row),
     onLongPress: onLongPress === undefined ? undefined : () => onLongPress(row, ref.current),
@@ -58,12 +57,12 @@ export const ResultRow = memo(function ResultRow({ row, mode, onPress, onLongPre
       {...a11yProps({ label: spoken, role: 'button' })}
     >
       <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: space.s12 }}>
-        <View>
-          <Text fontSize={zh.row.size} lineHeight={zh.row.lineHeight} color={inkOf(row.mark)} iosRenderer="label">
+        <MotionViewHost ref={markView}>
+          <Text fontSize={zh.row.size} lineHeight={zh.row.lineHeight} color={color.ink} iosRenderer="label">
             {row.text}
           </Text>
-          {row.mark === 'practising' ? <DottedUnderline text={row.text} fontSize={zh.row.size} /> : null}
-        </View>
+          {row.dots ? <DottedUnderline text={row.text} fontSize={zh.row.size} /> : null}
+        </MotionViewHost>
         <View layout={{ marginBottom: AID_LIFT }}>
           <ReadingAidText reading={row.reading} mode={mode} ink={color.inkTertiary} />
         </View>

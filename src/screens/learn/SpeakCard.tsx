@@ -12,15 +12,15 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
 import type { ReviewRating } from '../../core'
-import { color, en, readingAid, size, space, zh, type ReadingAid } from '../../theme/tokens'
-import { haptic, IconButton, Pill, PitchLine } from '../../ui'
+import { choreo, color, en, readingAid, size, space, zh, type ReadingAid } from '../../theme/tokens'
+import { haptic, IconButton, Pill, PitchLine, Reveal } from '../../ui'
 import { expectedOf, replyColumns, type ReplyColumn } from './reply'
 import type { SessionItem } from './session'
 import { BottomBar } from './shared/BottomBar'
 import { findHeardContext, isQuestion, meaningOf } from './shared/context'
 import { useDeps } from './shared/deps'
 import { MicButton } from './shared/MicButton'
-import { SoundPair } from './shared/SoundPair'
+import { SoundPair } from '../live/SoundPair'
 import { ToneContour } from './shared/ToneContour'
 import {
   fakeAttempt,
@@ -38,6 +38,8 @@ const COLUMN = 52
 const SLOT = 22 // tone contour height
 const YOU_LINE = 18
 const MIC = 96
+/** A syllable's trace has drawn by this long after the result (seconds): its "you" resolves then. */
+const traceDone = (index: number) => (choreo.trace.stagger ?? 0) * index + choreo.trace.duration * 0.6
 
 export type SpeakPhase = 'ready' | 'recording' | 'result'
 
@@ -167,10 +169,16 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
         <View layout={{ marginTop: space.s16 }}>
           <SoundPair target={content.target} align="start" disabled={recording} />
         </View>
-        {/* Reserved so the summary appearing never moves the reply. */}
-        <Text layout={{ marginTop: space.s16, minHeight: en.secondary.lineHeight }} fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} iosRenderer="label">
-          {line ?? ''}
-        </Text>
+        {/* Reserved so the summary appearing never moves the reply. It resolves after the last trace. */}
+        <View layout={{ marginTop: space.s16, minHeight: en.secondary.lineHeight }}>
+          {line !== undefined ? (
+            <Reveal key={line} step="answer" delay={failure !== null ? 0 : traceDone(content.expected.length)}>
+              <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} iosRenderer="label">
+                {line}
+              </Text>
+            </Reveal>
+          ) : null}
+        </View>
       </View>
       {recorder === null ? (
         <BottomBar>{grades}</BottomBar>
@@ -219,7 +227,7 @@ const Column = memo(function Column(props: {
             <PitchLine tone={column.tone} size="large" color={color.inkSecondary} />
           </View>
         ) : (
-          <ToneContour target={target ?? []} voice={voice} showTarget />
+          <ToneContour target={target ?? []} voice={voice} showTarget order={phase === 'result' ? column.index : 0} />
         )}
       </View>
       <Text fontSize={readingAid.syllable.size} lineHeight={aidHeight} color={color.inkSecondary} numberOfLines={1} iosRenderer="core-text">
@@ -230,12 +238,12 @@ const Column = memo(function Column(props: {
       </Text>
       <View layout={{ height: YOU_LINE, flexDirection: 'row', alignItems: 'center', gap: space.s4 }}>
         {wrong && heardTone !== null ? (
-          <>
+          <Reveal step="answer" delay={traceDone(column.index)} layout={{ flexDirection: 'row', alignItems: 'center', gap: space.s4 }}>
             <Text fontSize={en.meta.size} lineHeight={YOU_LINE} fontWeight={en.meta.weight} color={color.inkTertiary} numberOfLines={1} iosRenderer="core-text">
               you
             </Text>
             <PitchLine tone={heardTone} color={color.inkTertiary} />
-          </>
+          </Reveal>
         ) : null}
       </View>
     </View>

@@ -5,6 +5,7 @@
 // The fixture runs the real code paths: a real learning core on memory storage, a real settings store,
 // a real History store. Only the engine is a stub (fixed latency numbers and audio route).
 
+import { createCalmStandIn } from '../../app/calm'
 import { createSettingsStore, type Settings } from '../../app/settings'
 import { createMemorySecureStore } from '../../app/secureStore'
 import { createStubSpeech } from '../../app/speech'
@@ -30,6 +31,9 @@ export type DevState =
   | 'latencyEmpty'
   | 'routeMono'
   | 'routeSpeakerRefused'
+  | 'routeSpeakerSwitching'
+  | 'routeAutoGuess'
+  | 'twoBuds'
   | 'noHeadphones'
 
 export function isDevState(value: unknown): value is DevState {
@@ -159,7 +163,35 @@ function route(state: DevState): AudioRouteInfo {
     outputLatencyMs: 180, warning: 'none', activeMode: 'splitEars', isEchoCancelledInput: false,
   }
   if (state === 'routeMono') return { ...ok, isMonoAudioEnabled: true, warning: 'monoAudio' }
-  if (state === 'routeSpeakerRefused') return { ...ok, warning: 'dualOutputUnavailable', activeMode: 'splitEars' }
+  if (state === 'routeSpeakerRefused') {
+    return {
+      ...ok,
+      warning: 'dualOutputUnavailable',
+      activeMode: 'splitEars',
+      speakerTier: 'unavailable',
+      speakerTierDetail: 'This phone would not switch to its speaker (route refused): English plays in the earbud; Chinese is captions only',
+    }
+  }
+  if (state === 'routeSpeakerSwitching') {
+    return {
+      ...ok,
+      activeMode: 'earsAndSpeaker',
+      speakerTier: 'switching',
+      speakerTierDetail: 'iOS 26.2 is needed to play to the earbud and the speaker together, so the sound switches between them',
+    }
+  }
+  if (state === 'routeAutoGuess') {
+    return {
+      ...ok,
+      activeMode: 'earsAndSpeaker',
+      speakerTier: 'simultaneous',
+      budsInEar: 'one',
+      budsConfidence: 0.5,
+      requestedMode: 'auto',
+      isModeGuess: true,
+      modeReason: 'AirPods connected; how many are in is unknown, so one is assumed',
+    }
+  }
   if (state === 'noHeadphones') return { ...ok, output: 'speaker', outputName: 'Speaker', warning: 'notHeadphones' }
   return ok
 }
@@ -189,7 +221,8 @@ export function createFixtureDeps(state: DevState): DataDeps {
     speakerNames: { S1: 'Lin' },
     hskSeedLevel: 2,
     readingAid: 'soundItOut',
-    outputMode: state === 'routeSpeakerRefused' ? 'earsAndSpeaker' : 'split',
+    outputMode:
+      state === 'routeSpeakerRefused' || state === 'routeSpeakerSwitching' ? 'earsAndSpeaker' : state === 'routeMono' ? 'splitEars' : 'auto',
     firstRunDone: true,
   }
   settings.set(patch)
@@ -207,6 +240,8 @@ export function createFixtureDeps(state: DevState): DataDeps {
     engine: fixtureEngine(state),
     speech: createStubSpeech(),
     clipFiles: fixtureClips,
+    calm: createCalmStandIn(core, () => 2),
+    buds: { twoSeen: () => state === 'twoBuds', note: () => {} },
     now: () => base,
   }
 }

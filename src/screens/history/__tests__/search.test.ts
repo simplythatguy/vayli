@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { countLabel, emphasisSegments, findRanges, searchHistory, wordStarts, type SearchHit } from '../search'
+import { emphasisSegments, findRanges, searchHistory, wordStarts, type SearchHit } from '../search'
 import { at, createHistoryFixture } from './helpers'
 
 function run(query: string, f: ReturnType<typeof createHistoryFixture>): SearchHit[] {
   const hits: SearchHit[] = []
-  for (const batch of searchHistory(query, { log: f.core.log, isVisible: f.history.isVisible, split: f.core.split })) hits.push(...batch)
+  for (const batch of searchHistory(query, { log: f.core.log, split: f.core.split, heardWordsBySound: f.core.heardWordsBySound })) hits.push(...batch)
   return hits
 }
 
@@ -24,8 +24,6 @@ describe('word search view model', () => {
     // The owner's own English line has a Chinese translation, but nobody said it in Chinese: the index has only what was heard.
     expect(hits.map((h) => h.utteranceId)).toEqual(['pm', 'am', 'sat'])
     expect(hits[0]).toMatchObject({ day: '2026-12-07', matchIn: 'zh', chinese: '冰箱里的牛奶是谁的？', english: 'Whose milk is in the fridge?', ranges: [[4, 6]] })
-    expect(countLabel(hits.length)).toBe('3 lines')
-    expect(countLabel(1)).toBe('1 line')
   })
 
   test('a multi-word query needs every word, in order', () => {
@@ -39,15 +37,24 @@ describe('word search view model', () => {
     expect(hits[0]).toMatchObject({ matchIn: 'en', english: 'The milk is mine.', ranges: [[4, 8]] })
   })
 
-  test('deleted conversations are not found', () => {
+  test('pinyin without tones finds the heard word by its sound, the word underlined, before English matches', () => {
+    const f = seed()
+    const hits = run('niunai', f)
+    expect(hits.map((h) => h.utteranceId)).toEqual(['pm', 'am', 'sat'])
+    expect(hits[0]).toMatchObject({ matchIn: 'zh', ranges: [[4, 6]] })
+    expect(run('jiao zi', f).map((h) => h.utteranceId)).toEqual(['other'])
+  })
+
+  test('deleted conversations are erased from the log, so they are not found', () => {
     const f = seed()
     f.history.remove('2026-12-07/pm')
+    expect(f.core.log.get('pm')).toBeUndefined()
     expect(run('牛奶', f).map((h) => h.utteranceId)).toEqual(['am', 'sat'])
   })
 
   test('the scan stops at the limit and yields one batch per day', () => {
     const f = seed()
-    const batches = [...searchHistory('milk', { log: f.core.log, isVisible: f.history.isVisible, split: f.core.split }, 2)]
+    const batches = [...searchHistory('milk', { log: f.core.log, split: f.core.split, heardWordsBySound: f.core.heardWordsBySound }, 2)]
     expect(batches.flat().length).toBe(2)
     expect(batches).toHaveLength(1)
     expect(run('   ', f)).toEqual([])

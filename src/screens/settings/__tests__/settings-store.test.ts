@@ -13,7 +13,7 @@ function stores() {
 const CHANGES: { [K in keyof Settings]: Settings[K] } = {
   apiKey: 'AIzaSyD4-test-key-0000000000000007Qx',
   ownerEar: 'right',
-  outputMode: 'split',
+  outputMode: 'splitEars',
   readingAid: 'both',
   speakerNames: { S1: 'Lin', S2: 'Wei' },
   hskSeedLevel: 3,
@@ -47,7 +47,7 @@ describe('settings store round trip (what every Settings page writes)', () => {
     expect(s.open().get().apiKey).toBe('')
   })
 
-  test('defaults: left ear, AirPod plus phone speaker, sound it out, no HSK words, clips saved', () => {
-    expect(DEFAULT_SETTINGS).toMatchObject({ ownerEar: 'left', outputMode: 'earsAndSpeaker', readingAid: 'soundItOut', hskSeedLevel: 0, saveClips: true })
+  test('defaults: left ear, automatic output, sound it out, no HSK words, clips saved', () => {
+    expect(DEFAULT_SETTINGS).toMatchObject({ ownerEar: 'left', outputMode: 'auto', readingAid: 'soundItOut', hskSeedLevel: 0, saveClips: true })
   })
 })

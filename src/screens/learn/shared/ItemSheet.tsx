@@ -14,6 +14,7 @@
 import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
 import { toLineWords } from '../../../app/lineWords'
+import type { LearningCore } from '../../../core'
 import { OWNER_SPEAKER } from '../../../core/replies'
 import { color, en, readingAid, space, zh, type ReadingAid } from '../../../theme/tokens'
 import { haptic, Pill, Sheet, TextButton, TranscriptLine, type LineWord } from '../../../ui'
@@ -22,9 +23,8 @@ import { findHeardContext, meaningOf } from './context'
 import { appDeps, useDeps, type ScreenDeps } from './deps'
 import { ReadingAidText } from './ReadingAidText'
 import { readingOf } from './reading'
-import { SoundPair } from './SoundPair'
+import { SoundPair } from '../../live/SoundPair'
 import { heardDay } from './when'
-import { isPhraseSaved, setPhraseSaved } from './phraseSaved'
 
 export interface SheetItem {
   readonly text: string
@@ -92,6 +92,19 @@ function sharedTarget(deps: ScreenDeps, item: SheetItem): WordSheetTarget {
   }
 }
 
+/**
+ * Saves a phrase with the meaning the screen already has (a translated sentence), so no second Gemini
+ * request is made; otherwise Gemini is asked for its literal and real meaning (offline: nothing changes).
+ */
+function savePhrase(core: LearningCore, item: SheetItem): void {
+  if (item.meaning !== undefined) {
+    core.savePhrase(item.text, { literal: item.literal ?? item.meaning, meaning: item.meaning })
+    return
+  }
+  core.savePhrase(item.text)
+  void core.enrichPhrases([item.text])
+}
+
 const SheetContent = memo(function SheetContent(props: {
   readonly item: SheetItem
   readonly primary: SheetPrimary
@@ -113,20 +126,21 @@ const SheetContent = memo(function SheetContent(props: {
   const sentence = useMemo<readonly LineWord[]>(() => (source === undefined ? [] : toLineWords(source.id, core.view(source.text), Infinity)), [core, source])
   const highlightId = item.kind === 'word' ? sentence.find((w) => w.text === item.text)?.id : undefined
 
-  // Saved state follows the core: a word is saved while it is Practising.
+  // Saved state is the core's (`isSaved`: in the review deck or the phrase bank). Word saves change the
+  // word's state, which the subscription sees; a phrase save bumps `changes`.
   const subscribe = useCallback((fn: () => void) => core.onWordStateChange(fn), [core])
   const wordState = useSyncExternalStore(subscribe, () => (item.kind === 'word' ? core.getState(item.text) : null))
-  const [phraseSaved, setPhraseSavedState] = useState(() => item.kind === 'phrase' && isPhraseSaved(core, item.text))
-  const saved = item.kind === 'word' ? wordState === 'practising' : phraseSaved
+  const [changes, setChanges] = useState(0)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const saved = useMemo(() => core.isSaved(item.text), [core, item.text, wordState, changes])
 
   const toggleSave = () => {
     if (item.kind === 'word') {
       if (saved) core.stopPractising(item.text)
       else core.practise(item.text)
-    } else {
-      setPhraseSaved(core, item.text, !saved)
-      setPhraseSavedState(!saved)
-    }
+    } else if (saved) core.unsavePhrase(item.text)
+    else savePhrase(core, item)
+    setChanges((n) => n + 1)
     haptic(saved ? 'selection' : 'success')
     onChanged?.()
   }

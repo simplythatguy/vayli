@@ -52,134 +52,80 @@ All frames run natively (Core Animation on iOS). The older helpers stay for exis
 
 ## Transcript
 
-The most important component in the app. `src/ui/transcript/`.
+The most important component in the app. `src/ui/transcript/`. It draws the **calm transcript** (`docs/design/calm-transcript.md`; owner, 2026-12-07: "this is so hard to look at", "make the words smaller", "most words are new so its just a bunch of yellow words"): plain, evenly set Chinese at 24 pt (34 on the table) with no reading aid in the line and no gap between words; at most one spotlight word per roommate turn in the accent; dotted practising words on their first appearance only; a gloss line under the turn at the first pause; the peek over a held word; and turns made of short **chunks**, each its Chinese with its own English.
 
 ### Transcript input
 
-Structural and minimal, so an adapter from the learning core is a field copy (`src/ui/transcript/types.ts`):
+`src/ui/transcript/types.ts`:
 
 ```ts
-type WordMark = 'new' | 'heard' | 'practising' | 'known'
-
-interface AidSyllable { respelling: string; pinyin: string; tone: number } // tone 1–4, 5/0 neutral
-
 interface LineWord {
-  id: string              // stable for the life of the line, also while partial text is revised
-  text: string            // the Chinese glyphs
-  state: WordMark | null  // null: particle, number, Latin, punctuation (drawn white, never long-pressable)
+  id: string              // `${lineId}:${start}`; stable while partial text is revised
+  text: string
+  state: WordMark | null  // colours only a held word's peek, never the running text
   aid?: readonly AidSyllable[]
   isPartial: boolean
-  trailing?: string       // punctuation after the word ("，"), drawn beside it, never underlined
+  trailing?: string       // punctuation, drawn in the last character's box
+  spotlight?: boolean     // the turn's spotlight: accent
+  dots?: boolean          // practising, first appearance in the conversation
+  meaning?: string        // meaning in this sentence (the peek)
+}
+
+interface TranscriptChunk {   // a sentence, or a clause of a long one
+  id: string                  // stable
+  words: readonly LineWord[]
+  english: string
+  englishPartial?: string
+  closed: boolean             // a closed chunk never changes again
 }
 
 interface TranscriptLineData {
   id: string
-  source: 'roommate' | 'owner' // owner turns show English first, then the Chinese
-  speaker?: string             // shown only when set (set it on a change of speaker)
-  words: readonly LineWord[]
-  english: string              // final English
-  englishPartial?: string      // still-revising tail, drawn in inkQuiet
+  source: 'roommate' | 'owner'
+  speaker?: string            // set by the feed: the roommate's first turn (and changes once two have spoken); never "You"
+  chunks?: readonly TranscriptChunk[] // when present the turn is drawn chunk by chunk
+  words: readonly LineWord[]  // the whole turn (sheet sentence, History, search)
+  english: string
+  englishPartial?: string
   startedAt: number
   endedAt?: number
+  gloss?: { wordId: string; meaning: string } // the spotlight's gloss…
+  glossVisible?: boolean      // …shown from the pause after the turn
+  stage?: 'beginner' | 'reading' // English close to the Chinese, or stepped down once the owner reads most of it
 }
 ```
 
-Adapter from `src/core` (`LiveLine.getSnapshot()` returns `{ words: WordView[] }`; `WordView` has `start`, `text`, `kind`, `state`, `readings: { pinyin, respelling, tone }[]`):
-
-```ts
-function toLineWords(lineId: string, words: readonly WordView[], isPartialFrom: number): LineWord[] {
-  const out: LineWord[] = []
-  for (const w of words) {
-    if (w.kind === 'punct' && out.length > 0) {
-      const prev = out[out.length - 1]!
-      out[out.length - 1] = { ...prev, trailing: (prev.trailing ?? '') + w.text }
-      continue
-    }
-    if (w.kind === 'space') continue
-    out.push({
-      id: `${lineId}:${w.start}`, // start offsets of kept tokens do not change while the tail is revised
-      text: w.text,
-      state: w.state,
-      aid: w.readings.length > 0 ? w.readings : undefined,
-      isPartial: w.start >= isPartialFrom,
-    })
-  }
-  return out
-}
-```
-
-Keep the produced `LineWord` objects when a word did not change (the core's `LiveLine` already reuses unchanged `WordView` objects; cache by `WordView` identity). The kit also compares fields, so new-but-equal objects cost a comparison and nothing else.
+The app builds these in `src/app/lineWords.ts` and `src/app/liveFeed.ts` (spotlight, dots, chunks, speaker rule, stage, gloss). A turn without `chunks` is drawn as one chunk (History).
 
 ### Components
 
 | Component | What it draws |
 |---|---|
-| `TranscriptTurn` | Speaker name, Chinese line and English in the order the language decides; `turnContentEqual(a, b)` for `List`'s `isContentEqualByType` |
-| `TranscriptLine` | A wrapping row of word boxes. `variant`: `'live'`, `'suggestion'`, `'sentence'` (word sheet) |
-| `EnglishLine` | English with the partial tail in `inkQuiet` |
-| `Suggestion` | The reply suggestion: lightbulb only, quiet aid over every word, play button. Screen-reader label "Suggested reply" |
-| `PitchLine` | One tone stroke, `size: 'ruby'` (10 × 5) or `'large'` (16 × 8) |
-| `RespelledSyllables` | Respelling syllables joined by "-", a pitch line centred over each. For the word sheet and speaking cards |
-
-```tsx
-const onWordPress = useCallback((word: LineWord, line: TranscriptLineData) => openSheet(word, line), [])
-const onWordLongPress = useCallback((word: LineWord) => core.markKnown(word.text), [])
-
-<TranscriptTurn line={line} mode={readingAidSetting} onWordPress={onWordPress} onWordLongPress={onWordLongPress} />
-
-// Feed: one List row per turn.
-const feed = createListDataSource<{ turn: TranscriptLineData }>({
-  isContentEqualByType: { turn: (a, b) => turnContentEqual(a.data, b.data) },
-})
-const renderers: ListRenderers<{ turn: TranscriptLineData }> = {
-  turn: ({ item }) => <TranscriptTurn line={item.data} mode={mode} onWordPress={onWordPress} onWordLongPress={onWordLongPress} />,
-}
-
-// Word sheet sentence:
-<TranscriptLine words={line.words} mode="none" variant="sentence" highlightId={word.id} onWordPress={retarget} />
-
-// Word sheet reading:
-<RespelledSyllables syllables={word.aid.map((s) => ({ text: s.respelling, tone: s.tone }))} ink={color.inkSecondary} size="large" type={readingAid.inline} />
-```
+| `TranscriptTurn` | Speaker name once per turn, then its chunks: each its Chinese and its own English (`size.chunk.inner`), chunks `size.chunk.between` apart, turns `turnGap` apart; the gloss under the chunk holding the spotlight. Props: `line`, `mode` (the peek's spelling), `scale` (`'hand'`/`'table'`), `onWordPress`, `onPeek`, `onSentencePress` (tap on the English), `onSpeakerPress`, `speakerEditor`, `spacing`, `animateArrivals`, `holdWord` (development). `turnContentEqual` for `List` |
+| `TranscriptLine` | One box per character in a wrapping row; owns the peek band. Props: `words`, `mode`, `variant` (`'live'`, `'suggestion'`, `'sentence'`), `scale`, `highlightId`, `onWordPress`, `onPeek`, `live`, `holdWord` |
+| `EnglishLine` | English with the partial tail in `inkQuiet`; `ink` and `type` by role, stage and scale |
+| `Suggestion` | Lightbulb and the sound pair on one 48 row; the Chinese at 20 pt, plain; one respelled line under it; the English |
+| `PeekContent`, `RespelledLine`, `RespelledSyllables`, `PitchLine` | The peek; a one-line respelling (gloss, suggestion); syllables with pitch lines (sheet, cards); one tone stroke |
+| `closePeek()`, `isPeekOpen()` | Close the open peek (a scroll, a tap elsewhere) |
 
 ### Layout rules it implements
 
 | Rule (design system) | How |
 |---|---|
-| Word marks (5) | `wordAppearance()` in `layout.ts`: New accent + aid; Heard accent; Practising white + dotted underline; Known white; partial `inkTertiary`, no marks |
-| Band reserved above every line (6) | Sound it out 25, Pinyin 18, Both 41, None 8 (`readingAid.band`, pitch room included); word box = band + glyph line (65 / 58 / 81 / 48) |
-| Respellings shown as given, no accents (6, owner 2026-12-07) | `aidContent()` passes the string through; tone is a `PitchLine` above each syllable |
-| Pitch line (6) | Tone 1 flat at the top, 2 rising, 3 dip, 4 falling, neutral nothing; stroke 1.5 at 10 × 5, centred over its syllable, 2 above the letters. Pinyin mode: no pitch lines |
-| Aid wider than word (2, 13.7) | The aid is centred over the glyphs (`alignSelf: 'center'`); when wider, the column takes its width and the glyphs keep their start, so the extra falls after the word. `planWordBox()` states the rule; in `__DEV__` the word checks native frames against it and warns on a mismatch |
-| Sized once, never shrinks (principle 3) | A New word lays out its aid from the first frame, invisible while partial. After each layout the word reads its glyph-and-aid column's native width (`getFrame`) into a ref (`nextLock`) and renders the column with `minWidth` = that width while its text and mode are unchanged, so punctuation after the word holds its place too (found in the motion recordings: the lock used to be on the outer box and the full stop jumped). When it turns Known the aid is removed and the width holds |
-| Touch area (2) | Each word box is the full line-box height and carries half the 6 pt word gap as padding on both sides; the line row has `marginHorizontal: -3`. Boxes touch, wrapped lines touch, the whole line is covered |
-| Tap, long press (5) | Tap opens the sheet (every final word). Long press 0.5 s marks a learnable, not-yet-Known word known and plays the selection haptic. Partial words are not tappable |
-| Dotted underline (5) | 2 pt dots at a 5 pt pitch, centred under the glyphs only, in the bottom 2 pt of the glyph line |
-| Motion (`docs/MOTION.md`) | A word mounting in a live turn resolves from blur 4 / 20% (legible at 34 ms) on its own `MotionView`; a revised partial refocuses; partial → final and state changes cross-fade that word's layer; the aid resolves and its pitch lines draw in; practising dots draw in. Nothing moves. Off for ended turns (`endedAt` set) unless `animateArrivals` |
+| Plain text, no aid in the line (5, 13.7) | `wordAppearance()`: spotlight → accent; dots → white + dotted; partial → `inkTertiary`; everything else white, whatever its state |
+| One box per character (6, 13.7) | `charCells()`; each character a `MotionView` with its glyph `Text`; punctuation in the last character's box, so lines break between any two characters and never start with punctuation. A box never changes size (no width lock needed) |
+| Dots (5) | Per character, 2 pt at a 5 pt pitch, inset 2 at the word's two ends so neighbouring dotted words stay apart |
+| Tap and hold (13.7) | Each character box carries a tap (the sheet) and a 0.35 s hold (the peek). NitroUI 0.4.0 tap and long-press report no touch location, so a line-level recognizer could not tell which character; the per-box recognizers know. **Slide along the line is not built**: no recognizer reports where the finger is; holding the next word moves the peek instead |
+| Peek band (13.7) | The held row's character boxes take a 27 pt top margin (`readingAid.peekBand`): lines above move up, nothing below moves. The peek starts at the word's first character, or ends at its last when the word sits past 55% of the line. Respelling with pitch lines (accent for New/Heard, white otherwise), pinyin beside it in Both, then the meaning |
+| Gloss (5) | Word (`gloss.zh`), respelling with pitch lines (`gloss.aid`), meaning (`gloss.meaning`), 10 apart, 8 under the English; table sizes in `gloss.table` |
+| Chunks | `size.chunk` (`inner`, `ownerInner`, `between`, `betweenTable`): placeholders until the design's "Chunks" section lands |
 
 ### Hot path
 
-NitroUI renders React on the main thread, and captions update several times a second. The design:
-
-- **Stable keys.** Words are keyed by `id`; turns by line id.
-- **Three memo levels.** `TranscriptTurn` (field comparison, `turnContentEqual`) → `TranscriptLine` (word-by-word field comparison) → `Word` (its own fields, aid compared syllable by syllable). Appending or revising the tail re-renders the tail words only; earlier words bail out before rendering.
-- **No re-render from callbacks.** Each line hands its words one stable events object that reads the latest callbacks through a ref, so a parent passing new lambdas never reaches the words. Pass `useCallback` callbacks to `TranscriptTurn` anyway, or every turn re-renders (their words still bail out).
-- **No extra commit to lock widths.** The lock is read in a layout effect after NitroUI's synchronous layout (`resetAfterCommit` solves layout before layout effects run) and stored in a ref. It is used on the next render that needs it.
-- **No per-update allocation storms.** Pitch-line geometry for every tone and size is computed once at module load. Gesture recognizers are created once per word, the first time it is tappable. `aidContent` is memoised per word. Single-line labels use `iosRenderer="core-text"`, which the NitroUI guide recommends for text that changes often.
-- **English tail.** NitroUI `Text` has one colour, so English is one `Text` per word, keyed by position and memoised; only revised words re-render.
-
-**How it was verified** (`src/ui/__tests__/transcript-hot-path.test.tsx`): the real `TranscriptLine` and `Word` run under React's own reconciler (the renderer's `react-reconciler`, same React instance) with a host config that records every native view created and every `commitUpdate`, the two calls NitroUI's host config turns into native work. NitroUI's native modules are replaced by plain host types. The test asserts:
-
-1. Appending a partial word creates exactly one word's 6 views (box, motion body, column, band, glyph wrapper, glyph) and sends **0** updates to the 5 earlier words.
-2. Revising the partial tail (打 → 打扫), then finalising it, sends **0** updates to earlier words.
-3. Changing one word from New to Known updates only that word; it is the same native view (not remounted), its aid is gone, and its `minWidth` equals the width the layout pass reported.
-4. Re-rendering with equal but new word objects sends **0** updates and creates **0** views.
-5. Changing the reading-aid mode re-lays out the line (the owner asked for that).
-6. A word arriving in a live line carries the caption entrance (blur 4, opacity 0.2, 0.2 s), the same object for every word, and earlier words receive **0** motion calls.
-7. Words of a saved line carry no entrance.
-8. Finalising and a state change cross-fade that word only.
-
-Mutation check: with `Word`'s comparator replaced by `() => false`, tests 1–3 fail with 26, 26 and 20 updates to earlier words. Restored, all pass. This proves React-level work, not frame time on a device: profile a Release build in Instruments (see the last section).
+- **Four memo levels**: turn (`turnContentEqual`, chunk by chunk) → chunk (closed chunks never re-render) → line (word by word) → word → character box. Appending or revising the tail re-renders the tail characters only.
+- **Stable events**: each line hands its words one events object; callbacks are read through refs.
+- **Recognizers created once per character box**, at mount.
+- **Verified** in `src/ui/__tests__/transcript-hot-path.test.tsx` under React's own reconciler with a recording host: the line draws only characters (no aid, whatever the state or mode); appending a one-character word creates exactly 2 native views and updates 0 earlier ones; revising the tail creates only the new character and updates nothing earlier; the spotlight arriving updates only that word, in place, at an unchanged 34 pt height; equal-but-new word objects update nothing; changing the spelling mode touches no word; arriving characters share one entrance object and earlier ones get no motion call; saved lines carry no entrance; finalising and the spotlight cross-fade that word only. `Swap` is proved out-then-in in the same file.
 
 ---
 
@@ -207,7 +153,7 @@ All take an optional `a11y` unless noted. Sizes are pt.
 
 ### IconButton (13.3)
 
-`icon`, `label` (required), `onPress`, `hit` (48 | 56), `glyph` (24), `color`, `badge` (spoken as "Learn, 12 due"), `disabled`, `toggles` (selection haptic), `active` (keeps the pressed circle, e.g. ⋯ while its menu is open).
+`icon`, `label` (required), `onPress`, `hit` (48 | 56 | 72), `hitWidth` (a wider hit, e.g. the sound pair's 52 × 48), `glyph` (24), `color`, `badge` (spoken as "Learn, 12 due"), `disabled`, `toggles` (selection haptic), `active` (keeps the pressed circle, e.g. ⋯ while its menu is open), `playback` (`{ durationMs, id }`: a 2 pt line under the glyph draws across at the speed of the audio). Pressed: the 10% state layer only (no scale).
 
 ```tsx
 <IconButton icon="learn" label="Learn" hit={56} badge={due} onPress={openLearn} />
@@ -215,7 +161,7 @@ All take an optional `a11y` unless noted. Sizes are pt.
 
 ### TextButton (13.4)
 
-`label`, `icon`, `iconSize` (18–22, default 20), `onPress`, `tone` (`'action'` ink, `'escape'` inkSecondary), `disabled`, `pressMode`.
+`label`, `icon`, `iconSize` (18–22, default 20), `onPress`, `tone` (`'action'` ink, `'escape'` inkSecondary), `disabled`, `pressMode`, `align` (`'start'` default; `'center'` on a centred composition, e.g. "Fix" and "Latest" on Live).
 
 ```tsx
 <TextButton label="Mark known" tone="escape" onPress={markKnown} />
@@ -239,11 +185,11 @@ Paused morphs to an outline with radius 20 (`listenMorph`, critically damped). B
 
 ### EarStatus (13.6)
 
-`mode` (`'split' | 'englishOnly' | 'both' | 'demo'`), `ownerEar`, `englishActive`, `chineseActive` (per-ear output activity from the engine), `onPress` (opens Settings at the ear choice).
+`mode`: `'split'` (one AirPod each), `'speaker'` (English in the AirPod, Chinese from the phone), `'turns'` (no AirPods: both from the phone, each after its speaker), `'both'` (the split is impossible), `'demo'`; `'englishOnly'` is the old name of `'speaker'`. `ownerEar`, `englishActive`, `chineseActive` (per-output activity), `onPress` (Settings at the ears), `onCorrect` (shown only when the engine guessed the AirPod count: a centred two-AirPods symbol, 48 hit, "Both AirPods are in"). Live shows the row only when it helps (13.6) inside an always-reserved 32 pt band. AirPods 4 symbols: `airpod.gen3.left/right` for one bud (iOS has no single-bud gen4 symbol), `airpods.gen4` for the pair; `iphone` for the phone.
 
 ### Sheet, SheetSurface (13.8)
 
-`Sheet`: `visible`, `onClose`, `children`, `label`. Render it last inside a full-screen container. Closes on drag down past 25% or faster than 800 pt/s, scrim tap, or handle tap. `SheetSurface` is the panel alone.
+`Sheet`: `visible`, `onClose`, `children`, `label`. Render it last inside a full-screen container. The panel resolves in place and goes out of focus to leave (no slide); the page behind recedes by defocus and dim. Closes on a downward swipe past 25% or faster than 800 pt/s (the panel does not follow the finger), a tap on the page behind, or the handle. `SheetSurface` is the panel alone.
 
 ```tsx
 <View layout={{ flex: 1 }}>
@@ -258,7 +204,7 @@ Content taller than the sheet: wrap it in a `ScrollView` and keep the actions ro
 
 ### Menu, MenuSurface (13.9)
 
-`Menu`: `visible`, `items: { key, label, icon?, destructive? }[]`, `onChoose(key)`, `onClose`, `right`, `bottom` (the menu's corner, 8 above the trigger). Outside tap closes it; there is no scrim.
+`Menu`: `visible`, `items: { key, label, icon?, destructive? }[]`, `onChoose(key)`, `onClose`, `right`, `bottom` (the menu's corner, 8 above the trigger). Outside tap closes it. The panel and its rows resolve together in place (no scale, no corner origin, no cascade).
 
 ```tsx
 <Menu visible={open} items={MORE} onChoose={go} onClose={() => setOpen(false)} right={space.margin} bottom={barTop + 8} />
@@ -275,7 +221,7 @@ Content taller than the sheet: wrap it in a `ScrollView` and keep the actions ro
 
 ### Segmented (13.11)
 
-`options: { value, label }[]`, `value`, `onChange`. One check slides between options; every option reserves the check's room, so labels never move.
+`options: { value, label }[]`, `value`, `onChange`. The check is drawn in the chosen option's own slot and resolves there; it never slides. Every option reserves the check's room, so labels never move.
 
 ### Switch (13.12)
 
@@ -283,11 +229,27 @@ Content taller than the sheet: wrap it in a `ScrollView` and keep the actions ro
 
 ### TextField (13.13)
 
-`label`, `placeholder`, `defaultValue`, `onChangeText`, `error`, `supporting`, `trailingIcon`, `trailingLabel`, `onTrailingPress`, `focused`, `inputRef`.
+`label`, `placeholder`, `defaultValue`, `onChangeText`, `error`, `supporting`, `trailingIcon`, `trailingLabel`, `onTrailingPress`, `focused`, `inputRef`, `textAlign` (`'center'`: value and placeholder on the centre line; NitroUI's TextInput has no alignment prop, so the input sizes to its text inside the full-width row and a tap anywhere on the row focuses it), `invalid` (the 2 pt error hairline without the error line, when the screen shows its own message).
 
 ```tsx
 <TextField label="API key" defaultValue={masked} trailingIcon="reveal" trailingLabel="Show key" error={rejected ? 'Google rejected this key. Paste a new one.' : undefined} />
 ```
+
+### SoundPair (13.19)
+
+`onPlay(slow)`, `playing` (`{ slow, durationMs, id }`), `label` (what plays, for the spoken names), `ink`, `size` (`'regular'` 52 × 48 hits, glyph 24; `'large'` 72 × 72, glyph 32), `align` (`'start'`/`'end'`: the glyph at the edge, not the hit area, lines up with the text edge, measured from the symbol's drawn width), `disabled`. The app's `src/screens/live/SoundPair.tsx` connects it to the speech service (`useSpeechPair(target)`).
+
+### SoftEdges, useSoftEdges
+
+Soft scroll edges (owner, 2026-12-07): where a scrolling area has content beyond its top or bottom, that content fades into the black over a band (`softEdge.top`/`bottom`) and, on iOS, goes progressively out of focus (three backdrop strips). Only an edge with content beyond it shows. `const edges = useSoftEdges()`, wrap the scroller in `<SoftEdges edges={edges}>`, pass `edges.onScroll` to its `onScroll` (top edge from the offset), and either `edges.setBottom(beyond)` (a List that knows, like the following transcript) or `edges.setExtent(content, viewport)` (a ScrollView that measured itself). No React render per scroll frame: an edge animates its opacity natively only when it changes. Never wrap the bottom bar or the status bar area.
+
+### Swap, Reveal (motion)
+
+`Reveal`: content resolves in place the first time it mounts (`step`, `delay`, `play`). `Swap`: replace content strictly out-then-in (`contentKey`; the old content goes fully out before the new is mounted). These, `stepOut` and `Depth` are the only ways screens animate (docs/MOTION.md, section 4).
+
+### useLyingFlat
+
+`true` while the phone lies flat, face up and still (MotionKit, Core Motion's gravity vector, with hysteresis). Always `false` on the simulator. Live uses it for the table size.
 
 ### Snackbar (13.14)
 
@@ -342,7 +304,7 @@ Labels the kit already produces: words "红烧肉, hóng shāo ròu, new word" (
 
 Section 11: every icon is a real SF Symbol on iOS and the matching Material Symbol on Android. No hand-drawn or approximated glyphs.
 
-**Today (iOS).** `Icon` loads `ImageFactory.loadFromSymbol(name)` (Swift: `UIImage(systemName:)`) once per symbol, caches it, and draws it in an `Image` with `resizeMode="contain"` and `style.tintColor`. These are real SF Symbols. The tint makes `CustomImageView` render the image `.alwaysTemplate`, which is **monochrome**: the earbuds (`airpodpro.left`, `airpodpro.right`, `airpodspro`) draw in one colour instead of hierarchical (white body, grey tip). The `rendering="hierarchical"` prop is already passed by `EarStatus`.
+**Today (iOS).** `Icon` loads `ImageFactory.loadFromSymbol(name)` (Swift: `UIImage(systemName:)`) once per symbol, caches it, and draws it in an `Image` with `resizeMode="contain"` and `style.tintColor`. These are real SF Symbols. The tint makes `CustomImageView` render the image `.alwaysTemplate`, which is **monochrome**: the earbuds (`airpod.gen3.left`, `airpod.gen3.right`, `airpods.gen4`) draw in one colour instead of hierarchical (white body, grey detail). The `rendering="hierarchical"` prop is already passed by `EarStatus`.
 
 **Today (Android).** `loadFromSymbol` throws on Android. `Icon` reserves the icon's box and draws nothing. No stand-in glyph is drawn anywhere.
 

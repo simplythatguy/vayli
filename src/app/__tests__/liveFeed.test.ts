@@ -151,7 +151,7 @@ describe('live feed over the demo engine', () => {
     expect(roommate!.words.map((word) => word.text + (word.trailing ?? '')).join('')).toBe('你好，今天晚上我们一起做饭吧，你想吃什么？')
     expect(roommate!.words.every((word) => !word.isPartial)).toBeTrue()
     expect(owner!.source).toBe('owner')
-    expect(owner!.speaker).toBe('You')
+    expect(owner!.speaker).toBeUndefined() // "You" is never shown (calm transcript)
     expect(owner!.english).toBe('Sure, I can cook tonight. How about noodles with some vegetables?')
     expect(owner!.words.map((word) => word.text + (word.trailing ?? '')).join('')).toBe('当然，我今晚可以做饭。来点蔬菜面怎么样？')
   })

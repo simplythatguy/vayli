@@ -6,12 +6,17 @@
 //   const sheet = useWordSheet()
 //   ...sheet.open({ text: '饺子' })   // or { text, word, source: { line, speaker } } from a transcript
 //   return <View layout={{ flex: 1 }}>{screen}{sheet.element}</View>   // last, inside a full-screen container
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
-import { core, useSetting } from '../../app/services'
+//
+// History registers `HistoryWordSheet` (its `{ visible, word, line, onClose }` shape), so the app has one sheet.
+// When the content is taller than the sheet's maximum (90% of the screen), the body scrolls and the actions
+// row stays pinned at the bottom (14.3).
+import { useCallback, useMemo, useReducer, useState, useSyncExternalStore, type ReactElement } from 'react'
+import { ScrollView, ScrollViewContent, Text, View } from 'nitro-ui-renderer'
+import { core, speakerName, useSetting } from '../../app/services'
+import { ROOMMATE_SPEAKER } from '../../app/liveFeed'
 import { formatClock } from '../../core/time'
-import { color, en, readingAid, size, space, zh, type TypeStyle } from '../../theme/tokens'
-import { EnglishLine, haptic, Pill, RespelledSyllables, Sheet, TextButton, TranscriptLine, type LineWord } from '../../ui'
+import { color, en, readingAid, space, zh, type TypeStyle } from '../../theme/tokens'
+import { EnglishLine, haptic, Pill, RespelledSyllables, Sheet, Swap, TextButton, TranscriptLine, type LineWord, type TranscriptLineData } from '../../ui'
 import { SoundPair } from './SoundPair'
 import { wordSheetModel, type WordSheetTarget } from './wordSheetModel'
 
@@ -49,11 +54,13 @@ function WordSheetBody({
   const model = useMemo(() => wordSheetModel(core, target), [target])
   const mode = useSetting('readingAid')
   const state = useWordState(model.text)
-  // The core has no "is this phrase saved" read yet, so a phrase's saved state lives here while the sheet is open.
-  const [phraseSaved, setPhraseSaved] = useState(false)
-  useEffect(() => setPhraseSaved(false), [model.text])
+  // Saved = it has review cards or is a saved phrase (durable, from the core). A word's save also changes
+  // its state, which re-renders through `useWordState`; a phrase's does not, so a save bumps `version`.
+  const [version, bump] = useReducer((n: number) => n + 1, 0)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stored = useMemo(() => core.isSaved(model.text), [model.text, state, version])
   const isWord = model.kind === 'word'
-  const saved = forceSaved || (isWord ? state === 'practising' : phraseSaved)
+  const saved = forceSaved || stored
 
   const toggleSave = useCallback(() => {
     if (isWord) {
@@ -62,8 +69,8 @@ function WordSheetBody({
     } else {
       if (saved) core.unsavePhrase(model.text)
       else core.savePhrase(model.text)
-      setPhraseSaved(!saved)
     }
+    bump()
     haptic(saved ? 'selection' : 'success')
   }, [isWord, saved, model.text])
 
@@ -87,38 +94,43 @@ function WordSheetBody({
   const english = source === undefined ? '' : source.line.english + (source.line.englishPartial ?? '')
 
   return (
-    <View layout={{ paddingHorizontal: size.sheetPadding }}>
-      <View layout={{ flexDirection: 'row', alignItems: 'center' }}>
-        <View layout={{ flex: 1 }}>
-          <Label text={model.text} type={isWord ? zh.word : zh.live} ink={color.ink} wrap={!isWord} />
-        </View>
-        <SoundPair target={{ text: model.text }} align="end" />
-      </View>
+    <View layout={{ flexShrink: 1 }}>
+      {/* Hugs its content (flex 0); when that is taller than the sheet allows it shrinks and scrolls. */}
+      <ScrollView layout={{ flex: 0, flexShrink: 1 }} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never">
+        <ScrollViewContent>
+          <View layout={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View layout={{ flex: 1 }}>
+              <Label text={model.text} type={isWord ? zh.word : zh.live} ink={color.ink} wrap={!isWord} />
+            </View>
+            <SoundPair target={{ text: model.text }} align="end" />
+          </View>
 
-      <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: space.s12, marginTop: space.s4 }}>
-        {pinyinFirst || model.syllables.length === 0 ? (
-          <Label text={model.pinyin} type={readingAid.inline} ink={color.inkSecondary} />
-        ) : (
-          <RespelledSyllables
-            syllables={model.syllables.map((syllable) => ({ text: syllable.respelling, tone: syllable.tone }))}
-            ink={color.inkSecondary}
-            size="large"
-            type={readingAid.inline}
-          />
-        )}
-        {quiet !== '' ? <Label text={quiet} type={readingAid.inlineSecond} ink={color.inkTertiary} /> : null}
-      </View>
+          <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: space.s12, marginTop: space.s4 }}>
+            {pinyinFirst || model.syllables.length === 0 ? (
+              <Label text={model.pinyin} type={readingAid.inline} ink={color.inkSecondary} />
+            ) : (
+              <RespelledSyllables
+                syllables={model.syllables.map((syllable) => ({ text: syllable.respelling, tone: syllable.tone }))}
+                ink={color.inkSecondary}
+                size="large"
+                type={readingAid.inline}
+              />
+            )}
+            {quiet !== '' ? <Label text={quiet} type={readingAid.inlineSecond} ink={color.inkTertiary} /> : null}
+          </View>
 
-      {model.meaning !== '' ? <Label text={model.meaning} type={en.meaning} ink={color.ink} wrap layout={{ marginTop: space.s16 }} /> : null}
-      {model.literal !== undefined ? <Label text={`literally “${model.literal}”`} type={en.secondary} ink={color.inkTertiary} wrap /> : null}
+          {model.meaning !== '' ? <Label text={model.meaning} type={en.meaning} ink={color.ink} wrap layout={{ marginTop: space.s16 }} /> : null}
+          {model.literal !== undefined ? <Label text={`literally “${model.literal}”`} type={en.secondary} ink={color.inkTertiary} wrap /> : null}
 
-      {source !== undefined ? (
-        <View layout={{ marginTop: 28 }}>
-          <Label text={`${source.speaker}, ${formatClock(source.line.startedAt)}`} type={en.meta} ink={color.inkTertiary} />
-          <TranscriptLine words={source.line.words} mode="none" variant="sentence" highlightId={target.word?.id} onWordPress={retarget} />
-          {english !== '' ? <EnglishLine text={english} ink={color.inkTranslation} type={en.secondary} /> : null}
-        </View>
-      ) : null}
+          {source !== undefined ? (
+            <View layout={{ marginTop: 28 }}>
+              <Label text={`${source.speaker}, ${formatClock(source.line.startedAt)}`} type={en.meta} ink={color.inkTertiary} />
+              <TranscriptLine words={source.line.words} mode="none" variant="sentence" highlightId={target.word?.id} onWordPress={retarget} />
+              {english !== '' ? <EnglishLine text={english} ink={color.inkTranslation} type={en.secondary} /> : null}
+            </View>
+          ) : null}
+        </ScrollViewContent>
+      </ScrollView>
 
       <View layout={{ flexDirection: 'row', alignItems: 'center', marginTop: space.s32, gap: space.s16 }}>
         {isWord && state !== 'known' ? <TextButton label="Mark known" tone="escape" onPress={markKnown} /> : null}
@@ -147,7 +159,12 @@ export function WordSheet({ target, onClose, forceSaved = false }: WordSheetProp
   }
   return (
     <Sheet visible={target !== null} onClose={onClose} label={shown?.text}>
-      {shown !== null ? <WordSheetBody target={shown} onRetarget={setShown} onClose={onClose} forceSaved={__DEV__ && forceSaved} /> : null}
+      {shown !== null ? (
+        // Retargeting (a word tapped in the sheet's own sentence) is strictly out, then in: never two words at once.
+        <Swap contentKey={shown.text} layout={{ flexShrink: 1 }}>
+          <WordSheetBody target={shown} onRetarget={setShown} onClose={onClose} forceSaved={__DEV__ && forceSaved} />
+        </Swap>
+      ) : null}
     </Sheet>
   )
 }
@@ -158,4 +175,26 @@ export function useWordSheet(): { open: (target: WordSheetTarget) => void; close
   const open = useCallback((next: WordSheetTarget) => setTarget(next), [])
   const close = useCallback(() => setTarget(null), [])
   return { open, close, element: <WordSheet target={target} onClose={close} /> }
+}
+
+/** History's word sheet interface (`src/screens/history/wordSheet.tsx`), served by this sheet. */
+export interface HistoryWordSheetProps {
+  readonly visible: boolean
+  readonly word: LineWord | null
+  readonly line: TranscriptLineData | null
+  readonly onClose: () => void
+}
+
+/** Who said a line, as the sheet's source names it. */
+function lineSpeaker(line: TranscriptLineData): string {
+  return line.source === 'owner' ? 'You' : (line.speaker ?? speakerName(ROOMMATE_SPEAKER))
+}
+
+/** The word sheet for History: registered at startup with `registerWordSheet(HistoryWordSheet)`. */
+export function HistoryWordSheet({ visible, word, line, onClose }: HistoryWordSheetProps) {
+  const target = useMemo<WordSheetTarget | null>(() => {
+    if (!visible || word === null) return null
+    return line === null ? { text: word.text, word } : { text: word.text, word, source: { line, speaker: lineSpeaker(line) } }
+  }, [visible, word, line])
+  return <WordSheet target={target} onClose={onClose} />
 }

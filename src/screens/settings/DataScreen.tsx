@@ -110,10 +110,7 @@ function DataScreen({ route }: ScreenProps) {
         message={`${count(conversations)} ${conversations === 1 ? 'conversation and its' : 'conversations and their'} clips will be deleted. This can't be undone.`}
         onClose={() => setConfirm(null)}
         onConfirm={() => {
-          const paths = stats?.clipPaths ?? []
-          if (stats !== undefined) history.deleteClips(stats.clipUtteranceIds)
-          history.removeAll()
-          void clipFiles.remove(paths)
+          void clipFiles.remove(history.removeAll())
         }}
       />
     </View>

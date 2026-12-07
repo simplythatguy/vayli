@@ -1,14 +1,14 @@
-// The reading aid drawn above a word: the respelled syllables, each with its pitch line, and/or pinyin.
-// Respellings are shown exactly as the learning core spells them (plain a–z and hyphens); the kit never
-// adds a tone accent. Pinyin keeps its own tone marks and has no pitch line.
+// Reading aids: the respelled syllables, each with its pitch line, and/or pinyin. Respellings are shown
+// exactly as the learning core spells them (plain a–z and hyphens); the kit never adds a tone accent. Pinyin
+// keeps its own tone marks and has no pitch line. The calm transcript shows an aid only where it is asked for
+// or due: a held word's peek, the spotlight's gloss at a pause, the suggestion's sound line, the sheet, cards.
 //
-// Motion (docs/MOTION.md, "Reading aid"): when a New word turns final the aid comes into focus over it,
-// and each pitch line then draws itself left to right, syllable after syllable, the way the voice moved.
+// Motion (docs/MOTION.md): an aid comes into focus, then each pitch line draws itself left to right, syllable
+// after syllable, the way the voice moved.
 
-import { memo, useLayoutEffect, useMemo, useRef } from 'react'
+import { memo } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
-import { readingAid, type TypeStyle } from '../../theme/tokens'
-import { setLook, stepIn, stepOut } from '../motion/animate'
+import { color, en, readingAid, type TypeStyle } from '../../theme/tokens'
 import { MotionViewHost, type MotionView } from '../motion/native'
 import { entranceOf, stepOf } from '../motion/timing'
 import { isReducedMotion } from '../settings'
@@ -81,53 +81,55 @@ export const RespelledSyllables = memo(function RespelledSyllables({
   )
 })
 
-export interface AidStackProps {
-  readonly content: AidContent
+export interface RespelledLineProps {
+  /** One entry per word: its respelled syllables (words are separated by a space, syllables by "-"). */
+  readonly words: readonly Syllables[]
   readonly ink: number
-  readonly secondInk: number
-  readonly visible: boolean
-  /** Animate showing and hiding (the live transcript). Otherwise the aid simply is or is not there. */
-  readonly animate?: boolean
+  readonly type?: TypeStyle
+  /** Pitch lines draw in, word after word (the gloss at a pause). */
+  readonly drawIn?: boolean
+  readonly drawDelay?: number
 }
 
-/** The ruby band content over a transcript word: respelling (with pitch lines) and/or pinyin. */
-export const AidStack = memo(function AidStack({ content, ink, secondInk, visible, animate = false }: AidStackProps) {
-  const { syllables, pinyin } = content
-  const stack = useRef<MotionView | null>(null)
-  const pitches = useRef<(MotionView | null)[]>([])
-  const pitchRef = useMemo(() => (index: number, view: MotionView | null) => {
-    pitches.current[index] = view
-  }, [])
-  const shown = useRef<boolean | null>(null)
-  useLayoutEffect(() => {
-    const view = stack.current
-    const before = shown.current
-    shown.current = visible
-    if (before === null || !animate) {
-      // First look, or a still context: no motion.
-      setLook(view, visible ? {} : { opacity: 0 })
-      return
-    }
-    if (before === visible) return
-    if (visible) {
-      stepIn(view, 'aid')
-      // Each pitch line draws after the letters start to resolve, in syllable order.
-      const aid = stepOf('aid')
-      pitches.current.forEach((p, i) => stepIn(p, 'pitch', { order: i, delay: aid.delay ?? 0 }))
-    } else {
-      stepOut(view, 'aidLeave')
-    }
-  }, [visible, animate])
+/**
+ * How a phrase sounds, as one respelled line with a pitch line over each syllable: the gloss under a turn and
+ * the suggestion's sound line. On its own line it never spreads the Chinese.
+ */
+export const RespelledLine = memo(function RespelledLine({ words, ink, type, drawIn = false, drawDelay = 0 }: RespelledLineProps) {
+  const style = type ?? readingAid.row
   return (
-    <MotionViewHost ref={stack} layout={{ alignItems: 'center' }} isUserInteractionEnabled={false}>
-      {syllables !== null ? <RespelledSyllables syllables={syllables} ink={ink} pitchRef={animate ? pitchRef : undefined} /> : null}
-      {pinyin !== null ? (
-        <Line
-          text={pinyin}
-          style={syllables !== null ? readingAid.rubySecond : readingAid.ruby}
-          ink={syllables !== null ? secondInk : ink}
-        />
+    <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 6 }}>
+      {words.map((syllables, i) => (
+        <RespelledSyllables key={i} syllables={syllables} ink={ink} type={style} drawIn={drawIn} drawDelay={drawDelay + i * 0.07} />
+      ))}
+    </View>
+  )
+})
+
+export interface PeekContentProps {
+  readonly content: AidContent
+  /** `accent` for a New or Heard word, `ink` otherwise. */
+  readonly ink: number
+  /** The meaning in this sentence; omitted when the dictionary has none. */
+  readonly meaning?: string
+  readonly meaningInk: number
+  /** Pitch lines draw in when it mounts. */
+  readonly drawIn?: boolean
+}
+
+/**
+ * The held word's peek (13.7): the respelling with pitch lines (or the pinyin in Pinyin mode), the pinyin beside
+ * it in Both mode, 8, and the meaning in this sentence. One row on the band's baseline.
+ */
+export const PeekContent = memo(function PeekContent({ content, ink, meaning, meaningInk, drawIn = false }: PeekContentProps) {
+  const { syllables, pinyin } = content
+  return (
+    <View layout={{ flexDirection: 'row', alignItems: 'flex-end', columnGap: 8 }}>
+      {syllables !== null ? (
+        <RespelledSyllables syllables={syllables} ink={ink} drawIn={drawIn} drawDelay={stepOf('aid').delay ?? 0} />
       ) : null}
-    </MotionViewHost>
+      {pinyin !== null ? <Line text={pinyin} style={syllables !== null ? readingAid.rubySecond : readingAid.ruby} ink={syllables !== null ? color.inkTertiary : ink} /> : null}
+      {meaning !== undefined && meaning !== '' ? <Line text={meaning} style={en.secondary} ink={meaningInk} /> : null}
+    </View>
   )
 })

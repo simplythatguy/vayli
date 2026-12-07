@@ -1,21 +1,18 @@
-// Reading aid (settings-07): Sound it out (default), Pinyin, Both, None. Each option shows how 谢谢
-// reads in that mode at its trailing edge (the respelling with its pitch lines, pinyin, both). Above
-// the options, a live sample line drawn by the same transcript component as Live re-lays out as the
-// choice changes, so the owner sees exactly what the transcript will look like.
+// Reading aid (settings-07): Sound it out (default), Pinyin, Both. It chooses the spelling wherever an
+// aid appears (peek, gloss, suggestion, sheet, rows, cards), not when aids appear: the app decides that.
+// Each option shows how 谢谢 reads at its trailing edge. A stored "none" (an older choice) reads as Sound
+// it out.
 
 import { useMemo } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
-import { ListRow, RespelledSyllables, TranscriptLine } from '../../ui'
-import type { LineWord } from '../../ui/transcript/types'
-import { color, readingAid, space } from '../../theme/tokens'
+import { ListRow, RespelledSyllables } from '../../ui'
+import { color, readingAid } from '../../theme/tokens'
 import { useDeps } from '../history/deps'
 import { withDevState, type ScreenProps } from '../history/devState'
-import { toLineWords } from '../history/transcript'
 import { Group, Page, useSetting } from './common'
 import { READING_AIDS } from './model'
 
 const EXAMPLE = '谢谢'
-const SAMPLE_LINE = '谢谢你做的饺子'
 
 function Pinyin({ text }: { readonly text: string }) {
   return (
@@ -27,7 +24,8 @@ function Pinyin({ text }: { readonly text: string }) {
 
 function ReadingAidScreen(_: ScreenProps) {
   const { core, settings } = useDeps()
-  const mode = useSetting(settings, 'readingAid')
+  const stored = useSetting(settings, 'readingAid')
+  const mode = stored === 'none' ? 'soundItOut' : stored
 
   const example = useMemo(() => {
     const words = core.view(EXAMPLE)
@@ -36,12 +34,6 @@ function ReadingAidScreen(_: ScreenProps) {
       pinyin: words.map((w) => w.pinyin).join(''),
     }
   }, [core])
-
-  // The sample shows every learnable word as New, the state that carries the reading aid.
-  const sample = useMemo<LineWord[]>(
-    () => toLineWords('sample', core.view(SAMPLE_LINE)).map((w) => (w.state === null ? w : { ...w, state: 'new' })),
-    [core],
-  )
 
   const respelled = <RespelledSyllables syllables={example.syllables} ink={color.inkQuiet} type={readingAid.row} />
   const trailing = {
@@ -53,14 +45,10 @@ function ReadingAidScreen(_: ScreenProps) {
         <Pinyin text={` / ${example.pinyin}`} />
       </View>
     ),
-    none: undefined,
   } as const
 
   return (
     <Page title="Reading aid">
-      <View layout={{ paddingHorizontal: space.margin, paddingTop: space.s24 }} isUserInteractionEnabled={false}>
-        <TranscriptLine words={sample} mode={mode} />
-      </View>
       <Group>
         {READING_AIDS.map((option) => (
           <ListRow

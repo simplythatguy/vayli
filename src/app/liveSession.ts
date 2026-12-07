@@ -6,6 +6,7 @@ import type { LiveConfig, LiveEngine, LiveEvent } from '../live/types'
 import { haptic, type LineWord } from '../ui'
 import { staticLineWords } from './lineWords'
 import { LiveFeed, ROOMMATE_SPEAKER, type FinalTurn } from './liveFeed'
+import type { CalmCore } from './calm'
 import { INITIAL_SNAPSHOT, liveView, type LiveSnapshot, type LiveView } from './liveStatus'
 
 declare function setTimeout(callback: () => void, ms: number): unknown
@@ -48,8 +49,20 @@ function createStore<T>(initial: T, equal: (a: T, b: T) => boolean = Object.is) 
   }
 }
 
-/** Silence after a roommate's line before a reply is suggested. */
+/** Silence after a roommate's line before a reply is suggested (also the pause that brings a gloss). */
 export const SUGGESTION_DELAY_MS = 1500
+/** The pause the calm transcript waits for: the gloss arrives, the table size may switch. */
+export const PAUSE_MS = 1500
+/** Without speech this long, the conversation is over for the screen (the Learn count returns). */
+export const CONVERSATION_QUIET_MS = 2 * 60 * 1000
+
+/** What the room is doing, for what Live shows (section 1, "What shows when"). */
+export interface Activity {
+  /** Nobody has spoken for `PAUSE_MS` (or nobody is being listened to). */
+  readonly silent: boolean
+  /** A conversation is going on: speech within `CONVERSATION_QUIET_MS`, and not paused. */
+  readonly conversation: boolean
+}
 const CONTEXT_TURNS = 6
 
 export interface LiveSessionDeps {
@@ -61,6 +74,10 @@ export interface LiveSessionDeps {
   readonly ready: () => boolean
   readonly saveClips: () => boolean
   readonly requestMicrophonePermission: () => Promise<boolean>
+  /** The calm transcript's spotlight, meanings and stage. */
+  readonly calm?: CalmCore
+  /** Wall clock (ms); tests pass their own. */
+  readonly now?: () => number
 }
 
 export interface LiveSession {
@@ -69,6 +86,7 @@ export interface LiveSession {
   readonly view: Store<LiveView>
   readonly ears: Store<EarActivity>
   readonly suggestion: Store<SuggestionData | undefined>
+  readonly activity: Store<Activity>
   /** Pushes the engine's input level (0…1) straight to a meter, with no React render. */
   subscribeLevel(set: (level: number) => void): () => void
   /** Starts listening unless paused or not ready. Safe to call again. */
@@ -76,6 +94,11 @@ export interface LiveSession {
   /** Pauses when listening, resumes when paused. */
   toggle(): Promise<void>
   allowMicrophone(): Promise<void>
+  /**
+   * The owner says both AirPods are in (the ear row's correction when the engine guessed one): one AirPod
+   * each, in place, until AirPods connect or disconnect again. Settings keep `auto`.
+   */
+  correctBuds(): void
   /** The engine was swapped (new key): clear the demo lines and listen with the new engine. */
   engineChanged(): void
   dispose(): void
@@ -87,6 +110,12 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
   const view = createStore<LiveView>(liveView(snapshot.get()))
   const ears = createStore<EarActivity>({ english: false, chinese: false }, (a, b) => a.english === b.english && a.chinese === b.chinese)
   const suggestion = createStore<SuggestionData | undefined>(undefined)
+  const activity = createStore<Activity>({ silent: true, conversation: false }, (a, b) => a.silent === b.silent && a.conversation === b.conversation)
+  const now = deps.now ?? (() => Date.now())
+  let lastSpeechAt = Number.NEGATIVE_INFINITY
+  /** Roommate turns with a spotlight whose gloss waits for the next pause. */
+  const glossDue = new Set<string>()
+  let pauseTimer: unknown
   const levelSetters = new Set<(level: number) => void>()
   const recent: FinalTurn[] = []
   let pendingSuggestion: { id: string; timer: unknown; ready: boolean; reply: Reply | undefined } | undefined
@@ -125,7 +154,30 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
         : { text: turn.chinese, language: 'zh', speaker: ROOMMATE_SPEAKER },
     )
 
+  /** Called on every level event and by a timer: settles silence, the conversation and due glosses. */
+  const checkPause = () => {
+    const quietFor = now() - lastSpeechAt
+    const silent = !speaking && quietFor >= PAUSE_MS
+    const conversation = !snapshot.get().paused && quietFor < CONVERSATION_QUIET_MS
+    activity.set({ silent, conversation })
+    if (silent && glossDue.size > 0) {
+      for (const id of glossDue) feed.revealGloss(id)
+      glossDue.clear()
+    }
+  }
+  const schedulePauseCheck = () => {
+    if (pauseTimer !== undefined) clearTimeout(pauseTimer)
+    pauseTimer = setTimeout(() => {
+      pauseTimer = undefined
+      checkPause()
+    }, PAUSE_MS + 50)
+  }
+
   const onTurnFinal = (turn: FinalTurn) => {
+    if (turn.side === 'roommate' && turn.hasSpotlight) {
+      glossDue.add(turn.id)
+      schedulePauseCheck()
+    }
     recent.push(turn)
     if (recent.length > CONTEXT_TURNS) recent.shift()
     if (turn.side !== 'roommate' || turn.chinese.trim() === '') return
@@ -145,6 +197,7 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
 
   const feed = new LiveFeed({
     core,
+    ...(deps.calm === undefined ? {} : { calm: deps.calm }),
     speakerName: deps.speakerName,
     shouldLog: () => engine.kind === 'native',
     onTurnFinal,
@@ -177,11 +230,15 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
         ears.set({ english: level.isOwnerEarPlaying, chinese: level.isOtherEarPlaying })
         if (level.isSpeechDetected && !speaking && (suggestion.get() !== undefined || pendingSuggestion !== undefined)) clearSuggestion()
         speaking = level.isSpeechDetected
+        if (speaking) lastSpeechAt = now()
+        checkPause()
         return
       }
       case 'state':
         update({ state: event.event.state, issue: event.event.issue, kind: engine.kind })
         if (event.event.state !== 'listening') ears.set({ english: false, chinese: false })
+        // Listening stopped (paused, an error, the system took the audio): write what was learned now.
+        if (event.event.state === 'idle' || event.event.state === 'error') core.flush()
         return
       case 'route':
         update({ route: event.event })
@@ -204,6 +261,7 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
     view,
     ears,
     suggestion,
+    activity,
     subscribeLevel: (set) => {
       levelSetters.add(set)
       return () => {
@@ -215,6 +273,7 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
       const current = snapshot.get()
       if (current.paused) {
         update({ paused: false })
+        checkPause()
         await start()
         return
       }
@@ -224,6 +283,8 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
       }
       update({ paused: true })
       clearSuggestion()
+      speaking = false
+      checkPause()
       await engine.stop()
     },
     allowMicrophone: async () => {
@@ -235,6 +296,10 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
         update({ micRefused: true })
       }
     },
+    correctBuds: () => {
+      haptic('selection')
+      engine.setOutputMode?.('splitEars')
+    },
     engineChanged: () => {
       clearSuggestion()
       feed.clear()
@@ -242,6 +307,7 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
       update({ kind: engine.kind, issue: 'none', route: undefined })
     },
     dispose: () => {
+      if (pauseTimer !== undefined) clearTimeout(pauseTimer)
       clearSuggestion()
       unsubscribe()
       feed.dispose()

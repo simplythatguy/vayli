@@ -1,15 +1,18 @@
 // Review session (DESIGN-SYSTEM 14.5): the top row (back, progress, "4 of 18"), then one card at a
 // time in the scheduler's order (session.ts), then the session end. Every grade reaches the scheduler
-// at once, so leaving keeps the grades already given. The next card slides in from the trailing edge
-// with `defaultSpatial` (a cross-fade under Reduce Motion).
+// at once, so leaving keeps the grades already given. Between cards (docs/MOTION.md, "Review cards"):
+// strictly out, then in. The answered card defocuses away in place (`recede`) and is fully gone before
+// the next card starts to resolve in the same place (`advance`), so two cards' text is never on screen
+// at once. Nothing moves or changes size. The answered card stays mounted (with its own state, such as
+// the revealed answer) until its exit ends.
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { View, useSafeAreaInsets, type ViewRef } from 'nitro-ui-renderer'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { View, useSafeAreaInsets } from 'nitro-ui-renderer'
 import { useSetting } from '../../app/services'
 import { useAppNavigation } from '../../app/navigation'
 import type { ReviewRating } from '../../core'
-import { color, motion, size, space } from '../../theme/tokens'
-import { animateEffect, animateSpatial, IconButton, isReducedMotion, Progress, type LineWord } from '../../ui'
+import { choreo, color, size, space } from '../../theme/tokens'
+import { IconButton, Progress, Reveal, stepOut, useChange, type LineWord, type MotionView } from '../../ui'
 import { doneFixture, queueDeps, sessionFixture } from './fixtures'
 import { ListenCard } from './ListenCard'
 import type { ReviewSessionParams } from './params'
@@ -21,6 +24,22 @@ import { ItemSheet, type SheetItem } from './shared/ItemSheet'
 import { SpeakCard } from './SpeakCard'
 
 const BACK_INSET = 6
+const RECEDE_MS = Math.round(choreo.recede.duration * 1000)
+const FILL = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 } as const
+
+/** One card's frame: resolves in when it mounts (after the answered card has gone), defocuses away when answered. */
+const CardFrame = memo(function CardFrame({ first, leaving, children }: { readonly first: boolean; readonly leaving: boolean; readonly children: ReactNode }) {
+  const ref = useRef<MotionView | null>(null)
+  useChange(leaving, () => {
+    if (leaving) stepOut(ref.current, 'recede')
+  })
+  // The first card arrives with the screen's content; later ones once the answered card has gone.
+  return (
+    <Reveal ref={ref} step={first ? 'screenContent' : 'advance'} delay={first ? 0 : RECEDE_MS / 1000} layout={FILL} isUserInteractionEnabled={!leaving}>
+      {children}
+    </Reveal>
+  )
+})
 
 export function ReviewSessionScreen({ route }: { readonly route?: { readonly params?: ReviewSessionParams } }) {
   const fixture = __DEV__ ? route?.params?.fixture : undefined
@@ -65,28 +84,23 @@ function SessionBody({ mode, fixture }: { readonly mode: 'review' | 'practice'; 
   const closeSheet = useCallback(() => setSheetItem(null), [])
   const back = useCallback(() => navigation.goBack(), [navigation])
 
-  // The next card slides in from the trailing edge.
-  const card = useRef<ViewRef | null>(null)
-  const first = useRef(true)
-  useLayoutEffect(() => {
-    const view = card.current
-    if (first.current || view === null) {
-      first.current = false
-      return
-    }
-    if (isReducedMotion()) {
-      view.opacity = 0
-      animateEffect(view, motion.defaultEffects, () => {
-        view.opacity = 1
-      })
-      return
-    }
-    view.setTranslation(view.getFrame().width, 0, 0)
-    animateSpatial(view, motion.defaultSpatial, () => view.setTranslation(0, 0, 0))
-  }, [itemKey])
+  // The answered card stays drawn while it leaves; the next one waits for it to be gone (CardFrame's delay).
+  const firstKey = useRef(itemKey)
+  const [leaving, setLeaving] = useState<{ key: string; index: number } | null>(null)
+  const shownKey = useRef({ key: itemKey, index: state.index })
+  if (shownKey.current.key !== itemKey) {
+    const answered = shownKey.current
+    shownKey.current = { key: itemKey, index: state.index }
+    if (leaving?.key !== answered.key) setLeaving(answered)
+  }
+  useEffect(() => {
+    if (leaving === null) return
+    const id = setTimeout(() => setLeaving(null), RECEDE_MS)
+    return () => clearTimeout(id)
+  }, [leaving])
 
   const summary = useMemo(
-    () => (fixture === 'done' ? doneFixture(now()) : isFinished(state) ? summarize(core, state, now()) : null),
+    () => (fixture === 'done' ? doneFixture(now()) : isFinished(state) ? summarize(core, state) : null),
     [fixture, state, core, now],
   )
   if (summary !== null) return <SessionEnd summary={summary} mode={readingAid} onDone={back} />
@@ -98,19 +112,29 @@ function SessionBody({ mode, fixture }: { readonly mode: 'review' | 'practice'; 
         <IconButton icon="back" label="Back" glyph={22} onPress={back} />
         <Progress done={state.index + 1} total={state.items.length} label="Review progress" />
       </View>
-      <View ref={card} key={itemKey} layout={{ flex: 1 }}>
-        {item.direction === 'listen' ? (
-          <ListenCard item={item} mode={readingAid} onOpenWord={openWord} revealed={fixture === 'listenRevealed'} grades={grades} />
-        ) : (
-          <SpeakCard
-            item={item}
-            mode={readingAid}
-            onGrade={gradeThis}
-            grades={grades}
-            forcePhase={fixture === 'speakRecording' ? 'recording' : fixture === 'speakResult' ? 'result' : undefined}
-            forceNoRecorder={fixture === 'speakSelfGrade'}
-          />
-        )}
+      <View layout={{ flex: 1 }}>
+        {[leaving, { key: itemKey, index: state.index }].map((entry) => {
+          if (entry === null) return null
+          const card = state.items[entry.index]
+          if (card === undefined) return null
+          const isLeaving = entry.key !== itemKey
+          return (
+            <CardFrame key={entry.key} first={entry.key === firstKey.current} leaving={isLeaving}>
+              {card.direction === 'listen' ? (
+                <ListenCard item={card} mode={readingAid} onOpenWord={openWord} revealed={fixture === 'listenRevealed'} grades={grades} />
+              ) : (
+                <SpeakCard
+                  item={card}
+                  mode={readingAid}
+                  onGrade={gradeThis}
+                  grades={grades}
+                  forcePhase={fixture === 'speakRecording' ? 'recording' : fixture === 'speakResult' ? 'result' : undefined}
+                  forceNoRecorder={fixture === 'speakSelfGrade'}
+                />
+              )}
+            </CardFrame>
+          )
+        })}
       </View>
       <ItemSheet item={sheetItem} onClose={closeSheet} mode={readingAid} />
     </View>

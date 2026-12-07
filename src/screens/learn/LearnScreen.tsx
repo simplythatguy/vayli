@@ -4,9 +4,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ScrollView, ScrollViewContent, Text, View } from 'nitro-ui-renderer'
 import { openRoute, useAppNavigation } from '../../app/navigation'
-import { color, en, space, zh } from '../../theme/tokens'
-import { HeaderRow, Pill } from '../../ui'
-import { blankDeps, conversationDeps, queueDeps } from './fixtures'
+import { color, space, zh } from '../../theme/tokens'
+import { HeaderRow, Pill, Reveal } from '../../ui'
+import { blankDeps, queueDeps, scheduledDeps } from './fixtures'
 import type { LearnRouteParams } from './params'
 import { learnView, type LearnView } from './queue'
 import { BottomBar } from './shared/BottomBar'
@@ -18,7 +18,7 @@ export function LearnScreen({ route }: { readonly route?: { readonly params?: Le
   const fixture = __DEV__ ? route?.params?.fixture : undefined
   const deps = useMemo<ScreenDeps | null>(() => {
     if (fixture === 'queue') return queueDeps()
-    if (fixture === 'empty') return conversationDeps()
+    if (fixture === 'empty') return scheduledDeps()
     if (fixture === 'emptyNothingToPractise') return blankDeps()
     return null
   }, [fixture])
@@ -63,16 +63,16 @@ function LearnBody() {
       <HeaderRow title="Learn" onBack={back} trailing={search} />
       <ScrollView layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
         <ScrollViewContent layout={{ paddingHorizontal: space.margin, paddingTop: space.s24, paddingBottom: space.s16 }}>
-          <View layout={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.s24, rowGap: space.s4 }}>
-            {view.wall.map((item) => (
-              <Text key={item.text} fontSize={zh.wall.size} lineHeight={zh.wall.lineHeight} color={item.ink} numberOfLines={1} iosRenderer="core-text">
-                {item.text}
-              </Text>
-            ))}
-          </View>
-          <Text layout={{ marginTop: space.s16 }} fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} iosRenderer="label">
-            {view.line}
-          </Text>
+          {/* The content comes into focus as the push lands. */}
+          <Reveal step="screenContent">
+            <View layout={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.s24, rowGap: space.s4 }}>
+              {view.wall.map((item) => (
+                <Text key={item.text} fontSize={zh.wall.size} lineHeight={zh.wall.lineHeight} color={item.ink} numberOfLines={1} iosRenderer="core-text">
+                  {item.text}
+                </Text>
+              ))}
+            </View>
+          </Reveal>
         </ScrollViewContent>
       </ScrollView>
       <BottomBar>

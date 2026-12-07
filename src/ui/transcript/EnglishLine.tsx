@@ -29,8 +29,15 @@ const EnWord = memo(
     const ref = useRef<MotionView | null>(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
     const entrance = useMemo(() => (arrive ? entranceOf('translation', 0, 0, isReducedMotion()) : undefined), [])
+    // A revised word refocuses in place; its ink cross-fades only when the word itself is unchanged, so two
+    // words are never drawn over each other.
+    const textBefore = useRef(text)
+    const rewritten = textBefore.current !== text
+    textBefore.current = text
     useChange(text, () => stepIn(ref.current, 'revise'))
-    useChange(ink, () => crossfade(ref.current, 'final'))
+    useChange(ink, () => {
+      if (!rewritten) crossfade(ref.current, 'final')
+    })
     return (
       <MotionViewHost ref={ref} entrance={entrance}>
         <Text
