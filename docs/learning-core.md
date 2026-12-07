@@ -285,7 +285,7 @@ ge guh · gai guy · gei gay · gao gao · gou goh · gan gahn · gen gun · gan
 geng gung · gong goong · gu goo · gua gwah · guo gwoh · guai gwai · gui gway · guan gwahn
 gun gwun · guang gwahng · ka kah · ke kuh · kai kai · kei kay · kao kao · kou koh
 kan kahn · ken kun · kang kahng · keng kung · kong koong · ku koo · kua kwah · kuo kwoh
-kuai kwai · kui kway · kuan kwahn · kun kwun · kuang kwahng · ha hah · he huh · hai high
+kuai kwigh · kui kway · kuan kwahn · kun kwun · kuang kwahng · ha hah · he huh · hai high
 hei hay · hao how · hou hoh · han hahn · hen hun · hang hahng · heng hung · hong hoong
 hu hoo · hua hwah · huo hwoh · huai hwai · hui hway · huan hwahn · hun hwun · huang hwahng
 ji jee · jia jeeyah · jie jeeyeh · jiao jeeyow · jiu jeo · jian jeeyen · jin jin · jiang jeeyahng
@@ -302,7 +302,7 @@ chuang chwahng · sha shah · she shuh · shi shur · shai shy · shei shay · s
 shan shahn · shen shun · shang shahng · sheng shung · shu shoo · shua shwah · shuo shwoh · shuai shwai
 shui shway · shuan shwahn · shun shwun · shuang shwahng · re ruh · ri rur · rao rao · rou roh
 ran rahn · ren run · rang rahng · reng rung · rong roong · ru roo · rua roowah · ruo roowoh
-rui rooway · ruan roowahn · run roowun · za zah · ze zuh · zi zuh · zai zai · zei zay
+rui rooway · ruan roowahn · run roowun · za zah · ze zuh · zi zuh · zigh zai · zei zay
 zao zao · zou zoh · zan zahn · zen zun · zang zahng · zeng zung · zong zoong · zu zoo
 zuo zwoh · zui zway · zuan zwahn · zun zwun · ca tsah · ce tsuh · ci tsuh · cai tsai
 cao tsao · cou tsoh · can tsahn · cen tsun · cang tsahng · ceng tsung · cong tsoong · cu tsoo
@@ -322,13 +322,13 @@ hng hung
 | 饺子 | jiǎozi | **jeeyow-zuh** | | 吃饭 | chīfàn | **chur-fahn** |
 | 冰箱 | bīngxiāng | **bing-sheeyahng** | | 牛奶 | niúnǎi | **neo-nigh** |
 | 过期 | guòqī | **gwoh-chee** | | 红烧肉 | hóngshāoròu | **hoong-shao-roh** |
-| 明天 | míngtiān | **ming-teeyen** | | 在家 | zàijiā | **zai-jeeyah** |
+| 明天 | míngtiān | **ming-teeyen** | | 在家 | zàijiā | **zigh-jeeyah** |
 | 一起 | yìqǐ | **ee-chee** | | 打扫 | dásǎo | **dah-sao** |
 | 周末 | zhōumò | **joh-maw** | | 厨房 | chúfáng | **choo-fahng** |
 | 喝水 | hē shuǐ | **huh shway** | | 睡觉 | shuìjiào | **shway-jeeyow** |
 | 没事 | méishì | **may-shur** | | 不用 | búyòng | **boo-yoong** |
-| 对不起 | duìbuqǐ | **dway-boo-chee** | | 再见 | zàijiàn | **zai-jeeyen** |
-| 现在 | xiànzài | **sheeyen-zai** | | 钱 | qián | **cheeyen** |
+| 对不起 | duìbuqǐ | **dway-boo-chee** | | 再见 | zàijiàn | **zigh-jeeyen** |
+| 现在 | xiànzài | **sheeyen-zigh** | | 钱 | qián | **cheeyen** |
 | 去 | qù | **chew** | | 人 | rén | **run** |
 | 水 | shuǐ | **shway** | | 六 | liù | **leo** |
 | 中国 | Zhōngguó | **joong-gwoh** | | 我们 | wǒmen | **woh-mun** |
@@ -344,7 +344,7 @@ hng hung
 | 银行 | yínháng | **yin-hahng** | | 学习 | xuéxí | **shweh-shee** |
 | 全部 | quánbù | **chwen-boo** | | 春天 | chūntiān | **chwun-teeyen** |
 | 准备 | zhǔnbèi | **jwun-bay** | | 窗户 | chuānghu | **chwahng-hoo** |
-| 快乐 | kuàilè | **kwai-luh** | | 自己 | zìjǐ | **zuh-jee** |
+| 快乐 | kuàilè | **kwigh-luh** | | 自己 | zìjǐ | **zuh-jee** |
 | 熊猫 | xióngmāo | **sheeyoong-mao** | | 儿子 | érzi | **ar-zuh** |
 | 一点儿 | yìdiǎnr | **ee-deeyer** | | 月亮 | yuèliang | **yueh-leeyahng** |
 | 女儿 | nǚér | **nue-ar** | | 绿色 | lǜsè | **lue-suh** |
@@ -355,8 +355,8 @@ hng hung
 | 卧室 | wòshì | **woh-shur** | | 门 | mén | **mun** |
 | 钥匙 | yàoshi | **yow-shur** | | 空调 | kōngtiáo | **koong-teeyow** |
 | 热水 | rèshuǐ | **ruh-shway** | | 电费 | diànfèi | **deeyen-fay** |
-| 快递 | kuàidì | **kwai-dee** | | 外卖 | wàimài | **why-my** |
-| 超市 | chāoshì | **chow-shur** | | 买菜 | mǎicài | **my-tsai** |
+| 快递 | kuàidì | **kwigh-dee** | | 外卖 | wàimài | **why-my** |
+| 超市 | chāoshì | **chow-shur** | | 买菜 | mǎicài | **my-tsigh** |
 | 做饭 | zuòfàn | **zwoh-fahn** | | 米饭 | mǐfàn | **mee-fahn** |
 | 面条 | miàntiáo | **meeyen-teeyow** | | 鸡蛋 | jīdàn | **jee-dahn** |
 | 水果 | shuíguǒ | **shway-gwoh** | | 好吃 | hǎochī | **how-chur** |
@@ -366,17 +366,17 @@ hng hung
 | 没关系 | méiguānxi | **may-gwahn-shee** | | 不好意思 | bùhǎoyìsi | **boo-how-ee-suh** |
 | 早饭 | zǎofàn | **zao-fahn** | | 晚饭 | wǎnfàn | **wahn-fahn** |
 | 牛肉 | niúròu | **neo-roh** | | 猪肉 | zhūròu | **joo-roh** |
-| 青菜 | qīngcài | **ching-tsai** | | 豆腐 | dòufu | **doh-foo** |
+| 青菜 | qīngcài | **ching-tsigh** | | 豆腐 | dòufu | **doh-foo** |
 | 面包 | miànbāo | **meeyen-bao** | | 咖啡 | kāfēi | **kah-fay** |
 | 茶 | chá | **chah** | | 啤酒 | píjiǔ | **pee-jeo** |
-| 筷子 | kuàizi | **kwai-zuh** | | 碗 | wǎn | **wahn** |
+| 筷子 | kuàizi | **kwigh-zuh** | | 碗 | wǎn | **wahn** |
 | 锅 | guō | **gwoh** | | 冷 | lěng | **lung** |
 | 累 | lèi | **lay** | | 饿 | è | **uh** |
 | 困 | kùn | **kwun** | | 回家 | huíjiā | **hway-jeeyah** |
 | 出去 | chūqù | **choo-chew** | | 上班 | shàngbān | **shahng-bahn** |
 | 下班 | xiàbān | **sheeyah-bahn** | | 起床 | qǐchuáng | **chee-chwahng** |
 | 洗碗 | xíwǎn | **shee-wahn** | | 拖地 | tuōdì | **twoh-dee** |
-| 开门 | kāimén | **kai-mun** | | 声音 | shēngyīn | **shung-yin** |
+| 开门 | kāimén | **kigh-mun** | | 声音 | shēngyīn | **shung-yin** |
 | 一下 | yíxià | **ee-sheeyah** | | 等一下 | děngyíxià | **dung-ee-sheeyah** |
 | 好的 | hǎo de | **how duh** | | 不是 | búshì | **boo-shur** |
 | 对 | duì | **dway** | | 没有 | méiyǒu | **may-yo** |

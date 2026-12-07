@@ -35,7 +35,7 @@ export const FINALS: Readonly<Record<string, { readonly alone: string; readonly 
   o: { alone: 'oh', afterInitial: 'aw' },
   e: { alone: 'uh' },
   ê: { alone: 'eh' },
-  ai: { alone: 'eye', afterInitial: 'ai' },
+  ai: { alone: 'eye', afterInitial: 'igh' }, // 'igh' as in sigh, high: the owner read 'zai' as 'zay'
   ei: { alone: 'eigh', afterInitial: 'ay' },
   ao: { alone: 'ao' },
   ou: { alone: 'oh' },
@@ -59,7 +59,7 @@ export const FINALS: Readonly<Record<string, { readonly alone: string; readonly 
   u: { alone: 'woo', afterInitial: 'oo' },
   ua: { alone: 'wah' },
   uo: { alone: 'woh' },
-  uai: { alone: 'why', afterInitial: 'wai' },
+  uai: { alone: 'why', afterInitial: 'wigh' },
   uei: { alone: 'way' },
   uan: { alone: 'wahn' },
   uen: { alone: 'wun' },
