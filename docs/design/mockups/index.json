@@ -1,5 +1,10 @@
 [
   {
+    "name": "calm-scale-24",
+    "title": "Calm transcript at Chinese 24 / English 19 (chosen, in the hand)",
+    "png": "calm-scale-24.png"
+  },
+  {
     "name": "first-01-key",
     "title": "First run: paste key",
     "png": "first-01-key.png"
@@ -91,12 +96,12 @@
   },
   {
     "name": "live-03-speaking",
-    "title": "Live: someone speaking (partial text dim)",
+    "title": "Live: Lin speaking, beginner (partial text dim, no reading aids)",
     "png": "live-03-speaking.png"
   },
   {
     "name": "live-04-both-ears",
-    "title": "Live: both ears playing",
+    "title": "Live: intermediate learner, route shown after the AirPod connects",
     "png": "live-04-both-ears.png"
   },
   {
@@ -106,7 +111,7 @@
   },
   {
     "name": "live-06-paused",
-    "title": "Live: paused",
+    "title": "Live: paused (Learn count back)",
     "png": "live-06-paused.png"
   },
   {
@@ -126,7 +131,7 @@
   },
   {
     "name": "live-10-suggestion",
-    "title": "Live: reply suggestion after a question",
+    "title": "Live: reply suggestion after Lin asks",
     "png": "live-10-suggestion.png"
   },
   {
@@ -141,8 +146,28 @@
   },
   {
     "name": "live-13-reading-aid-both",
-    "title": "Live: reading aid set to Both",
+    "title": "Live: reading aid set to Both, holding 过期",
     "png": "live-13-reading-aid-both.png"
+  },
+  {
+    "name": "live-14-pause",
+    "title": "Live: beginner, a pause after Lin’s paragraph (spotlight gloss arrives)",
+    "png": "live-14-pause.png"
+  },
+  {
+    "name": "live-15-hold-word",
+    "title": "Live: holding 过期 opens its line with how it sounds and what it means",
+    "png": "live-15-hold-word.png"
+  },
+  {
+    "name": "live-16-table",
+    "title": "Live: phone lying flat on the table (table size)",
+    "png": "live-16-table.png"
+  },
+  {
+    "name": "live-17-intermediate",
+    "title": "Live: intermediate learner at the same pause",
+    "png": "live-17-intermediate.png"
   },
   {
     "name": "phrases-01-list",
@@ -248,6 +273,56 @@
     "name": "sheet-02-word-saved",
     "title": "Word sheet, saved (mark behind turns to Practising)",
     "png": "sheet-02-word-saved.png"
+  },
+  {
+    "name": "calm-0-before",
+    "title": "Before: every New word marigold with its reading aid (the screen the owner rejected)",
+    "png": "rejected/calm-0-before.png"
+  },
+  {
+    "name": "calm-A-touch-to-read-beginner",
+    "title": "Rejected calm A, beginner: nothing marked; every aid waits for a touch",
+    "png": "rejected/calm-A-touch-to-read-beginner.png"
+  },
+  {
+    "name": "calm-A-touch-to-read-intermediate",
+    "title": "Rejected calm A, intermediate: nothing marked; every aid waits for a touch",
+    "png": "rejected/calm-A-touch-to-read-intermediate.png"
+  },
+  {
+    "name": "calm-C-sound-line-beginner",
+    "title": "Rejected calm C, beginner: every state coloured, a respelled line under each Chinese line",
+    "png": "rejected/calm-C-sound-line-beginner.png"
+  },
+  {
+    "name": "calm-C-sound-line-intermediate",
+    "title": "Rejected calm C, intermediate: every state coloured, a respelled line under each Chinese line",
+    "png": "rejected/calm-C-sound-line-intermediate.png"
+  },
+  {
+    "name": "calm-D-pause-opens-beginner",
+    "title": "Rejected calm D, beginner: every state coloured, aids open over New words at each pause",
+    "png": "rejected/calm-D-pause-opens-beginner.png"
+  },
+  {
+    "name": "calm-D-pause-opens-intermediate",
+    "title": "Rejected calm D, intermediate: every state coloured, aids open over New words at each pause",
+    "png": "rejected/calm-D-pause-opens-intermediate.png"
+  },
+  {
+    "name": "calm-scale-21",
+    "title": "Calm transcript at Chinese 21 / English 17",
+    "png": "rejected/calm-scale-21.png"
+  },
+  {
+    "name": "calm-scale-28",
+    "title": "Calm transcript at Chinese 28 / English 20",
+    "png": "rejected/calm-scale-28.png"
+  },
+  {
+    "name": "calm-scale-32",
+    "title": "Calm transcript at the old size, Chinese 32 / English 20",
+    "png": "rejected/calm-scale-32.png"
   },
   {
     "name": "card-B-flashcard",

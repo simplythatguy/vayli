@@ -107,6 +107,8 @@ Column key:
 
 ### Live (`live-01` … `live-13`)
 
+Superseded for the transcript by section 6 (the calm transcript, 2026-12-07): the colours, reading aids and ear row described here are the earlier design.
+
 - **Major thing:** the conversation transcript. **Primary:** the listen control.
 - **Elements:**
 
@@ -429,3 +431,83 @@ Phone width only (the app is portrait-only). States: `search-01` … `search-09`
 | `live-10` | The pair beside the suggestion pushed its Chinese onto three lines | The pair moved under the English |
 | `settings-07` | "/ xièxie" sat above the respelling's baseline in the Both example | Bottom-aligned |
 | `learn-03` | Measured 10 pt low and 4 pt right of centre: the 72 pt hit areas counted toward the block, and the tortoise is wider than the speaker | The hit slack hangs past the block, and the pair shifts by a quarter of the width difference. Ink centre is now 418.8 for a free-space centre of 418.5, and x is 195.0 |
+
+## 6. Calm transcript (owner, 2026-12-07)
+
+The owner rejected the live transcript ("this is so hard to look at … the app is smart enough to only show you what you need when you need it"; "make the words smaller"; "most words are new so its just a bunch of yellow words"). The directions, rubric, choice, size study, audit and builder list are in `docs/design/calm-transcript.md`. The principle is section 1 of `DESIGN-SYSTEM.md`.
+
+### Directions
+
+| Direction | Files | Result |
+|---|---|---|
+| A. Touch to read | `rejected/calm-A-touch-to-read-*` | 34, lost: nothing offered unasked; beginner and expert screens identical |
+| **B. One word a turn** | `live-14-pause`, `live-17-intermediate`, `live-03`, `live-15`, `live-13`, `live-16`, `live-10` | **37, chosen** |
+| C. Sound line | `rejected/calm-C-sound-line-*` | 26, lost: three paragraphs per turn, most marigold, 837 pt tall |
+| D. Pause opens the turn | `rejected/calm-D-pause-opens-*` | 25, lost: the clumps and marigold come back at every pause; opening moves lines |
+| Before | `rejected/calm-0-before` | the rejected screen: 30 marigold words, 23 aids, 942 pt for three turns |
+| Sizes | `calm-scale-24` (chosen), `rejected/calm-scale-32`, `-28`, `-21` | 24 in the hand; 34 on the table (`live-16`) |
+
+### minimal-ui "Verify a screen" on the chosen Live mockups
+
+States looked at, phone width only (the app is portrait-only): `live-01`, `live-03`, `live-04`, `live-05`, `live-06`, `live-07`, `live-08`, `live-10`, `live-11`, `live-12`, `live-13`, `live-14`, `live-15`, `live-16`, `live-17`, `sheet-01`, `sheet-02`, and the greyscale capture `checks/live-04-both-ears-greyscale.png`. Every PNG was opened after the last render.
+
+1. **Major thing:** the conversation. In every state it is the only large mass on screen. Pass.
+2. **Elements:**
+
+   | Element | Role | When |
+   |---|---|---|
+   | Chinese and English lines | major | always |
+   | Spotlight word | minor, inside the major thing | one per roommate turn |
+   | Gloss line | minor content | after a pause |
+   | Peek | transient, owner-invoked | while a word is held |
+   | Listen control | primary | always |
+   | Learn icon | one step away | always; its count only when the conversation is quiet or paused |
+   | ⋯ | one step away (route, Search, Phrases, History, Settings) | always |
+   | Ear row | minor status | route change, guess, problem, demo |
+   | Speaker name | minor | first roommate turn; speaker changes with two or more roommates |
+   | Reply suggestion | minor | after a question |
+
+   Removal test: "You" was removed (the owner's turns are English-first and quieter). The review count, the ear row and the per-word aids moved to their moments. Nothing else can go without losing a capability.
+3. **Words:** nothing sits above a title (there is none). Text is content, speaker names, state words ("Listening", "Connecting", "Reconnecting", "Paused", "Demo conversation"), the route error and its fix, "Latest", and gloss and peek content ("a little", "expire"). None explains the UI. Pass.
+4. **Colours:** marigold on the spotlight words only: 2 on the beginner screens (`live-14`), 2 on the intermediate (`live-17`); it finds the word worth learning now. Marigold on the peek's respelling when the held word is New or Heard; it says the state of the word the owner asked about. Coral on the route error only. The gloss repeats its word in white, so no second yellow. Pass.
+5. **Containers:** the listen control (the one fill), the badge when shown, the menu while open, the sheet and its pill. No box per line, word, gloss or peek. Pass.
+6. **Squint:** the white Chinese mass first, the white listen control second; the icons, the gloss and the 2 marigold words barely register. On the before screen the marigold field won the eye over everything. Pass.
+7. **Capability** (before → now):
+
+   | Before | Now |
+   |---|---|
+   | pause and resume | same |
+   | Learn, Phrases, History, Settings, Search | same |
+   | tap a word for the sheet | same; the tapped line stays visible above it |
+   | long press marks Known | Mark known in the sheet (one step) |
+   | reading aid over New words | hold any word, New or not (more than before: Known words had no aid outside the sheet) |
+   | word state colours | the peek colours the held word's respelling by state; the spotlight; the dots |
+   | rename a speaker by tapping its name | same where the name shows; always in Settings › Speakers |
+   | change ears by tapping the ear row | the ⋯ menu's route row; the ear row itself while shown |
+   | fix the route, allow the microphone, add a key | same |
+   | play a suggestion | same, in the suggestion's first row |
+   | return to live | same |
+   | (none) | tap the English to open the sentence and save it as a phrase |
+
+   No capability lost. Pass.
+
+**Greyscale:** in `checks/live-04-both-ears-greyscale.png` the spotlight renders #B0B0B0 against white (2.17:1), the dots stay visible, partial text is darker. The weakest pair is spotlight against plain, the pair the earlier design accepted for Heard against Known; the gloss adds a second cue at the pause.
+
+**Measured:** heights of the three-turn exchange in the 631 pt feed, from the rendered pages (Playwright WebKit): before 942; A 474; B 565 (beginner), 550 (intermediate); C 837; D 708; scale 32 / 28 / 24 / 21: 671 / 607 / 565 / 481.
+
+### Fixes found while looking
+
+| Screen | Finding | Fix |
+|---|---|---|
+| `live-14` and all calm transcripts | Lines broke only between words, leaving gaps of up to three characters at line ends | One box per character, breaking between any two (never before closing punctuation) |
+| `live-15` | The peek for 过期 at a line end ran off the screen ("e" cut off) | At a line end the peek ends at the word's last character |
+| `live-13` | In Both mode the pinyin sat under the respelling and touched the glyph line | Pinyin beside the respelling; one 27 pt band in every mode |
+| `sheet-02` | The saved word's new dots were hidden behind the sheet | The feed scrolls with the sheet so the tapped line stays above it |
+| `live-16` | The gloss stayed at hand size on the table | Gloss sizes scale (24 / 20 at table size) |
+| `live-14` | The gloss repeated the spotlight in marigold, doubling the yellow | The gloss's word is white |
+| `search-02` … `search-09` | Results coloured every New word marigold | Results plain; saved words keep dots; where it was heard is the fact line |
+| `settings-01` | With the ear rows hidden, Speakers sat alone in a group | Joined the Gemini key group |
+| `live-01` | The ear row still showed with nothing playing | Hidden, as in every other steady state |
+
+During this pass `rejected/live-C-focus-line.png` re-rendered with pixel differences and no HTML change (WebKit's dotted underlines); it was restored from git after each render. The respellings in `learn-08`, `search-05`, `search-07` and `search-09` changed ("zai" → "zye") because `src/core/respell.ts` changed in another unit's commit; those PNGs were re-rendered from the current module.
+

@@ -31,7 +31,7 @@ const FREE_TOP = { plain: SAFE_TOP, ear: SAFE_TOP + size.earStatusHeight, header
 const FREE_BOTTOM = { bar: BAR_BOTTOM + size.bottomBarHeight, none: SAFE_BOTTOM }
 // Drawn pitch lines over respelled syllables, and the transcript bands that make room for them (DESIGN-SYSTEM section 6).
 const PITCH = { small: { w: 10, h: 5, gap: 2, stroke: 1.5 }, large: { w: 16, h: 8, gap: 2, stroke: 2 } }
-const BAND = { soundItOut: aid.band.soundItOut + PITCH.small.h + PITCH.small.gap, both: aid.band.both + PITCH.small.h + PITCH.small.gap }
+const BAND = { soundItOut: aid.band.soundItOut, both: aid.band.both } // the token bands already include the pitch line
 
 const styles = `
 :root{${Object.entries(color).map(([k, v]) => `--${k}:${css(v)};`).join('')}}
@@ -205,12 +205,122 @@ const T0 = () => ({
 const T = T0()
 const feed = (html, top = SAFE_TOP + size.earStatusHeight + space.s8, bottom = CONTENT_BOTTOM) =>
   `<div class="feed" style="top:${top}px;bottom:${bottom}px">${html}</div>`
+// ---------- calm transcript (owner, 2026-12-07; docs/design/calm-transcript.md) ----------
+// "we can have as many features as we want, but the app is smart enough to only show you what you need when you need it".
+// Chinese is plain running text: no gaps between words, no reading aid inside the line, one ordinary line height.
+// Marigold marks only the turn's spotlight (the one word most worth learning now); dots mark words the owner is practising.
+// At a pause the spotlight's gloss (word, respelling, meaning) arrives under the English. Holding a word opens a band over
+// that one line with its respelling and meaning. Sizes are not in tokens.ts yet; calm-transcript.md lists the token changes.
+const CALM = {
+  old: { zh: [32, 42], en: [20, 26], enStep: [18, 24], turn: 28, gloss: [17, 15] }, // the old size, calm treatment: separates size from annotation
+  large: { zh: [28, 38], en: [20, 27], enStep: [18, 24], turn: 28, gloss: [17, 15] },
+  hand: { zh: [24, 34], en: [19, 26], enStep: [17, 23], turn: 24, gloss: [17, 15] },
+  small: { zh: [21, 30], en: [17, 23], enStep: [16, 21], turn: 20, gloss: [17, 15] },
+  table: { zh: [34, 46], en: [26, 33], enStep: [24, 31], turn: 32, gloss: [24, 20] },
+}
+const PEEK_BAND = aid.band.soundItOut + 2 // one row in every mode: respelling (with pitch lines), pinyin in Both, meaning
+const dots = `background-image:radial-gradient(circle at ${dottedUnderline.dot / 2}px ${dottedUnderline.dot / 2}px,${css(dottedUnderline.color)} ${dottedUnderline.dot / 2}px,transparent ${dottedUnderline.dot / 2 + 0.2}px);background-size:${dottedUnderline.pitch}px ${dottedUnderline.dot}px;background-repeat:repeat-x`
+const calmStyle = `<style>
+.cz{display:flex;flex-wrap:wrap;align-items:flex-end}
+.cw{position:relative;white-space:nowrap;display:inline-flex;flex-direction:column;align-items:flex-start}
+.cw .hg{position:relative}
+.cw.spot .hg,.cw.c-new .hg,.cw.c-heard .hg{color:var(--accent)}
+.cw.partial{color:var(--inkTertiary)}
+.cw.dots .hg::after{content:"";position:absolute;left:0;right:0;bottom:1px;height:${dottedUnderline.dot}px;${dots}}
+.cw.dots.s .hg::after{left:2px} .cw.dots.e .hg::after{right:2px}
+.cw.held .hg::after{content:"";position:absolute;left:0;right:0;bottom:1px;height:2px;background:var(--ink)}
+.cw .peek{position:absolute;left:0;top:0;display:flex;align-items:flex-end;gap:8px;white-space:nowrap}
+.cw .peek.end{left:auto;right:0}
+.cw .rb{${ts(aid.ruby)};height:${BAND.soundItOut}px;color:var(--accent);display:flex;align-items:flex-end;white-space:nowrap}
+.gl{display:flex;align-items:flex-end;flex-wrap:wrap;column-gap:10px;margin-top:8px}
+.sline{display:flex;flex-wrap:wrap;column-gap:8px;row-gap:2px;align-items:flex-end;color:var(--inkTertiary);margin-top:4px}
+</style>`
+// One word: glyphs, pinyin, its state for a beginner and for an intermediate learner, trailing punctuation, meaning here.
+const cw = (h, p, beg, mid = beg, punct = '', mean = '') => ({ h, p, beg, mid, punct, mean })
+// Classes by direction. spot (chosen): the spotlight and practising dots only. plain: nothing. marks: every state coloured.
+const wordClass = (x, st, o, isSpot) => {
+  if (o.mode === 'plain') return ''
+  if (o.mode === 'spot') {
+    if (isSpot) return 'spot'
+    if ((o.practise ?? []).includes(x.h)) return 'dots'
+    if (st !== 'practising' || o.seen?.has(x.h)) return ''
+    o.seen?.add(x.h)
+    return 'dots'
+  }
+  return st === 'new' || st === 'heard' ? `c-${st}` : st === 'practising' ? 'dots' : ''
+}
+const calmWords = (t, o) => {
+  const s = CALM[o.scale ?? 'hand']
+  const spot = o.mode === 'spot' ? spotOf(t, o) : null
+  const ruby = o.ruby && t.who === 'roommate' || o.ruby === 'all'
+  return `<div class="cz" style="font-size:${s.zh[0]}px;line-height:${s.zh[1]}px;${ruby ? `column-gap:${size.wordGap}px` : ''}">${t.words.map((x, i) => {
+    const partial = o.partialFrom !== undefined && i >= o.partialFrom
+    const st = x[o.level ?? 'beg']
+    const held = o.held === x.h
+    const cls = partial ? 'partial' : `${wordClass(x, st, o, spot === x)}${held ? ' held' : ''}`
+    const band = held ? PEEK_BAND : 0
+    // The peek: how the word sounds (pitch lines over the respelling; pinyin beside it in Both mode) and what it means here.
+    const peek = held ? `<span class="peek ${o.peekEnd ? 'end' : ''}"><span class="py-ruby" style="color:var(--accent)">${aidHtml(x.p)}</span>${o.aid === 'both' ? `<span class="py-ruby" style="color:var(--inkTertiary)">${x.p}</span>` : ''}<span class="en-sec" style="color:var(--inkSecondary)">${x.mean}</span></span>` : ''
+    if (ruby) {
+      const rb = `<span class="rb">${!partial && st === 'new' ? aidHtml(x.p) : ''}</span>`
+      return `<span class="cw ${cls}">${rb}<span><span class="hg">${x.h}</span>${x.punct}</span></span>`
+    }
+    // Running text: one box per character, so a line breaks between any two characters as Chinese does (never before
+    // punctuation, which rides on the character before it). Marks span the word's characters; the peek rides on the word
+    // (here on its first character; at a line end it is pulled back to end at the word's last character).
+    const chars = [...x.h]
+    return chars.map((ch, j) => {
+      const first = j === 0, lastC = j === chars.length - 1
+      const pad = band && (o.peekEnd ? lastC : first) ? `padding-top:${band}px` : band ? `padding-top:${band}px` : ''
+      return `<span class="cw ${cls} ${first ? 's' : ''} ${lastC ? 'e' : ''}" style="${pad}">${(o.peekEnd ? lastC : first) ? peek : ''}<span><span class="hg">${ch}</span>${lastC ? x.punct : ''}</span></span>`
+    }).join('')
+  }).join('')}</div>`
+}
+// The spotlight: at most one word per roommate turn, decided when its first sentence ends (the learning core picks it).
+const spotOf = (t, o) => (t.who !== 'roommate' ? null : t.words.find((x) => x.h === (o.spotOverride ?? t.spot?.[o.level ?? 'beg'])) ?? null)
+const gloss = (x, [zs, as] = CALM.hand.gloss) => `<div class="gl"><span style="font-size:${zs}px;line-height:${zs + 5}px;color:var(--ink)">${x.h}</span><span style="font-size:${as}px;line-height:${as + 5}px;color:var(--inkSecondary)">${aidHtml(x.p)}</span><span style="font-size:${as}px;line-height:${as + 5}px;color:var(--inkTertiary)">${x.mean}</span></div>`
+const soundLine = (t) => `<div class="sline py-row">${t.words.map((x) => `<span>${aidHtml(x.p)}</span>`).join('')}</div>`
+const calmTurn = (t, o = {}) => {
+  const s = CALM[o.scale ?? 'hand']
+  const step = (o.level ?? 'beg') === 'mid' && t.who === 'roommate'
+  const [es, el] = step ? s.enStep : s.en
+  const enInk = t.who === 'owner' ? 'inkTertiary' : step ? 'inkTranslation' : 'inkSecondary'
+  const head = t.name && o.names !== false ? `<div class="speaker en-meta">${t.name}</div>` : ''
+  const english = `<div style="font-size:${es}px;line-height:${el}px;color:var(--${enInk})">${o.enPartial !== undefined ? `${o.enPartial[0]} <span style="color:var(--inkQuiet)">${o.enPartial[1]}</span>` : t.en}</div>`
+  const chinese = calmWords(t, o) + (o.mode === 'sound' ? soundLine(t) : '')
+  const spot = o.mode === 'spot' && o.gloss ? spotOf(t, o) : null
+  const body = t.who === 'owner' ? english + `<div style="height:2px"></div>` + chinese : chinese + `<div style="height:4px"></div>` + english + (spot ? gloss(spot, s.gloss) : '')
+  return `<div class="turn" style="margin-bottom:${o.last ? 0 : s.turn}px">${head}${body}</div>`
+}
+// turns: [turn, options-for-that-turn] pairs merged over the shared options.
+const calmFeed = (turns, o = {}) => {
+  const seen = new Set() // practising words already dotted in this conversation
+  return calmStyle + turns.map(([t, own = {}], i) => calmTurn(t, { ...o, ...own, seen, last: i === turns.length - 1 && !o.tail })).join('') + (o.tail ?? '')
+}
+
+const CONVO = {
+  dinner: { who: 'roommate', name: 'Lin', en: 'Are you eating at home tonight?', spot: { beg: '在家', mid: null }, words: [cw('你', 'nǐ', 'known'), cw('今天', 'jīntiān', 'heard', 'known'), cw('晚上', 'wǎnshang', 'new', 'practising'), cw('在家', 'zàijiā', 'new', 'known', '', 'at home'), cw('吃饭', 'chīfàn', 'heard', 'known'), cw('吗', 'ma', null, null, '？')] },
+  yes: { who: 'owner', en: 'Yes, I am.', words: [cw('对', 'duì', 'heard', 'known', '，'), cw('我', 'wǒ', 'known'), cw('在家', 'zàijiā', 'new', 'known', '。')] },
+  pork: { who: 'roommate', name: 'Lin', en: 'I made braised pork and made too much. Do you want some?', spot: { beg: '一点', mid: '红烧肉' }, words: [cw('我', 'wǒ', 'known'), cw('做了', 'zuòle', 'new', 'known'), cw('红烧肉', 'hóngshāoròu', 'new', 'new', '，', 'braised pork'), cw('做', 'zuò', 'new', 'known'), cw('多了', 'duōle', 'new', 'known', '，'), cw('你', 'nǐ', 'known'), cw('要不要', 'yàobuyào', 'new', 'practising'), cw('吃', 'chī', 'heard', 'known'), cw('一点', 'yìdiǎn', 'new', 'practising', '？', 'a little')] },
+  you: { who: 'owner', en: 'Sure, I’d love some. Thank you!', words: [cw('好啊', 'hǎoa', 'heard', 'known', '，'), cw('我', 'wǒ', 'known'), cw('想', 'xiǎng', 'new', 'known'), cw('吃', 'chī', 'heard', 'known'), cw('一点', 'yìdiǎn', 'new', 'practising', '。'), cw('谢谢', 'xièxie', 'practising', 'known', '！')] },
+  milk: { who: 'roommate', en: 'Whose milk is in the fridge? It’s about to expire. If nobody wants it, I’ll throw it out tomorrow. If it’s yours, finish it tonight.', spot: { beg: '牛奶', mid: '过期' }, words: [
+    cw('冰箱', 'bīngxiāng', 'new', 'practising', '', 'fridge'), cw('里', 'lǐ', 'new', 'known', '', 'in'), cw('的', 'de', null), cw('牛奶', 'niúnǎi', 'heard', 'known', '', 'milk'), cw('是', 'shì', 'heard', 'known'), cw('谁', 'shéi', 'new', 'known', '', 'who'), cw('的', 'de', null, null, '？'),
+    cw('快', 'kuài', 'new', 'practising', '', 'about to'), cw('过期', 'guòqī', 'new', 'new', '', 'expire'), cw('了', 'le', null, null, '。'),
+    cw('如果', 'rúguǒ', 'new', 'known', '', 'if'), cw('没人', 'méirén', 'new', 'heard', '', 'nobody'), cw('要', 'yào', 'new', 'known', '，', 'wants'), cw('我', 'wǒ', 'known'), cw('明天', 'míngtiān', 'new', 'known', '', 'tomorrow'), cw('就', 'jiù', 'new', 'known'), cw('扔了', 'rēngle', 'new', 'new', '。', 'throw out'),
+    cw('你', 'nǐ', 'known'), cw('要是', 'yàoshi', 'new', 'heard', '', 'if'), cw('喝', 'hē', 'heard', 'known', '', 'drink'), cw('的话', 'dehuà', 'new', 'practising', '，'), cw('今天', 'jīntiān', 'heard', 'known'), cw('晚上', 'wǎnshang', 'new', 'practising', '', 'evening'), cw('喝完', 'hēwán', 'new', 'known', '', 'finish drinking'), cw('吧', 'ba', null, null, '。')] },
+}
+// Each pair: the conversation the owner rejected (2026-12-07), at the moment Lin's paragraph has just ended (a pause).
+const CALM_PAUSE = (o = {}) => calmFeed([[{ ...CONVO.pork }, { gloss: true }], [CONVO.you], [{ ...CONVO.milk }, { gloss: true }]], { mode: 'spot', ...o })
+const CALM_SPEAKING = (o = {}) => calmFeed([[CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { partialFrom: 17, enPartial: ['Whose milk is in the fridge? It’s about to expire. If nobody wants it, I’ll throw it out tomorrow.', 'If you'] }]], { mode: 'spot', ...o })
+
+// The reply suggestion: the lightbulb and the sound pair share one row; the Chinese is plain and quieter than the transcript;
+// how to say it is one respelled line under it (no per-word ruby, so the characters keep even spacing); then the English.
+const SUGGEST = [['是', 'shì'], ['我的', 'wǒde', '，'], ['我', 'wǒ'], ['今天', 'jīntiān'], ['晚上', 'wǎnshang'], ['喝完', 'hēwán', '。']]
 const suggestion = () => `<div class="turn" style="margin-bottom:0">
-  <div class="speaker en-meta">${icon('lightbulb', 15, 2)}</div>
-  <div>
-  <div class="flow" style="column-gap:${size.wordGap}px">${[['是', 'shì'], ['我的', 'wǒde', '，'], ['我', 'wǒ'], ['明天', 'míngtiān'], ['喝完', 'hēwán', '。']].map(([h, p, pu = '']) => `<span class="w"><span class="py" style="color:var(--inkTertiary)">${sayIt(p)}</span><span class="g zh-sug" style="color:var(--inkSecondary)"><span class="h">${h}</span>${pu}</span></span>`).join('')}</div>
-  <div class="en-sec" style="color:var(--inkTertiary);margin-top:4px">It’s mine, I’ll finish it tomorrow.</div></div>
-  <div style="margin-top:4px">${soundPair({ color: 'var(--inkSecondary)', edge: 'start' })}</div></div>`
+  <div style="display:flex;align-items:center;justify-content:space-between;height:${size.minTarget}px;margin:-12px 0 -8px"><span style="color:var(--inkTertiary)">${icon('lightbulb', 15)}</span>${soundPair({ color: 'var(--inkSecondary)', edge: 'end' })}</div>
+  <div style="font-size:20px;line-height:28px;color:var(--inkSecondary)">${SUGGEST.map(([h, , pu = '']) => h + pu).join('')}</div>
+  <div class="sline py-row" style="margin-top:2px">${SUGGEST.map(([, p]) => `<span>${aidHtml(p)}</span>`).join('')}</div>
+  <div class="en-sec" style="color:var(--inkTertiary);margin-top:4px">It’s mine, I’ll finish it tonight.</div></div>`
 
 // ---------- Live controls ----------
 const meter = (hs) => `<span class="meter">${hs.map((h) => `<i style="height:${h}px"></i>`).join('')}</span>`
@@ -265,23 +375,30 @@ const bottomPill = (label, opts = '') =>
 const S = {}
 const LIVE_FULL = T.dinner + T.pork + T.you + T.milk
 
-S['live-02-connecting'] = ['Live: first connection', ear(false, false) + liveBar('connecting')]
-S['live-03-speaking'] = ['Live: someone speaking (partial text dim)', ear(true, false) + feed(T.pork + T.you + T.partial) + liveBar('speaking')]
-S['live-04-both-ears'] = ['Live: both ears playing', ear(true, true) + feed(T.dinner + T.pork + T.you) + liveBar('speaking')]
-S['live-05-reconnecting'] = ['Live: reconnecting', ear(false, false) + feed(LIVE_FULL) + liveBar('reconnecting')]
-S['live-06-paused'] = ['Live: paused', ear(false, false) + feed(LIVE_FULL) + liveBar('paused')]
+S['live-02-connecting'] = ['Live: first connection', liveBar('connecting')]
+// Calm Live (calm-transcript.md). The ear row is hidden while the route is as expected; its 32 pt band stays empty so
+// nothing moves when it appears. The Learn count hides while a conversation is going on and returns when Live is quiet.
+S['live-03-speaking'] = ['Live: Lin speaking, beginner (partial text dim, no reading aids)', feed(CALM_SPEAKING()) + liveBar('speaking', { badge: '' })]
+S['live-04-both-ears'] = ['Live: intermediate learner, route shown after the AirPod connects', ear(true, false) + feed(CALM_PAUSE({ level: 'mid' })) + liveBar('speaking', { badge: '' })]
+S['live-05-reconnecting'] = ['Live: reconnecting', feed(CALM_PAUSE()) + liveBar('reconnecting', { badge: '' })]
+S['live-06-paused'] = ['Live: paused (Learn count back)', feed(CALM_PAUSE()) + liveBar('paused')]
 S['live-07-demo-no-key'] = ['Live: no key yet, demo conversation',
-  `<div class="ear en-meta" style="color:var(--inkTertiary)">Demo conversation</div>` + feed(LIVE_FULL) + liveBar('key', { badge: '' })]
+  `<div class="ear en-meta" style="color:var(--inkTertiary)">Demo conversation</div>` + feed(CALM_PAUSE()) + liveBar('key', { badge: '' })]
 S['live-08-route-problem'] = ['Live: split not possible (Mono Audio on)',
-  `<div class="ear en-sec"><span>${icon('airpods', 16)}Both ears hear both languages</span></div>` + feed(T.dinner + T.pork + T.you, undefined, CONTENT_BOTTOM - space.s16 + ERROR_DOCK + space.s16) +
-  errorLine('Mono Audio is on, so the ears can’t be split.', 'Fix') + liveBar('speaking')]
+  `<div class="ear en-sec"><span>${icon('airpods', 16)}Both ears hear both languages</span></div>` + feed(calmFeed([[CONVO.pork, { gloss: true }], [CONVO.you]], { mode: 'spot' }), undefined, CONTENT_BOTTOM - space.s16 + ERROR_DOCK + space.s16) +
+  errorLine('Mono Audio is on, so the ears can’t be split.', 'Fix') + liveBar('speaking', { badge: '' })]
 S['live-09-mic-permission'] = ['Live: microphone permission needed',
   mid(`<div class="en-title">Ting can’t hear the room</div><div class="en-sec" style="color:var(--inkTertiary)">Microphone access is off for Ting.</div>`, FREE_TOP.plain, FREE_BOTTOM.bar, 6) + liveBar('allow', { badge: '' })]
-S['live-10-suggestion'] = ['Live: reply suggestion after a question', ear(false, false) + feed(T.pork + T.you + T.milk + suggestion()) + liveBar('idle')]
-S['live-11-menu-open'] = ['Live: more menu open', ear(false, false) + feed(LIVE_FULL) + liveBar('idle', { pressed: 'more' }) +
-  `<div class="menu en-body" style="right:${M}px;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px">${[['magnifyingglass', 'Search'], ['text.quote', 'Phrases'], ['clock', 'History'], ['gearshape', 'Settings']].map(([i, l]) => `<div class="row">${icon(i)}<span>${l}</span></div>`).join('')}</div>`]
-S['live-12-scrolled-back'] = ['Live: owner scrolled up, way back to live', ear(true, false) + feed(T.dinner + T.pork + T.you, undefined, CONTENT_BOTTOM + 40) +
-  `<div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px;display:flex;justify-content:center;z-index:6"><span class="tbtn en-button">${icon('arrow.down', 18, 2)}Latest</span></div>` + liveBar('speaking')]
+S['live-10-suggestion'] = ['Live: reply suggestion after Lin asks', feed(calmFeed([[CONVO.you], [CONVO.milk, { gloss: true }]], { mode: 'spot', tail: suggestion() })) + liveBar('idle', { badge: '' })]
+// The route lives one step away: the menu's first row shows it while the ear row is hidden.
+S['live-11-menu-open'] = ['Live: more menu open', feed(CALM_PAUSE()) + liveBar('idle', { pressed: 'more', badge: '' }) +
+  `<div class="menu en-body" style="right:${M}px;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px">${[['airpod.right', 'AirPod and iPhone'], ['magnifyingglass', 'Search'], ['text.quote', 'Phrases'], ['clock', 'History'], ['gearshape', 'Settings']].map(([i, l]) => `<div class="row">${i.startsWith('airpod') ? `<span style="width:24px;display:flex;justify-content:center">${icon(i, 20)}</span>` : icon(i)}<span>${l}</span></div>`).join('')}</div>`]
+S['live-12-scrolled-back'] = ['Live: owner scrolled up, way back to live', feed(calmFeed([[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork, { gloss: true }]], { mode: 'spot' }), undefined, CONTENT_BOTTOM + 40) +
+  `<div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px;display:flex;justify-content:center;z-index:6"><span class="tbtn en-button">${icon('arrow.down', 18, 2)}Latest</span></div>` + liveBar('speaking', { badge: '' })]
+S['live-14-pause'] = ['Live: beginner, a pause after Lin’s paragraph (spotlight gloss arrives)', feed(CALM_PAUSE()) + liveBar('idle', { badge: '' })]
+S['live-15-hold-word'] = ['Live: holding 过期 opens its line with how it sounds and what it means', feed(calmFeed([[CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true, held: '过期', peekEnd: true }]], { mode: 'spot' })) + liveBar('idle', { badge: '' })]
+S['live-16-table'] = ['Live: phone lying flat on the table (table size)', feed(calmFeed([[CONVO.you], [CONVO.milk, { gloss: true }]], { mode: 'spot', scale: 'table' })) + liveBar('idle', { badge: '' })]
+S['live-17-intermediate'] = ['Live: intermediate learner at the same pause', feed(CALM_PAUSE({ level: 'mid' })) + liveBar('idle', { badge: '' })]
 
 // The word sheet: one word or phrase. Its first row is the Chinese with the sound pair at the end, on one centre line.
 // `source` is where the owner heard it (speaker, time, sentence); a phrase from Search has none.
@@ -296,14 +413,16 @@ const sheet = ({ zh, phrase = false, py, meaning, literal, source, saved, markKn
  <div style="display:flex;align-items:center;gap:16px;margin-top:32px">${markKnown ? '<span class="tbtn en-button" style="color:var(--inkSecondary)">Mark known</span>' : ''}
  ${saved ? `<div class="pill flex outline en-button" style="color:var(--ink)">${icon('checkmark', 20)}Saved</div>` : `<div class="pill flex en-button">Save</div>`}</div></div>`
 const PORK = { zh: '红烧肉', py: 'hóngshāoròu', meaning: 'braised pork', literal: 'red-cooked meat', source: { who: 'Lin, 9:40 PM', segs: [['我', 'dim'], ['做了', 'dim'], ['红烧肉', 'match'], ['，做多了。', 'dim']], en: 'I made braised pork, and made too much.' } }
-const wordSheet = (saved) => ear(false, false) + feed(T.dinner + (saved ? T.porkSaved : T.pork) + T.you) + liveBar('idle') + sheet({ ...PORK, saved })
+const wordSheet = (saved) => feed(calmFeed([[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork]], { mode: 'spot', practise: saved ? ['红烧肉'] : [] }), undefined, 844 - 360) + liveBar('idle', { badge: '' }) + sheet({ ...PORK, saved })
 
 // A result or phrase row: the Chinese with its word mark and the respelling beside it, the meaning, then quiet facts.
 // state: new | heard (accent glyphs) | practising (saved: dotted underline) | known | plain (white).
 // zh.row (22/30) and readingAid.row (15/20) share a bottom edge; this lift puts their baselines on one line.
 const ROW_AID_LIFT = 3
+// Calm (owner, 2026-12-07: "most words are new so its just a bunch of yellow words"): New and Heard rows are plain; only a
+// saved word keeps its dots. Where it was heard is the row's own fact line.
 const resultRow = ({ zh, py, meaning, literal, meta, state = 'plain' }) => `<div class="res" style="margin-bottom:${space.s24}px">
-  <div style="display:flex;align-items:flex-end;flex-wrap:wrap;column-gap:12px"><span class="w ${state}"><span class="g zh-row"><span class="h">${zh}</span></span></span><span class="py-row" style="color:var(--inkTertiary);padding-bottom:${ROW_AID_LIFT}px">${sayIt(py)}</span></div>
+  <div style="display:flex;align-items:flex-end;flex-wrap:wrap;column-gap:12px"><span class="w ${state === 'practising' ? 'practising' : 'plain'}"><span class="g zh-row"><span class="h">${zh}</span></span></span><span class="py-row" style="color:var(--inkTertiary);padding-bottom:${ROW_AID_LIFT}px">${sayIt(py)}</span></div>
   <div class="en-body" style="color:var(--inkSecondary)">${meaning}</div>
   ${literal ? `<div class="en-sec" style="color:var(--inkTertiary)">literally “${literal}”</div>` : ''}
   ${meta ? `<div class="en-sec" style="color:var(--inkTertiary)">${meta}</div>` : ''}</div>`
@@ -344,8 +463,7 @@ const wall = [['你好', '吃饭', '晚上', '冰箱'], ['过期', '红烧肉', 
 const wallInks = ['ink', 'inkSecondary', 'inkTranslation', 'inkTertiary']
 const searchIb = `<div class="ib" style="width:48px;height:48px">${icon('magnifyingglass', 22)}</div>`
 S['learn-01-queue'] = ['Learn: today’s queue', header('Learn', searchIb) +
-  `<div class="body" style="padding-top:${space.s24}px"><div class="zh-wall" style="display:flex;flex-wrap:wrap;column-gap:24px;row-gap:4px">${wall.flat().map((x, i) => `<span style="color:var(--${wallInks[Math.floor(i / 4)]})">${x}</span>`).join('')}</div>
-  <div class="en-sec" style="color:var(--inkTertiary);margin-top:16px">15 words and 3 phrases from this week</div></div>` + bottomPill('Review 18')]
+  `<div class="body" style="padding-top:${space.s24}px"><div class="zh-wall" style="display:flex;flex-wrap:wrap;column-gap:24px;row-gap:4px">${wall.flat().map((x, i) => `<span style="color:var(--${wallInks[Math.floor(i / 4)]})">${x}</span>`).join('')}</div></div>` + bottomPill('Review 18')]
 S['learn-02-empty'] = ['Learn: nothing due', header('Learn', searchIb, true, true) +
   mid(`<div class="en-title">Nothing due</div><div class="en-sec" style="color:var(--inkTertiary)">Next review on Tuesday, 9 words</div>`, FREE_TOP.header, FREE_BOTTOM.bar, 6) + bottomPill(`${icon('mic', 20)}Practise speaking`)]
 const sessionTop = (n, of) => `<div class="header" style="gap:12px"><div class="ib" style="width:48px;height:48px">${icon('chevron.left', 22, 2)}</div>
@@ -354,8 +472,7 @@ const grades = () => `<div class="bar" style="gap:8px">${['Again', 'Hard', 'Good
 S['learn-03-listen-card'] = ['Learn: listening card, before reveal', sessionTop(4, 18) +
   mid(`${soundPair({ large: true, centred: true })}<div class="en-meta" style="color:var(--inkTertiary)">Lin, Tuesday</div>`, FREE_TOP.header, FREE_BOTTOM.bar, 14) + bottomPill('Show')]
 S['learn-04-listen-revealed'] = ['Learn: listening card, revealed, grading', sessionTop(4, 18) +
-  `<div class="center" style="top:230px"><div class="speaker en-meta">Lin, Tuesday</div>${words([w('我', 'wǒ'), w('做了', 'zuòle', 'heard'), w('红烧肉', 'hóngshāoròu', 'new', '，'), w('做', 'zuò', 'heard'), w('多了', 'duōle', 'known', '。')])}
-   <div class="trans en-tr">I made braised pork, and made too much.</div>
+  `<div class="center" style="top:230px">${calmFeed([[{ ...CONVO.pork, name: 'Lin, Tuesday' }, { gloss: true, spotOverride: '红烧肉' }]], { mode: 'spot' })}
    <div style="margin-top:20px">${soundPair({ edge: 'start' })}</div></div>` + grades()]
 const contour = (target, yours) => `<svg width="40" height="22" viewBox="0 0 40 22" fill="none" stroke-linecap="round"><path d="${target}" stroke="${css(color.inkQuiet)}" stroke-width="2" stroke-dasharray="0.1 4.5"/>${yours ? `<path d="${yours}" stroke="${css(color.ink)}" stroke-width="2.2"/>` : ''}</svg>`
 const TONE = { 1: 'M4 5H36', 2: 'M4 17L36 4', 3: 'M4 9Q16 22 36 4', 4: 'M4 4L36 18', 5: 'M10 13H30' }
@@ -382,27 +499,24 @@ S['learn-08-done'] = ['Learn: end of session', mid(`<div class="en-title">You kn
 // Phrase bank
 const phrases = [['你好', 'níhǎo', 'Hello', 'you good'], ['吃了吗？', 'chīle ma', 'Hi, how’s it going?', 'eaten yet?'], ['做多了', 'zuò duōle', 'made too much', 'made many'], ['快过期了', 'kuài guòqī le', 'about to go off', 'quickly past the date'], ['辛苦了', 'xīnkǔ le', 'thanks for all your work', 'it was bitter work'], ['慢慢来', 'mànmàn lái', 'take your time', 'slowly slowly come']]
 S['phrases-01-list'] = ['Phrase bank', header('Phrases', `<div class="ib" style="width:48px;height:48px">${icon('magnifyingglass', 22, 2)}</div>`) +
-  `<div class="body" style="padding-top:${space.s16}px">${phrases.map(([z, py, m, l]) => resultRow({ zh: z, py, meaning: m, literal: l, state: 'plain' })).join('')}</div>`]
+  `<div class="body" style="padding-top:${space.s16}px">${phrases.map(([z, py, m, l]) => resultRow({ zh: z, py, meaning: m, state: 'plain' })).join('')}</div>`]
 S['phrases-02-empty'] = ['Phrase bank, empty', header('Phrases', '', true, true) + mid(`<div class="en-title">No phrases yet</div>`, FREE_TOP.header, FREE_BOTTOM.none)]
 
 // History
 const hist = { Today: [['9:40 PM', '冰箱里的牛奶是谁的？', 'Lin and Speaker 2, 14 min'], ['8:12 AM', '早上好，你要喝咖啡吗？', 'Lin, 3 min']], Yesterday: [['10:05 PM', '周末我们一起打扫一下厨房吧', 'Lin, 26 min'], ['7:30 PM', '你今天晚上在家吃饭吗？', 'Lin, 9 min']], 'Monday, 1 December': [['8:14 PM', '快递到了，在门口。', 'Speaker 2, 2 min']] }
 S['history-01-days'] = ['History by day', header('History', `<div class="ib" style="width:48px;height:48px">${icon('magnifyingglass', 22, 2)}</div>`) +
   `<div class="body" style="padding-top:${space.s16}px">${Object.entries(hist).map(([d, rows]) => `<div class="group"><div class="day en-meta">${d}</div>${rows.map(([t, z, m]) => `<div class="row" style="min-height:${size.rowTwo}px;align-items:flex-start;padding-top:10px"><span class="en-sec tab" style="color:var(--inkTertiary);width:44px;padding-top:5px">${t}</span><div class="lbl" style="min-width:0"><div class="zh-row" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${z}</div><div class="en-sec" style="color:var(--inkTranslation)">${m}</div></div></div>`).join('')}</div>`).join('')}</div>`]
-S['history-02-conversation'] = ['History: one conversation', header('Today, 9:40 PM', `<div class="ib" style="width:48px;height:48px">${icon('ellipsis', 22)}</div>`) + feed(T.dinner + T.pork + T.you + T.milk, SAFE_TOP + size.headerHeight + space.s8, SAFE_BOTTOM).replace('flex-direction:column;', 'flex-direction:column;justify-content:flex-start;').replace('class="feed" style="', 'class="feed" style="justify-content:flex-start;')]
+S['history-02-conversation'] = ['History: one conversation', header('Today, 9:40 PM', `<div class="ib" style="width:48px;height:48px">${icon('ellipsis', 22)}</div>`) + feed(calmFeed([[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true }]], { mode: 'spot' }), SAFE_TOP + size.headerHeight + space.s8, SAFE_BOTTOM).replace('flex-direction:column;', 'flex-direction:column;justify-content:flex-start;').replace('class="feed" style="', 'class="feed" style="justify-content:flex-start;')]
 S['history-03-search'] = ['History: search by word',
   `<div class="header" style="left:${M}px;right:${M - 4}px;gap:12px"><div class="field focus" style="flex:1">${icon('magnifyingglass', 20, 2)}<span class="en-body">牛奶</span></div><span class="tbtn en-button">Cancel</span></div>
-  <div class="body" style="padding-top:${space.s24}px"><div class="day en-meta">3 lines</div>${[['Today, 9:40 PM', [['冰箱里的', 'dim'], ['牛奶', 'match'], ['是谁的？', 'dim']], 'Whose milk is in the fridge?'], ['Today, 8:12 AM', [['你要', 'dim'], ['牛奶', 'match'], ['还是咖啡？', 'dim']], 'Do you want milk or coffee?'], ['Saturday, 29 November', [['我去买', 'dim'], ['牛奶', 'match'], ['。', 'dim']], 'I’m going to buy milk.']].map(([d, segs, e]) => `<div style="margin:12px 0 18px"><div class="en-meta" style="color:var(--inkTertiary)">${d}</div><div class="flow" style="column-gap:0">${segs.map(([h, s]) => `<span class="w ${s}"><span class="g zh-row"><span class="h">${h}</span></span></span>`).join('')}</div><div class="en-sec" style="color:var(--inkTranslation)">${e}</div></div>`).join('')}</div>`]
+  <div class="body" style="padding-top:${space.s24}px">${[['Today, 9:40 PM', [['冰箱里的', 'dim'], ['牛奶', 'match'], ['是谁的？', 'dim']], 'Whose milk is in the fridge?'], ['Today, 8:12 AM', [['你要', 'dim'], ['牛奶', 'match'], ['还是咖啡？', 'dim']], 'Do you want milk or coffee?'], ['Saturday, 29 November', [['我去买', 'dim'], ['牛奶', 'match'], ['。', 'dim']], 'I’m going to buy milk.']].map(([d, segs, e]) => `<div style="margin:12px 0 18px"><div class="en-meta" style="color:var(--inkTertiary)">${d}</div><div class="flow" style="column-gap:0">${segs.map(([h, s]) => `<span class="w ${s}"><span class="g zh-row"><span class="h">${h}</span></span></span>`).join('')}</div><div class="en-sec" style="color:var(--inkTranslation)">${e}</div></div>`).join('')}</div>`]
 S['history-04-empty'] = ['History, empty', header('History', '', true, true) + mid(`<div class="en-title">No conversations yet</div>`, FREE_TOP.header, FREE_BOTTOM.none)]
 
 // Settings
 const chev = `<span style="color:var(--inkQuiet)">${icon('chevron.right', 16)}</span>`
 const srow = (label, value, trail = chev) => `<div class="row en-body"><span class="lbl">${label}</span><span class="val">${value}${trail}</span></div>`
 S['settings-01-main'] = ['Settings', header('Settings') + `<div class="body" style="padding-top:${space.s16}px">
-  <div class="group">${srow('Gemini key', '<span class="tab">•••• 7Qx</span>')}</div>
-  <div class="group"><div class="row en-body"><span class="lbl">Your ear</span><span class="seg"><span class="sel">${icon('checkmark', 16, 2.4)}Left</span><span>Right</span></span></div>
-  <div class="row en-body"><span class="lbl">Both ears in English</span><span class="sw off"><i></i></span></div>
-  ${srow('Speakers', '3')}</div>
+  <div class="group">${srow('Gemini key', '<span class="tab">•••• 7Qx</span>')}${srow('Speakers', '3')}</div>
   <div class="group">${srow('Words you know', 'HSK 2')}${srow('Reading aid', 'Sound it out')}</div>
   <div class="group">${srow('Data and privacy', '214 MB')}${srow('Latency', '<span class="tab">0.62 s behind</span>')}</div></div>`]
 S['settings-02-key'] = ['Settings: Gemini key, rejected', header('Gemini key') + `<div class="body" style="padding-top:${space.s24}px">
@@ -415,7 +529,7 @@ S['settings-03-speakers'] = ['Settings: speakers, renaming one', header('Speaker
   <div class="row" style="min-height:${size.rowTwo}px"><div class="lbl"><div class="field focus" style="height:44px"><span class="en-body">Lin</span><span style="width:2px;height:22px;background:var(--ink)"></span></div></div></div>
   ${[['Speaker 2', 'Heard today'], ['Speaker 3', 'Heard Sunday']].map(([n, m]) => `<div class="row" style="min-height:${size.rowTwo}px"><div class="lbl"><div class="en-body">${n}</div><div class="en-sec" style="color:var(--inkTertiary)">${m}</div></div></div>`).join('')}</div>`]
 S['settings-04-hsk'] = ['Settings: words you know', header('Words you know') + `<div class="body" style="padding-top:${space.s16}px">${['None', 'HSK 1', 'HSK 2', 'HSK 3', 'HSK 4', 'HSK 5', 'HSK 6'].map((l, i) => `<div class="row en-body" style="color:${i === 2 ? 'var(--ink)' : 'var(--inkQuiet)'};font-weight:${i === 2 ? 500 : 400}"><span class="lbl">${l}</span><span class="en-sec tab" style="color:var(--inkQuiet)">${['', '150', '300', '600', '1,200', '2,500', '5,000'][i]}</span><span style="width:24px">${i === 2 ? icon('checkmark', 20, 2.4) : ''}</span></div>`).join('')}</div>`]
-S['settings-07-reading-aid'] = ['Settings: reading aid', header('Reading aid') + `<div class="body" style="padding-top:${space.s16}px">${[['Sound it out', aidHtml('xièxie')], ['Pinyin', 'xièxie'], ['Both', `${aidHtml('xièxie')}<span>/ xièxie</span>`], ['None', '']].map(([l, ex], i) => `<div class="row en-body" style="color:${i === 0 ? 'var(--ink)' : 'var(--inkQuiet)'};font-weight:${i === 0 ? 500 : 400}"><span class="lbl">${l}</span><span class="en-sec" style="color:var(--inkQuiet);display:flex;align-items:flex-end;gap:4px">${ex}</span><span style="width:24px">${i === 0 ? icon('checkmark', 20, 2.4) : ''}</span></div>`).join('')}</div>`]
+S['settings-07-reading-aid'] = ['Settings: reading aid', header('Reading aid') + `<div class="body" style="padding-top:${space.s16}px">${[['Sound it out', aidHtml('xièxie')], ['Pinyin', 'xièxie'], ['Both', `${aidHtml('xièxie')}<span>/ xièxie</span>`]].map(([l, ex], i) => `<div class="row en-body" style="color:${i === 0 ? 'var(--ink)' : 'var(--inkQuiet)'};font-weight:${i === 0 ? 500 : 400}"><span class="lbl">${l}</span><span class="en-sec" style="color:var(--inkQuiet);display:flex;align-items:flex-end;gap:4px">${ex}</span><span style="width:24px">${i === 0 ? icon('checkmark', 20, 2.4) : ''}</span></div>`).join('')}</div>`]
 const dataBody = (clips) => header('Data and privacy') + `<div class="body" style="padding-top:${space.s16}px">
   <div class="group"><div class="row en-body"><span class="lbl">Saved clips</span><span class="val tab">${clips}</span></div><div class="row en-body" style="${clips === '0 MB' ? 'color:var(--inkDisabled)' : ''}">${icon('trash', 22)}<span class="lbl">Delete clips</span></div></div>
   <div class="group"><div class="row en-body"><span class="lbl">Conversations</span><span class="val tab">41</span></div><div class="row en-body">${icon('trash', 22)}<span class="lbl">Delete all conversations</span></div></div>
@@ -480,11 +594,26 @@ R['sheet-C-popover'] = ['Rejected sheet C: popover anchored to the word', ear(fa
 R['card-B-flashcard'] = ['Rejected card B: flashcard surface', sessionTop(4, 18) + `<div style="position:absolute;left:${M}px;right:${M}px;top:140px;bottom:180px;background:var(--raised);border-radius:${radius.extraLarge}px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px"><div class="ib" style="width:96px;height:96px;border:2px solid var(--outline);border-radius:50%">${icon('speaker.wave.2', 32)}</div><div class="en-meta" style="color:var(--inkTertiary)">Tap to show</div></div>` + grades()]
 R['card-C-swipe-stack'] = ['Rejected card C: swipe stack with peeking cards', sessionTop(4, 18) + `<div style="position:absolute;left:${M + 16}px;right:${M + 16}px;top:132px;bottom:196px;background:var(--raisedHigh);border-radius:${radius.extraLarge}px"></div><div style="position:absolute;left:${M}px;right:${M}px;top:148px;bottom:180px;background:var(--raised);border-radius:${radius.extraLarge}px;padding:28px;transform:rotate(-3deg)"><div class="speaker en-meta">Lin, Tuesday</div><div class="zh-live">我做了红烧肉，做多了。</div><div class="trans en-tr">I made braised pork, and made too much.</div></div>` + `<div class="bar" style="justify-content:space-between"><span class="tbtn en-button">← Again</span><span class="tbtn en-button">Good →</span></div>`]
 
+// Calm transcript: the design the owner rejected, and the directions that lost (docs/design/calm-transcript.md).
+// Every one shows the same moment: Lin's paragraph has just ended. "beg" is a beginner (almost every word new), "mid" a mix.
+const oldTurn = (t) => turn({ speaker: t.who === 'owner' ? 'You' : t.name ?? '', ownerFirst: t.who === 'owner', enText: t.en, zhWords: t.words.map((x) => w(x.h, x.p, x.beg ?? 'known', x.punct)) })
+R['calm-0-before'] = ['Before: every New word marigold with its reading aid (the screen the owner rejected)', ear(false, false) + feed(oldTurn(CONVO.pork) + oldTurn(CONVO.you) + oldTurn({ ...CONVO.milk, name: 'Lin' })) + liveBar('idle')]
+const CALM_DIRECTIONS = { A: ['touch-to-read', { mode: 'plain' }, 'nothing marked; every aid waits for a touch'], C: ['sound-line', { mode: 'sound' }, 'every state coloured, a respelled line under each Chinese line'], D: ['pause-opens', { mode: 'marks', ruby: 'all' }, 'every state coloured, aids open over New words at each pause'] }
+for (const [k, [slug, o, what]] of Object.entries(CALM_DIRECTIONS)) for (const level of ['beg', 'mid'])
+  R[`calm-${k}-${slug}-${level === 'beg' ? 'beginner' : 'intermediate'}`] = [`Rejected calm ${k}, ${level === 'beg' ? 'beginner' : 'intermediate'}: ${what}`,
+    feed(calmFeed([[CONVO.pork], [CONVO.you], [CONVO.milk]], { ...o, level })) + liveBar('idle', { badge: '' })]
+// Three sizes for the chosen direction on a longer exchange, so how much fits shows. 24 is chosen; 28 and 21 lost.
+const SCALE_TURNS = [[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true }]]
+S['calm-scale-24'] = ['Calm transcript at Chinese 24 / English 19 (chosen, in the hand)', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'hand' })) + liveBar('idle', { badge: '' })]
+R['calm-scale-28'] = ['Calm transcript at Chinese 28 / English 20', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'large' })) + liveBar('idle', { badge: '' })]
+R['calm-scale-32'] = ['Calm transcript at the old size, Chinese 32 / English 20', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'old' })) + liveBar('idle', { badge: '' })]
+R['calm-scale-21'] = ['Calm transcript at Chinese 21 / English 17', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'small' })) + liveBar('idle', { badge: '' })]
+
 AID = 'both'
-S['live-13-reading-aid-both'] = ['Live: reading aid set to Both', ear(true, false) + feed(T0().pork + T0().you + T0().milk) + liveBar('idle')]
+S['live-13-reading-aid-both'] = ['Live: reading aid set to Both, holding 过期', feed(calmFeed([[CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true, held: '过期', aid: 'both', peekEnd: true }]], { mode: 'spot' })) + liveBar('idle', { badge: '' })]
 AID = 'soundItOut'
 
-S['live-01-listening-empty'] = ['Live: listening, nothing said yet', ear(false, false) + mid(`<div class="en-tr" style="color:var(--inkQuiet)">Listening</div>`, FREE_TOP.ear, FREE_BOTTOM.bar) + liveBar('idle')]
+S['live-01-listening-empty'] = ['Live: listening, nothing said yet', mid(`<div class="en-tr" style="color:var(--inkQuiet)">Listening</div>`, FREE_TOP.ear, FREE_BOTTOM.bar) + liveBar('idle')]
 
 // ---------- write + render ----------
 const out = (dir, set) => {
