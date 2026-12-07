@@ -1,0 +1,232 @@
+[
+  {
+    "name": "first-01-key",
+    "title": "First run: paste key",
+    "png": "first-01-key.png"
+  },
+  {
+    "name": "first-02-key-checking",
+    "title": "First run: checking the key",
+    "png": "first-02-key-checking.png"
+  },
+  {
+    "name": "first-03-mic",
+    "title": "First run: microphone",
+    "png": "first-03-mic.png"
+  },
+  {
+    "name": "first-04-ear",
+    "title": "First run: which ear",
+    "png": "first-04-ear.png"
+  },
+  {
+    "name": "history-01-days",
+    "title": "History by day",
+    "png": "history-01-days.png"
+  },
+  {
+    "name": "history-02-conversation",
+    "title": "History: one conversation",
+    "png": "history-02-conversation.png"
+  },
+  {
+    "name": "history-03-search",
+    "title": "History: search by word",
+    "png": "history-03-search.png"
+  },
+  {
+    "name": "history-04-empty",
+    "title": "History, empty",
+    "png": "history-04-empty.png"
+  },
+  {
+    "name": "learn-01-queue",
+    "title": "Learn: today’s queue",
+    "png": "learn-01-queue.png"
+  },
+  {
+    "name": "learn-02-empty",
+    "title": "Learn: nothing due",
+    "png": "learn-02-empty.png"
+  },
+  {
+    "name": "learn-03-listen-card",
+    "title": "Learn: listening card, before reveal",
+    "png": "learn-03-listen-card.png"
+  },
+  {
+    "name": "learn-04-listen-revealed",
+    "title": "Learn: listening card, revealed, grading",
+    "png": "learn-04-listen-revealed.png"
+  },
+  {
+    "name": "learn-05-speak-card",
+    "title": "Learn: speaking card, ready",
+    "png": "learn-05-speak-card.png"
+  },
+  {
+    "name": "learn-06-speak-recording",
+    "title": "Learn: speaking card, recording (live pitch)",
+    "png": "learn-06-speak-recording.png"
+  },
+  {
+    "name": "learn-07-speak-result",
+    "title": "Learn: speaking card, tone feedback",
+    "png": "learn-07-speak-result.png"
+  },
+  {
+    "name": "learn-08-done",
+    "title": "Learn: end of session",
+    "png": "learn-08-done.png"
+  },
+  {
+    "name": "live-01-listening-empty",
+    "title": "Live: listening, nothing said yet",
+    "png": "live-01-listening-empty.png"
+  },
+  {
+    "name": "live-02-connecting",
+    "title": "Live: first connection",
+    "png": "live-02-connecting.png"
+  },
+  {
+    "name": "live-03-speaking",
+    "title": "Live: someone speaking (partial text dim)",
+    "png": "live-03-speaking.png"
+  },
+  {
+    "name": "live-04-both-ears",
+    "title": "Live: both ears playing",
+    "png": "live-04-both-ears.png"
+  },
+  {
+    "name": "live-05-reconnecting",
+    "title": "Live: reconnecting",
+    "png": "live-05-reconnecting.png"
+  },
+  {
+    "name": "live-06-paused",
+    "title": "Live: paused",
+    "png": "live-06-paused.png"
+  },
+  {
+    "name": "live-07-demo-no-key",
+    "title": "Live: no key yet, demo conversation",
+    "png": "live-07-demo-no-key.png"
+  },
+  {
+    "name": "live-08-route-problem",
+    "title": "Live: split not possible (Mono Audio on)",
+    "png": "live-08-route-problem.png"
+  },
+  {
+    "name": "live-09-mic-permission",
+    "title": "Live: microphone permission needed",
+    "png": "live-09-mic-permission.png"
+  },
+  {
+    "name": "live-10-suggestion",
+    "title": "Live: reply suggestion after a question",
+    "png": "live-10-suggestion.png"
+  },
+  {
+    "name": "live-11-menu-open",
+    "title": "Live: more menu open",
+    "png": "live-11-menu-open.png"
+  },
+  {
+    "name": "live-12-scrolled-back",
+    "title": "Live: owner scrolled up, way back to live",
+    "png": "live-12-scrolled-back.png"
+  },
+  {
+    "name": "live-13-reading-aid-both",
+    "title": "Live: reading aid set to Both",
+    "png": "live-13-reading-aid-both.png"
+  },
+  {
+    "name": "phrases-01-list",
+    "title": "Phrase bank",
+    "png": "phrases-01-list.png"
+  },
+  {
+    "name": "phrases-02-empty",
+    "title": "Phrase bank, empty",
+    "png": "phrases-02-empty.png"
+  },
+  {
+    "name": "settings-01-main",
+    "title": "Settings",
+    "png": "settings-01-main.png"
+  },
+  {
+    "name": "settings-02-key",
+    "title": "Settings: Gemini key, rejected",
+    "png": "settings-02-key.png"
+  },
+  {
+    "name": "settings-03-speakers",
+    "title": "Settings: speakers, renaming one",
+    "png": "settings-03-speakers.png"
+  },
+  {
+    "name": "settings-04-hsk",
+    "title": "Settings: words you know",
+    "png": "settings-04-hsk.png"
+  },
+  {
+    "name": "settings-05-data",
+    "title": "Settings: data and privacy, clips deleted",
+    "png": "settings-05-data.png"
+  },
+  {
+    "name": "settings-06-latency",
+    "title": "Settings: latency readout",
+    "png": "settings-06-latency.png"
+  },
+  {
+    "name": "settings-07-reading-aid",
+    "title": "Settings: reading aid",
+    "png": "settings-07-reading-aid.png"
+  },
+  {
+    "name": "sheet-01-word",
+    "title": "Word sheet from a tapped word",
+    "png": "sheet-01-word.png"
+  },
+  {
+    "name": "sheet-02-word-saved",
+    "title": "Word sheet, saved (mark behind turns to Practising)",
+    "png": "sheet-02-word-saved.png"
+  },
+  {
+    "name": "card-B-flashcard",
+    "title": "Rejected card B: flashcard surface",
+    "png": "rejected/card-B-flashcard.png"
+  },
+  {
+    "name": "card-C-swipe-stack",
+    "title": "Rejected card C: swipe stack with peeking cards",
+    "png": "rejected/card-C-swipe-stack.png"
+  },
+  {
+    "name": "live-B-floating-dock",
+    "title": "Rejected Live B: speaker gutter + tonal floating toolbar",
+    "png": "rejected/live-B-floating-dock.png"
+  },
+  {
+    "name": "live-C-focus-line",
+    "title": "Rejected Live C: one focused line, history faded above",
+    "png": "rejected/live-C-focus-line.png"
+  },
+  {
+    "name": "sheet-B-full-page",
+    "title": "Rejected sheet B: word opens as a full page",
+    "png": "rejected/sheet-B-full-page.png"
+  },
+  {
+    "name": "sheet-C-popover",
+    "title": "Rejected sheet C: popover anchored to the word",
+    "png": "rejected/sheet-C-popover.png"
+  }
+]

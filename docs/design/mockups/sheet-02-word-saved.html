@@ -1,0 +1,97 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=390"><title>Word sheet, saved (mark behind turns to Practising)</title><style>
+:root{--page:#000000;--raised:#1b1b1b;--raisedHigh:#2a2a2a;--scrim:rgba(0,0,0,0.600);--ink:#ffffff;--inkSecondary:#c6c6c6;--inkTranslation:#ababab;--inkTertiary:#919191;--inkQuiet:#777777;--inkDisabled:#616161;--outline:#777777;--track:#353535;--onPrimary:#000000;--primary:#ffffff;--accent:#e9a23b;--error:#ff6b5e;--pressedOnPage:rgba(255,255,255,0.102);--pressedOnPrimary:rgba(0,0,0,0.102);}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#202020;}
+.screen{width:390px;height:844px;background:var(--page);position:relative;overflow:hidden;color:var(--ink);
+  font-family:-apple-system,"SF Pro Text","PingFang SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.status{position:absolute;top:0;left:0;right:0;height:47px;display:flex;align-items:center;justify-content:space-between;padding:6px 30px 0 46px;font:600 17px/22px -apple-system;z-index:20}
+.status .r{display:flex;gap:6px;align-items:center}
+.home{position:absolute;bottom:8px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:var(--ink);z-index:30}
+svg.i{display:block;flex:none}
+.zh-live{font-size:32px;line-height:40px;font-weight:400;letter-spacing:0px;} .zh-word{font-size:48px;line-height:56px;font-weight:400;letter-spacing:0px;} .zh-card{font-size:56px;line-height:64px;font-weight:400;letter-spacing:0px;} .zh-sug{font-size:24px;line-height:32px;font-weight:400;letter-spacing:0px;} .zh-row{font-size:22px;line-height:30px;font-weight:400;letter-spacing:0px;} .zh-wall{font-size:40px;line-height:52px;font-weight:400;letter-spacing:0px;}
+.py-ruby{font-size:14px;line-height:18px;font-weight:400;letter-spacing:0px;} .py-inline{font-size:22px;line-height:28px;font-weight:400;letter-spacing:0px;} .py-inline2{font-size:15px;line-height:20px;font-weight:400;letter-spacing:0px;} .py-syl{font-size:17px;line-height:22px;font-weight:400;letter-spacing:0px;} .py-row{font-size:15px;line-height:20px;font-weight:400;letter-spacing:0px;}
+.en-display{font-size:57px;line-height:64px;font-weight:400;letter-spacing:0px;;font-variant-numeric:tabular-nums} .en-title{font-size:28px;line-height:34px;font-weight:500;letter-spacing:0px;} .en-tr{font-size:20px;line-height:26px;font-weight:400;letter-spacing:0px;} .en-meaning{font-size:22px;line-height:28px;font-weight:400;letter-spacing:0px;}
+.en-body{font-size:17px;line-height:24px;font-weight:400;letter-spacing:0px;} .en-button{font-size:16px;line-height:24px;font-weight:500;letter-spacing:0px;} .en-sec{font-size:15px;line-height:20px;font-weight:400;letter-spacing:0px;} .en-meta{font-size:13px;line-height:18px;font-weight:600;letter-spacing:0px;} .en-badge{font-size:12px;line-height:16px;font-weight:600;letter-spacing:0px;}
+.tab{font-variant-numeric:tabular-nums}
+/* transcript */
+.flow{display:flex;flex-wrap:wrap;column-gap:6px;align-items:flex-end}
+.w{display:inline-flex;flex-direction:column;align-items:flex-start}
+.w .py{font-size:14px;line-height:18px;font-weight:400;letter-spacing:0px;;height:18px;color:var(--accent);white-space:nowrap;display:flex;flex-direction:column;align-items:flex-start;align-self:center}
+.flow.both .w .py{height:34px}
+.w .py .second{font-size:13px;line-height:16px;font-weight:400;letter-spacing:0px;;color:var(--inkTertiary)}
+.w .g{white-space:nowrap;display:flex}
+.w .h{position:relative}
+.w.new .h,.w.heard .h{color:var(--accent)}
+.w.partial .h,.w.partial .p{color:var(--inkTertiary)}
+.w.practising .h::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;
+  background-image:radial-gradient(circle at 1px 1px,#ffffff 1px,transparent 1.2px);
+  background-size:5px 2px;background-repeat:repeat-x}
+.w.match .h{color:var(--ink)} .w.match .h::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--ink)}
+.w.dim .h,.w.dim .p{color:var(--inkSecondary)}
+.turn{margin-bottom:28px}
+.speaker{color:var(--inkTertiary);margin-bottom:4px;display:flex;align-items:center;gap:6px}
+.trans{color:var(--inkTranslation);margin-top:6px}
+.trans .pt{color:var(--inkQuiet)}
+.feed{position:absolute;left:20px;right:20px;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
+/* controls */
+.bar{position:absolute;left:20px;right:20px;bottom:46px;height:64px;display:flex;align-items:center;gap:8px;z-index:5}
+.ib{width:56px;height:56px;display:flex;align-items:center;justify-content:center;position:relative;color:var(--ink);flex:none}
+.ib.pressed{background:var(--pressedOnPage);border-radius:50%;transform:scale(0.96)}
+.badge{position:absolute;top:8px;right:6px;min-width:18px;height:18px;border-radius:9px;background:var(--primary);color:var(--onPrimary);display:flex;align-items:center;justify-content:center;padding:0 5px}
+.listen{flex:1;height:64px;border-radius:32px;background:var(--primary);color:var(--onPrimary);display:flex;align-items:center;justify-content:center;gap:10px}
+.listen.off{background:transparent;border:1.5px solid var(--outline);color:var(--ink);border-radius:20px}
+.meter{display:flex;align-items:center;gap:4px;height:28px}
+.meter i{display:block;width:4px;border-radius:2px;background:currentColor}
+.pill{height:56px;border-radius:28px;background:var(--primary);color:var(--onPrimary);display:flex;align-items:center;justify-content:center;gap:8px;padding:0 24px;white-space:nowrap}
+.pill.flex{flex:1}
+.pill.outline{background:transparent;color:var(--ink);border:1.5px solid var(--outline);border-radius:16px}
+.tbtn{height:48px;display:flex;align-items:center;gap:6px;color:var(--ink);padding:0 4px;white-space:nowrap}
+.spin{width:20px;height:20px;border-radius:50%;border:2.5px solid currentColor;border-right-color:transparent}
+/* header */
+.header{position:absolute;top:47px;left:6px;right:6px;height:56px;display:flex;align-items:center;gap:2px;z-index:6;background:var(--page)}
+.header .title{flex:1}
+.body{position:absolute;top:103px;left:20px;right:20px;bottom:34px;overflow:hidden}
+.ear{position:absolute;top:47px;left:20px;right:20px;height:32px;display:flex;align-items:center;justify-content:space-between;z-index:6}
+.ear span{display:flex;align-items:center;gap:6px;color:var(--inkQuiet)}
+.ear span.on{color:var(--ink)}
+/* surfaces */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:10}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--raised);border-radius:28px 28px 0 0;z-index:11;padding:0 24px 50px}
+.handle{height:48px;display:flex;align-items:center;justify-content:center}
+.handle i{width:32px;height:4px;border-radius:2px;background:var(--inkQuiet)}
+.menu{position:absolute;width:232px;background:var(--raised);border-radius:20px;padding:8px;z-index:11}
+.menu .row{height:52px;display:flex;align-items:center;gap:14px;padding:0 12px;border-radius:12px}
+.snack{position:absolute;left:20px;right:20px;bottom:54px;min-height:48px;background:var(--raisedHigh);border-radius:16px;display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 16px;z-index:12;color:var(--inkSecondary)}
+/* lists */
+.row{display:flex;align-items:center;min-height:56px;gap:12px}
+.row .lbl{flex:1}
+.val{color:var(--inkSecondary);display:flex;align-items:center;gap:6px}
+.group{margin-bottom:24px}
+.day{color:var(--inkTertiary);margin:0 0 4px}
+.sw{width:52px;height:32px;border-radius:16px;border:2px solid var(--outline);position:relative;flex:none}
+.sw i{position:absolute;top:50%;border-radius:50%;background:var(--outline)}
+.sw.off i{width:16px;height:16px;left:6px;margin-top:-8px}
+.sw.on{background:var(--primary);border-color:var(--primary)}
+.sw.on i{width:24px;height:24px;right:2px;margin-top:-12px;background:var(--onPrimary);display:flex;align-items:center;justify-content:center;color:var(--primary)}
+.seg{display:flex;gap:20px}
+.seg span{height:48px;display:flex;align-items:center;gap:6px;color:var(--inkQuiet)}
+.seg span.sel{color:var(--ink);font-weight:500}
+.field{height:56px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--outline)}
+.field.focus{border-bottom:2px solid var(--ink)}
+.field.err{border-bottom:2px solid var(--error)}
+.progress{flex:1;height:4px;display:flex;gap:4px;align-items:center;position:relative}
+.progress b{height:4px;border-radius:2px;background:var(--primary)}
+.progress u{flex:1;height:4px;border-radius:2px;background:var(--track)}
+.progress s{position:absolute;right:0;width:4px;height:4px;border-radius:50%;background:var(--primary)}
+.center{position:absolute;left:20px;right:20px;display:flex;flex-direction:column}
+</style></head><body><div class="screen"><div class="status"><span>9:41</span><span class="r"><svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1" fill="#fff"/><rect x="5" y="5.5" width="3" height="6.5" rx="1" fill="#fff"/><rect x="10" y="3" width="3" height="9" rx="1" fill="#fff"/><rect x="15" y="0" width="3" height="12" rx="1" fill="#fff"/></svg><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0zM3.4 6.8a6.5 6.5 0 0 1 9.2 0L11.2 8.2a4.5 4.5 0 0 0-6.4 0zM1 4.4a9.9 9.9 0 0 1 14 0l-1.4 1.4a7.9 7.9 0 0 0-11.2 0z" fill="#fff"/></svg><svg width="27" height="13" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" stroke="#fff" stroke-opacity=".4" fill="none"/><rect x="2" y="2" width="17" height="9" rx="2" fill="#fff"/><rect x="24.5" y="4.5" width="1.6" height="4" rx=".8" fill="#fff" fill-opacity=".4"/></svg></span></div><div class="ear en-sec"><span class=""><svg class="i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="7.5" r="4.3"/><rect x="9.6" y="9.5" width="3.6" height="11.5" rx="1.8"/></svg>English</span><span class="">中文<svg class="i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="7.5" r="4.3"/><rect x="10.8" y="9.5" width="3.6" height="11.5" rx="1.8"/></svg></span></div><div class="feed" style="top:87px;bottom:126px"><div class="turn"><div class="speaker en-meta">Lin</div><div class="flow "><span class="w known"><span class="py"></span><span class="g zh-live"><span class="h">你</span></span></span><span class="w known"><span class="py"></span><span class="g zh-live"><span class="h">今天</span></span></span><span class="w heard"><span class="py"></span><span class="g zh-live"><span class="h">晚上</span></span></span><span class="w practising"><span class="py"></span><span class="g zh-live"><span class="h">在家</span></span></span><span class="w known"><span class="py"></span><span class="g zh-live"><span class="h">吃饭</span></span></span><span class="w known"><span class="py"></span><span class="g zh-live"><span class="h">吗</span><span class="p">？</span></span></span></div><div class="trans en-tr">Are you eating at home tonight?</div></div><div class="turn"><div class="flow "><span class="w known"><span class="py"></span><span class="g zh-live"><span class="h">我</span></span></span><span class="w heard"><span class="py"></span><span class="g zh-live"><span class="h">做了</span></span></span><span class="w practising"><span class="py"></span><span class="g zh-live"><span class="h">红烧肉</span><span class="p">，</span></span></span><span class="w heard"><span class="py"></span><span class="g zh-live"><span class="h">做</span></span></span><span class="w known"><span class="py"></span><span class="g zh-live"><span class="h">多了</span><span class="p">。</span></span></span></div><div class="trans en-tr">I made braised pork, and made too much.</div></div><div class="turn"><div class="speaker en-meta">You</div><div class="en-tr" style="color:var(--inkTranslation);margin-bottom:2px">Sure, I’d love some. Thank you!</div><div class="flow "><span class="w known"><span class="py"></span><span class="g zh-live"><span class="h">好啊</span><span class="p">，</span></span></span><span class="w known"><span class="py"></span><span class="g zh-live"><span class="h">我</span></span></span><span class="w known"><span class="py"></span><span class="g zh-live"><span class="h">想</span></span></span><span class="w known"><span class="py"></span><span class="g zh-live"><span class="h">吃</span></span></span><span class="w practising"><span class="py"></span><span class="g zh-live"><span class="h">一点</span><span class="p">。</span></span></span><span class="w known"><span class="py"></span><span class="g zh-live"><span class="h">谢谢</span><span class="p">！</span></span></span></div></div></div><div class="bar"><div class="ib "><svg class="i" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5c3-1 6-1 9 1 3-2 6-2 9-1V19c-3-1-6-1-9 1-3-2-6-2-9-1z"/><path d="M12 6.5V20"/></svg><span class="badge en-badge tab">12</span></div><div class="listen"><span class="meter"><i style="height:4px"></i><i style="height:4px"></i><i style="height:4px"></i><i style="height:4px"></i><i style="height:4px"></i></span></div><div class="ib "><svg class="i" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.7" fill="currentColor" stroke="none"/></svg></div></div><div class="scrim"></div>
+<div class="sheet"><div class="handle"><i></i></div>
+ <div style="display:flex;align-items:center;gap:12px"><span class="zh-word" style="flex:1">红烧肉</span><div class="ib" style="width:48px;height:48px;margin-right:-12px"><svg class="i" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.3h3.4L12 5.4v13.2l-4.6-3.9H4z" fill="currentColor"/><path d="M15.3 9a4.4 4.4 0 0 1 0 6M17.8 6.4a8 8 0 0 1 0 11.2"/></svg></div></div>
+ <div style="display:flex;align-items:baseline;flex-wrap:wrap;column-gap:12px"><span class="py-inline" style="color:var(--inkSecondary)">hóong-shāow-ròh</span><span class="py-inline2" style="color:var(--inkTertiary)">hóngshāoròu</span></div>
+ <div class="en-meaning" style="margin-top:16px">braised pork</div>
+ <div class="en-sec" style="color:var(--inkTertiary);margin-top:2px">literally “red-cooked meat”</div>
+ <div style="margin-top:28px"><div class="en-meta" style="color:var(--inkTertiary)">Lin, 21:40</div>
+ <div class="flow" style="column-gap:0;margin-top:2px"><span class="w dim"><span class="g zh-row"><span class="h">我</span></span></span><span class="w dim"><span class="g zh-row"><span class="h">做了</span></span></span><span class="w match"><span class="g zh-row"><span class="h">红烧肉</span></span></span><span class="w dim"><span class="g zh-row"><span class="h">，做多了。</span></span></span></div>
+ <div class="en-sec" style="color:var(--inkTranslation);margin-top:4px">I made braised pork, and made too much.</div></div>
+ <div style="display:flex;align-items:center;gap:16px;margin-top:32px"><span class="tbtn en-button" style="color:var(--inkSecondary)">Mark known</span>
+ <div class="pill flex outline en-button" style="color:var(--ink)"><svg class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.6l4.6 4.6L19 7.4"/></svg>Saved</div></div></div><div class="home"></div></div></body></html>

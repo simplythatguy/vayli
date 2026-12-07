@@ -1,0 +1,390 @@
+// Builds every Ting mockup from src/theme/tokens.ts, then renders each to PNG with Playwright WebKit.
+// Run from Ting/: node docs/design/mockups/build.mjs [playwright module dir]
+// Every colour, size and radius here comes from the token file. One function per component.
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createRequire } from 'node:module'
+import { theme } from '../../../src/theme/tokens.ts'
+
+const { color, zh, readingAid: aid, en, space, radius, size, dottedUnderline } = theme
+const here = dirname(fileURLToPath(import.meta.url))
+const css = (n) => {
+  const h = n.toString(16).padStart(8, '0')
+  const a = parseInt(h.slice(6), 16) / 255
+  return a === 1 ? `#${h.slice(0, 6)}` : `rgba(${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)},${a.toFixed(3)})`
+}
+const W = { regular: 400, medium: 500, semibold: 600, bold: 700 }
+const ts = (s) => `font-size:${s.size}px;line-height:${s.lineHeight}px;font-weight:${W[s.weight]};letter-spacing:${s.tracking}px;`
+
+// ---------- device frame (iPhone 14, 390 x 844, safe area 47 / 34) ----------
+const SAFE_TOP = 47
+const SAFE_BOTTOM = 34
+const M = space.margin
+const BAR_BOTTOM = SAFE_BOTTOM + size.bottomBarLift
+const CONTENT_BOTTOM = BAR_BOTTOM + size.bottomBarHeight + space.s16
+
+const styles = `
+:root{${Object.entries(color).map(([k, v]) => `--${k}:${css(v)};`).join('')}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#202020;}
+.screen{width:390px;height:844px;background:var(--page);position:relative;overflow:hidden;color:var(--ink);
+  font-family:-apple-system,"SF Pro Text","PingFang SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.status{position:absolute;top:0;left:0;right:0;height:${SAFE_TOP}px;display:flex;align-items:center;justify-content:space-between;padding:6px 30px 0 46px;font:600 17px/22px -apple-system;z-index:20}
+.status .r{display:flex;gap:6px;align-items:center}
+.home{position:absolute;bottom:8px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:var(--ink);z-index:30}
+svg.i{display:block;flex:none}
+.zh-live{${ts(zh.live)}} .zh-word{${ts(zh.word)}} .zh-card{${ts(zh.card)}} .zh-sug{${ts(zh.suggestion)}} .zh-row{${ts(zh.row)}} .zh-wall{${ts(zh.wall)}}
+.py-ruby{${ts(aid.ruby)}} .py-inline{${ts(aid.inline)}} .py-inline2{${ts(aid.inlineSecond)}} .py-syl{${ts(aid.syllable)}} .py-row{${ts(aid.row)}}
+.en-display{${ts(en.display)};font-variant-numeric:tabular-nums} .en-title{${ts(en.title)}} .en-tr{${ts(en.translation)}} .en-meaning{${ts(en.meaning)}}
+.en-body{${ts(en.body)}} .en-button{${ts(en.button)}} .en-sec{${ts(en.secondary)}} .en-meta{${ts(en.meta)}} .en-badge{${ts(en.badge)}}
+.tab{font-variant-numeric:tabular-nums}
+/* transcript */
+.flow{display:flex;flex-wrap:wrap;column-gap:${size.wordGap}px;align-items:flex-end}
+.w{display:inline-flex;flex-direction:column;align-items:flex-start}
+.w .py{${ts(aid.ruby)};height:${aid.band.soundItOut}px;color:var(--accent);white-space:nowrap;display:flex;flex-direction:column;align-items:flex-start;align-self:center}
+.flow.both .w .py{height:${aid.band.both}px}
+.w .py .second{${ts(aid.rubySecond)};color:var(--inkTertiary)}
+.w .g{white-space:nowrap;display:flex}
+.w .h{position:relative}
+.w.new .h,.w.heard .h{color:var(--accent)}
+.w.partial .h,.w.partial .p{color:var(--inkTertiary)}
+.w.practising .h::after{content:"";position:absolute;left:0;right:0;bottom:0;height:${dottedUnderline.dot}px;
+  background-image:radial-gradient(circle at ${dottedUnderline.dot / 2}px ${dottedUnderline.dot / 2}px,${css(dottedUnderline.color)} ${dottedUnderline.dot / 2}px,transparent ${dottedUnderline.dot / 2 + 0.2}px);
+  background-size:${dottedUnderline.pitch}px ${dottedUnderline.dot}px;background-repeat:repeat-x}
+.w.match .h{color:var(--ink)} .w.match .h::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--ink)}
+.w.dim .h,.w.dim .p{color:var(--inkSecondary)}
+.turn{margin-bottom:${size.turnGap}px}
+.speaker{color:var(--inkTertiary);margin-bottom:4px;display:flex;align-items:center;gap:6px}
+.trans{color:var(--inkTranslation);margin-top:${size.translationGap}px}
+.trans .pt{color:var(--inkQuiet)}
+.feed{position:absolute;left:${M}px;right:${M}px;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
+/* controls */
+.bar{position:absolute;left:${M}px;right:${M}px;bottom:${BAR_BOTTOM}px;height:${size.bottomBarHeight}px;display:flex;align-items:center;gap:${size.bottomBarGap}px;z-index:5}
+.ib{width:${size.iconButton}px;height:${size.iconButton}px;display:flex;align-items:center;justify-content:center;position:relative;color:var(--ink);flex:none}
+.ib.pressed{background:var(--pressedOnPage);border-radius:50%;transform:scale(0.96)}
+.badge{position:absolute;top:8px;right:6px;min-width:${size.badge.minWidth}px;height:${size.badge.height}px;border-radius:${size.badge.height / 2}px;background:var(--primary);color:var(--onPrimary);display:flex;align-items:center;justify-content:center;padding:0 5px}
+.listen{flex:1;height:${size.listenControl}px;border-radius:${size.listenControl / 2}px;background:var(--primary);color:var(--onPrimary);display:flex;align-items:center;justify-content:center;gap:10px}
+.listen.off{background:transparent;border:1.5px solid var(--outline);color:var(--ink);border-radius:${radius.largeIncreased}px}
+.meter{display:flex;align-items:center;gap:${size.meter.gap}px;height:${size.meter.max}px}
+.meter i{display:block;width:${size.meter.width}px;border-radius:${size.meter.width / 2}px;background:currentColor}
+.pill{height:${size.pill}px;border-radius:${size.pill / 2}px;background:var(--primary);color:var(--onPrimary);display:flex;align-items:center;justify-content:center;gap:8px;padding:0 ${size.pillPadding}px;white-space:nowrap}
+.pill.flex{flex:1}
+.pill.outline{background:transparent;color:var(--ink);border:1.5px solid var(--outline);border-radius:${radius.large}px}
+.tbtn{height:${size.minTarget}px;display:flex;align-items:center;gap:6px;color:var(--ink);padding:0 4px;white-space:nowrap}
+.spin{width:20px;height:20px;border-radius:50%;border:2.5px solid currentColor;border-right-color:transparent}
+/* header */
+.header{position:absolute;top:${SAFE_TOP}px;left:${M - 14}px;right:${M - 14}px;height:${size.headerHeight}px;display:flex;align-items:center;gap:2px;z-index:6;background:var(--page)}
+.header .title{flex:1}
+.body{position:absolute;top:${SAFE_TOP + size.headerHeight}px;left:${M}px;right:${M}px;bottom:${SAFE_BOTTOM}px;overflow:hidden}
+.ear{position:absolute;top:${SAFE_TOP}px;left:${M}px;right:${M}px;height:${size.earStatusHeight}px;display:flex;align-items:center;justify-content:space-between;z-index:6}
+.ear span{display:flex;align-items:center;gap:6px;color:var(--inkQuiet)}
+.ear span.on{color:var(--ink)}
+/* surfaces */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:10}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--raised);border-radius:${radius.extraLarge}px ${radius.extraLarge}px 0 0;z-index:11;padding:0 ${size.sheetPadding}px ${SAFE_BOTTOM + space.s16}px}
+.handle{height:${size.sheetHandle.zone}px;display:flex;align-items:center;justify-content:center}
+.handle i{width:${size.sheetHandle.width}px;height:${size.sheetHandle.height}px;border-radius:2px;background:var(--inkQuiet)}
+.menu{position:absolute;width:${size.menuWidth}px;background:var(--raised);border-radius:${radius.largeIncreased}px;padding:${size.menuInset}px;z-index:11}
+.menu .row{height:${size.menuRow}px;display:flex;align-items:center;gap:14px;padding:0 12px;border-radius:${radius.largeIncreased - size.menuInset}px}
+.snack{position:absolute;left:${M}px;right:${M}px;bottom:${BAR_BOTTOM + space.s8}px;min-height:${size.snackbar.minHeight}px;background:var(--raisedHigh);border-radius:${radius.large}px;display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 ${size.snackbar.padding}px;z-index:12;color:var(--inkSecondary)}
+/* lists */
+.row{display:flex;align-items:center;min-height:${size.rowOne}px;gap:12px}
+.row .lbl{flex:1}
+.val{color:var(--inkSecondary);display:flex;align-items:center;gap:6px}
+.group{margin-bottom:${size.groupGap}px}
+.day{color:var(--inkTertiary);margin:0 0 4px}
+.sw{width:${size.switchTrack.width}px;height:${size.switchTrack.height}px;border-radius:${size.switchTrack.height / 2}px;border:${size.switchTrack.outline}px solid var(--outline);position:relative;flex:none}
+.sw i{position:absolute;top:50%;border-radius:50%;background:var(--outline)}
+.sw.off i{width:${size.switchHandle.off}px;height:${size.switchHandle.off}px;left:${(size.switchTrack.height - size.switchHandle.off) / 2 - size.switchTrack.outline}px;margin-top:-${size.switchHandle.off / 2}px}
+.sw.on{background:var(--primary);border-color:var(--primary)}
+.sw.on i{width:${size.switchHandle.on}px;height:${size.switchHandle.on}px;right:${(size.switchTrack.height - size.switchHandle.on) / 2 - size.switchTrack.outline}px;margin-top:-${size.switchHandle.on / 2}px;background:var(--onPrimary);display:flex;align-items:center;justify-content:center;color:var(--primary)}
+.seg{display:flex;gap:20px}
+.seg span{height:${size.minTarget}px;display:flex;align-items:center;gap:6px;color:var(--inkQuiet)}
+.seg span.sel{color:var(--ink);font-weight:500}
+.field{height:${size.field.height}px;display:flex;align-items:center;gap:8px;border-bottom:${size.field.hairline}px solid var(--outline)}
+.field.focus{border-bottom:${size.field.focusedHairline}px solid var(--ink)}
+.field.err{border-bottom:${size.field.focusedHairline}px solid var(--error)}
+.progress{flex:1;height:${size.progress.thickness}px;display:flex;gap:${size.progress.gap}px;align-items:center;position:relative}
+.progress b{height:${size.progress.thickness}px;border-radius:2px;background:var(--primary)}
+.progress u{flex:1;height:${size.progress.thickness}px;border-radius:2px;background:var(--track)}
+.progress s{position:absolute;right:0;width:${size.progress.stop}px;height:${size.progress.stop}px;border-radius:50%;background:var(--primary)}
+.center{position:absolute;left:${M}px;right:${M}px;display:flex;flex-direction:column}
+`
+
+// ---------- icons (SF Symbols stand-ins, drawn on a 24 grid) ----------
+const P = {
+  'chevron.left': '<path d="M15 4.5 7.5 12 15 19.5"/>',
+  book: '<path d="M3 5.5c3-1 6-1 9 1 3-2 6-2 9-1V19c-3-1-6-1-9 1-3-2-6-2-9-1z"/><path d="M12 6.5V20"/>',
+  ellipsis: '<circle cx="5.5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
+  'text.quote': '<path d="M4 6.5h16M4 11.5h16M4 16.5h10"/>',
+  clock: '<circle cx="12" cy="12" r="8.8"/><path d="M12 7v5.2l3.6 2.2"/>',
+  gearshape: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M5.5 18.5l1.9-1.9M16.6 7.4l1.9-1.9"/><circle cx="12" cy="12" r="6.6"/>',
+  magnifyingglass: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4 20.5 20.5"/>',
+  xmark: '<path d="M6 6l12 12M18 6 6 18"/>',
+  'play.fill': '<path d="M8 5v14l11-7z" fill="currentColor"/>',
+  'speaker.wave.2': '<path d="M4 9.3h3.4L12 5.4v13.2l-4.6-3.9H4z" fill="currentColor"/><path d="M15.3 9a4.4 4.4 0 0 1 0 6M17.8 6.4a8 8 0 0 1 0 11.2"/>',
+  tortoise: '<path d="M4 15.5c.6-4.2 3.4-6.6 7.4-6.6s6.8 2.4 7.4 6.6z"/><path d="M18.8 13.4h1.8a1.6 1.6 0 0 0 0-3.2h-.9M6.5 15.5v2.6M16 15.5v2.6"/>',
+  mic: '<rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.8 11.5a6.2 6.2 0 0 0 12.4 0M12 17.7V21"/>',
+  'mic.slash': '<rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.8 11.5a6.2 6.2 0 0 0 12.4 0M12 17.7V21M4 3.5l16 17"/>',
+  'stop.fill': '<rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor"/>',
+  'arrow.counterclockwise': '<path d="M5.2 13a7 7 0 1 0 2.2-6"/><path d="M7.2 2.8v4.4h4.4"/>',
+  checkmark: '<path d="M5 12.6l4.6 4.6L19 7.4"/>',
+  lightbulb: '<path d="M9.2 17.5h5.6M10.2 20.6h3.6M12 3.2a6 6 0 0 0-3.6 10.8c.6.5.8 1.1.8 1.8v1.7h5.6v-1.7c0-.7.3-1.3.8-1.8A6 6 0 0 0 12 3.2z"/>',
+  'airpod.left': '<circle cx="13.5" cy="7.5" r="4.3"/><rect x="9.6" y="9.5" width="3.6" height="11.5" rx="1.8"/>',
+  'airpod.right': '<circle cx="10.5" cy="7.5" r="4.3"/><rect x="10.8" y="9.5" width="3.6" height="11.5" rx="1.8"/>',
+  airpods: '<circle cx="7" cy="7.5" r="3.6"/><rect x="7" y="9" width="3" height="10" rx="1.5"/><circle cx="17" cy="7.5" r="3.6"/><rect x="14" y="9" width="3" height="10" rx="1.5"/>',
+  'exclamationmark.triangle': '<path d="M12 3.8 21.4 20H2.6z"/><path d="M12 10v4.2"/><circle cx="12" cy="17" r=".9" fill="currentColor"/>',
+  key: '<circle cx="8" cy="12" r="4.2"/><path d="M12.2 12H21M18 12v3.2M21 12v2.4"/>',
+  trash: '<path d="M4 6.8h16M9 6.8V4.4h6v2.4M6.4 6.8l1 13.2h9.2l1-13.2"/>',
+  'arrow.down': '<path d="M12 4v16M6 14l6 6 6-6"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  'doc.on.clipboard': '<rect x="6" y="5" width="12" height="15.5" rx="2"/><path d="M9 5V3.6h6V5"/>',
+}
+const icon = (name, px = size.icon, sw = 1.8) =>
+  `<svg class="i" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${P[name]}</svg>`
+
+const statusBar = () =>
+  `<div class="status"><span>9:41</span><span class="r"><svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1" fill="#fff"/><rect x="5" y="5.5" width="3" height="6.5" rx="1" fill="#fff"/><rect x="10" y="3" width="3" height="9" rx="1" fill="#fff"/><rect x="15" y="0" width="3" height="12" rx="1" fill="#fff"/></svg><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0zM3.4 6.8a6.5 6.5 0 0 1 9.2 0L11.2 8.2a4.5 4.5 0 0 0-6.4 0zM1 4.4a9.9 9.9 0 0 1 14 0l-1.4 1.4a7.9 7.9 0 0 0-11.2 0z" fill="#fff"/></svg><svg width="27" height="13" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" stroke="#fff" stroke-opacity=".4" fill="none"/><rect x="2" y="2" width="17" height="9" rx="2" fill="#fff"/><rect x="24.5" y="4.5" width="1.6" height="4" rx=".8" fill="#fff" fill-opacity=".4"/></svg></span></div>`
+const screen = (inner, title) =>
+  `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=390"><title>${title}</title><style>${styles}</style></head><body><div class="screen">${statusBar()}${inner}<div class="home"></div></div></body></html>`
+
+// ---------- transcript ----------
+const w = (h, p, s = 'known', punct = '') => ({ h, p, s, punct })
+// Sample respellings for the mockups. The learning core owns the real table.
+const RESPELL = { 你: 'něe', 今天: 'jīn-tyēn', 晚上: 'wǎn-shahng', 在家: 'dzài-jyā', 吃饭: 'chīr-fàn', 吗: 'mah', 我: 'wǒ', 做了: 'dzwò-luh', 红烧肉: 'hóong-shāow-ròh', 做: 'dzwò', 多了: 'dwō-luh', 好啊: 'hǎow-ah', 想: 'shyǎhng', 吃: 'chīr', 一点: 'yèe-dyǎn', 谢谢: 'shyèh-shyeh', 冰箱: 'bīng-shyāhng', 里: 'lěe', 的: 'duh', 牛奶: 'nyóh-nǎi', 是: 'shìr', 谁: 'sháy', 快: 'kwài', 过期: 'gwò-chēe', 了: 'luh', 周末: 'jōh-mwò', 我们: 'wǒ-mun', 一起: 'yèe-chěe', 打扫: 'dǎ-sǎow', 一下: 'yée-shyah', 厨房: 'chóo-fáhng', 吧: 'bah', 我的: 'wǒ-duh', 明天: 'míng-tyēn', 喝完: 'hūh-wáhn', 你好: 'něe-hǎow', 呢: 'nuh', 吃了吗: 'chīr-luh-mah', 做多了: 'dzwò-dwō-luh', 快过期了: 'kwài-gwò-chēe-luh', 辛苦了: 'shīn-kǒo-luh', 慢慢来: 'màn-man-lái' }
+let AID = 'soundItOut'
+const sayIt = (h, p) => (AID === 'pinyin' ? p : RESPELL[h.replace(/[？，。！]/g, '')] ?? p)
+const aidOf = (x) => x.s !== 'new' ? '' : AID === 'both' ? `<span>${RESPELL[x.h]}</span><span class="second">${x.p}</span>` : AID === 'none' ? '' : sayIt(x.h, x.p)
+const words = (list) =>
+  `<div class="flow ${AID === 'both' ? 'both' : ''}">${list.map((x) => `<span class="w ${x.s}"><span class="py">${aidOf(x)}</span><span class="g zh-live"><span class="h">${x.h}</span>${x.punct ? `<span class="p">${x.punct}</span>` : ''}</span></span>`).join('')}</div>`
+const turn = ({ speaker, zhWords, enText, enPartial = '', ownerFirst = false }) => {
+  const head = speaker ? `<div class="speaker en-meta">${speaker}</div>` : ''
+  const english = enText !== undefined ? `<div class="trans en-tr">${enText}${enPartial ? ` <span class="pt">${enPartial}</span>` : ''}</div>` : ''
+  const chinese = zhWords ? words(zhWords) : ''
+  return `<div class="turn">${head}${ownerFirst ? english.replace('trans en-tr', 'en-tr" style="color:var(--inkTranslation);margin-bottom:2px') + chinese : chinese + english}</div>`
+}
+const T0 = () => ({
+  dinner: turn({ speaker: 'Lin', zhWords: [w('你', 'nǐ'), w('今天', 'jīntiān'), w('晚上', 'wǎnshang', 'heard'), w('在家', 'zàijiā', 'practising'), w('吃饭', 'chīfàn'), w('吗', 'ma', 'known', '？')], enText: 'Are you eating at home tonight?' }),
+  pork: turn({ zhWords: [w('我', 'wǒ'), w('做了', 'zuòle', 'heard'), w('红烧肉', 'hóngshāoròu', 'new', '，'), w('做', 'zuò', 'heard'), w('多了', 'duōle', 'known', '。')], enText: 'I made braised pork, and made too much.' }),
+  porkSaved: turn({ zhWords: [w('我', 'wǒ'), w('做了', 'zuòle', 'heard'), w('红烧肉', 'hóngshāoròu', 'practising', '，'), w('做', 'zuò', 'heard'), w('多了', 'duōle', 'known', '。')], enText: 'I made braised pork, and made too much.' }),
+  you: turn({ speaker: 'You', ownerFirst: true, enText: 'Sure, I’d love some. Thank you!', zhWords: [w('好啊', 'hǎo a', 'known', '，'), w('我', 'wǒ'), w('想', 'xiǎng'), w('吃', 'chī'), w('一点', 'yìdiǎn', 'practising', '。'), w('谢谢', 'xièxie', 'known', '！')] }),
+  milk: turn({ speaker: 'Speaker 2', zhWords: [w('冰箱', 'bīngxiāng', 'new'), w('里', 'lǐ'), w('的', 'de'), w('牛奶', 'niúnǎi', 'heard'), w('是', 'shì'), w('谁', 'shéi', 'practising'), w('的', 'de', 'known', '？'), w('快', 'kuài', 'practising'), w('过期', 'guòqī', 'new'), w('了', 'le', 'known', '。')], enText: 'Whose milk is in the fridge? It’s about to expire.' }),
+  partial: turn({ speaker: 'Lin', zhWords: [w('周末', 'zhōumò', 'heard'), w('我们', 'wǒmen'), w('一起', 'yìqǐ', 'practising'), w('打扫', 'dǎsǎo', 'new'), w('一下', 'yíxià', 'partial'), w('厨房', 'chúfáng', 'partial'), w('吧', 'ba', 'partial')], enText: 'This weekend let’s', enPartial: 'clean the kitchen' }),
+})
+const T = T0()
+const feed = (html, top = SAFE_TOP + size.earStatusHeight + space.s8, bottom = CONTENT_BOTTOM) =>
+  `<div class="feed" style="top:${top}px;bottom:${bottom}px">${html}</div>`
+const suggestion = () => `<div class="turn" style="margin-bottom:0">
+  <div class="speaker en-meta">${icon('lightbulb', 15, 2)}You could say</div>
+  <div style="display:flex;align-items:flex-end;gap:12px"><div style="flex:1">
+  <div class="flow" style="column-gap:${size.wordGap}px">${[['是', 'shì'], ['我的', 'wǒ de', '，'], ['我', 'wǒ'], ['明天', 'míngtiān'], ['喝完', 'hēwán', '。']].map(([h, p, pu = '']) => `<span class="w"><span class="py" style="color:var(--inkTertiary)">${sayIt(h, p)}</span><span class="g zh-sug" style="color:var(--inkSecondary)"><span class="h">${h}</span>${pu}</span></span>`).join('')}</div>
+  <div class="en-sec" style="color:var(--inkTertiary);margin-top:4px">It’s mine, I’ll finish it tomorrow.</div></div>
+  <div class="ib" style="color:var(--inkSecondary);width:48px;height:48px">${icon('play.fill', 20)}</div></div></div>`
+
+// ---------- Live controls ----------
+const meter = (hs) => `<span class="meter">${hs.map((h) => `<i style="height:${h}px"></i>`).join('')}</span>`
+const IDLE = Array(size.meter.bars).fill(size.meter.min)
+const listen = (state) => {
+  switch (state) {
+    case 'idle': return `<div class="listen">${meter(IDLE)}</div>`
+    case 'speaking': return `<div class="listen">${meter([10, 22, 28, 16, 8])}</div>`
+    case 'connecting': return `<div class="listen"><span class="spin"></span><span class="en-button">Connecting</span></div>`
+    case 'reconnecting': return `<div class="listen"><span class="spin"></span><span class="en-button">Reconnecting</span></div>`
+    case 'paused': return `<div class="listen off">${icon('mic.slash')}<span class="en-button">Paused</span></div>`
+    case 'allow': return `<div class="listen">${icon('mic')}<span class="en-button">Allow microphone</span></div>`
+    case 'key': return `<div class="listen">${icon('key')}<span class="en-button">Add your key</span></div>`
+  }
+}
+const liveBar = (state, { badge = '12', pressed = '' } = {}) =>
+  `<div class="bar"><div class="ib ${pressed === 'learn' ? 'pressed' : ''}">${icon('book')}${badge ? `<span class="badge en-badge tab">${badge}</span>` : ''}</div>${listen(state)}<div class="ib ${pressed === 'more' ? 'pressed' : ''}">${icon('ellipsis')}</div></div>`
+const ear = (left, right) =>
+  `<div class="ear en-sec"><span class="${left ? 'on' : ''}">${icon('airpod.left', 16, 1.8)}English</span><span class="${right ? 'on' : ''}">中文${icon('airpod.right', 16, 1.8)}</span></div>`
+const errorLine = (text, action) =>
+  `<div style="position:absolute;left:${M}px;right:${M}px;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s12}px;display:flex;align-items:center;gap:12px;z-index:6">
+   <span style="color:var(--error)">${icon('exclamationmark.triangle')}</span><span class="en-sec" style="flex:1;color:var(--ink)">${text}</span><span class="tbtn en-button">${action}</span></div>`
+
+// ---------- shared chrome ----------
+const header = (title, trailing = '', back = true) =>
+  `<div class="header">${back ? `<div class="ib" style="width:48px;height:48px">${icon('chevron.left', 22, 2)}</div>` : '<div style="width:14px"></div>'}<div class="title en-title" style="${back ? '' : ''}">${title}</div>${trailing}</div>`
+const bottomPill = (label, opts = '') =>
+  `<div class="bar">${opts}<div class="pill flex en-button">${label}</div></div>`
+
+// ---------- screens ----------
+const S = {}
+const LIVE_FULL = T.dinner + T.pork + T.you + T.milk
+
+S['live-02-connecting'] = ['Live: first connection', ear(false, false) + liveBar('connecting')]
+S['live-03-speaking'] = ['Live: someone speaking (partial text dim)', ear(true, false) + feed(T.pork + T.you + T.partial) + liveBar('speaking')]
+S['live-04-both-ears'] = ['Live: both ears playing', ear(true, true) + feed(T.dinner + T.pork + T.you) + liveBar('speaking')]
+S['live-05-reconnecting'] = ['Live: reconnecting', ear(false, false) + feed(LIVE_FULL) + liveBar('reconnecting')]
+S['live-06-paused'] = ['Live: paused', ear(false, false) + feed(LIVE_FULL) + liveBar('paused')]
+S['live-07-demo-no-key'] = ['Live: no key yet, demo conversation',
+  `<div class="ear en-meta" style="color:var(--inkTertiary)">Demo conversation</div>` + feed(LIVE_FULL) + liveBar('key', { badge: '' })]
+S['live-08-route-problem'] = ['Live: split not possible (Mono Audio on)',
+  `<div class="ear en-sec"><span>${icon('airpods', 16)}Both ears hear both languages</span></div>` + feed(T.dinner + T.pork + T.you, undefined, CONTENT_BOTTOM + 56) +
+  errorLine('Mono Audio is on, so the ears can’t be split.', 'Fix') + liveBar('speaking')]
+S['live-09-mic-permission'] = ['Live: microphone permission needed',
+  `<div class="center" style="top:330px;gap:6px"><div class="en-title">Ting can’t hear the room</div><div class="en-sec" style="color:var(--inkTertiary)">Microphone access is off for Ting.</div></div>` + liveBar('allow', { badge: '' })]
+S['live-10-suggestion'] = ['Live: reply suggestion after a question', ear(false, false) + feed(T.pork + T.you + T.milk + suggestion()) + liveBar('idle')]
+S['live-11-menu-open'] = ['Live: more menu open', ear(false, false) + feed(LIVE_FULL) + liveBar('idle', { pressed: 'more' }) +
+  `<div class="menu en-body" style="right:${M}px;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px">${[['text.quote', 'Phrases'], ['clock', 'History'], ['gearshape', 'Settings']].map(([i, l]) => `<div class="row">${icon(i)}<span>${l}</span></div>`).join('')}</div>`]
+S['live-12-scrolled-back'] = ['Live: owner scrolled up, way back to live', ear(true, false) + feed(T.dinner + T.pork + T.you, undefined, CONTENT_BOTTOM + 40) +
+  `<div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px;display:flex;justify-content:center;z-index:6"><span class="tbtn en-button">${icon('arrow.down', 18, 2)}Latest</span></div>` + liveBar('speaking')]
+
+const wordSheet = (saved) => ear(false, false) + feed(T.dinner + (saved ? T.porkSaved : T.pork) + T.you) + liveBar('idle') + `<div class="scrim"></div>
+<div class="sheet"><div class="handle"><i></i></div>
+ <div style="display:flex;align-items:center;gap:12px"><span class="zh-word" style="flex:1">红烧肉</span><div class="ib" style="width:48px;height:48px;margin-right:-12px">${icon('speaker.wave.2')}</div></div>
+ <div style="display:flex;align-items:baseline;flex-wrap:wrap;column-gap:12px"><span class="py-inline" style="color:var(--inkSecondary)">hóong-shāow-ròh</span><span class="py-inline2" style="color:var(--inkTertiary)">hóngshāoròu</span></div>
+ <div class="en-meaning" style="margin-top:16px">braised pork</div>
+ <div class="en-sec" style="color:var(--inkTertiary);margin-top:2px">literally “red-cooked meat”</div>
+ <div style="margin-top:28px"><div class="en-meta" style="color:var(--inkTertiary)">Lin, 21:40</div>
+ <div class="flow" style="column-gap:0;margin-top:2px">${[['我', 'dim'], ['做了', 'dim'], ['红烧肉', 'match'], ['，做多了。', 'dim']].map(([h, s]) => `<span class="w ${s}"><span class="g zh-row"><span class="h">${h}</span></span></span>`).join('')}</div>
+ <div class="en-sec" style="color:var(--inkTranslation);margin-top:4px">I made braised pork, and made too much.</div></div>
+ <div style="display:flex;align-items:center;gap:16px;margin-top:32px"><span class="tbtn en-button" style="color:var(--inkSecondary)">Mark known</span>
+ ${saved ? `<div class="pill flex outline en-button" style="color:var(--ink)">${icon('checkmark', 20, 2.2)}Saved</div>` : `<div class="pill flex en-button">Save</div>`}</div></div>`
+S['sheet-01-word'] = ['Word sheet from a tapped word', wordSheet(false)]
+S['sheet-02-word-saved'] = ['Word sheet, saved (mark behind turns to Practising)', wordSheet(true)]
+
+// Learn
+const wall = [['你好', '吃饭', '晚上', '冰箱'], ['过期', '红烧肉', '一起', '打扫'], ['周末', '牛奶', '快', '谁'], ['在家', '一点', '厨房']]
+const wallInks = ['ink', 'inkSecondary', 'inkTranslation', 'inkTertiary']
+S['learn-01-queue'] = ['Learn: today’s queue', header('Learn') +
+  `<div class="body" style="padding-top:${space.s24}px"><div class="zh-wall" style="display:flex;flex-wrap:wrap;column-gap:24px;row-gap:4px">${wall.flat().map((x, i) => `<span style="color:var(--${wallInks[Math.floor(i / 4)]})">${x}</span>`).join('')}</div>
+  <div class="en-sec" style="color:var(--inkTertiary);margin-top:16px">15 words and 3 phrases from this week</div></div>` + bottomPill('Review 18')]
+S['learn-02-empty'] = ['Learn: nothing due', header('Learn') +
+  `<div class="center" style="top:330px"><div class="en-title">Nothing due</div><div class="en-sec" style="color:var(--inkTertiary);margin-top:6px">Next review on Tuesday, 9 words</div></div>` + bottomPill(`${icon('mic', 20)}Practise speaking`)]
+const sessionTop = (n, of) => `<div class="header" style="gap:12px"><div class="ib" style="width:48px;height:48px">${icon('chevron.left', 22, 2)}</div>
+  <div class="progress"><b style="width:${(n / of) * 100}%"></b><u></u><s></s></div><span class="en-meta tab" style="color:var(--inkTertiary);width:56px;text-align:right;margin-right:14px">${n} of ${of}</span></div>`
+const grades = () => `<div class="bar" style="gap:8px">${['Again', 'Hard', 'Good', 'Easy'].map((g) => g === 'Good' ? `<div class="pill flex en-button" style="padding:0">${g}</div>` : `<div class="tbtn en-button" style="flex:1;justify-content:center;height:56px">${g}</div>`).join('')}</div>`
+S['learn-03-listen-card'] = ['Learn: listening card, before reveal', sessionTop(4, 18) +
+  `<div class="center" style="top:290px;align-items:center;gap:14px"><div class="ib" style="width:96px;height:96px;border:2px solid var(--outline);border-radius:50%">${icon('speaker.wave.2', 32)}</div>
+   <div class="en-meta" style="color:var(--inkTertiary)">Lin, Tuesday</div></div>
+   <div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s16}px;display:flex;justify-content:center"><span class="tbtn en-button" style="color:var(--inkSecondary)">${icon('tortoise', 22)}Slower</span></div>` + bottomPill('Show')]
+S['learn-04-listen-revealed'] = ['Learn: listening card, revealed, grading', sessionTop(4, 18) +
+  `<div class="center" style="top:230px"><div class="speaker en-meta">Lin, Tuesday</div>${words([w('我', 'wǒ'), w('做了', 'zuòle', 'heard'), w('红烧肉', 'hóngshāoròu', 'new', '，'), w('做', 'zuò', 'heard'), w('多了', 'duōle', 'known', '。')])}
+   <div class="trans en-tr">I made braised pork, and made too much.</div>
+   <div style="display:flex;gap:4px;margin-top:20px;margin-left:-14px"><div class="ib" style="width:48px;height:48px;color:var(--inkSecondary)">${icon('speaker.wave.2')}</div><div class="ib" style="width:48px;height:48px;color:var(--inkSecondary)">${icon('tortoise', 22)}</div></div></div>` + grades()]
+const contour = (target, yours) => `<svg width="40" height="22" viewBox="0 0 40 22" fill="none" stroke-linecap="round"><path d="${target}" stroke="${css(color.inkQuiet)}" stroke-width="2" stroke-dasharray="0.1 4.5"/>${yours ? `<path d="${yours}" stroke="${css(color.ink)}" stroke-width="2.2"/>` : ''}</svg>`
+const TONE = { 1: 'M4 5H36', 2: 'M4 17L36 4', 3: 'M4 9Q16 22 36 4', 4: 'M4 4L36 18', 5: 'M10 13H30' }
+const speakCard = (mode) => {
+  const syl = [['吃', 'chī', 1, mode === 'result' ? 'M4 6Q20 4 36 6' : mode === 'recording' ? 'M4 7Q20 4 36 6' : ''], ['了', 'le', 5, mode === 'result' ? 'M10 13H30' : mode === 'recording' ? 'M10 14H22' : ''], ['你', 'nǐ', 3, mode === 'result' ? 'M4 16L36 5' : '', 'née'], ['呢', 'ne', 5, mode === 'result' ? 'M10 12H30' : '']]
+  const top = `<div class="center" style="top:150px"><div class="speaker en-meta">Lin asked</div><div class="zh-row" style="color:var(--inkSecondary)">你吃饭了吗？</div><div class="en-sec" style="color:var(--inkTertiary);margin-top:2px">Have you eaten?</div></div>`
+  const phrase = `<div class="center" style="top:330px"><div style="display:flex;gap:10px;align-items:flex-end">${syl.map(([h, p, tn, y, heard], i) => `<div style="display:flex;flex-direction:column;align-items:center;width:52px">${mode !== 'idle' ? contour(TONE[tn], y) : ''}<span class="py-syl" style="color:var(--inkSecondary);margin-top:4px">${sayIt(h, p)}</span><span class="zh-live">${h}</span><span class="en-meta" style="color:var(--inkTertiary);height:18px;white-space:nowrap">${heard && mode === 'result' ? 'you: ' + heard : ''}</span></div>${i === 1 ? '<span class="zh-live" style="margin:0 -6px 18px">，</span>' : ''}`).join('')}<span class="zh-live" style="margin-bottom:18px">？</span></div>
+   <div class="en-tr" style="color:var(--inkTranslation);margin-top:10px">I have. And you?</div>${mode === 'result' ? `<div class="en-sec" style="color:var(--inkTertiary);margin-top:20px">3 of 4 tones. 你 dips, then rises.</div>` : ''}</div>`
+  let bottom
+  if (mode === 'idle') bottom = `<div class="bar" style="justify-content:center;height:96px;bottom:${BAR_BOTTOM}px"><div class="ib" style="position:absolute;left:0;color:var(--inkSecondary)">${icon('speaker.wave.2')}</div><div style="width:96px;height:96px;border-radius:48px;background:var(--primary);color:var(--onPrimary);display:flex;align-items:center;justify-content:center">${icon('mic', 32, 2)}</div></div>`
+  if (mode === 'recording') bottom = `<div class="bar" style="justify-content:center;height:96px;bottom:${BAR_BOTTOM}px"><div style="width:96px;height:96px;border-radius:${radius.extraLarge}px;background:var(--primary);color:var(--onPrimary);display:flex;align-items:center;justify-content:center">${icon('stop.fill', 32)}</div></div>`
+  if (mode === 'result') bottom = `<div class="bar"><div class="ib">${icon('arrow.counterclockwise')}</div><div class="pill flex en-button">Next</div></div>`
+  return sessionTop(9, 18) + top + phrase + bottom
+}
+S['learn-05-speak-card'] = ['Learn: speaking card, ready', speakCard('idle')]
+S['learn-06-speak-recording'] = ['Learn: speaking card, recording (live pitch)', speakCard('recording')]
+S['learn-07-speak-result'] = ['Learn: speaking card, tone feedback', speakCard('result')]
+S['learn-08-done'] = ['Learn: end of session', `<div class="center" style="top:150px"><div class="en-title">You know 4 more words</div>
+  <div style="margin-top:36px;display:flex;flex-direction:column;gap:22px">${[['红烧肉', 'hóngshāoròu', 'braised pork'], ['冰箱', 'bīngxiāng', 'fridge'], ['过期', 'guòqī', 'expire'], ['在家', 'zàijiā', 'at home']].map(([h, p, m]) => `<div style="display:flex;align-items:baseline;gap:14px"><span class="zh-wall">${h}</span><span style="display:flex;flex-direction:column"><span class="py-ruby" style="color:var(--inkTertiary)">${sayIt(h, p)}</span><span class="en-body" style="color:var(--inkSecondary)">${m}</span></span></div>`).join('')}</div>
+  <div class="en-sec" style="color:var(--inkTertiary);margin-top:36px">14 more reviewed. Next review on Tuesday.</div></div>` + bottomPill('Done')]
+
+// Phrase bank
+const phrases = [['你好', 'Hello', 'you good', 'Lin, Tuesday'], ['吃了吗？', 'Hi, how’s it going?', 'eaten yet?', 'Lin, today'], ['做多了', 'made too much', 'made many', 'Lin, today'], ['快过期了', 'about to go off', 'quickly past the date', 'Speaker 2, today'], ['辛苦了', 'thanks for all your work', 'it was bitter work', 'Lin, Monday'], ['慢慢来', 'take your time', 'slowly slowly come', 'Lin, Sunday']]
+S['phrases-01-list'] = ['Phrase bank', header('Phrases', `<div class="ib" style="width:48px;height:48px">${icon('magnifyingglass', 22, 2)}</div>`) +
+  `<div class="body" style="padding-top:${space.s16}px">${phrases.map(([z, m, l, s]) => `<div style="margin-bottom:24px"><div style="display:flex;align-items:baseline;flex-wrap:wrap;column-gap:12px"><span class="zh-row">${z}</span><span class="py-row" style="color:var(--inkTertiary)">${sayIt(z, '')}</span></div><div class="en-body" style="color:var(--inkSecondary)">${m}</div><div class="en-sec" style="color:var(--inkTertiary)">literally “${l}”</div></div>`).join('')}</div>`]
+S['phrases-02-empty'] = ['Phrase bank, empty', header('Phrases') + `<div class="center" style="top:330px"><div class="en-title">No phrases yet</div></div>`]
+
+// History
+const hist = { Today: [['21:40', '冰箱里的牛奶是谁的？', 'Lin and Speaker 2, 14 min'], ['08:12', '早上好，你要喝咖啡吗？', 'Lin, 3 min']], Yesterday: [['22:05', '周末我们一起打扫一下厨房吧', 'Lin, 26 min'], ['19:30', '你今天晚上在家吃饭吗？', 'Lin, 9 min']], 'Monday, 1 December': [['20:14', '快递到了，在门口。', 'Speaker 2, 2 min']] }
+S['history-01-days'] = ['History by day', header('History', `<div class="ib" style="width:48px;height:48px">${icon('magnifyingglass', 22, 2)}</div>`) +
+  `<div class="body" style="padding-top:${space.s16}px">${Object.entries(hist).map(([d, rows]) => `<div class="group"><div class="day en-meta">${d}</div>${rows.map(([t, z, m]) => `<div class="row" style="min-height:${size.rowTwo}px;align-items:flex-start;padding-top:10px"><span class="en-sec tab" style="color:var(--inkTertiary);width:44px;padding-top:5px">${t}</span><div class="lbl" style="min-width:0"><div class="zh-row" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${z}</div><div class="en-sec" style="color:var(--inkTranslation)">${m}</div></div></div>`).join('')}</div>`).join('')}</div>`]
+S['history-02-conversation'] = ['History: one conversation', header('Today, 21:40', `<div class="ib" style="width:48px;height:48px">${icon('ellipsis', 22)}</div>`) + feed(T.dinner + T.pork + T.you + T.milk, SAFE_TOP + size.headerHeight + space.s8, SAFE_BOTTOM).replace('flex-direction:column;', 'flex-direction:column;justify-content:flex-start;').replace('class="feed" style="', 'class="feed" style="justify-content:flex-start;')]
+S['history-03-search'] = ['History: search by word',
+  `<div class="header" style="left:${M}px;right:${M - 4}px;gap:12px"><div class="field focus" style="flex:1">${icon('magnifyingglass', 20, 2)}<span class="en-body">牛奶</span></div><span class="tbtn en-button">Cancel</span></div>
+  <div class="body" style="padding-top:${space.s24}px"><div class="day en-meta">3 lines</div>${[['Today, 21:40', [['冰箱里的', 'dim'], ['牛奶', 'match'], ['是谁的？', 'dim']], 'Whose milk is in the fridge?'], ['Today, 08:12', [['你要', 'dim'], ['牛奶', 'match'], ['还是咖啡？', 'dim']], 'Do you want milk or coffee?'], ['Saturday, 29 November', [['我去买', 'dim'], ['牛奶', 'match'], ['。', 'dim']], 'I’m going to buy milk.']].map(([d, segs, e]) => `<div style="margin:12px 0 18px"><div class="en-meta" style="color:var(--inkTertiary)">${d}</div><div class="flow" style="column-gap:0">${segs.map(([h, s]) => `<span class="w ${s}"><span class="g zh-row"><span class="h">${h}</span></span></span>`).join('')}</div><div class="en-sec" style="color:var(--inkTranslation)">${e}</div></div>`).join('')}</div>`]
+S['history-04-empty'] = ['History, empty', header('History') + `<div class="center" style="top:350px"><div class="en-title">No conversations yet</div></div>`]
+
+// Settings
+const chev = icon('chevron.left', 16, 2).replace('<svg', '<svg style="transform:scaleX(-1);color:var(--inkQuiet)"')
+const srow = (label, value, trail = chev) => `<div class="row en-body"><span class="lbl">${label}</span><span class="val">${value}${trail}</span></div>`
+S['settings-01-main'] = ['Settings', header('Settings') + `<div class="body" style="padding-top:${space.s16}px">
+  <div class="group">${srow('Gemini key', '<span class="tab">•••• 7Qx</span>')}</div>
+  <div class="group"><div class="row en-body"><span class="lbl">Your ear</span><span class="seg"><span class="sel">${icon('checkmark', 16, 2.4)}Left</span><span>Right</span></span></div>
+  <div class="row en-body"><span class="lbl">Both ears in English</span><span class="sw off"><i></i></span></div>
+  ${srow('Speakers', '3')}</div>
+  <div class="group">${srow('Words you know', 'HSK 2')}${srow('Reading aid', 'Sound it out')}</div>
+  <div class="group">${srow('Data and privacy', '214 MB')}${srow('Latency', '<span class="tab">0.62 s behind</span>')}</div></div>`]
+S['settings-02-key'] = ['Settings: Gemini key, rejected', header('Gemini key') + `<div class="body" style="padding-top:${space.s24}px">
+  <div class="en-meta" style="color:var(--inkTertiary)">API key</div>
+  <div class="field err"><span class="en-body tab" style="flex:1">AIzaSyD4••••••••••••••7Qx</span><span style="color:var(--inkSecondary)">${icon('eye', 22)}</span></div>
+  <div class="en-sec" style="color:var(--error);margin-top:8px;display:flex;gap:6px;align-items:flex-start">${icon('exclamationmark.triangle', 18, 2)}Google rejected this key. Paste a new one.</div>
+  <div class="en-sec" style="color:var(--inkTertiary);margin-top:20px">Stored only on this iPhone.</div>
+  <span class="tbtn en-button" style="margin-top:12px;margin-left:-4px">Get a key</span></div>` + bottomPill(`${icon('doc.on.clipboard', 20)}Paste key`)]
+S['settings-03-speakers'] = ['Settings: speakers, renaming one', header('Speakers') + `<div class="body" style="padding-top:${space.s16}px">
+  <div class="row" style="min-height:${size.rowTwo}px"><div class="lbl"><div class="field focus" style="height:44px"><span class="en-body">Lin</span><span style="width:2px;height:22px;background:var(--ink)"></span></div></div></div>
+  ${[['Speaker 2', 'Heard today'], ['Speaker 3', 'Heard Sunday']].map(([n, m]) => `<div class="row" style="min-height:${size.rowTwo}px"><div class="lbl"><div class="en-body">${n}</div><div class="en-sec" style="color:var(--inkTertiary)">${m}</div></div></div>`).join('')}</div>`]
+S['settings-04-hsk'] = ['Settings: words you know', header('Words you know') + `<div class="body" style="padding-top:${space.s16}px">${['None', 'HSK 1', 'HSK 2', 'HSK 3', 'HSK 4', 'HSK 5', 'HSK 6'].map((l, i) => `<div class="row en-body" style="color:${i === 2 ? 'var(--ink)' : 'var(--inkQuiet)'};font-weight:${i === 2 ? 500 : 400}"><span class="lbl">${l}</span><span class="en-sec tab" style="color:var(--inkQuiet)">${['', '150', '300', '600', '1,200', '2,500', '5,000'][i]}</span><span style="width:24px">${i === 2 ? icon('checkmark', 20, 2.4) : ''}</span></div>`).join('')}</div>`]
+S['settings-07-reading-aid'] = ['Settings: reading aid', header('Reading aid') + `<div class="body" style="padding-top:${space.s16}px">${[['Sound it out', 'shyèh-shyeh'], ['Pinyin', 'xièxie'], ['Both', 'shyèh-shyeh / xièxie'], ['None', '']].map(([l, ex], i) => `<div class="row en-body" style="color:${i === 0 ? 'var(--ink)' : 'var(--inkQuiet)'};font-weight:${i === 0 ? 500 : 400}"><span class="lbl">${l}</span><span class="en-sec" style="color:var(--inkQuiet)">${ex}</span><span style="width:24px">${i === 0 ? icon('checkmark', 20, 2.4) : ''}</span></div>`).join('')}</div>`]
+S['settings-05-data'] = ['Settings: data and privacy, clips deleted', header('Data and privacy') + `<div class="body" style="padding-top:${space.s16}px">
+  <div class="group"><div class="row en-body"><span class="lbl">Saved clips</span><span class="val tab">0 MB</span></div><div class="row en-body" style="color:var(--inkDisabled)">${icon('trash', 22)}<span class="lbl">Delete clips</span></div></div>
+  <div class="group"><div class="row en-body"><span class="lbl">Conversations</span><span class="val tab">41</span></div><div class="row en-body">${icon('trash', 22)}<span class="lbl">Delete all conversations</span></div></div>
+  <div class="en-sec" style="color:var(--inkTertiary)">Transcripts, clips and your key stay on this iPhone. Audio goes to Google only while Ting is listening.</div></div>
+  <div class="snack en-sec">Clips deleted<span class="tbtn en-button" style="color:var(--ink)">Undo</span></div>`]
+S['settings-06-latency'] = ['Settings: latency readout', header('Latency') + `<div class="body" style="padding-top:${space.s24}px">
+  <div class="en-display">0.62 s</div><div class="en-sec" style="color:var(--inkTertiary)">behind the speaker, last 10 minutes</div>
+  <div style="margin-top:32px">${[['Microphone to Google', '0.11 s'], ['First translated audio', '0.38 s'], ['Audio to your ear', '0.13 s']].map(([l, v]) => `<div class="row en-body"><span class="lbl">${l}</span><span class="val tab">${v}</span></div>`).join('')}</div></div>`]
+
+// First run
+const first = (title, inner, bar) => `<div class="center" style="top:250px"><div class="en-title" style="font-size:${en.title.size}px">${title}</div>${inner}</div>` + bar
+S['first-01-key'] = ['First run: paste key', first('Paste your Gemini key', `<div class="field" style="margin-top:28px"><span class="en-body" style="color:var(--inkQuiet)">API key</span></div><div class="en-sec" style="color:var(--inkTertiary);margin-top:10px">Stored only on this iPhone.</div><div style="display:flex;justify-content:space-between;margin-top:20px;margin-left:-4px"><span class="tbtn en-button">Get a key</span><span class="tbtn en-button" style="color:var(--inkSecondary)">Try the demo</span></div>`, bottomPill(`${icon('doc.on.clipboard', 20)}Paste key`))]
+S['first-02-key-checking'] = ['First run: checking the key', first('Paste your Gemini key', `<div class="field focus" style="margin-top:28px"><span class="en-body tab">AIzaSyD4••••••••••••••7Qx</span></div><div class="en-sec" style="color:var(--inkTertiary);margin-top:10px">Stored only on this iPhone.</div>`, bottomPill('<span class="spin"></span>Checking'))]
+S['first-03-mic'] = ['First run: microphone', first('Allow the microphone', '', bottomPill(`${icon('mic', 20)}Allow`))]
+S['first-04-ear'] = ['First run: which ear', first('Which ear is yours?', `<div style="display:flex;gap:12px;margin-top:40px">${[['airpod.left', 'Left'], ['airpod.right', 'Right']].map(([i, l]) => `<div style="flex:1;height:176px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px">${icon(i, 64, 1.4)}<span class="en-title">${l}</span></div>`).join('')}</div>`, '')]
+
+// ---------- rejected directions ----------
+const R = {}
+R['live-B-floating-dock'] = ['Rejected Live B: speaker gutter + tonal floating toolbar', ear(true, false) +
+  `<div class="feed" style="top:${SAFE_TOP + 40}px;bottom:${CONTENT_BOTTOM}px">${[['Lin', T.dinner + T.pork], ['You', T.you], ['Speaker 2', T.milk]].map(([n, h]) => `<div style="display:flex;gap:10px"><div class="en-meta" style="width:58px;color:var(--inkTertiary);padding-top:22px;flex:none">${n}</div><div style="flex:1;min-width:0">${h.replace(/<div class="speaker en-meta">[^<]*<\/div>/g, '')}</div></div>`).join('')}</div>` +
+  `<div class="bar" style="left:${(390 - 300) / 2}px;right:auto;width:300px;background:var(--raised);border-radius:32px;padding:0 8px;gap:4px"><div class="ib">${icon('book')}</div><div class="listen" style="height:48px">${meter([10, 22, 28, 16, 8])}</div><div class="ib">${icon('clock')}</div><div class="ib">${icon('ellipsis')}</div></div>`]
+R['live-C-focus-line'] = ['Rejected Live C: one focused line, history faded above', `<div class="ib" style="position:absolute;top:${SAFE_TOP}px;left:${M - 16}px">${icon('ellipsis')}</div>` +
+  `<div class="feed" style="top:${SAFE_TOP + 56}px;bottom:${CONTENT_BOTTOM}px"><div style="opacity:.35">${T.dinner + T.pork}</div><div style="transform-origin:left bottom">${T.milk.replace(/zh-live/g, 'zh-live" style="font-size:40px;line-height:50px')}</div></div>` + `<div class="bar" style="justify-content:center"><div class="listen" style="flex:none;width:220px">${meter([10, 22, 28, 16, 8])}</div></div>`]
+R['sheet-B-full-page'] = ['Rejected sheet B: word opens as a full page', header('红烧肉') + `<div class="body" style="padding-top:${space.s24}px"><div class="zh-card">红烧肉</div><div class="py-inline" style="color:var(--inkSecondary)">hóong-shāow-ròh</div><div class="en-meaning" style="margin-top:20px">braised pork</div><div class="en-sec" style="color:var(--inkTertiary)">literally “red-cooked meat”</div><div class="en-meta" style="color:var(--inkTertiary);margin-top:32px">Lin, 21:40</div><div class="zh-row">我做了红烧肉，做多了。</div></div>` + bottomPill('Save', `<div class="ib">${icon('speaker.wave.2')}</div>`)]
+R['sheet-C-popover'] = ['Rejected sheet C: popover anchored to the word', ear(false, false) + feed(T.dinner + T.pork + T.you) + liveBar('idle') +
+  `<div class="menu" style="left:${M}px;top:330px;width:300px;padding:16px;z-index:11"><div style="display:flex;align-items:center;gap:10px"><span class="zh-row">红烧肉</span><span class="en-sec" style="color:var(--inkSecondary);flex:1">hóong-shāow-ròh</span>${icon('speaker.wave.2', 20)}</div><div class="en-body" style="margin-top:4px">braised pork</div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><span class="tbtn en-button" style="color:var(--inkSecondary)">Known</span><span class="pill en-button" style="height:40px">Save</span></div></div>`]
+R['card-B-flashcard'] = ['Rejected card B: flashcard surface', sessionTop(4, 18) + `<div style="position:absolute;left:${M}px;right:${M}px;top:140px;bottom:180px;background:var(--raised);border-radius:${radius.extraLarge}px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px"><div class="ib" style="width:96px;height:96px;border:2px solid var(--outline);border-radius:50%">${icon('speaker.wave.2', 32)}</div><div class="en-meta" style="color:var(--inkTertiary)">Tap to show</div></div>` + grades()]
+R['card-C-swipe-stack'] = ['Rejected card C: swipe stack with peeking cards', sessionTop(4, 18) + `<div style="position:absolute;left:${M + 16}px;right:${M + 16}px;top:132px;bottom:196px;background:var(--raisedHigh);border-radius:${radius.extraLarge}px"></div><div style="position:absolute;left:${M}px;right:${M}px;top:148px;bottom:180px;background:var(--raised);border-radius:${radius.extraLarge}px;padding:28px;transform:rotate(-3deg)"><div class="speaker en-meta">Lin, Tuesday</div><div class="zh-live">我做了红烧肉，做多了。</div><div class="trans en-tr">I made braised pork, and made too much.</div></div>` + `<div class="bar" style="justify-content:space-between"><span class="tbtn en-button">← Again</span><span class="tbtn en-button">Good →</span></div>`]
+
+AID = 'both'
+S['live-13-reading-aid-both'] = ['Live: reading aid set to Both', ear(true, false) + feed(T0().pork + T0().you + T0().milk) + liveBar('idle')]
+AID = 'soundItOut'
+
+// fix the empty-state feed: it grows from the top
+S['live-01-listening-empty'] = ['Live: listening, nothing said yet', ear(false, false) + `<div class="feed" style="top:${SAFE_TOP + size.earStatusHeight + space.s8}px;bottom:${CONTENT_BOTTOM}px;justify-content:flex-start"><div class="en-tr" style="color:var(--inkQuiet);padding-top:18px">Listening</div></div>` + liveBar('idle')]
+
+// ---------- write + render ----------
+const out = (dir, set) => {
+  mkdirSync(dir, { recursive: true })
+  return Object.entries(set).sort(([a], [b]) => a.localeCompare(b)).map(([name, [title, body]]) => {
+    const file = join(dir, `${name}.html`)
+    writeFileSync(file, screen(body, title))
+    return { name, title, file, png: join(dir, `${name}.png`) }
+  })
+}
+const pages = [...out(here, S), ...out(join(here, 'rejected'), R)]
+writeFileSync(join(here, 'index.json'), JSON.stringify(pages.map(({ name, title, png }) => ({ name, title, png: png.replace(here + '/', '') })), null, 2))
+
+const pwDir = process.argv[2]
+if (pwDir) {
+  const require = createRequire(pathToFileURL(join(pwDir, 'x.js')))
+  const { webkit } = require('playwright')
+  mkdirSync(join(here, 'checks'), { recursive: true })
+  const browser = await webkit.launch()
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+  for (const p of pages) {
+    await page.goto(pathToFileURL(p.file).href)
+    await page.screenshot({ path: p.png, clip: { x: 0, y: 0, width: 390, height: 844 } })
+    if (p.name === 'live-04-both-ears') {
+      await page.addStyleTag({ content: '.screen{filter:grayscale(1)}' })
+      await page.screenshot({ path: join(here, 'checks', 'live-04-both-ears-greyscale.png'), clip: { x: 0, y: 0, width: 390, height: 844 } })
+    }
+  }
+  await browser.close()
+}
+console.log(`${pages.length} mockups${pwDir ? ' rendered' : ' written'}`)
