@@ -1,8 +1,8 @@
 [
   {
-    "name": "calm-scale-24",
-    "title": "Calm transcript at Chinese 24 / English 19 (chosen, in the hand), in chunks",
-    "png": "calm-scale-24.png"
+    "name": "calm-scale-34",
+    "title": "Calm transcript at the one size: Chinese 34 semibold / English 24, in chunks (chosen 2026-12-07)",
+    "png": "calm-scale-34.png"
   },
   {
     "name": "first-01-key",
@@ -43,6 +43,11 @@
     "name": "history-04-empty",
     "title": "History, empty",
     "png": "history-04-empty.png"
+  },
+  {
+    "name": "history-05-view-toggles",
+    "title": "History: the conversation’s ⋯ menu carries the same quick view row (the same three choices as Live)",
+    "png": "history-05-view-toggles.png"
   },
   {
     "name": "learn-01-queue",
@@ -136,7 +141,7 @@
   },
   {
     "name": "live-11-menu-open",
-    "title": "Live: more menu open",
+    "title": "Live: more menu open (the quick view row on top, at its defaults; then the route and the places)",
     "png": "live-11-menu-open.png"
   },
   {
@@ -160,11 +165,6 @@
     "png": "live-15-hold-word.png"
   },
   {
-    "name": "live-16-table",
-    "title": "Live: phone lying flat on the table (table size)",
-    "png": "live-16-table.png"
-  },
-  {
     "name": "live-17-intermediate",
     "title": "Live: intermediate learner at the same pause",
     "png": "live-17-intermediate.png"
@@ -183,6 +183,166 @@
     "name": "live-20-returned",
     "title": "Live: just after returning to live (the next turn in focus, the rest receded)",
     "png": "live-20-returned.png"
+  },
+  {
+    "name": "live-21-code-switch",
+    "title": "Live: English words inside Chinese (Costco, app) and a Chinese word inside the owner’s English (酱油)",
+    "png": "live-21-code-switch.png"
+  },
+  {
+    "name": "live-22-roommate-english-today",
+    "title": "Live, today: Lin answers in English; with no speaker recognition it is laid out like the owner’s English (inset, English first)",
+    "png": "live-22-roommate-english-today.png"
+  },
+  {
+    "name": "live-23-roommate-english-speakers",
+    "title": "Live, with speaker recognition: Lin’s English is Lin’s turn (her name, her side), English first because she said it",
+    "png": "live-23-roommate-english-speakers.png"
+  },
+  {
+    "name": "live-24-owner-chinese-today",
+    "title": "Live, today: the owner says a sentence in Chinese; with no speaker recognition it looks like a roommate’s turn",
+    "png": "live-24-owner-chinese-today.png"
+  },
+  {
+    "name": "live-25-owner-chinese-speakers",
+    "title": "Live, with speaker recognition: the owner’s Chinese on their inset, Chinese first, the English under it to check",
+    "png": "live-25-owner-chinese-speakers.png"
+  },
+  {
+    "name": "live-26-switch-mid-turn",
+    "title": "Live: Lin switches to English part-way through a turn, and the owner switches to Chinese part-way through theirs",
+    "png": "live-26-switch-mid-turn.png"
+  },
+  {
+    "name": "live-27-overlap",
+    "title": "Live: Lin and the owner talk at once; each keeps its own chunk, in the order they began, both in focus",
+    "png": "live-27-overlap.png"
+  },
+  {
+    "name": "live-28-background-audio",
+    "title": "Live: another app on this iPhone plays a drama; Ting pauses itself and says why",
+    "png": "live-28-background-audio.png"
+  },
+  {
+    "name": "live-29-ack-roommate",
+    "title": "Live: Lin’s 对对对 while the owner keeps talking: one quiet Chinese line at her edge, no new turn",
+    "png": "live-29-ack-roommate.png"
+  },
+  {
+    "name": "live-30-ack-grows",
+    "title": "Live: the owner’s “yeah,” turns into a real reply; the reply opens right under it and nothing above moves",
+    "png": "live-30-ack-grows.png"
+  },
+  {
+    "name": "live-31-short-answer",
+    "title": "Live: a one-word answer to a question is a real turn, never an acknowledgement",
+    "png": "live-31-short-answer.png"
+  },
+  {
+    "name": "live-32-view-toggles",
+    "title": "Live: the ⋯ menu with the quick view row on top (how it sounds on, word marks off, what was said on); the transcript behind already shows it",
+    "png": "live-32-view-toggles.png"
+  },
+  {
+    "name": "live-33-sound-on",
+    "title": "Live: how it sounds on: one quiet respelled line under each chunk’s Chinese, over a whole paragraph",
+    "png": "live-33-sound-on.png"
+  },
+  {
+    "name": "live-34-marks-off",
+    "title": "Live: word marks off: no spotlight colour, no dots, no gloss; holding and tapping still give everything",
+    "png": "live-34-marks-off.png"
+  },
+  {
+    "name": "live-35-said-off",
+    "title": "Live: what was said, off: only the translations (English for the owner, Chinese for the roommate); the learning layer goes with it",
+    "png": "live-35-said-off.png"
+  },
+  {
+    "name": "live-para-01-t4",
+    "title": "Live, a whole paragraph: Lin at 4 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-01-t4.png"
+  },
+  {
+    "name": "live-para-02-t8",
+    "title": "Live, a whole paragraph: Lin at 8 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-02-t8.png"
+  },
+  {
+    "name": "live-para-03-t12",
+    "title": "Live, a whole paragraph: Lin at 12 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-03-t12.png"
+  },
+  {
+    "name": "live-para-04-t16",
+    "title": "Live, a whole paragraph: Lin at 16 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-04-t16.png"
+  },
+  {
+    "name": "live-para-05-t20",
+    "title": "Live, a whole paragraph: Lin at 20 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-05-t20.png"
+  },
+  {
+    "name": "live-para-06-t24",
+    "title": "Live, a whole paragraph: Lin at 24 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-06-t24.png"
+  },
+  {
+    "name": "live-para-07-t28",
+    "title": "Live, a whole paragraph: Lin at 28 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-07-t28.png"
+  },
+  {
+    "name": "live-para-08-t32",
+    "title": "Live, a whole paragraph: Lin at 32 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-08-t32.png"
+  },
+  {
+    "name": "live-para-09-t36",
+    "title": "Live, a whole paragraph: Lin at 36 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-09-t36.png"
+  },
+  {
+    "name": "live-para-10-t40",
+    "title": "Live, a whole paragraph: Lin at 40 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-10-t40.png"
+  },
+  {
+    "name": "live-para-11-pause",
+    "title": "Live, a whole paragraph: the pause after it (the whole turn in focus, the last spotlight’s gloss under its chunk)",
+    "png": "live-para-11-pause.png"
+  },
+  {
+    "name": "live-para-12-reading-back",
+    "title": "Live, a whole paragraph: the owner scrolled back to re-read while Lin keeps talking (everything at full ink; the count of new chunks on the way back)",
+    "png": "live-para-12-reading-back.png"
+  },
+  {
+    "name": "live-para-13-owner",
+    "title": "Live, a whole paragraph from the owner: English leads, the Chinese arrives under each chunk about 2 s later",
+    "png": "live-para-13-owner.png"
+  },
+  {
+    "name": "live-para-14-ack",
+    "title": "Live, a whole paragraph: the owner’s “oh no” and “seriously?” while Lin keeps talking, one quiet line between her chunks",
+    "png": "live-para-14-ack.png"
+  },
+  {
+    "name": "live-para-15-run-on",
+    "title": "Live: a 34-character sentence with no punctuation and no pause, cut by the two-line cap",
+    "png": "live-para-15-run-on.png"
+  },
+  {
+    "name": "live-para-16-clauses",
+    "title": "Live: one sentence of six short clauses, cut where the clause rule allows",
+    "png": "live-para-16-clauses.png"
+  },
+  {
+    "name": "live-para-17-numbers-names",
+    "title": "Live: numbers, a name and an airport code in the middle of a sentence",
+    "png": "live-para-17-numbers-names.png"
   },
   {
     "name": "phrases-01-list",
@@ -290,6 +450,56 @@
     "png": "sheet-02-word-saved.png"
   },
   {
+    "name": "touch-01-hold-top",
+    "title": "Holding 牛奶 on the first holdable line near the top edge: the band opens under its English, which moves up into the edge; the peek is drawn over the edge",
+    "png": "touch-01-hold-top.png"
+  },
+  {
+    "name": "touch-02-hold-bottom",
+    "title": "Holding 喝完 in the newest chunk, just above the controls: the band opens between its English and its Chinese; nothing below moves",
+    "png": "touch-02-hold-bottom.png"
+  },
+  {
+    "name": "touch-03-hold-left",
+    "title": "Holding 如果 at the start of a line: the peek starts at the 20 pt edge",
+    "png": "touch-03-hold-left.png"
+  },
+  {
+    "name": "touch-04-hold-right",
+    "title": "Holding 晚上 near the right end of the line: the peek is pulled left to end at the right margin",
+    "png": "touch-04-hold-right.png"
+  },
+  {
+    "name": "touch-05-hold-owner",
+    "title": "Holding 一点 in the owner’s own turn (their Chinese lead line, 34 pt): the same band, sized for the larger line",
+    "png": "touch-05-hold-owner.png"
+  },
+  {
+    "name": "touch-06-press-word",
+    "title": "Tapping 过期: the pressed word takes the 2 pt underline under exactly its characters (no box)",
+    "png": "touch-06-press-word.png"
+  },
+  {
+    "name": "touch-07-press-english",
+    "title": "Tapping a chunk’s English: the pressed layer spans its lines, clear of the Chinese above",
+    "png": "touch-07-press-english.png"
+  },
+  {
+    "name": "touch-08-press-sound-pair",
+    "title": "Word sheet: pressing play slowly; a 44 circle centred on the glyph, 8 clear of the play button’s",
+    "png": "touch-08-press-sound-pair.png"
+  },
+  {
+    "name": "touch-09-press-menu-row",
+    "title": "Menu: pressing Phrases; the layer fills its row inside the menu’s 8 inset, radius 12",
+    "png": "touch-09-press-menu-row.png"
+  },
+  {
+    "name": "touch-10-press-grade",
+    "title": "Review: pressing Hard; the layer is a 56-tall capsule inside its own quarter of the bar, 8 clear of its neighbours",
+    "png": "touch-10-press-grade.png"
+  },
+  {
     "name": "calm-0-before",
     "title": "Before: every New word marigold with its reading aid (the screen the owner rejected)",
     "png": "rejected/calm-0-before.png"
@@ -328,6 +538,11 @@
     "name": "calm-scale-21",
     "title": "Calm transcript at Chinese 21 / English 17",
     "png": "rejected/calm-scale-21.png"
+  },
+  {
+    "name": "calm-scale-24",
+    "title": "Calm transcript at Chinese 24 / English 17 in chunks (the hand size, retired 2026-12-07 for the one large size)",
+    "png": "rejected/calm-scale-24.png"
   },
   {
     "name": "calm-scale-28",
@@ -385,6 +600,11 @@
     "png": "rejected/chunks-plain-4-returned.png"
   },
   {
+    "name": "lead-chinese-one-size",
+    "title": "Superseded: the one size with the Chinese leading in a roommate’s chunk (before the owner’s translation-first rule)",
+    "png": "rejected/lead-chinese-one-size.png"
+  },
+  {
     "name": "live-B-floating-dock",
     "title": "Rejected Live B: speaker gutter + tonal floating toolbar",
     "png": "rejected/live-B-floating-dock.png"
@@ -403,5 +623,10 @@
     "name": "sheet-C-popover",
     "title": "Rejected sheet C: popover anchored to the word",
     "png": "rejected/sheet-C-popover.png"
+  },
+  {
+    "name": "size-hand-24-pause",
+    "title": "Retired: the hand size (Chinese 24 / English 17) at the pause after the paragraph, before the owner chose the large size",
+    "png": "rejected/size-hand-24-pause.png"
   }
 ]

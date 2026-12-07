@@ -6,7 +6,7 @@ The owner saw the live transcript on the simulator and rejected it. Their words,
 - "you see how simple this is, i think one thing we can do that would instantly make a big difference, now im not a ui expert so you dont have to listen to what im saying if im worng, make the words smaller"
 - "also most words are new so its just a bunch of yellow words which is hard to look at"
 
-The first quote is now the first principle of `docs/DESIGN-SYSTEM.md` (section 1). This document records how the Live transcript was redesigned under it: the directions compared, the rubric, the choice, the size question, the audit of every other screen, the motion the motion owner must add, and the exact changes the builders must make. Section 10 ("Chunks") is the owner's second round on the same screen: turns broken into short chunks with their English under each, the newest chunk held near the middle with earlier ones receding, and soft edges where the content overflows.
+The first quote is now the first principle of `docs/DESIGN-SYSTEM.md` (section 1). This document records how the Live transcript was redesigned under it: the directions compared, the rubric, the choice, the size question, the audit of every other screen, the motion the motion owner must add, and the exact changes the builders must make. Section 10 ("Chunks") is the owner's second round on the same screen: turns broken into short chunks, the newest chunk held near the middle with earlier ones receding, and soft edges where the content overflows. It ends with the owner's later decisions: one large size for everything (10.16) and which line leads in a chunk (10.17, stated at the top of section 10). Section 11 covers conversations in both languages, section 12 a whole paragraph, section 13 holding and pressing, section 14 the quick view toggles.
 
 Every image path is relative to `docs/design/mockups/`. Every mockup is rendered from `build.mjs` (Playwright WebKit, 390 × 844 at 2×).
 
@@ -159,11 +159,15 @@ Chinese stays larger than English (24 against 19) for the density reason above: 
 
 ### The decision
 
+> **Superseded twice on 2026-12-07.** After seeing the chunked design at both sizes the owner chose the large size for everything ("this larger version looked nicer than the smaller ones, cause now there less things on the screen"), so the hand size, the table switch and the lying-flat detection are retired (10.16). Then the owner set which line leads ("their phrases should turn out english for me and then chinese as secondary, my phrases should turn out chinese for them and english as secondary"), so a roommate's chunk now leads with English at 28 semibold over their Chinese at 24 regular (10.17). The 24 pt legibility floor worked out below is what sets the size of that secondary Chinese line. The decisions below are kept as the record.
+
 - **Hand: Chinese 24/34, English 19/26.** The smallest size this owner reads comfortably at the distance they hold the phone. It is smaller, as the owner asked, and it is not the reference's 20–22: for a beginner reading Chinese, 21 is at the edge.
 - **Table: Chinese 34/46, English 26/33, chosen by the phone.** When the phone lies flat and still for 2 s (Core Motion's gravity vector), the transcript uses the table sizes; when it is picked up, the hand sizes. That is the first principle applied to size: the app knows how the phone is being used. The switch waits for a pause and is one deliberate re-layout (section 8), never while someone speaks.
 - **Override: the system Text Size setting** scales both, as section 6 of the design system already says. No in-app size control and no pinch: a pinch would compete with scrolling and with holding a word, and a size setting is the weaker answer the principle warns about.
 
 ### Which language leads
+
+> **Superseded** by the owner's rule (10.17): the lead line is by side (English for a roommate's chunk, Chinese for the owner's), not by arrival order, and the step at 80% is dropped. The core's coverage number may stay; nothing reads it.
 
 - **Order stays the arrival order.** A roommate's Chinese is spoken first, so it is on top, with the English under it. The owner's English is on top of their turn. Putting the later line first would mean reserving space for it, and the reserved space would move text when it filled.
 - **Weight, beginner.** For a beginner the English carries the meaning, so it is raised from 20 pt #ABABAB to 19 pt #C6C6C6: close to the Chinese in weight, as in the reference. The Chinese stays larger (24, white) because it is denser and it is what the owner learns from. The English is not made the larger line: the owner already hears it in their ear, so on screen it is the backup, read when the ear missed something.
@@ -283,6 +287,10 @@ Reduce Motion: every new step becomes an opacity change of at most 200 ms; the b
 - Tap precision at 24 pt (a single character is 24 pt wide) is unmeasured; section 16 of the design system lists it as a risk.
 
 ## 10. Chunks
+
+> **Which line leads in a chunk** (owner, 2026-12-07): "for conversations lets say i speak english other person speaks chinese, their phrases should turn out english for me and then chinese as secondary, my phrases should turn out chinese for them and english as secondary".
+>
+> So every chunk is a **lead line** over a **secondary line**, and the side decides which is which: **a roommate's chunk leads with English** (for the owner) over the Chinese they said; **the owner's chunk leads with Chinese** (for the roommate, who may be reading the phone) over the English they said. In the normal case that is "the translation leads, what was said is secondary". When someone speaks the other language (11.5, 11.6) the side still decides. This rule (10.17) replaces "the Chinese leads" wherever sections 4 and 10.1–10.16 say it, and it replaces the reading-stage switch (the 80% rule of section 4): the hierarchy no longer changes with how much the owner knows.
 
 Owner, 2026-12-07, looking at `live-14`: "theres like no seperation, I think it would be easier to seperate small chunks rather than on big blob of text". Then, for the same screen: "also because theres going to be screen overflows i want it to blur/fade on the top and bottom where text overflows so that vision is concentrated in the important text in the center and the buttons at the bottom", and "also I think having some form of showing only one block of text at a time but still being able to scroll to read previous messages, but idk how that would look without it looking weird and being hard to use".
 
@@ -624,3 +632,451 @@ Bold was not tried: semibold already gives the hierarchy, and white text on blac
 Nothing on the default screen can go without losing a capability. What is left is three controls, the text in two tones, and at most one accented word per turn with its one gloss line at the pause.
 
 Mockups after this round: every chosen Live mockup (`live-03` … `live-20`), `calm-scale-24`, `history-02`, `sheet-01`, `sheet-02`, `learn-04` and the rejected comparisons were re-rendered with the semibold pairs and two tones.
+
+### 10.16 One size (owner, 2026-12-07)
+
+The owner looked at the table-size mockup of the chunked transcript (`live-16-table` as it then was: Chinese 34 semibold, English 24, about three chunks on screen) and said: "this larger version looked nicer than the smaller ones, cause now there less things on the screen". Then: "but make sure you account for what happens if the person is speaking a whole paragraph" (section 12).
+
+So the large size is **the one transcript size**, in the hand and on the table. Fewer chunks on screen is the goal, not more history at a glance.
+
+- **No size switch.** The automatic change between hand and table sizes is removed, and with it the lying-flat detection for size (`MotionKit` gravity) and the `rescale` / `rescaleIn` motion steps. The iPhone's Text Size setting still scales the one size.
+- **History uses the same size.** Its conversation is read rather than followed, and a denser size would show more at once. It stays at the one size for three reasons: the owner's reason ("less things on the screen") is about reading, not following; one transcript look everywhere was already the rule (section 6); and History has its own search for finding a line. It keeps `said.step` 0 (no recession) and starts from the top (`history-02`).
+- **The sizes themselves** are set by the lead-line rule, below. Retired with the hand size: Chinese 24/34 as the lead, English 17/23, gaps 2 / 20 / 40, the 56 / 40 edges, the 232 rest line, the 27 hold band.
+
+Mockups at the one size: every Live mockup, `calm-scale-34` (replaces `calm-scale-24`, now `rejected/calm-scale-24`), `history-02`, `sheet-01`, `sheet-02`. `live-16-table` is removed (it is now `live-14`). The retired hand size at the same pause is `rejected/size-hand-24-pause`, and the one size with the Chinese leading (what the owner saw before setting the lead-line rule) is `rejected/lead-chinese-one-size`.
+
+### 10.17 The lead line and the secondary line
+
+The rule is stated at the top of this section. What follows from it:
+
+| | A roommate's chunk | The owner's chunk |
+|---|---|---|
+| **Lead line** (first, heavier) | **English** 28/35 semibold, `ink`: for the owner | **Chinese** 34/46 semibold, `ink`: for the roommate, who may be reading the phone |
+| 4 | | |
+| **Secondary line** (under it, lighter) | **The Chinese they said** 24/34 regular, `inkSecondary`: the learning layer | **The English they said** 20/26 regular, `inkSecondary` |
+| Gloss (at the pause, only the chunk holding the spotlight) | 4 under the Chinese: word, respelling, meaning, each 20/25 | none |
+| Reserved while the lead has not arrived | one English line (35) above the Chinese | one Chinese line (46) above the English |
+
+- **Distances:** 4 inside a chunk, 28 between chunks of one speaker, 56 between turns. Measured ink gaps on `live-18`: 10–14.5 inside a chunk, 66–69 between turns.
+- **Whose turn it is** is told by the lead line's language: big English is a roommate, big Chinese is the owner. The speaker line (15/20 semibold, `inkTertiary`, 6 above the chunk) names a roommate only when that is not obvious (10.2). **The owner's inset and quieter tones are removed.** The inset said "you", and the lead language now says it. The quieter tone said "you said it", but the owner's lead line is now what the roommate reads, so it must be fully legible. One left edge for every turn also keeps the screen on one axis (design system section 7).
+- **The secondary Chinese is large enough to read and to touch.** 24 pt is the size section 4 worked out as this owner's comfortable floor for Han (29′ of glyph out to about 41 cm), now used for the line they learn from. Each character is 24 pt wide. A word's tap target is its characters' width by the line box (34) plus 5 above and 5 below, so it is 44 tall, the iOS minimum. A one-character word is 24 wide, under the minimum: the hold-and-slide peek (section 13) is the recovery, as before (design system risk 3).
+- **The spotlight on a regular line** is marigold **and semibold**, so it has a second cue besides hue. On the regular `inkSecondary` line, a semibold marigold word is the heaviest and the only coloured thing; in greyscale it is told apart by weight. The practising dots and the hold work on the secondary line as on any Chinese line.
+- **The owner's own Chinese** (their lead line) is a word-by-word line like any Chinese. Tapping a word opens the word sheet (how to say what they just said); holding one opens the peek. It never has a spotlight.
+- **Focus tones** (10.8), the same for both sides. Being said: lead `ink`, secondary `inkSecondary`. Said: lead `inkSecondary`, secondary `inkTranslation`. Not yet final: `inkTertiary` on either line. The spotlight keeps its marigold.
+- **The order on screen is not the order in time.** Whichever line was **said** arrives first; the translation arrives about 2 s later. A new chunk opens with the said line and **one line of the lead reserved above it** (35 for English, 46 for Chinese). The translation fills that line when it arrives. If it needs a second line, **everything above the said line moves up together by that line**. The said line never moves, and nothing below it moves. This is the anchor rule of 10.5 with the anchor on the said line, so no text ever moves against its neighbours (`live-03`: the newest chunk's Chinese with its English place still empty; `live-para-*`). When the side's lead happens to be what was said (11.5, 11.6), it arrives first, and its translation grows downward under it in the ordinary way.
+- **The chunking rule** (10.3) counts the said line, so for a roommate the cap is set by the English it will produce. A chunk holds at most **20 ems** of Chinese (`MAX`, about 84 English characters, three lines of the 28 pt lead, rarely four). The secondary line holds 14 characters, so a chunk is at most two secondary lines. The owner's English chunks: a sentence end with at least 3 words, a clause end with at least 5, the pause with at least 3, at most two secondary lines (about 70 characters, which become at most two Chinese lead lines).
+- **Measured** (`checks/chunks-measure.json`): the five-turn exchange is 1413 pt tall at the one size. The Live area shows three whole chunks, all three clear of the edges (`calm-scale-34`); at the hand size it was five whole and four clear.
+
+**Builders, for 10.16 and 10.17:**
+
+- **Tokens:** `zh.live` 34/46 semibold becomes the **lead** Chinese (owner's chunks). Add `zh.said` 24/34 regular (a roommate's secondary line; `zh.sentence` keeps 24/34 regular for the revealed review sentence and the sheet's phrase layout). `en.translation` becomes `en.lead` 28/35 semibold. Add `en.said` 20/26 regular. Remove `zh.liveTable`, `en.translationTable`, `en.translationStep`, `en.translationTableStep`. `gloss` 20/25 for all three parts. `size.chunk.inner` 4; `between` 28; `size.turnGap` 56; remove the table variants and `size.chunk.ownerInset`. `speakerLine` 15/20 semibold, 6 above. `softEdge` 72 / 48 (remove `topTable` / `bottomTable`). `chunk.max` 20 ems; `chunk.lineChars` 14. `lead.reserve: { en: 35, zh: 46 }`. Remove `transcript.stage` and the 80% step.
+- **`TranscriptChunk`:** by side, lead then secondary; the reserved lead line; inks from the focus ladder; the spotlight's semibold; the gloss after the secondary line. Owner chunks are no longer inset.
+- **Feed:** the anchor is the newest chunk's said line. Lead growth moves only what is above it.
+- **Remove:** the hand / table switch and its gravity signal, `rescale` and `rescaleIn`, `readingStage()` from the UI.
+
+## 11. Mixed-language conversations
+
+Owner, 2026-12-07: "also so far ive seen one language only translation, conversations are going to be multilingual so account for how the ui is going to look".
+
+Real conversations in this house mix both languages in every way: a roommate's Chinese, the owner's English, English words inside Chinese, a roommate trying English, the owner practising Chinese, a switch half-way through a sentence, two people at once, a video in the background, and a stream of "yeah" and 对对对 while someone else talks. This section makes the chunk design complete for all of them, under the lead-line rule (10.17). Every mockup is at the one size (10.16), which replaces the separate table-size check in the brief.
+
+### 11.1 What the screen can know
+
+| Signal | Where it comes from (`docs/live-engine.md`) | Today |
+|---|---|---|
+| **Language of each piece of speech** | The script of the input transcript: Han is Chinese, ASCII is English (`ScriptFamily`); the transcript event's `language` follows the script | Yes |
+| **Which session produced a translation** | `session` on each translation event. EN speaks only when the speech was not English; ZH only when it was not Chinese (`echoTargetLanguage: false`) | Yes |
+| **When** | `timestampMs` and `speechStartMs` on each event; transcripts arrive in batches about once a second while the person talks; voice activity at 15 Hz from the level events | Yes, coarse (about 1 s) |
+| **Who spoke** | Nothing yet. Speakers are to be learned passively; the engine has no speaker identity | **No** |
+
+Two consequences shape every rule below:
+
+- **Today the side of a turn is decided by language.** A turn whose first chunk was said in Chinese is a roommate's (English leads); a turn said in English is the owner's (Chinese leads). This is honest about what the engine knows. Cases 3 and 4 show where it is wrong and what changes when speaker recognition lands.
+- **The engine now picks one session's source text per utterance** (live-engine §1, "the text from the session whose target matches the spoken language is shown"). A mixed utterance, a switch inside a turn or two people talking at once would lose one language. Change E1 (11.13) fixes that; until it lands, cases 2, 5, 6 and 9 show only the language that won.
+
+### 11.2 The rules
+
+1. **The lead line is by side.** A roommate's chunk leads with English, and the owner's with Chinese, whatever language was spoken (10.17). In the normal case the lead is the translation.
+2. **The secondary line is what was said**, or, when the speaker used their listener's language, the translation (11.5, 11.6).
+3. **The side is decided at a turn's first chunk** and never changes while the turn lasts. A turn is speech with no gap of 1.5 s. Today the side is the language of the first chunk; with speaker recognition it is the speaker.
+4. **Both sides have the same tones and the same left edge.** The lead line's language tells whose turn it is.
+
+### 11.3 Case 1: back-and-forth in both directions (`live-18`, `live-para-13`)
+
+- **The rule, plainly.** A roommate's Chinese turn shows, chunk by chunk, the English for the owner in large white type, with the Chinese they said under it in smaller grey type: the line to learn from. The owner's English turn shows the Chinese for the roommate in the largest type, with the owner's English under it, small. Both are heavier on the line the listener needs, and both sit on the same edge. In `live-18` each short turn is one chunk, and the turns alternate big English, big Chinese.
+- **A long owner turn** chunks on the owner's English (10.17) and aligns the Chinese under each chunk by the same aligner (10.4), with the roles swapped. When an owner chunk opens, its English (said) appears with one Chinese lead line reserved above it. The Chinese fills that line about 2 s later, and if it needs a second line, everything above moves up by it. In `live-para-13` the owner's fifth chunk ("to check the smoke alarms,") is being said with its Chinese place still empty, the fourth has its Chinese arriving, and the earlier three have receded. It chunks and aligns exactly like a roommate's paragraph (section 12).
+- **What each person hears** (`auto` mode, one AirPod: `earsAndSpeaker`): the roommate's Chinese is translated by EN into the owner's AirPod; the owner's English is translated by ZH out of the phone's speaker (or the other bud in `splitEars`). Nothing to flag.
+
+### 11.4 Case 2: words of one language inside the other (`live-21`)
+
+- **Latin inside Chinese** ("明天去 Costco", "我用 app 下单", "Amy", "JFK", "7点45"): the Latin run is set in the system Latin face (SF Pro) at the **same point size and weight** as the Chinese line it is in, on the same baseline. iOS's fallback already pairs PingFang SC with SF on one baseline, so nothing special is needed for size. A **thin space** (a quarter em, U+2009) goes between a Han character and a Latin run, on each side, and none next to punctuation. A Latin run is one unbreakable box: a line breaks before or after it, never inside. Digits count as Latin ("12月", "7点45" are one box each, `live-para-17`).
+- **Chunking** counts width in ems of the line's Chinese size: a Han character is 1; a Latin run is its measured advance width divided by the font size (about 0.55 em a letter plus its thin spaces). Without this, "Costco" would count as six characters instead of four.
+- **The spotlight** never lands on Latin, digits or names (section 3).
+- **Tapping** a Latin run opens the sentence sheet (it has no dictionary entry); tapping a Han word opens the word sheet as usual.
+- **The lead line** is whatever the translation says ("Going to Costco tomorrow, want anything?"). If Gemini writes the brand in Chinese (好市多), that is what shows.
+- **A Chinese word inside the owner's English** ("Can you get me some 酱油?") stays in the owner's English line (secondary), in PingFang at that line's size and tone. It is tappable and opens the word sheet. The learning core records that the owner **said** 酱油 (a production event, 11.6). There is no mark on screen. The lead line is ZH's Chinese for the whole sentence.
+- **Hearing.** The Chinese parts go to the owner's ear through EN; English parts are already understood. For "Can you get me some 酱油?" ZH voices the whole sentence in Chinese from the phone. Whether EN stays silent on an English sentence that contains one Chinese word is **unverified**: probe it (`tools/live-probe` with a recorded mixed sentence). If EN voices such sentences to the owner, that is change E4.
+
+### 11.5 Case 3: a roommate speaks English to the owner (`live-22` today, `live-23` with speaker recognition)
+
+- **What the owner hears today:** nothing in their ear. The speech is already English, so EN stays silent (`echoTargetLanguage: false`). That is right: no translation is needed. **What the room hears today:** ZH translates Lin's English into Chinese and plays it from the phone, so Lin hears her own sentence come back in Chinese. That is wrong, but the engine cannot tell Lin from the owner yet. **Flag E2** (11.13).
+- **Screen today** (`live-22`): decided by language, so Lin's English is placed on the owner's side: the Chinese (ZH's translation) leads and her English is the secondary line. That is honest about what the engine knows, and the owner, who was there, knows who spoke. No speaker line is shown, because there is no speaker to name.
+- **Screen with speaker recognition** (`live-23`): it is Lin's turn, so it leads with English, which here is **what she said**, with the speaker line "Lin" (a roommate speaking English is a change of speaker that is not obvious). Under it is the Chinese for it, which shows the owner how Lin's sentence goes in Chinese. That Chinese is Ting's translation, not something heard at home, so it gets **no spotlight** and does not count toward "heard at home".
+
+### 11.6 Case 4: the owner speaks Chinese (`live-24` today, `live-25` with speaker recognition)
+
+This is the moment the app exists for.
+
+- **What each person hears today.** The roommate hears the owner directly, and ZH stays silent because the speech is already Chinese. That is right. EN translates the owner's Chinese into English **and plays it in the owner's own ear** about 2 s later, often over the roommate's reply. That is wrong. **Flag E2**: with speaker recognition, mute EN for the owner's own Chinese, and keep the English on screen as the check.
+- **Screen today** (`live-24`): decided by language, so the owner's Chinese is placed on the roommate's side. It leads with English (EN's translation) over the Chinese they said, and it **may get a spotlight and gloss on a word the owner just said** (跑步 in the mockup). This is shown honestly rather than guessed at.
+- **Screen with speaker recognition** (`live-25`): it is the owner's turn, so it leads with Chinese, which here is **what they said**, in the largest type, for the roommate. Under it, in small type, is the English that EN understood. That is the owner's check that they said what they meant. No spotlight.
+- **Acknowledging it, quietly:** nothing on screen beyond the turn itself. The learning core records each word the owner said as a successful production. In the review deck it counts as a good recall for that word, so it comes up less often. The word sheet's fact line reads "You said it, 9:42 PM". There is no colour, badge, count, sound or haptic. The reward is fewer reviews, which the owner feels without being told.
+
+### 11.7 Case 5: a turn that switches language part-way (`live-26`)
+
+- **Nothing in the layout changes.** The lead line is by side, so a roommate's chunk leads with English whether that chunk was said in Chinese ("我刚下班，" → "I just got off work,") or in English ("so tired, man." over 累死了。). The owner's chunks lead with Chinese whether they said English ("I'm going to the market," under 我要去市场，) or Chinese (你要什么吗？ over "Do you want anything?"). Only which line arrived first differs. The anchor is always the said line (10.17), so a chunk whose lead was said grows downward and a chunk whose lead is a translation fills its reserved line from above. Neither moves anything it should not.
+- **Where a switch closes a chunk.** A run of the other script is a switch when it is a clause of its own: 3 or more Latin words, or 4 or more Han characters. Anything shorter is an embedded word (case 2). When a switch is recognised, the open chunk closes before the run, as long as it holds at least `MIN`; the run opens the next chunk. Words that arrived before the run was recognised stay where they appeared, because closed means frozen. In practice switches fall at clause boundaries, which close the chunk anyway.
+- **Each chunk's other line** comes from the other session: ZH's Chinese for a chunk said in English, EN's English for a chunk said in Chinese. The aligner aligns each translation stream to the chunks said in the other language, in time order.
+- **Hearing:** the owner hears English for the Chinese parts; the phone plays Chinese for the English parts. Both are right.
+- **Needs E1**: source text per piece of script, not per utterance.
+
+### 11.8 Case 6: two people talking at once (`live-27`)
+
+- **Each chunk stays whole and in one language; chunks are ordered by when they began.** When a second person starts while the first is mid-chunk, the second person's chunk opens below the newest chunk, after a turn gap. The first person's open chunk keeps growing in place, and the column above the newest chunk's said line moves up to make room: the anchor rule, so text only ever moves all together. **No characters are ever interleaved.**
+- **Focus:** both open chunks are in the being-said tones; everything else takes the said tones. When one stops, its chunk takes the said tone when the next chunk opens.
+- **Hearing:** in the `simultaneous` tier both voices play at once (English in the owner's ear, Chinese from the speaker); in `switching`, first come, first served (live-engine §4.2).
+- **Needs E1.** Today both voices arrive in one voice-activity utterance, and the engine keeps one session's text. **Unverified:** whether Gemini's input transcription keeps both overlapping voices at all. Record two people and probe it.
+
+### 11.9 Case 7: speech that is not part of the conversation (`live-28`)
+
+A drama on someone's phone, a TV, a call in Chinese in the next room: by language it looks like a roommate, so Ting will transcribe and translate it.
+
+- **When another app on this iPhone plays sound**, Ting stops by itself. Ting's audio session (`.playAndRecord`, no mixing) is interrupted when another app starts audio; today that silently stops the engine. The engine reports the interruption instead (**E3**). Live shows the paused control with the reason in the ear row, "Paused while another app plays sound" (a blocked reason, allowed text), and resumes when iOS ends the interruption.
+- **For sound from anything else** (a TV, another phone, a call across the room), the one step is the listen control: one tap pauses (`live-06`). Translation voices stop at once and queued audio is dropped. One tap resumes.
+- **Learning.** Speech in a stretch where the owner took no part (no turn and no acknowledgement from them within 2 minutes either side) does not count toward "heard at home", and its words are not spotlight candidates. It stays in History, searchable and saveable, and the owner can delete the conversation there. This needs no extra control.
+- **With speaker recognition:** a voice that never exchanges turns with the owner becomes "Speaker 3" and falls under the same learning rule.
+
+### 11.10 Case 8: the same at the one size
+
+There is one size now (10.16), and every mockup here is at it, so no separate check is needed. What the size changes for mixed language: the 20-em cap means a sentence with a brand or a time in it closes a little sooner (`live-21`, `live-para-17`). The owner's Chinese lead holds 10 characters a line, so it runs to a second line more often than their English. The acknowledgement line is 20 pt (English) or 24 pt (Chinese), clearly smaller than a lead line, and the same size as a secondary line, but with no lead line above it.
+
+### 11.11 Case 9: acknowledgements while someone else is still talking
+
+Owner, 2026-12-07: "also account for when the other person is just doing confirmations mid way through other persons speach such as yeah, defiently, hunder prcent, agreed, how the ui would look then". Then: "really, no way, theres infinite so its impossible to account for all, app should be intelligent to just recognize any of them".
+
+**What an acknowledgement is.** It is a short reaction from the other side while the speaker keeps the turn: "yeah", "no way", "that's crazy", "hundred percent", 嗯, 对对对, 真的假的, 不会吧, 我去. It adds nothing to what is being said; it only reacts. Any wording counts, in either language. The app recognises it **by behaviour first and by meaning second**, never from a list of words.
+
+**How it looks** (`live-para-14`, `live-29`, `live-30`, `live-31`):
+
+- **One small quiet line, between the chunk it fell in and the speaker's next chunk.** It is a single line: what was said, with no lead line over it, no translation and no speaker line. English is 20/25 `inkQuiet`; Chinese is 24/32 `inkTertiary` (a learnable word, so it stays legible). It sits 12 under the chunk it fell in (it belongs to that moment) and 16 above the next chunk. It does not open a turn: the speaker's chunks around it stay one turn, with no turn gap. Its language and its lack of a lead line tell whose it is.
+- **Several in one gap share the line:** the same listener's reactions between the same two chunks join with " · " ("oh no · seriously?"), each wording once, at most three, the newest last.
+- **It is placed only when the chunk it fell in closes**, which happens when the speaker's next chunk opens, or at the pause. It is never inserted into a chunk that is still growing, nothing below it moves, and the speaker's paragraph is never broken up or re-chunked. The wait (usually 1–3 s) also gives the meaning check time to answer before anything is drawn.
+- **The focus stays on the speaker.** An acknowledgement is always quiet; it never takes the being-said tone or the rest line.
+- **One step away:** tapping a Chinese acknowledgement opens the word sheet (对对对, 没错 and 真的假的 are worth learning). Tapping the owner's English one opens the phrase sheet with the Chinese ZH produced for it (how to say "no way" in Chinese). That text is taken from ZH's transcript; its audio was never played.
+- **When "yeah" becomes a real reply** ("yeah, but I think we should call him again", `live-30`): as soon as the speech passes the behaviour limits, it is a turn. If its line was already placed, the line stays exactly as it is, and the reply opens directly under it, 16 below, as a normal turn (its Chinese lead, then the rest of the English). Nothing above moves and nothing is restyled. If the line had not been placed yet (the common case), the words simply become the first chunk of the new turn.
+- **A short answer to a question is never an acknowledgement** (`live-31`: 你明天上午在家吗？ → "No." is a turn: 不在。 over "No.").
+
+**By behaviour** (instant, on the device, no network). The core computes, for each short utterance from the side that is not holding the turn:
+
+| Signal | Measured from | Token (to tune on real recordings) |
+|---|---|---|
+| S1 **Other side**: its language (today) or speaker (later) differs from the current turn's | transcript script; later the speaker id | |
+| S2 **Short**: speech duration and text length | voice activity; transcript | `ack.maxSpeechMs` 1200; `ack.maxZh` 4 Han characters; `ack.maxEn` 4 words |
+| S3 **Inside**: it starts while the turn-holder is speaking, or soon after their last word | voice activity; event times | `ack.gapMs` 700 |
+| S4 **The turn-holder keeps the turn**: they never stopped, or they resume soon after it ends | voice activity; their next transcript piece | `ack.resumeMs` 1000 |
+| S5 **Not an answer**: the turn-holder's last chunk is not a question (？ or ?, or a final 吗 / 呢 in Chinese) | the closed chunk | |
+
+An acknowledgement is S1 and S2 and S3 and S4 and S5, decided as soon as S4 is seen or `ack.resumeMs` passes. These are signals the engine and core already have (11.1), at about 1 s resolution. The decision does not have to be faster than that, because nothing is drawn until the chunk closes.
+
+**By meaning** (a judgement, not a list). The speech already goes to Gemini for translation. Alongside, **off the audio path**, the core sends the text to a fast text model (a Flash-class Gemini model, the same key): the turn-holder's last chunk in both languages, the short utterance, and what followed it within 2 s. The question is: "does the short line add new content, or does it only react?" The answer is `react` or `content`, with a confidence.
+
+- It never delays text or voice: the behaviour guess drives the screen, and the judgement corrects it. Its round trip is estimated at 0.3–0.8 s (unmeasured), usually inside the wait before placement.
+- **The screen never jumps when the judgement changes.** Before placement, the judgement decides. After placement it can only **upgrade**: an acknowledgement judged `content` becomes the start of a turn, exactly as when "yeah" grows. A turn already on screen judged `react` stays on screen as a turn; only History and learning record the correction.
+- **A short real answer is protected twice**: S5 (it follows a question) and S4 (the asker waits, so they do not resume) both make it a turn, and the judgement can only confirm that.
+- **The household's habits:** the core keeps, per speaker (per language today), a count of short reactions the judge confirmed, keyed by their normalised text. A reaction confirmed 3 times or more is accepted at up to 1.5 × the S2 limits, so a roommate's long 真的假的真的假的 still counts. This is learned from the house, not written into the app.
+
+**Sound.** Translating every "yeah" aloud into the other person's ear talks over the speaker. **Recommendation: never voice an acknowledgement.** The listener's reaction is mostly tone, which the speaker already heard; its words are on screen and one tap from the sheet. Change E5 (11.13): the engine holds the translated audio of any utterance that meets S1–S3 until the core's decision (at most `ack.resumeMs` + 200 ms), then drops it for an acknowledgement or releases it for a turn. Its translation arrives 1.2–1.8 s after it was spoken anyway, so for a real short turn the hold rarely adds anything. So the owner's "yeah" plays nothing from the phone, and Lin's 对对对 plays nothing in the owner's ear.
+
+**Test set** for the core owner. Each reaction is said by the other side in two contexts: **D**, in the middle of a statement the turn-holder continues straight after; **Q**, right after a question, and the asker waits. Expected: **D → acknowledgement, Q → turn** for every line in the first two lists. Then the third list, where the expected result is written.
+
+- **English (44):** yeah · yep · yes · mm-hm · uh-huh · right · right, right · totally · definitely · hundred percent · agreed · exactly · true · for sure · wow · oh wow · really? · no way · seriously? · that's crazy · oh no · oh my god · damn · nice · cool · okay · got it · I see · makes sense · fair enough · haha · no kidding · are you kidding · sure · of course · same · me too · ugh · oh · interesting · that sucks · good for you · oh nice · wait, really?
+- **Chinese (44):** 嗯 · 嗯嗯 · 对 · 对对对 · 是的 · 是啊 · 好 · 好的 · 行 · 没错 · 真的吗 · 真的假的 · 不会吧 · 我去 · 哇 · 天哪 · 啊 · 哦 · 哦哦 · 原来如此 · 这样啊 · 是吗 · 对啊 · 可不是 · 就是 · 确实 · 有道理 · 太好了 · 厉害 · 牛 · 哈哈 · 不是吧 · 好吧 · 明白 · 懂了 · 了解 · 当然 · 肯定 · 一样 · 我也是 · 天啊 · 太惨了 · 服了 · 绝了
+- **Real turns, whatever the context (18):** "no." after 你明天在家吗？ · "at six" after 几点？ · "Tuesday" · "two hundred?" (the asker answers it) · "yeah, but I think we should call him" (grows) · "wait, what did he say?" (the speaker stops to answer) · "no, the other one" · "the blue one" · "I already paid" · 不在 after "are you home?" · 六点 · 在 · 两百块？ · 对，但是我觉得应该再打一次 (grows) · 等一下，他说什么？ · 不是这个 · 我已经付了 · 好啊 after 你要吃吗？
+- **Measure:** per language, the share of D lines recognised as acknowledgements; the share of Q lines and real turns kept as turns (this is the one that must be near 100%); and how often the judgement changed the behaviour guess. Record each line in the house, not synthesised; synthetic voices are already known to be mistranscribed (live-engine §9).
+
+### 11.12 What the builders must change
+
+**Learning core (`src/core`):**
+
+- A **turn side** decided at a turn's first chunk: by language today (`'roommate'` for Chinese speech, `'owner'` for English); by speaker once recognition exists. It never changes within a turn, and it sets the lead line (10.17).
+- **Which line was said**, per chunk (`said: 'zh' | 'en'`), from the script of its first word that is not an embedded run. It sets the anchor (the said line) and which session's text fills the other line.
+- **Embedded runs vs switches** (11.7): a run of the other script under 3 Latin words or 4 Han characters is embedded; a longer one is a switch and closes the open chunk before it.
+- **Width in ems** in the chunker (11.4).
+- **Two aligners in time order:** EN's text fills the English line of chunks said in Chinese; ZH's text fills the Chinese line of chunks said in English.
+- **Acknowledgement detector** (11.11): signals S1–S5 with the `ack` tokens; placement at the close of the chunk it fell in; merging into one line per gap; growth into a turn; never on a reply to a question. The background meaning check, which may only upgrade after placement. The household prior. A unit-test set built from the 106 lines in 11.11.
+- **Production events:** a Chinese word the owner said (case 2 and, with speaker recognition, case 4) is recorded as a successful recall; the word sheet's fact line "You said it, 9:42 PM".
+- **Participation rule** (11.9): speech with no owner turn or acknowledgement within 2 minutes either side is not counted as heard at home and gives no spotlight candidates.
+- No spotlight on Ting's own translations into Chinese (case 3).
+
+**Kit (`src/ui/transcript/`):**
+
+- `TranscriptChunk` takes the side (lead line) and `said` (the anchor).
+- `Word.tsx`: a Latin run is one box in the system Latin face at its line's size and weight, with U+2009 thin spaces against Han; tap opens the sentence.
+- A new `AckLine`: text and language; 20/25 `inkQuiet` (English) or 24/32 `inkTertiary` (Chinese); 12 above, 16 below; at the 20 edge; tap opens the word or phrase sheet.
+- Feed: chunks ordered by opening time across turns (case 6). Two open chunks can both be in focus.
+
+**Live screen:** the ear-row reason "Paused while another app plays sound" with the paused control, driven by E3.
+
+**Tokens (`src/theme/tokens.ts`):** `ack: { maxSpeechMs: 1200, maxZh: 4, maxEn: 4, gapMs: 700, resumeMs: 1000, habitAfter: 3, habitStretch: 1.5, en: t(20, 25), zh: t(24, 32), above: 12, below: 16 }`; `switchRun: { latinWords: 3, hanChars: 4 }`; `participation: { windowS: 120 }`.
+
+### 11.13 What the engine and core owners are asked to change
+
+| | Change | Why | Exact ask |
+|---|---|---|---|
+| **E1** | Source text per script, not per utterance | A mixed utterance, a switch inside a turn and two people at once each lose one language today | Stop choosing one session's input transcript per utterance. Emit every input-transcription piece with its `language` (from `ScriptFamily`), its session and its timestamp, and let the core merge the two sessions' pieces by script and time (dropping a piece that repeats what the other session already gave in the same script). Keep the per-utterance pick only as the fallback when a piece's script is unknown |
+| **E2** | Do not voice a translation to the person who said it (needs speaker recognition) | Case 3: the roommate hears her own English back in Chinese. Case 4: the owner hears their own Chinese back in English, over the reply | Once utterances carry a speaker id, add `mute(session, utteranceId)` (or a rule in the output plan): mute ZH for English said by a roommate, and EN for Chinese said by the owner. Keep both transcripts. Until then, record the behaviour as known |
+| **E3** | Report an audio-session interruption as a paused state with a reason | Case 7: another app's audio stops Ting silently | On `AVAudioSession.interruptionNotification` began, emit state `paused` with `issue: 'otherAudio'`; on ended with `.shouldResume`, restart and emit `listening`. Android: audio-focus loss, the same events |
+| **E4** | Check EN on English sentences that contain one Chinese word | Case 2: "Can you get me some 酱油?" may come back to the owner in English | Probe it with a recorded sentence. If EN voices it, drop EN audio for utterances whose source is mostly Latin script (a `ScriptFamily` share over 0.7) |
+| **E5** | Hold, then drop or release, the voice of a possible acknowledgement | Case 9: a translated "yeah" talks over the speaker | Add `holdVoice(utteranceId)` and `releaseVoice` / `dropVoice` (the switching tier's hold already keeps audio in the voice's own memory). The core calls `holdVoice` for any short utterance inside the other side's speech (S1–S3) and decides within `ack.resumeMs` + 200 ms. Expose voice-activity segments per utterance (start, end) so S3 and S4 can be measured; the 15 Hz level events can serve until then |
+
+## 12. A whole paragraph
+
+Owner, 2026-12-07, on the one size: "but make sure you account for what happens if the person is speaking a whole paragraph" (their original requirement: "they could be telling me paragraphs").
+
+At the one size about three chunks fit, so a long turn without a pause is the hard case. With the lead-line rule it is harder still: the line the owner reads (the English) arrives about 2 s after the Chinese, and it sits at the top of its chunk, so it is the first part to leave. It was designed by simulating one paragraph on the real layout every 0.1 s.
+
+### 12.1 The paragraph and the timing model
+
+Lin answers the owner's "What happened?" with 11 sentences in one breath: 175 characters, 16 chunks, about 42 s (the washing machine broke, the landlord did not answer, someone comes at ten, can the owner let him in, last time it cost two hundred). The words, the chunk breaks (the chunking rule's own output, with the 20-em cap), the English and the timings are in `build.mjs` (`PARA_WORDS`, `PARA_EN`, `PT`).
+
+| Model value | Used | Source |
+|---|---|---|
+| Speech pace | 4.8 characters a second; 0.15 s after a comma, 0.35 s after a sentence | A natural Mandarin pace is roughly 4–5 characters a second (the brief) |
+| Chinese text on screen | 0.9 s after the word is spoken; final 0.3 s later | live-engine §1: input text first appears 0.8–1.6 s after the speaker starts; a word is final once the next text arrives or 300 ms pass (10.3) |
+| English text | word by word, 2.0 s behind the speech it translates | live-engine §1: output text 1.2–1.8 s after speech starts, in batches about once a second; the brief: about 2 s |
+| Reading | 15 characters a second, at least 1.5 s | Subtitle guidance for adults is about 15–20 characters a second (BBC: 160–180 words a minute; Netflix English: 20 characters a second); cited from memory, not re-checked. The low end is used because the owner is also listening |
+| English height before it arrives | 4.2 English characters per Han character, 25 a line at 28 pt | measured on this paragraph's own translations |
+
+There are two ways to judge whether a chunk's English can be read before it leaves:
+
+- **Subtitle model (used for the rule):** the English is read as it arrives. It must stay in the clear area until the later of 1 s after its last word and its full reading time counted from its first word. This is its **read-by** time.
+- **Strict model (reported):** the full reading time counted only after the last word.
+
+### 12.2 The storyboard (`live-para-01` … `live-para-11`)
+
+| Frame | At | Being said (on the rest line) | Its English (the lead, above it) | Earlier chunks (said tone) | Dissolving into the top edge |
+|---|---|---|---|---|---|
+| `live-para-01-t4` | 4 s | chunk 1 (two Chinese lines) | arriving, two lines ("…the washing machine" + "broke") | none | the owner's "What happened?" |
+| `live-para-02-t8` | 8 s | 3 (衣服和水全在里面。) | arriving ("with" + "the clothes") | 1 (spotlight 洗衣机), 2 | nothing |
+| `live-para-03-t12` | 12 s | 5 (他一直没接。) | arriving ("and" + "he") | 3, 4 (spotlight 房东) | 2 |
+| `live-para-04-t16` | 16 s | 6 (two lines, with 王先生 and 十点) | arriving, three lines | 4, 5 | 3 |
+| `live-para-05-t20` | 20 s | 8 (没办法在家…) | **not yet: its line reserved** | 6, 7 | up to 5 |
+| `live-para-06-t24` | 24 s | 10 (如果你在的话，) | first words | 8, 9 | 7 (spotlight 开会) |
+| `live-para-07-t28` | 28 s | 12 (修好了你…) | reserved | 10 (spotlight 帮), 11 | 9 |
+| `live-para-08-t32` | 32 s | 13 (spotlight 中午) | arriving | 11, 12 | 10 |
+| `live-para-09-t36` | 36 s | 15 (这次…) | reserved | 13, 14 | 12 |
+| `live-para-10-t40` | 40 s | 16 (要是他还要…) | reserved | 14, 15 | 13 |
+| `live-para-11-pause` | 44.1 s | the pause: the whole turn at full ink | complete | 14, 15, 16, and the gloss 收钱 under 16 | everything before 14 |
+
+In every frame the eye has one place to go: the white English line nearest the rest line, with the Chinese being said under it or just below. Two chunks sit above in the said tone, and older ones go out of focus into the top edge.
+
+### 12.3 Measured (`checks/para-measure.json`)
+
+The real layout at every 0.1 s, placed by the rule in 12.4. "Clear" means the chunk's top (its English) is below the 72 pt edge band. "On screen" means its bottom has not left the top of the area. "Top at open" is in the 631 pt area, where the rest line is 359.
+
+| Chunk | Chinese | Opens (s) | Top at open (pt) | English first / done (s) | Clear for (s) | On screen for (s) | English clear after its last word (s) | Reading needs (s) | Read by (s) | Subtitle model | Strict model |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 跟你说，今天下午洗衣机又坏了。 | 1.1 | 158 | 2.4 / 4.9 | 5.7 | 9.5 | 1.9 | 3.7 | 6 | yes | no |
+| 2 | 我洗到一半它就停了， | 4.3 | 259 | 5.5 / 7.1 | 6.3 | 7.9 | 3.5 | 2.3 | 8.1 | yes | yes |
+| 3 | 衣服和水全在里面。 | 6.6 | 359 | 7.5 / 8.9 | 5.6 | 9.9 | 3.3 | 2.7 | 10.1 | yes | yes |
+| 4 | 我给房东打了三次电话， | 8.4 | 359 | 9.6 / 11.3 | 7.4 | 11 | 4.5 | 2.3 | 12.3 | yes | yes |
+| 5 | 他一直没接。 | 10.6 | 359 | 11.7 / 12.5 | 5.9 | 9 | 4 | 1.5 | 13.5 | yes | yes |
+| 6 | 后来王先生发微信说明天上午十点找人来修。 | 12.2 | 359 | 13.1 / 16.8 | 7.4 | 10.4 | 2.8 | 5.2 | 18.3 | yes | no |
+| 7 | 可是我明天上午要去公司开会， | 16.5 | 359 | 17.5 / 19.9 | 6.1 | 9.3 | 2.7 | 3.5 | 20.9 | yes | no |
+| 8 | 没办法在家等。 | 19.6 | 359 | 20.2 / 21.3 | 6.2 | 8.2 | 4.5 | 1.6 | 22.3 | yes | yes |
+| 9 | 你明天在家吗？ | 20.7 | 359 | 21.9 / 22.9 | 5.1 | 9.4 | 2.9 | 1.7 | 23.9 | yes | yes |
+| 10 | 如果你在的话，能不能帮我开一下门， | 22.6 | 359 | 23.6 / 26.5 | 5.4 | 9.5 | 1.5 | 2.8 | 27.5 | yes | no |
+| 11 | 让他进去看看？ | 25.8 | 359 | 26.8 / 27.9 | 6.3 | 9.9 | 4.2 | 2 | 28.9 | yes | yes |
+| 12 | 修好了你给我发个消息就行， | 27.8 | 359 | 28.6 / 30.8 | 7.5 | 10.5 | 4.5 | 2.7 | 31.8 | yes | yes |
+| 13 | 我中午回来再洗。 | 30 | 359 | 31.1 / 32.4 | 5.7 | 9.3 | 3.3 | 2.8 | 33.9 | yes | yes |
+| 14 | 对了，上次修的时候他收了我们两百块， | 32 | 359 | 33 / 36.2 | 7.3 | stays | 3.1 | 3.5 | 37.2 | yes | no |
+| 15 | 这次应该不用钱，因为才过了一个月。 | 35.7 | 359 | 36.6 / 39.6 | stays | stays | stays | 3.7 | 40.6 | yes | yes |
+| 16 | 要是他还要收钱，你就说等我回来跟他说。 | 39.3 | 359 | 40.2 / 43.7 | stays | stays | stays | 4.2 | 44.7 | yes | yes |
+
+- **Each chunk stays clear for 5.1–7.5 s and on screen for 7.9–11 s.** Its English stays clear for 1.5–4.5 s after its last word, and 3.9–6.7 s after its first.
+- **All 16 meet the subtitle model.** Under the strict model five would fall short: chunk 14 by 0.4 s, chunk 7 by 0.8 s, chunk 10 by 1.3 s, chunk 1 by 1.8 s, and chunk 6 (78 characters of English) by 2.4 s. For those, the owner reads as the words arrive, and the same English is in their ear.
+- **The newest chunk opened on the rest line at 14 of 16 openings.** Chunks 1 and 2 opened higher, because a conversation starts at the top. The read-by guard never had to lower it in this run.
+- **Tried and rejected:** a guard on the strict model (with the Chinese leading, before the lead-line rule) pushed the newest chunk to the floor in 8 of 16 openings, low on the screen. The subtitle model keeps it near the centre and still readable. If the owner finds the English leaving too soon on the phone, the one value to change is `read.cps` (15 → 12), which makes the guard act more often.
+
+### 12.4 The layout rule (replaces the rest-line rule of 10.7 for Live)
+
+At each chunk's opening, the column is placed **once**:
+
+1. **Target:** the new chunk's top (its reserved lead line) on the rest line, 272 above the bottom of the area (y 359 of 631, 57% down). Its said line sits one lead line under it.
+2. **Read-by guard:** every earlier chunk whose English is still being read at this moment (its read-by time is later than now) must stay clear of the top edge band. Chunks whose English is still arriving count at their **predicted** English height (4.2 English characters per Han character, 25 a line), so their growth cannot push them out early. If the rest line would push one of them into the band, the new chunk opens lower, just low enough.
+3. **Floor:** never lower than 116 above the bottom. That leaves room under the new chunk's top for its reserved lead line (35), 4, two lines of Chinese (68) and 8. If even the floor cannot keep a chunk clear, it goes into the edge (it did not happen in the measured run); the owner can scroll.
+4. **Never down, never mid-growth:** the column moves up only at a chunk's opening, and when a lead line above the newest said line gains a line (10.17). Then everything above the said line moves up together by that line. The said line never moves.
+5. **At the pause,** the tail is shown whole: if the last chunk and its gloss would pass the bottom, the column moves up just enough. In the measured run it did not need to.
+
+### 12.5 The advance
+
+- **One calm step per chunk.** When a chunk opens, the column moves up once to its new place: one programmatic scroll of the transcript's own scroll view, 280 ms on `glide`, starting on the frame the chunk's first word is laid out. Older text leaves by moving up into the soft top edge, where it goes out of focus and into the black. The edge does that, not an animation. There is no continuous crawl, no line-by-line creep, and no movement of the chunk being said. Nothing already shown re-breaks; a closed chunk never changes (10.3).
+- **The other movement is a lead line filling in.** When a lead line gains a second line, everything above the said line moves up by one line, at once, as in 10.5. It happens about once a chunk, always above where the eye rests.
+- **Faster than a comfortable step rate.** A chunk does not close at a sentence end within 1.2 s of opening (`advance.minOpenS`) if the next sentence still fits under the cap. "好。行。没问题。我来。" said in two seconds is one chunk, one step. If a forced close (the cap) makes two openings 1.2 s apart or less, the second scroll starts from where the first one is, so steps never stack.
+- **MOTION.md rule 3 says nothing slides.** A scroll of the scroll view's content is the same movement as the owner's own scroll, not a view sliding, but **the motion owner should add `chunkAdvance` to MOTION.md** as the one sanctioned programmatic scroll (Reduce Motion: instant). The earlier `chunkAdvance` of 300 ms (10.11) becomes 280 ms.
+
+### 12.6 Long sentences (`live-para-15`, `-16`, `-17`)
+
+| Case | Mockup | Result |
+|---|---|---|
+| A 34-character sentence with **no punctuation and no pause** | `live-para-15-run-on` | The cap cuts it at 19 + 15 characters: 我跟你说那个新来的室友他每天晚上都很晚 / 回来而且回来以后还要洗澡吹头发。 The break falls between 很晚 and 回来, mid-phrase. That is the honest worst case. In real speech the 450 ms pause rule closes at a breath first, and Gemini usually punctuates. Each part's English is three lines |
+| **Six short clauses** in one sentence | `live-para-16-clauses` | Three chunks, each closed at the first comma after 8 characters: 周六我们先去超市， / 买完菜回来，你洗菜， / 我切肉，小王做饭，吃完一起打扫。 The name 小王 sits mid-chunk, plain |
+| **Numbers, a name and a code** mid-sentence | `live-para-17-numbers-names` | "Amy 说她 12月3号 早上 7点45 的航班，" / "从 JFK 起飞。" Each Latin or digit run is one box with thin spaces, counted by width; the first chunk is 18 ems |
+
+### 12.7 Reading back while the paragraph goes on (`live-para-12-reading-back`)
+
+- The owner scrolls up at 24 s to re-read chunk 6. The rest line lets go, every chunk comes to full ink, and new chunks keep appending below **without moving what the owner is reading** (10.8).
+- **"Latest" shows that more has arrived:** it reads "**4 new**" (the chunks opened since the owner scrolled; tabular figures, `en.button`, with arrow.down), counting up while the speaker goes on, and plain "Latest" when nothing new has arrived. It sits on the listen control's axis, outside the scroll area, crisp.
+- **The return** is unchanged (10.8): tap it and the newest chunk glides to the rest line; or it returns on its own when the owner has let go, the newest chunk is on screen and 3 s pass.
+
+### 12.8 After the paragraph (`live-para-11-pause`)
+
+- **At the pause** (1.5 s of silence) the whole turn comes to full ink and the column holds still. The tail fits, so nothing moves.
+- **The gloss** goes under the Chinese of the chunk holding the most recent spotlight, the one on screen (收钱, chunk 16).
+- **One spotlight on screen at a time, so a paragraph gets several.** Within one turn, a new spotlight may be chosen at a sentence end once the previous spotlight's chunk has left the clear area. In this paragraph that gave six (洗衣机, 房东, 开会, 帮, 中午, 收钱). Each new one was chosen with its predecessor's chunk 83–220 pt above the top of the area. A short turn still has one (section 3 unchanged). The earlier spotlights' glosses are kept and show in History, under their chunks.
+- **Reviewing the whole paragraph in one step:** scroll up, and every chunk is at full ink. Or open the conversation in History, at the same size, from the top, with every gloss.
+
+### 12.9 The same from the owner, and an acknowledgement inside it
+
+- **The owner's paragraph** (`live-para-13`): the Chinese leads and arrives about 2 s after each English chunk, into its reserved line. The same placement rule applies with the roles swapped; the Chinese read-by times use 15 characters a second, counting each Han character as 3.
+- **An acknowledgement inside Lin's paragraph** (`live-para-14-ack`): the owner's "oh no · seriously?" sits between chunks 5 and 6, placed when chunk 6 opened. It counts in the placement rule like any other height.
+
+### 12.10 What the builders must change
+
+- **Tokens:** `rest: { fromBottom: 272, floor: 116 }` (the floor is new; `fromBottomTable` and `minFraction` go); `read: { cps: 15, minS: 1.5, takeInS: 1.0 }`; `align.enPerHan: 4.2`; `advance: { durationMs: 280, curve: 'glide', minOpenS: 1.2 }`.
+- **Core:** each chunk's read-by time (subtitle model) and predicted lead height; the spotlight rule "one on screen at a time" (it needs to know when a chunk leaves the clear area, which the feed reports); the 1.2 s minimum open time in the chunker.
+- **Feed:** the placement in 12.4 at each chunk opening (target, guard, floor, never down); one scroll per opening; the said-line anchor while lead lines fill; the tail at the pause; "Latest" with the count of new chunks.
+- **Prove it on the simulator:**
+  1. Add this paragraph to `DemoLiveEngine` as a scripted conversation, with the timings of the model (`PT` in `build.mjs`: word times, English 2 s behind). Better still, use a real probe recording of a roommate's long turn.
+  2. Run Live in the demo and record the screen with the device recording tool. Cut a filmstrip at 4, 8, … 40 s and at the pause, and compare it frame by frame with `live-para-01` … `live-para-11`.
+  3. Log each chunk's on-screen top and its English's top with timestamps from the layout (one line per layout pass), and run the same measurement as `checks/para-measure.json`. Pass:
+     - every chunk meets its read-by time;
+     - the newest chunk's top is within 4 pt of the rest line, except where the guard applies;
+     - between openings, nothing moves except a lead line filling in above the said line;
+     - no chunk ever re-breaks.
+
+## 13. Holding and pressing at the one size
+
+Owner, 2026-12-07: "also make sure hover effects for when your pressing and holding dont look weird and too close to other things".
+
+### 13.1 The held word's band
+
+The finger is on the glass, so whatever answers a hold must sit where the finger is not. An adult fingertip's contact is about 10 mm wide (an approximation, not re-checked). On an iPhone 14, 1 pt is 0.166 mm, so that is about 60 pt (the mockups draw 64). The finger comes from below.
+
+- **The band.** The held line opens a **64 pt** band above itself, top to bottom: 8 clear of the line above (its line box), the peek row of 32 (the pitch line 5, 2, then text at 20/25), then **24** clear of the held line's box. On a roommate's 24 pt Chinese line, the peek's bottom is 41 pt (6.8 mm) above the centre of the held glyph, where the finger touches; on the owner's 34 pt lead line, 47 pt. Either way it is above the fingertip, not under it. On a roommate's chunk the band opens between the English lead and the Chinese, so the English moves up with everything above it.
+- **The peek row:** the respelling (20/25, with pitch lines; `accent` for New and Heard, `ink` otherwise); pinyin beside it in Both mode (17/25, `inkTertiary`); 12; the meaning in this sentence (20/25, `inkSecondary`). If it does not fit on one row in 350 pt, the meaning takes a second row and the band is 89 for that hold. The band's height is fixed for the whole hold, set by the widest word on the held line, so sliding never changes it.
+- **Two texts never share a place.** The band is real space: the lines above the held line move up by it (at once, a layout change; MOTION.md), so the peek sits in clear black. Nothing below moves. The neighbouring chunks never recede or blur to make room.
+- **Sliding** along the line moves the peek word by word: the old peek goes out (`peekOut`, 140 ms), then the new one resolves (`aid`). The band does not move and nothing jumps; only the peek's content and its x change. A selection haptic marks each new word.
+
+### 13.2 Every position (`touch-01` … `touch-05`)
+
+| Position | Rule | Mockup |
+|---|---|---|
+| **The first holdable line on screen**, near the soft edge | The peek opens in the band above it, which may lie over the soft edge. **The peek is drawn above the soft edge** and is never faded or blurred. The clear area starts 72 pt into the area and the band is 64, so the room is always there. A line that is itself inside the edge band (partly faded) first scrolls down until it is clear (220 ms `glide`), then opens | `touch-01-hold-top` |
+| **The last line above the controls** (the newest chunk's Chinese) | The band opens above the held line, between it and its English. The controls and anything below are untouched; the finger covers only empty space under the newest chunk | `touch-02-hold-bottom` |
+| **A word at the far left** | The peek starts at the word's first character (x 20) | `touch-03-hold-left` |
+| **A word at the far right, or broken across a line end** | The band opens over the line holding the word's first character; the peek is pulled left until it ends at the right margin (x 370) | `touch-04-hold-right` |
+| **A two-line Chinese line** | Hold on its first line: the band opens above it (under the English). Hold on its second line: between its two lines. Either way only that one line's band opens | `touch-02`, `touch-04` |
+| **A word in the owner's own Chinese** (their lead line, 34 pt) | The same band and peek; the band opens above the Chinese, so the previous turn moves up | `touch-05-hold-owner` |
+| **The status area, the ear row, the screen edges** | The peek never leaves the transcript area (y 87 and below, x 20 to 370), so it never reaches the ear row (8 above the area) or the status bar | all |
+
+### 13.3 Pressed states
+
+The owner rejected scale anywhere (MOTION.md rule 2), and a 10% white layer on black is only 1.21:1, so a press is shown **by shape and by ink together**. The pressed element's content goes to full `ink` if it was not already, and the state layer has the element's own shape. That is two cues; neither is a size change. The layer arrives in 90 ms and leaves over 280 ms (`press`).
+
+| Element | Pressed look | Shape, padding | Never touches |
+|---|---|---|---|
+| **A word in the transcript** (tap, on its way to the sheet) | the held word's **2 pt `ink` underline** under exactly its characters, at once on touch-down. On release the sheet opens, and the underline stays while the sheet is open, marking which word it is about | no layer: a layer behind white glyphs is invisible on black, and a padded one would cover the next character (words have no gaps) | the neighbouring characters; the line below (the underline is 1 pt inside the line box) |
+| **A chunk's English** (tap, the sentence) | text to `ink`; layer over its lines | lines' bounds, 8 past each end, 4 above, **0 below** (the Chinese is 4 under it); radius 10; x stays within 12–378 | the Chinese under it, the chunk above |
+| **An acknowledgement line, a gloss line** | the same as the English | the same | |
+| **Sound pair** (play, play slowly) | a **44** circle, centred on the glyph, not the hit area | the two glyphs are 52 apart, so the two circles are 8 apart | each other |
+| **Icon button** (Learn, ⋯, back, search) | circle 48 in a 56 hit area, 44 in 48 | centred on the glyph | the listen control (8 away) |
+| **Quick view toggle** | a 44 circle on the glyph; its bar is outside it | | the next toggle (64 apart) |
+| **Listen control, pills** | `pressedOnPrimary` over the control's own shape (radius 32 or 20) | no halo, nothing outside the shape | the icon buttons beside it |
+| **Text button** ("Latest", "Fix", "Mark known") | text to `ink`; a capsule, label bounds + 12 each side, 40 tall, centred in the 48 hit area | | the bar or sheet edge |
+| **Menu row** | the layer fills the row inside the menu's 8 inset, radius 12 | rows are 52 and touch, but only one is ever pressed | the menu's edge (8) |
+| **List row** | the layer from x 8 to 382, the row's height, radius 12 | 12 outside the text edge, 8 from the screen edge | the screen edge |
+| **Grade bar** (Again, Hard, Good, Easy) | a 56-tall capsule within its own quarter | the quarters are 8 apart | its neighbours |
+
+Mocked: `touch-06-press-word`, `touch-07-press-english`, `touch-08-press-sound-pair`, `touch-09-press-menu-row`, `touch-10-press-grade`.
+
+### 13.4 What the builders must change
+
+- **Tokens:**
+  - `readingAid.peekBand` 27 → **64**.
+  - Add `peek: { above: 8, row: 32, below: 24, text: t(20, 25), pinyin: t(17, 25), gap: 12, twoRow: 89 }`.
+  - `press.circle: 44`; `press.englishPad: { x: 8, top: 4, bottom: 0, radius: 10 }`; `press.rowInset: 8`, `press.rowRadius: 12`.
+- **`TranscriptLine`:** the band, with its height fixed per hold; the peek layer above `SoftEdges`; the clamp to the column; the pre-scroll for a line inside the edge band; the underline on touch-down for a tap.
+- **Every pressable in the kit:** the content-to-`ink` cue plus the layer in the shape in 13.3. Remove any remaining press scale (DESIGN-SYSTEM 9 said 0.96; MOTION.md already removed it).
+
+## 14. Quick view: one-step toggles for the transcript's layers
+
+Owner, 2026-12-07: "also to make ui simpler we can have toggle buttons to hide or show things such as transliteration, color highlighting, etc".
+
+### 14.1 Which layers get a toggle
+
+Three, named by role, not by language. Fewer is better: each is a layer the owner may reasonably want on or off for a whole conversation, and that the app cannot decide for them.
+
+| Toggle | Symbol | What it switches | Default | Why it earns a toggle |
+|---|---|---|---|---|
+| **How it sounds** | `abc` | one respelled line under every Chinese line (a roommate's secondary line, the owner's lead line) | off | The owner asked for spellings ("I also want transliterations"), then found an aid on every word unreadable. A full line is the right amount for a learning session, and too much for an ordinary evening. Only the owner knows which evening it is |
+| **Word marks** | `highlighter` | the spotlight colour, the practising dots, and the gloss at the pause | on | For a calmer screen, or to see whether they can spot the word on their own. The **gloss goes with it**: it explains the spotlight, and with the colour off it would name a word the owner cannot find |
+| **What was said** | `quote.bubble` | the secondary line: a roommate's Chinese, the owner's English | on | Off, the screen is translations only: English for the owner, Chinese for the roommate. That is the simplest Ting can be, for an evening of just talking. The learning layer lives on that line, so it goes with it, and the other two toggles then have nothing to act on in a roommate's chunk |
+
+**Testing yourself (hiding the English) is not a toggle.** Under the lead-line rule the English is the owner's primary line, so hiding it would contradict the rule; testing belongs in Learn, which already hides the meaning until asked.
+
+**What the "etc" should not include:**
+- speaker names (already automatic);
+- the said tone and the soft edges (layout, not layers);
+- the spelling style (a choice made once; it stays in Settings, 14.4);
+- text size (the iPhone's setting);
+- the voice in the ear (that is the translation itself);
+- the reply suggestion (it appears only after a question, rarely).
+
+If the owner asks for another layer, it joins this row; it does not get a new place.
+
+### 14.2 What each looks like (`live-33`, `live-34`, `live-35`)
+
+- **How it sounds, on** (`live-33-sound-on`, a whole paragraph): under each Chinese line, 2 below it, one line of that line's respelling, words separated by a space, with a pitch line over each syllable. 17/22, `inkTertiary`, one step quieter in said chunks (`inkQuiet`). It never sits over each word, so the characters stay evenly set, and it wraps like any line. In a roommate's chunk it sits under the Chinese, at the bottom of the chunk; in the owner's, under the Chinese lead, above their English. The peek, the gloss and the sheet are unchanged.
+- **Word marks, off** (`live-34-marks-off`): every word plain; no dots; no gloss. Holding a word still colours its respelling by state, and tapping still opens the sheet.
+- **What was said, off** (`live-35-said-off`): a roommate's chunks are their English only; the owner's are their Chinese only; still 28 between chunks and 56 between turns. Holding and tapping words work on the owner's Chinese; a roommate's words are one step away in the sentence sheet (tap the English).
+
+### 14.3 Where they live
+
+- **A row at the top of the ⋯ menu** on Live (`live-32`, `live-11`), and at the top of a History conversation's ⋯ menu (`history-05`). It is one step from the screen, never permanently on it, and it is where Live already keeps everything that is one step away (the route, Search, Phrases, History, Settings).
+- **The row:** 56 tall, three toggles across the menu's inner width (64 apart), glyph 22. **On:** the glyph in `ink` with a 16 × 2 bar 6 under it. **Off:** the glyph in `inkQuiet`, no bar. That is two cues (tone and the bar), readable in greyscale, with no label. Each is a switch for VoiceOver ("What was said, on").
+- **A tap toggles at once and the menu stays open**, so several can be set in one visit; a tap outside closes it. The transcript re-lays out behind the menu at once, with the newest chunk's said line held where it is. A layout change is allowed because the owner touched something (principle 3). In `live-32` the transcript already shows the menu's states.
+- **Rejected places:**
+  - a tap on the transcript's empty area: hidden, with no visible state, and it conflicts with closing a peek and with scrolling;
+  - a permanent row: it breaks the first principle;
+  - Settings only: more than one step, and away from the conversation.
+
+### 14.4 Defaults, persistence, and one place for each choice
+
+- **Defaults** are the calm ones: How it sounds off, Word marks on, What was said on.
+- **The choices persist** on the device and apply everywhere the transcript appears: Live and History's conversations. The word sheet, Search and Learn are unaffected.
+- **Settings › Reading aid becomes Settings › Spelling** (Sound it out, Pinyin, Both). It chooses how every spelling is written (peek, gloss, sound line, sheet, suggestion), and no longer decides whether anything shows. Showing lives only in the quick view. So each choice has exactly one place.
+
+### 14.5 Effect on layout
+
+With How it sounds on, a roommate's newest chunk is taller under its top: reserved lead 35, 4, two Chinese lines 68, up to two sound lines of 24 (2 + 22 each), 8. So the floor of 12.4 is **164** while it is on. The rest line stays at 272. History is unaffected (no rest line).
+
+### 14.6 What the builders must change
+
+- **State:** `view: { sound: false, marks: true, said: true }` in app storage, read by Live and History. `readingAid` (the setting) is renamed `spelling` and keeps its three values; a stored `none` reads as Sound it out.
+- **Kit:**
+  - `QuickViewRow`: three `IconToggle`s with the bar; SF Symbols `abc`, `highlighter`, `quote.bubble`.
+  - `Menu` gains an optional top row and a "stays open" mode for it.
+  - `TranscriptChunk` takes `view`: a `SoundLine` (17/22, the respellings of that line's words, with pitch lines) under each Chinese line when sound is on; no spotlight, dots or gloss when marks are off; no secondary line when said is off.
+- **Live:** the ⋯ menu's first row is the quick view; then the route row, Search, Phrases, History, Settings. **History:** the conversation's ⋯ menu gets the same row above Rename and Delete.
+- **Settings:** the Reading aid screen becomes Spelling (`settings-07`; the screen is otherwise unchanged).

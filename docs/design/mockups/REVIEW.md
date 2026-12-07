@@ -556,3 +556,73 @@ Looked at after the last render, phone width only (portrait-only app): `live-03`
 | `live-03` (two tones) | "Said" at #ABABAB was nearly the grey of the not-yet-final tail (#919191) | "Said" is #C6C6C6; the three tones separate |
 
 During this pass several rejected PNGs and `search-03-chinese.png` re-rendered with pixel differences and no HTML change (WebKit rasterising the dotted underlines and blur differently between runs). Those were restored from git after the final render.
+
+## 8. One size, translation first, mixed languages, paragraphs, touch, quick view (owner, 2026-12-07)
+
+Seven requests from the owner in one round. In order:
+
+1. "conversations are going to be multilingual so account for how the ui is going to look"
+2. acknowledgements ("yeah", "hundred percent") while someone else talks, then "theres infinite so its impossible to account for all, app should be intelligent to just recognize any of them"
+3. "this larger version looked nicer than the smaller ones, cause now there less things on the screen"
+4. "make sure you account for what happens if the person is speaking a whole paragraph"
+5. "make sure hover effects for when your pressing and holding dont look weird and too close to other things"
+6. "toggle buttons to hide or show things such as transliteration, color highlighting, etc"
+7. "their phrases should turn out english for me and then chinese as secondary, my phrases should turn out chinese for them and english as secondary"
+
+The design and the rules for builders are in `docs/design/calm-transcript.md`: 10.16 (one size), 10.17 (the lead line, with the rule stated at the top of section 10), 11 (mixed languages and acknowledgements), 12 (a whole paragraph, measured), 13 (holding and pressing), 14 (quick view).
+
+### Decisions
+
+| Decision | Chosen | Instead of | Files |
+|---|---|---|---|
+| Transcript size | One size: the large one, in the hand and on the table; History too | Hand 24 / table 34 switched by the phone's position | `calm-scale-34`; record `rejected/size-hand-24-pause` |
+| Which line leads | By side. A roommate's chunk: English 28 semibold over the Chinese they said, 24 regular. The owner's: Chinese 34 semibold over their English, 20 regular | The Chinese leading in every chunk, with a reading-stage step | every `live-*`; record `rejected/lead-chinese-one-size` |
+| Whose turn | The lead line's language; the owner's inset and quieter tone are removed | Inset plus quieter tone | `live-18` |
+| The lead arriving 2 s late | One lead line reserved above the said line; the said line never moves; growth moves only what is above | Waiting for the translation, or reserving its full height | `live-03`, `live-para-*` |
+| Acknowledgements | One quiet line between the speaker's chunks, placed when the chunk it fell in closes; never voiced; recognised by behaviour, then a meaning check | A full chunk per "yeah"; a list of words | `live-para-14-ack`, `live-29` … `live-31` |
+| Paragraph placement | Rest line, plus a read-by guard on each chunk's English (subtitle model, 15 characters a second) and a floor | The rest line alone; a strict-model guard (sent the newest chunk to the floor half the time) | `live-para-01` … `-11`, `checks/para-measure.json` |
+| Hold band | 64, peek 41 pt above the fingertip's contact, drawn above the soft edge | 27 (the hand size), which sat under the fingertip | `touch-01` … `touch-05` |
+| Pressed word | The 2 pt underline under exactly its characters | A 10% layer (invisible behind white glyphs; a padded one covers the next character) | `touch-06` |
+| Quick view | Three toggles at the top of ⋯: How it sounds, Word marks, What was said | A tap on empty transcript (hidden), a permanent row, Settings only | `live-32` … `live-35`, `history-05` |
+
+### minimal-ui "Verify a screen" on the new and re-rendered mockups
+
+Looked at after the final render, phone width only (portrait-only app): every `live-*`, `live-para-*`, `touch-*`, `calm-scale-34`, `history-02`, `history-05`, `sheet-01`, `sheet-02`, the two new records, and the captures `checks/live-14-pause-greyscale.png`, `checks/live-para-08-t32-greyscale.png` and `checks/*-squint.png`.
+
+1. **Major thing:** the conversation, one chunk at a time. On every Live frame the eye lands on the white lead line nearest the rest line. On a quick-view frame (`live-32`) the open menu is the one raised surface, over the transcript. Pass.
+2. **Elements** (`live-14`): the transcript (major); the listen control (primary); Learn and ⋯ (one step away); one spotlight word, one gloss and the practising dots (minor, inside the text); the soft top edge. New elements appear only when they help: an acknowledgement line (only when someone reacted), "4 new" (only while scrolled back during speech), the ear-row reason (only while another app plays). Removal test: the owner's inset and their quieter tone were removed (the lead line's language says whose turn it is). Nothing else can go without losing a capability. Pass.
+3. **Words:** content; "Lin" and "Lin · 9:40 PM"; "Latest" / "4 new"; "Paused while another app plays sound" (a blocked reason). No labels on the quick view toggles. Nothing above a title, and no explanatory text. Pass.
+4. **Colours:** marigold on the spotlight (one on screen at a time, including in a 42 s paragraph) and on the peek's respelling. Everything else is a tone of white. Pass, with the greyscale finding below.
+5. **Containers:** none in the transcript (no box, bubble, divider or inset column). The menu is the one raised surface while open. The pressed layers are transient and shaped to their own element (13.3). Pass.
+6. **Squint** (`live-14-pause-squint`, `live-18-back-and-forth-squint`, `live-para-08-t32-squint`): each chunk is one heavy bar (the lead) over a lighter one, the chunks count at a glance, and the owner's turns read as a different shape (big Chinese). The eye lands on the newest lead line, then on the listen control. Pass.
+7. **Capability:** everything from before is reachable, and nothing was cut:
+   - hold and tap on every Chinese line, including the owner's own (`touch-05`);
+   - the sentence from the English;
+   - the gloss, scrolling back, "Latest";
+   - the route, Search, Phrases, History and Settings in ⋯, now under the quick view row;
+   - Spelling in Settings.
+
+   The quick view adds three switches without taking any capability away. With What was said off, a roommate's words are one tap away in the sentence sheet. Pass.
+
+**Greyscale (finding, open):** the spotlight now sits on the grey secondary line (`inkSecondary`). Marigold against it is only 1.27:1 in luminance (1.06:1 in the said tone), so in greyscale the spotlight is told apart by its semibold weight alone (`checks/live-para-08-t32-greyscale.png`: 中午 is visibly heavier, but only just). That meets "two cues, one not hue" by weight, narrowly. If a greyscale or colour-vision check on the device loses it, add a 1.5 pt marigold underline under the spotlight. The dots already mean practising and the white solid line means held, so a marigold line is free. `calm-transcript.md` 10.17.
+
+### Fixes found while looking
+
+| Screen | Finding | Fix |
+|---|---|---|
+| all (first render) | `build.mjs` line 34 read `readingAid.band`, removed from `tokens.ts`, so the standard render failed | The records that still draw per-word aids derive their bands (18 / 25) from the current tokens; the standard command renders everything |
+| records (`rejected/*`) | `tokens.ts` moved on under them: `size.turnGap` is now 56 and `size.translationGap` is gone (`margin-top:undefinedpx`) | The records keep the values they were rendered with (`RECORD` in `build.mjs`); their PNGs match HEAD to 0.012% or better (dotted-underline raster noise) and were restored from git |
+| `live-para-*` (first draft) | The speaker line at 13 pt read as a speck beside 34 pt text | 15/20 semibold, 6 above |
+| `live-21`, `live-26` | The case being shown had scrolled off the top | Shorter turns, so the case is on screen |
+| `live-para-14-ack` | The acknowledgement line sat 8 from the next chunk and read as its caption | 12 under the chunk it fell in, 16 above the next |
+| `live-29` | Lin's 对对对 was attached to a chunk that had scrolled away | Attached to the chunk before the one being said |
+| `live-para-16` | Two long-sentence cases did not fit one screen | Split into `live-para-16-clauses` and `live-para-17-numbers-names` |
+| `touch-03` | The held word had scrolled off, so the finger drew at the top | Holding 如果, on screen |
+| `touch-06` | A 10% layer behind a pressed word was invisible on white glyphs | The 2 pt underline (13.3) |
+| `touch-10` | The finger was placed by the transcript's script, which a review card does not have | A script of its own |
+| `live-11` | The ⋯ menu did not show the new quick view row | Rebuilt from the same menu function as `live-32` |
+| `phrases-01` | Lists picked up the transcript's larger soft edges | Lists keep 56 / 40; only the transcript uses 72 / 48 |
+| `learn-04` | The revealed review sentence turned into a transcript chunk at the new size | It keeps its own layout (unchanged from HEAD) |
+| `rejected/*` paragraph records | The spotlight's new semibold applied to the old regular paragraphs | Scoped to the said line of the new chunk |
+
+`live-16-table` and `calm-scale-24` were removed from the chosen set (the first is now `live-14`; the second is `rejected/calm-scale-24`). `checks/live-16-table-*` were deleted. `checks/live-para-08-t32-greyscale` and `-squint` were added.

@@ -38,7 +38,7 @@ The table "What shows when" at the end of this section lists, for every element 
 
 1. **The transcript is the product.** The live screen is one major thing: the Chinese and English text. Everything else is smaller and quieter, or one step away. (MUI 1, 7; GD P3 "the content is the interface"; X tactic 7: one or two hero moments only.)
 2. **Report the real state.** The listening control, the ear indicators and every connection state come from the native engine's actual state and actual input level, never from a button's toggle. (GD P1, the Three Mile Island lesson; GD L6.)
-3. **Text never moves under the reader.** Words keep their place from the moment they appear. Partial text only changes colour when it becomes final. The running transcript carries no reading aid, so a word's box is its glyphs and never changes size. The only things that change layout are the owner's own touch (holding a word opens a band over its line) and changes made in a pause (a gloss line, the table size), never while someone is speaking. A closed chunk never changes or re-breaks; the chunk being spoken sits on the rest line and grows downward without moving anything, and when the next chunk opens the whole column glides up once. Text moves only all together, never against its neighbours (`docs/design/calm-transcript.md` section 10). (GD L5; BB rule 8: state changes do not reflow text; owner decisions.)
+3. **Text never moves under the reader.** Words keep their place from the moment they appear. Partial text only changes colour when it becomes final. The running transcript carries no reading aid, so a word's box is its glyphs and never changes size. The only things that change layout are the owner's own touch (holding a word opens a band over its line) and changes made in a pause (a gloss line), never while someone is speaking. A closed chunk never changes or re-breaks. The line being said never moves: its translation fills a reserved line above it, and if that needs another line, everything above moves up together. When the next chunk opens, the whole column moves up once. Text moves only all together, never against its neighbours (`docs/design/calm-transcript.md` section 10). (GD L5; BB rule 8: state changes do not reflow text; owner decisions.)
 4. **One accent, and it means "learn this one".** The screen is black and white. Marigold marks the turn's spotlight word (at most one per turn, the word the learning core judges most worth learning now) and its gloss, and the respelling of a held New or Heard word. As the owner learns, fewer words qualify and the screen gets plainer still. (MUI 5; BA rule 5: one desaturated accent on dark; ST tension 2; owner, 2026-12-07.)
 5. **Every state has two cues, one of them not hue.** A greyscale screenshot still tells every word state, selection and control state apart. (F 2.3: "states have two visual indicators"; BB rule 7; CA: selection needs two cues.)
 6. **Raised means lighter, never shadowed.** A sheet or menu sits on a lighter grey. The content behind a sheet is dimmed with black, which on a black page dims only the text and never shows a grey fog. (ST elevation: tonal separation by default; BA rule 4; SL: no milky scrims.)
@@ -54,17 +54,19 @@ Each element that used to be always on, with the moment the owner needs it. The 
 
 | Element | Shown when | Hidden when | One touch away |
 |---|---|---|---|
-| Reading aid (respelling, pitch lines) in the transcript | the owner holds a word (its own line only); for the turn's spotlight word, in its gloss at the first pause | always otherwise; never inside streaming text | hold a word; tap it for the sheet |
+| Reading aid (respelling, pitch lines) in the transcript | the owner holds a word (its own line only); for the spotlight word, in its gloss at the first pause; under every Chinese line while How it sounds is on (quick view) | always otherwise; never inside streaming text | hold a word; tap it for the sheet; ⋯ › How it sounds |
 | Word colour | the turn's spotlight word only (at most one per roommate turn) | every other New and Heard word is plain white | holding a word colours its respelling by state |
 | Practising dots | a practising word's first appearance in a conversation | later appearances in the same conversation | the sheet |
 | Speaker line (name; the 12-hour time only at a conversation's start or after 5 minutes of quiet) | a roommate's first turn in the conversation; every change of speaker once two or more roommates have spoken | "You" is never shown; with one roommate, names after the first; never per chunk | tap a name to rename; Settings › Speakers |
 | Earlier chunks at full ink | while the owner scrolls; at a pause, the last roommate turn and what follows it | while someone speaks, every chunk before the one being said takes the "said" tone (one step down the ink ladder) | scroll; a tap or hold works on said text directly |
 | Soft edge (blur and fade into black) | where content runs past that edge of a scrolling area | when it does not (a short conversation, the top of a list) | n/a |
 | Ear status row | for 4 s after the route changes; while the bud count is a guess (with its correction); while the split is impossible; in the demo | when the route is as expected. Its 32 pt band stays reserved, so nothing moves | ⋯ menu, first row |
+| Quick view (How it sounds, Word marks, What was said) | the top row of the ⋯ menu on Live and in a History conversation | the menu is closed | ⋯ |
+| Acknowledgement ("yeah", 对对对 while someone else talks) | one quiet line between the speaker's chunks, placed when the chunk it fell in closes | never voiced; never opens a turn | tap it for the sheet |
 | Learn count badge | Live is paused, or nobody has spoken for 2 minutes | from the first speech of a conversation | the book icon itself |
 | Reply suggestion | after a question to the owner and 1.5 s of silence | when anyone speaks | n/a |
 | Latency figure | Settings › Latency | always on Live | Settings |
-| Text size | hand size while held; table size while the phone lies flat and still | n/a | the system Text Size setting overrides both |
+| Text size | one size, in the hand and on the table (owner, 2026-12-07: "this larger version looked nicer than the smaller ones, cause now there less things on the screen") | n/a | the system Text Size setting scales it |
 | Your ear, Both ears in English (Settings) | once two AirPods have been connected to Ting | while only one AirPod or none has ever been used | n/a |
 
 ---
@@ -75,8 +77,8 @@ Each element that used to be always on, with the moment the owner needs it. The 
 |---|---|---|
 | Navigation: tab bar or live screen with the rest one step away | Live is the root, with no tab bar. A book icon opens Learn; ⋯ opens a menu with Phrases, History and Settings. Other screens push on one stack. | A permanent bar would be a second thing on the one screen that must stay calm, and M3 forbids a nav bar beside a toolbar (CB). |
 | Arrangement of the bottom controls | `[Learn 56] [listen control, fills] [⋯ 56]`, 20 from the edges, 12 above the home indicator. | The hero control sits in the thumb's centre, as in the owner's references. The two rare controls sit at the edges (MUI 7). |
-| Tap targets for inline words | One box per character, as tall as the line (34 pt in the hand, 46 at table size). A tap resolves the character under the finger to its word. Hit areas extend into the gaps between lines and turns. Holding a word and sliding along the line moves the peek word by word, with a selection haptic at each, so a mis-touch is corrected before anything opens. The word sheet's sentence retargets with one tap. | The calm transcript has ordinary line spacing, so a line is under 48 pt tall. Feedback under the finger (the peek) and the sheet's sentence recover precision without spacing the text out. |
-| Transcript size (owner, 2026-12-07: "make the words smaller") | Chinese 24/34 and English 19/26 while the phone is held; Chinese 34/46 and English 26/33 while it lies flat and still, switched at a pause. The system Text Size setting scales both. | 24 is the smallest Chinese size a beginner reads comfortably at 35–40 cm; 34 is the same visual angle at 60 cm on the table. Measured and argued in `docs/design/calm-transcript.md` section 4. |
+| Tap targets for inline words | One box per character, as tall as the line (34 pt for a roommate's Chinese, 46 for the owner's Chinese lead), extended 5 above and below so a word is 44 tall. A tap resolves the character under the finger to its word. Holding a word and sliding along the line moves the peek word by word, with a selection haptic at each, so a mis-touch is corrected before anything opens. The word sheet's sentence retargets with one tap. | The calm transcript has ordinary line spacing, so a line is under 48 pt tall. Feedback under the finger (the peek) and the sheet's sentence recover precision without spacing the text out. |
+| Transcript size and which line leads (owner, 2026-12-07: "make the words smaller"; then "this larger version looked nicer than the smaller ones, cause now there less things on the screen"; then "their phrases should turn out english for me and then chinese as secondary, my phrases should turn out chinese for them and english as secondary") | One size, in the hand and on the table. A roommate's chunk: English 28/35 semibold over the Chinese they said, 24/34 regular. The owner's chunk: Chinese 34/46 semibold over the English they said, 20/26 regular. The system Text Size setting scales it. | 24 is the smallest Chinese a beginner reads comfortably at 35–40 cm, so it sets the size of the line they learn from. The lead line is the one the listener needs. `docs/design/calm-transcript.md` sections 4, 10.16, 10.17. |
 | How a sheet reads as modal on black | The sheet uses the `raised` tone (#1B1B1B) with 28 pt top corners and a drag handle. The page behind is covered with black at 60%, so white text drops to #666666. | The tone change marks the surface. The black cover dims the content without adding grey. |
 | Icon set | SF Symbols, loaded through `ImageFactory.loadFromSymbol(name)` (present in the installed renderer). Android uses bundled SVGs of the same names. | Native weight and optical match with SF Pro, nothing to bundle, and the Image API supports it. |
 | Reading aid (owner, 2026-12-06: "not the ones that are zhi xi … would be smth like shee shé") | Default **Sound it out**: an English-style respelling from the learning core, plain letters only (谢谢 → "sheeyeh-sheeyeh", 你好 → "nee-how"). Settings › Reading aid: Sound it out / Pinyin / Both. It chooses the spelling, not how much shows: the app decides when an aid appears (section 1). Syllables in one word are joined with "-". Superseded: the "None" option (nothing appears unasked any more, so there is nothing to turn off). | Pinyin letters (x, q, zh, c) mislead an English reader. A respelling can be sounded out at a glance. Pinyin stays one tap away. |
@@ -152,7 +154,7 @@ Owner, 2026-12-07: "also most words are new so its just a bunch of yellow words 
 
 | Mark | Look | Greyscale cue | When | Meaning |
 |---|---|---|---|---|
-| Spotlight | glyphs in `accent` | lighter grey (#B0B0B0) than the white around it; its gloss line repeats it at the pause | at most one word per roommate turn, coloured when the turn's first sentence ends | The word the learning core judges most worth learning now |
+| Spotlight | glyphs in `accent`, semibold on the regular line of what a roommate said | heavier than the words around it, and a grey of its own; its gloss line repeats it at the pause | at most one word per roommate turn; in a long turn, one on screen at a time (a new one once the previous has left the clear area); coloured when its sentence ends | The word the learning core judges most worth learning now |
 | Practising | `ink` with a dotted underline | dots | the word's first appearance in a conversation | In the review deck: the owner's "you know this one" moment |
 | Plain | `ink` | white | every other word, whatever its state (New, Heard, Known) | |
 | Partial | `inkTertiary` | darker grey, at the line's end only | until final | Not yet final. Marks arrive when the text is final |
@@ -165,7 +167,7 @@ Owner, 2026-12-07: "also most words are new so its just a bunch of yellow words 
 
 How many: the beginner paragraph in the owner's screenshot (Lin's turn, 25 words, 19 of them New or Heard) had 19 marigold words and 15 reading aids; it now has 1 marigold word and no aid in the line. On `live-14-pause` (chunks, after the reference round) one marigold word is on screen; the earlier turn's spotlight has scrolled up into the soft edge.
 
-**The gloss.** At the first pause (1.5 s of silence, the suggestion's trigger) after a roommate turn that has a spotlight, one line arrives 4 under the English of the chunk that holds the spotlight word, inside that chunk (it was 8 under the whole turn): the word (`gloss.zh`, `ink`), its respelling with pitch lines (`gloss.aid`, `inkSecondary`) and its meaning in this sentence (`gloss.meaning`, `inkTertiary`). It stays with the turn in History.
+**The gloss.** At the first pause (1.5 s of silence, the suggestion's trigger) after a roommate turn that has a spotlight, one line arrives 4 under the Chinese of the chunk that holds the spotlight word, inside that chunk: the word (`gloss.zh`, `ink`), its respelling with pitch lines (`gloss.aid`, `inkSecondary`) and its meaning in this sentence (`gloss.aid` size, `inkTertiary`), each 20/25. It stays with the turn in History.
 
 Dotted underline: 2 pt dots, 5 pt pitch, white, under the glyphs only, never the punctuation. With no gaps between words, the dots of a word are inset 2 pt at each end so two neighbouring dotted words stay apart.
 
@@ -189,18 +191,19 @@ The system face throughout: SF Pro for Latin, respellings and pinyin, PingFang S
 
 | Token | Size / line | Weight | Use |
 |---|---|---|---|
-| `zh.live` | 24 / 34 | **semibold** in the transcript (regular in the revealed review sentence) | Transcript held in the hand, history transcript, revealed review sentence |
-| `zh.liveTable` | 34 / 46 | semibold | Transcript while the phone lies flat on the table |
+| `zh.live` (lead) | 34 / 46 | semibold | The owner's chunk: the Chinese Ting says for them, which leads (calm-transcript 10.17) |
+| `zh.said` | 24 / 34 | regular | A roommate's chunk: the Chinese they said, under the English; the learning layer. The spotlight word in it is semibold |
+| `zh.sentence` | 24 / 34 | regular | The revealed review sentence and the sheet's phrase layout |
 | `zh.word` | 48 / 56 | regular | The word in the word sheet |
 | `zh.card` | 56 / 64 | regular | A single word on a review card |
 | `zh.wall` | 40 / 52 | regular | Today's queue on Learn, words on the session-end screen |
-| `zh.suggestion` | 20 / 28 | regular | Reply suggestion (quieter than the transcript) |
-| `gloss.zh` | 17 / 22 | regular | The word in a gloss line (24 / 29 at table size) |
+| `zh.suggestion` | 24 / 32 | regular | Reply suggestion (quieter than the transcript's lead lines) |
+| `gloss.zh` | 20 / 25 | regular | The word in a gloss line |
 | `zh.row` | 22 / 30 | regular | First line of a phrase or conversation row, the sheet's sentence |
 
-Why 24 in the hand and 34 on the table (owner, 2026-12-07: "make the words smaller"; the full argument and measurements are in `docs/design/calm-transcript.md` section 4):
+Why 24 for the Chinese a roommate said (the full argument and measurements are in `docs/design/calm-transcript.md` section 4; the hand/table split it ends with is retired, 10.16):
 - The comfortable floor for this owner is about 29′ of glyph height: native readers read Han comfortably at the nominal size of Latin body text (about 24′ of glyph at 35 cm for 17 pt), and a beginner, who decodes components instead of recognising words in context, needs about a fifth more.
-- 29′ is 20 pt at 35 cm and 23 pt at 40 cm in the hand, so 24 pt holds the floor to about 41 cm. At 60 cm on the table it needs 35 pt, so the table size is 34.
+- 29′ is 20 pt at 35 cm and 23 pt at 40 cm in the hand, so 24 pt holds the floor to about 41 cm. The owner's own Chinese, which a roommate reads across the table, leads at 34 (the same angle at 60 cm).
 - At 24 pt a 350 pt line holds 14 characters (10 at the old 32). Line height is 1.42×, ordinary Chinese body spacing now that no aid band sits between lines.
 - Superseded: 32 / 40, a table size used in the hand, with the aid band making each line 65 pt.
 
@@ -212,13 +215,15 @@ Chinese breaks between any two characters, as Chinese text does: never before cl
 |---|---|---|
 | `readingAid.ruby` | 14 / 18 | The held word's peek above its line; the session end |
 | `readingAid.rubySecond` | 13 / 16 | Pinyin beside the respelling in the peek in Both mode, `inkTertiary` |
-| `gloss.aid` | 15 / 20 | The respelling in a gloss line and in the suggestion's sound line (20 / 25 at table size) |
+| `gloss.aid` | 20 / 25 | The respelling in a gloss line; also the meaning in a gloss line |
+| `peek.text` | 20 / 25 | The held word's respelling and meaning in its peek (pinyin beside it in Both mode at 17 / 25) |
+| `soundLine` | 17 / 22 | How it sounds (quick view): one respelled line under each Chinese line; also the suggestion's sound line |
 | `readingAid.inline` | 22 / 28 | The respelling under the word in the word sheet, `inkSecondary` |
 | `readingAid.inlineSecond` | 15 / 20 | Quiet pinyin beside it in the word sheet, `inkTertiary` |
 | `readingAid.syllable` | 17 / 22 | Over each syllable on a speaking card |
 | `readingAid.row` | 15 / 20 | Beside the Chinese in a phrase row, `inkTertiary` |
 
-No band is reserved above transcript lines any more. A held word's line opens a 27 pt band (`readingAid.peekBand`: the 18 pt aid line, its 7 pt pitch line and 2 pt) in every spelling mode; the pinyin of Both mode sits beside the respelling, not under it. Superseded: the per-mode bands 18 / 25 / 34 / 41 / 8.
+No band is reserved above transcript lines. A held word's line opens a **64 pt** band (`readingAid.peekBand`: 8 clear of the line above, the peek row of 32 with its pitch line, 24 clear of the held line), in every spelling mode; pinyin in Both mode sits beside the respelling. The peek's bottom is about 41 pt above the finger's contact on a 24 pt line, so it sits above the fingertip (`calm-transcript.md` 13). Superseded: the 27 pt band of the hand size and the per-mode bands 18 / 25 / 34 / 41 / 8.
 
 The reading aid is never below 13 pt and never set in a light weight. The learning core returns `{ pinyin, respelling, tone }` per syllable.
 
@@ -233,19 +238,19 @@ The reading aid is never below 13 pt and never set in a light weight. The learni
 | `en.display` | 57 / 64 | regular | Display Large 57/64. Used once: the latency figure |
 | `en.title` | 28 / 34 | medium | Headline Medium 28/36, medium for the title role |
 | `en.meaning` | 22 / 28 | regular | Title Large 22/28 |
-| `en.translation` | 17 / 23 | regular | English in the transcript, held in the hand: the lighter, smaller half of each chunk's pair, 2 under its Chinese. For a beginner it stays at 12.3:1 (`inkSecondary`); it is smaller, not dimmer |
-| `en.translationTable` | 24 / 31 | regular | English at table size |
+| `en.lead` | 28 / 35 | semibold | A roommate's chunk: the English for the owner, which leads (calm-transcript 10.17) |
+| `en.said` | 20 / 26 | regular | The owner's chunk: the English they said, under the Chinese |
 
-Superseded: `en.translation` 19 / 26 and the size step `en.translationStep`. The intermediate stage now changes the English's tone only (`inkTranslation`), not its size (owner, 2026-12-07, on the reference screens: the pair reads by weight and size, `calm-transcript.md` 10.15).
+Superseded: `en.translation` (19 / 26, then 17 / 23, then 24 / 31 under a Chinese lead), `en.translationTable` and the reading-stage step. The hierarchy no longer changes with how much the owner knows (`calm-transcript.md` 10.17).
 | `en.body` | 17 / 24 | regular | iOS body. M3 Body Large is 16/24 |
 | `en.button` | 16 / 24 | medium | Title Medium 16/24/500, the M3 medium button label |
 | `en.secondary` | 15 / 20 | regular | Literal meanings, boundary lines, row second lines |
-| `en.meta` | 13 / 18 | semibold | Speaker names, day headers, counts |
+| `en.meta` | 13 / 18 | semibold | Day headers, counts; the transcript's speaker line is 15 / 20 semibold (`speakerLine`) |
 | `en.badge` | 12 / 16 | semibold | The count on the Learn icon only |
 
 - Minimum text size is 13 pt (12 for the badge digit, which is the only exception).
 - Sentence case everywhere. No all caps, no exclamation marks except in content. (F 2.4.)
-- Weights stay one step lighter than a light theme would use, because white on black reads heavier (ST, BA). Large Chinese text is regular, except the transcript's Chinese, which is semibold so that each chunk's pair reads by weight (tested at 24 against regular and medium, `checks/weight-*.png`).
+- Weights stay one step lighter than a light theme would use, because white on black reads heavier (ST, BA). Large Chinese text is regular, except a lead line in the transcript (the owner's Chinese, a roommate's English), which is semibold so that each chunk's pair reads by weight; the line that was said under it is regular.
 - Text scaling: multiply every size and line height by the system content-size factor once the native module reports it (section 3). Padding and gaps do not scale (F text-resizing). The transcript wraps and never truncates.
 
 ---
@@ -255,18 +260,19 @@ Superseded: `en.translation` 19 / 26 and the size step `en.translationStep`. The
 - A 4 pt grid. Tokens: 2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 56, 64.
 - iPhone 14 is 390 × 844 with safe areas of 47 (top) and 34 (bottom). Portrait only.
 - **One axis per screen.** A screen is either running content on one left edge at 20 pt, or one statement on the centre line ("One statement sits in the centre", below). It never mixes the two. Elsewhere, only these are centred: the listen control's contents, pill labels, and anything docked above the bottom bar on a running screen ("Latest", a route problem). Those sit on the listen control's axis.
-- Vertical rhythm in the transcript (hand size; table size in brackets). A turn is a run of chunks (one sentence, or a clause of a long one; `docs/design/calm-transcript.md` 10.3):
-  - speaker line (only when the speaker changes) → 4 → first chunk
-  - roommate chunk: Chinese 24/34 semibold (34/46) → 2 → English 17/23 (24/31) → 4 → gloss (only the chunk holding the spotlight, after a pause)
-  - owner chunk: English → 2 → Chinese; the owner's whole turn on a 32 pt inset
-  - chunk → 20 (28) → next chunk of the same speaker
-  - last chunk → 40 (56) → next turn
-  - measured ink gaps (hand): 11–12.5 inside a chunk, 28 between chunks, 48–52 between turns: each about twice the one before
-  - wrapped lines touch: the 34 pt line box already holds 10 pt of space
-  - no gaps between words; each character is its own box
-  - a held word's line gains a 27 pt band above it while the peek is open
-- **The rest line (Live).** While Live follows the conversation, the newest chunk's top is held 232 pt above the bottom of the transcript area (272 on the table), never above its middle: 63% down the area on an iPhone 14 in the hand. The chunk being said grows downward into the space under it without moving anything. A short conversation starts at the top of the area and runs down.
-- **Soft edges.** Every scrolling area dissolves content that runs past its top (56 pt band; 72 at table size) or bottom (40; 48) into the black: content alpha smoothstep(t), blur 8 × (1 − t)² pt, `t` from 0 at the edge to 1 at the band's end. Only where there is content beyond the edge; bars, headers and controls outside the area are never touched (13.24).
+- Vertical rhythm in the transcript (one size; `docs/design/calm-transcript.md` 10.16, 10.17). A turn is a run of chunks (one sentence, or a clause of a long one, at most 20 ems of Chinese):
+  - speaker line (15/20, only when the speaker changes) → 6 → first chunk
+  - roommate chunk: English lead 28/35 semibold → 4 → the Chinese they said 24/34 regular → 4 → gloss (only the chunk holding the spotlight, after a pause)
+  - owner chunk: Chinese lead 34/46 semibold → 4 → the English they said 20/26 regular
+  - both on the 20 pt edge: no inset (the lead line's language tells whose turn it is)
+  - chunk → 28 → next chunk of the same speaker; last chunk → 56 → next turn
+  - measured ink gaps (`live-18`): 10–14.5 inside a chunk, 66–69 between turns
+  - while the lead has not arrived, one lead line is reserved above the said line (35 English, 46 Chinese)
+  - no gaps between words; each character is its own box; a Latin run is one box with a thin space either side
+  - a held word's line gains a 64 pt band above it while the peek is open
+  - an acknowledgement line: 12 under the chunk it fell in, 16 above the next
+- **The rest line (Live).** When a chunk opens, its top is placed 272 pt above the bottom of the transcript area (57% down on an iPhone 14), unless an earlier chunk's English is still being read, in which case it opens lower, never lower than 116 above the bottom (`calm-transcript.md` 12.4; 164 while How it sounds is on). The line being said never moves after that. A short conversation starts at the top of the area and runs down.
+- **Soft edges.** Every scrolling area dissolves content that runs past its top or bottom into the black (the transcript: 72 and 48; lists and other scrolling screens: 56 and 40): content alpha smoothstep(t), blur 8 × (1 − t)² pt, `t` from 0 at the edge to 1 at the band's end. Only where there is content beyond the edge; bars, headers and controls outside the area are never touched (13.24).
 - Lists: one-line rows 56 tall, two-line rows 72 tall. 24 between groups. No dividers.
 - Bottom bar: 64 tall, its bottom edge 12 above the bottom safe area (46 from the screen edge). Content ends 16 above the bar.
 - Header row: 56 tall, directly under the status bar. The back icon's 48 hit area starts 6 pt from the screen edge, so the glyph lines up optically with the 20 pt text edge.
@@ -314,7 +320,7 @@ Every state has two cues. On black a 10% white layer is only 1.21:1, so it is ne
 
 | State | Cue 1 | Cue 2 |
 |---|---|---|
-| Pressed (any control) | scale to 0.96 | state layer: white 10% on black, black 10% on white |
+| Pressed (any control) | the element's content goes to full `ink` (if it was not already) | a state layer in the element's own shape (white 10% on black, black 10% on white), sized so it never touches a neighbour (`calm-transcript.md` 13.3). No scale (MOTION.md). A word in the transcript takes the 2 pt underline instead of a layer |
 | Disabled | `inkDisabled` label | no press response. The listen control is never disabled; it changes state instead |
 | Selected option | white, medium weight | check glyph |
 | Toggle on (save) | fill → outline | check icon and the label "Saved" |
@@ -367,7 +373,7 @@ No haptics for scrolling, routine taps or text arriving.
 
 ## 12. Accessibility
 
-- **Targets**: 48 × 48 minimum everywhere except inline words, which are one line tall (34 in the hand, 46 at table size) with the recovery in section 2: hold-and-slide feedback before anything opens, and the sheet's retargetable sentence.
+- **Targets**: 48 × 48 minimum everywhere except inline words, which are their line's height plus 5 above and below (44 for a roommate's Chinese, 56 for the owner's) and one character wide, with the recovery in section 2: hold-and-slide feedback before anything opens, and the sheet's retargetable sentence.
 - **Contrast**: all text 4.5:1 or more. Large Chinese text and all control edges 3:1 or more (section 4).
 - **Greyscale**: every state survives (section 5 and the evidence file).
 - **Text scaling**: section 6. At large sizes, side-by-side controls stack, nothing truncates except the one-line conversation preview, and the full text is one tap away.
@@ -424,11 +430,11 @@ Measurements are in pt. "M3 ✓" means the value was checked against androidx Co
 - Tap opens Settings at the ear choice. When the split is impossible, the row shows the airpods icon and "Both ears hear both languages" in `inkQuiet`.
 
 ### 13.7 Word view (transcript)
-- One box per character (`zh.live` glyph, semibold), grouped by word id; trailing punctuation rides in the box of the word's last character, so a line never starts with it, and a chunk's closing punctuation hangs outside the box into the margin. No reading-aid band, no gap between words.
-- Ink: `accent` for the spotlight, `ink` otherwise, `inkTertiary` while partial; in a said chunk (13.23) `inkSecondary` instead of `ink`. Dotted underline across the word's characters on a practising word's first appearance (section 5).
+- One box per character (`zh.said` 24 regular in a roommate's chunk, `zh.live` 34 semibold in the owner's), grouped by word id; trailing punctuation rides in the box of the word's last character, so a line never starts with it, and a chunk's closing punctuation hangs outside the box into the margin. A Latin run (a brand, a name, digits) is one unbreakable box in SF at the same size and weight, with a thin space (U+2009) between it and Han. No reading-aid band, no gap between words.
+- Ink: `accent` and semibold for the spotlight (so it has a second cue on a regular line); otherwise the line's ink (`inkSecondary` for a roommate's said line, `ink` for the owner's lead); `inkTertiary` while partial; one ladder step down in a said chunk (13.23). Dotted underline across the word's characters on a practising word's first appearance (section 5). Pressed: the 2 pt `ink` underline under exactly its characters, from touch-down until the sheet closes.
 - A box never changes size: there is no aid in the line, so no width lock is needed. Superseded: the measured-once width lock.
 - One gesture set per line: a tap resolves the character under the finger to its word (sheet); a hold of 0.35 s opens the peek and tracks the finger along the line; a tap on the English opens the sentence.
-- **Peek.** A 27 pt band opens above the held word's line only. In it, starting at the word's first character (or ending at its last when it would pass the right margin): the respelling with pitch lines (`readingAid.ruby`, `accent` for New and Heard, `ink` otherwise), pinyin beside it in Both mode (`readingAid.rubySecond`, `inkTertiary`), 8, the meaning in this sentence (`en.secondary`, `inkSecondary`). The held word takes a 2 pt solid `ink` underline. The peek may overhang neighbouring characters; it is the only aid over the line.
+- **Peek.** A 64 pt band opens above the held word's line only: 8 clear of the line above, the peek row (32), 24 clear of the held line. In it, starting at the word's first character and kept inside the column (x 20 to 370): the respelling with pitch lines (`peek.text` 20/25, `accent` for New and Heard, `ink` otherwise), pinyin beside it in Both mode (17/25, `inkTertiary`), 12, the meaning in this sentence (20/25, `inkSecondary`). If it does not fit one row the meaning takes a second and the band is 89 for that hold. The band's height is fixed for the hold. The peek is drawn above the soft edge. The held word takes a 2 pt solid `ink` underline. Lines above move up by the band; nothing below moves. Every position (top line, last line, both edges, a line break, the owner's lead) is in `calm-transcript.md` 13.2.
 
 ### 13.8 Sheet
 - Full width; `raised`; top radius 28 (M3 ✓); content inset 24.
@@ -441,7 +447,7 @@ Measurements are in pt. "M3 ✓" means the value was checked against androidx Co
 ### 13.9 Menu
 - Width 232, `raised`, radius 20, inset 8. Rows 52 with 12 side padding, a 24 icon, a 14 gap and an `en.body` label.
 - Anchored above its trigger with 8 between them, end-aligned. No scrim. It closes on choice, outside tap or back.
-- Live's ⋯ menu rows, in order: the current route (its AirPod or iPhone symbol and a short name, "AirPod and iPhone", "Both AirPods", "iPhone"; tap opens Settings at the ears), Search (magnifyingglass), Phrases (text.quote), History (clock), Settings (gearshape).
+- Live's ⋯ menu: first the **quick view row** (56 tall: three icon toggles 64 apart, glyph 22: How it sounds `abc`, Word marks `highlighter`, What was said `quote.bubble`; on = `ink` with a 16 × 2 bar 6 under the glyph, off = `inkQuiet`, no bar; a tap toggles at once and the menu stays open; each is a switch for VoiceOver). Then rows, in order: the current route (its AirPod or iPhone symbol and a short name, "AirPod and iPhone", "Both AirPods", "iPhone"; tap opens Settings at the ears), Search (magnifyingglass), Phrases (text.quote), History (clock), Settings (gearshape). Pressed row: the layer fills the row inside the 8 inset, radius 12. `calm-transcript.md` section 14.
 
 ### 13.10 List row
 - One line 56, two lines 72. Label `en.body` or `zh.row` in `ink`; second line `en.secondary` in `inkTranslation`.
@@ -520,15 +526,22 @@ The row for one word or phrase in Search results and in Phrases.
 ---
 
 ### 13.23 Transcript chunk
-- One sentence, or one clause of a long sentence, as a tight pair: the source line, 2, its translation. Roommate: Chinese (word views, 13.7) then English (`en.translation`). Owner: English then Chinese, on the turn's 32 pt inset in the owner's inks. The gloss, 4 under the English, only in the chunk holding the spotlight word.
-- Two states of tone: **being said** (`ink` Chinese, `inkSecondary` English) and **said** (one step down the ink ladder: `inkSecondary`, `inkTranslation`; owner `inkTranslation`, `inkQuiet`). The not-yet-final tail stays `inkTertiary`. The spotlight stays `accent`. A held word's chunk shows as being said.
-- While its English has not arrived, a closed chunk keeps one English line reserved.
-- No box, divider or label. Chunks of one speaker are 20 apart (28 at table size); turns 40 (56).
-- Chunk boundaries and the English alignment come from the learning core (`calm-transcript.md` 10.3, 10.4). A closed chunk never changes.
+
+Owner, 2026-12-07: "their phrases should turn out english for me and then chinese as secondary, my phrases should turn out chinese for them and english as secondary". The full design is `docs/design/calm-transcript.md` 10.17 and section 11.
+
+- **A lead line over a secondary line, decided by side.** A roommate's chunk: English (`en.lead` 28/35 semibold), 4, the Chinese they said (`zh.said` 24/34 regular), the learning layer. The owner's chunk: Chinese (`zh.live` 34/46 semibold), 4, the English they said (`en.said` 20/26 regular). In the normal case the translation leads and what was said is secondary. When someone speaks their listener's language, the side still decides (a roommate's English leads with what she said; the owner's Chinese leads with what they said). The side is decided at a turn's first chunk: by language today, by speaker once recognition exists.
+- **Same tones and the same edge for both sides.** Being said: lead `ink`, secondary `inkSecondary`. Said (every chunk before the focus): one step down, lead `inkSecondary`, secondary `inkTranslation`. Not yet final: `inkTertiary`. The spotlight stays `accent`. A held word's chunk shows as being said. There is no owner inset: big English is a roommate, big Chinese is the owner.
+- **Order on screen, not in time.** The said line arrives first. A new chunk opens with it and one lead line reserved above it (35 English, 46 Chinese). The translation fills that line; if it needs more, everything above the said line moves up together. The said line never moves.
+- **The gloss**, at the pause, 4 under the Chinese of the chunk holding the spotlight (20/25 for the word, the respelling and the meaning). In a long turn, one spotlight is on screen at a time (`calm-transcript.md` 12.8).
+- **How it sounds** (quick view): a 17/22 respelled line, 2 under each Chinese line.
+- **Acknowledgements** ("yeah", 对对对 said by the other side while this turn goes on) are one quiet line between the chunk they fell in and the next: English 20/25 `inkQuiet`, Chinese 24/32 `inkTertiary`; 12 above, 16 below; several in one gap join with " · ". The line is never voiced and never opens a turn (`calm-transcript.md` 11.11).
+- **Words of the other script** inside a line: a Latin run in a Chinese line, or a Han word in the owner's English line, is set at that line's size and weight. A Latin run is one box with thin spaces either side. The chunker counts width in ems.
+- No box, divider or label. Chunks of one speaker are 28 apart; turns 56. A chunk holds at most 20 ems of Chinese.
+- Chunk boundaries and the alignment of the other line come from the learning core (`calm-transcript.md` 10.3, 10.4, 11.12). A closed chunk never changes.
 
 ### 13.24 Soft-edge scroll area (`SoftEdgeScroll`)
 - The one scrolling container for every scrolling screen: Live, History (days and a conversation), Phrases, Search results, Learn's queue, every Settings page, and the word sheet's content when it scrolls.
-- At an edge with content beyond it: a band (top 56, bottom 40; table 72 and 48) where content fades into black on a smoothstep and goes progressively out of focus (8 pt at the edge to 0, quadratic). Strength = min(1, overflow / band), so the edge grows in as content slides under it; a sudden change takes 200 ms.
+- At an edge with content beyond it: a band (the transcript, Live and History's conversation: top 72, bottom 48; every other scrolling screen keeps 56 and 40, because its type did not change) where content fades into black on a smoothstep and goes progressively out of focus (8 pt at the edge to 0, quadratic). Strength = min(1, overflow / band), so the edge grows in as content slides under it; a sudden change takes 200 ms. A held word's peek is drawn above the edge.
 - The band is inside the area. Status bar, ear row, header, bottom bar, "Latest", sheet handle and pill sit outside it and stay crisp.
 - Build: NitroUI `MaskedView` for the opacity ramp; a MotionKit native `SoftEdges` view for the blur strips (iOS backdrop blur strips at 8, 4.5, 2, 0.5; Android 12+ `RenderEffect`), its strengths driven natively from the scroll offset, with no per-frame JavaScript. Fallback (no backdrop blur, Reduce Transparency, Low Power Mode): fade only.
 
@@ -563,15 +576,20 @@ Layout, top to bottom:
 3. Feed: from 8 under the ear band to 16 above the bar, in a soft-edge scroll area (13.24). The newest chunk rests on the rest line (section 7).
 4. Bottom bar.
 
-**Turn layout** (owner, 2026-12-07; `docs/design/calm-transcript.md` sections 3 and 10):
-- A turn is a run of **chunks** (13.23): one sentence, or one clause of a long one, each a tight pair with its translation directly under it. Chunks are 20 apart, turns 40.
-- A **speaker line** (`en.meta`, `inkTertiary`) on a roommate's first turn in the conversation, and on every change of speaker once two or more roommates have spoken: the name, and the 12-hour time only at a conversation's start or after 5 minutes of quiet ("Lin · 9:40 PM"). "You" is never shown: the owner's turns sit on a 32 pt inset, read English first and are quieter. Tapping a name renames the speaker in place.
-  - Roommate chunk: Chinese (`zh.live`, semibold, plain, the spotlight in `accent`), 2, English (`en.translation` 17/23, `inkSecondary`), and in the chunk holding the spotlight, after a pause, its gloss 4 under the English.
-  - Owner chunk: the owner's English (`en.translation`, `inkTertiary`: they said it), 2, the Chinese Ting said for them (`zh.live`, `inkSecondary`).
-- The partial tail of an English line is `inkQuiet`; partial Chinese is `inkTertiary`.
-- **Two tones (focus transcript).** While someone speaks, the chunk being said is at full ink and every earlier chunk takes the "said" tone, one step down the ink ladder (12.3:1 for Chinese). At a pause, the last roommate turn and what follows it come to full ink. While the owner scrolls, everything is at full ink; it settles back after "Latest", or 3 s after the owner lets go with the newest chunk on screen, and never while they are reading further back (`calm-transcript.md` 10.8). Taps and holds work on said text directly.
-- **Which line leads.** The Chinese leads by weight and size (24 semibold white over 17 regular); for a beginner the English stays bright (`inkSecondary`, 12.3:1) because it carries the meaning. When the learning core reports that the owner knows or is practising at least 80% of the words heard at home over the last two weeks, the English under roommate lines steps down in tone to `inkTranslation`. The step is decided when a conversation starts, never during one.
-- **Hand and table.** While the phone lies flat and still for 2 s, the feed uses the table sizes (`zh.liveTable`, `en.translationTable`); when it is picked up, the hand sizes. The change waits for a pause (no one speaking for 1.5 s) and is one deliberate re-layout with the newest line anchored at the bottom. The system Text Size setting scales both.
+**Turn layout** (owner, 2026-12-07; `docs/design/calm-transcript.md` sections 3, 10, 11 and 12):
+- **One size**, in the hand and on the table (10.16). No automatic size change; the system Text Size setting scales it.
+- A turn is a run of **chunks** (13.23): one sentence, or one clause of a long one, at most 20 ems of Chinese. Chunks are 28 apart, turns 56, every turn on the 20 pt edge.
+- **Which line leads** (owner: "their phrases should turn out english for me and then chinese as secondary, my phrases should turn out chinese for them and english as secondary"):
+  - Roommate chunk: English (`en.lead` 28/35 semibold, `ink`), 4, the Chinese they said (`zh.said` 24/34 regular, `inkSecondary`, the spotlight in `accent` semibold), and in the chunk holding the spotlight, after a pause, its gloss 4 under the Chinese.
+  - Owner chunk: the Chinese Ting said for them (`zh.live` 34/46 semibold, `ink`), 4, the English they said (`en.said` 20/26 regular, `inkSecondary`). Tapping a word in it opens the word sheet (how to say what they said). It never has a spotlight.
+  - The side is decided at a turn's first chunk: by language today (Chinese speech is a roommate's), by speaker once recognition exists. The hierarchy never changes with how much the owner knows (the 80% step is removed).
+- **The line being said never moves.** A new chunk opens with the line that was said and one lead line reserved above it. The translation fills it about 2 s later; if it needs more lines, everything above moves up together.
+- A **speaker line** (15/20 semibold, `inkTertiary`, 6 above) on a roommate's first turn, on every change of speaker once two or more roommates have spoken, and on a roommate's turn in English once speaker recognition exists: the name, and the 12-hour time only at a conversation's start or after 5 minutes of quiet ("Lin · 9:40 PM"). Never for the owner. Tapping a name renames the speaker in place.
+- **Not-yet-final text** is `inkTertiary` on either line.
+- **Two tones (focus transcript).** While someone speaks, the chunk being said is in the being-said tones (lead `ink`, secondary `inkSecondary`) and every earlier chunk is one step down. At a pause, the last roommate turn and what follows it come to full tone. While the owner scrolls, everything is at full tone; it settles back after "Latest", or 3 s after the owner lets go with the newest chunk on screen, and never while they are reading further back (`calm-transcript.md` 10.8). Taps and holds work on said text directly. When two people talk at once, both open chunks are in focus (11.8).
+- **Placement and the advance** (`calm-transcript.md` 12.4, 12.5). A new chunk's top opens on the rest line (272 above the area's bottom). If an earlier chunk's English is still being read, it opens lower, never below 116 above the bottom. The column moves once per chunk: one 280 ms scroll on `glide`, older text leaving into the soft top edge. It never crawls, and it never moves the chunk being said.
+- **Acknowledgements** from the other side while someone talks are one quiet line between the speaker's chunks, never voiced, never a new turn (11.11).
+- **Quick view:** the ⋯ menu's top row turns How it sounds, Word marks and What was said on or off (`calm-transcript.md` 14).
 
 **States:**
 
@@ -579,24 +597,36 @@ Layout, top to bottom:
 |---|---|---|
 | Listening, nothing yet | `live-01-listening-empty` | "Listening" in `en.translation` `inkQuiet`, centred in the feed: on the centre line and at the centre of the space between the ear band and the bar (section 7). It goes when the first line arrives. Meter dots. The Learn count shows (no conversation yet) |
 | Connecting (first) | `live-02-connecting` | Control: spinner + "Connecting". Empty feed |
-| Someone speaking | `live-03-speaking` | Bars follow the level. The chunk being said sits on the rest line in white with its not-yet-final tail in `inkTertiary`; the chunks before it are in the said tone; the chunk just closed still has its English arriving (tail `inkQuiet`). Older text dissolves into the soft top edge. No Learn count |
-| Route just changed, intermediate learner | `live-04-both-ears` | The ear row shows for 4 s after the AirPod connects (English lit while it plays). Intermediate level: the spotlight, a few practising words dotted, the English stepped down |
-| A pause, beginner | `live-14-pause` | 1.5 s after Lin's paragraph: the whole turn comes to full ink and the spotlight's gloss arrives under its chunk's English |
-| Holding a word | `live-15-hold-word` | 过期 held: its line opens a 27 pt band inside its chunk; the peek shows "gwoh-chee" with pitch lines (marigold, it is New) and "expire". The lines above moved up; nothing below moved |
-| Quick back-and-forth | `live-18-back-and-forth` | Short turns, one chunk each: the owner's on the inset; each new chunk takes the focus and the one before takes the said tone |
+| Someone speaking | `live-03-speaking` | Bars follow the level. The chunk being said: its Chinese arriving (not-yet-final tail `inkTertiary`) with its English line still reserved above it. The chunks before it are in the said tones. Older text dissolves into the soft top edge. No Learn count |
+| Route just changed | `live-04-both-ears` | The ear row shows for 4 s after the AirPod connects (English lit while it plays). A few practising words dotted |
+| A pause | `live-14-pause` | 1.5 s after Lin's paragraph: the whole turn comes to full tone and the spotlight's gloss arrives under its chunk's Chinese |
+| Holding a word | `live-15-hold-word` | 过期 held: its line opens a 64 pt band under its chunk's English; the peek shows "gwoh-chee" with pitch lines (marigold, it is New) and "expire". The lines above moved up; nothing below moved |
+| Quick back-and-forth | `live-18-back-and-forth` | Short turns, one chunk each, alternating big English (Lin) and big Chinese (the owner); each new chunk takes the focus and the one before takes the said tone |
 | Short conversation | `live-19-short` | Everything fits: it starts at the top of the area, no edge is soft. The speaker line carries the time (conversation start) |
 | Just returned to live | `live-20-returned` | The newest chunk on the rest line, the rest in the said tone, the top edge soft |
-| Phone on the table | `live-16-table` | Table sizes after the phone was laid flat, applied at a pause |
-| Intermediate, same pause | `live-17-intermediate` | As `live-04` without the ear row |
+| Intermediate learner, same pause | `live-17-intermediate` | The same layout (the hierarchy no longer steps); a different spotlight and a few practising words dotted |
 | Reconnecting | `live-05-reconnecting` | Control: the waiting wave + "Reconnecting". The transcript stays. Warning haptic once |
 | Paused | `live-06-paused` | Outlined control, radius 20, mic.slash + "Paused". The Learn count returns |
 | No key (demo) | `live-07-demo-no-key` | Ear row becomes "Demo conversation" (`en.meta`, `inkTertiary`). A built-in conversation replays. Control becomes "Add your key" (key icon), which opens Settings › Gemini key. No badge |
 | Split not possible | `live-08-route-problem` | Ear row: "Both ears hear both languages". Above the bar, 8 above it, one centred block on the listen control's axis: the error triangle (18, `error`) and "Mono Audio is on, so the ears can't be split." (`en.secondary`, `ink`) centred as one line, then the text button "Fix" centred under it, which opens iOS Settings. The transcript stays left-aligned and ends 16 above the block. Translation continues. Other causes use the same block with their own text: "AirPods aren't connected." / "Connect"; "This output can't play stereo." / no action (the block is then the message line alone) |
 | Microphone needed | `live-09-mic-permission` | Feed replaced by one centred block: the title "Ting can't hear the room" and, 6 under it, "Microphone access is off for Ting." Both centre-aligned, the block centred in the space between the status bar and the bar. The bottom bar stays where it always is; its control becomes "Allow microphone" (or "Open Settings" once iOS has refused), on the same centre line |
 | Reply suggestion | `live-10-suggestion` | After a roommate's question ends and 1.5 s of silence pass, a suggestion is added at the feed's end (section 14.4) |
-| More menu open | `live-11-menu-open` | ⋯ shows its pressed circle. Menu: the route ("AirPod and iPhone"), Search, Phrases, History, Settings |
-| Reading aid: Both | `live-13-reading-aid-both` | The held word's peek: respelling with pitch lines, pinyin beside it in `inkTertiary`, then the meaning. Same 27 pt band |
+| More menu open | `live-11-menu-open` | ⋯ shows its pressed circle. Menu: the quick view row (at its defaults), then the route ("AirPod and iPhone"), Search, Phrases, History, Settings |
+| Reading aid: Both | `live-13-reading-aid-both` | The held word's peek: respelling with pitch lines, pinyin beside it in `inkTertiary`, then the meaning. Same 64 pt band |
 | Owner scrolled back | `live-12-scrolled-back` | Following stops and every chunk is at full ink; both edges are soft. "Latest" text button (arrow.down) centred 8 above the bar, outside the scroll area, crisp |
+| Both languages: words of the other script | `live-21-code-switch` | "明天去 Costco，要带什么吗？", "Can you get me some 酱油?", "我用 app 下单": a Latin run at its line's size with thin spaces; a Han word in the owner's English |
+| A roommate speaks English, today / with speaker recognition | `live-22`, `live-23` | Today it is placed on the owner's side (Chinese leads). With recognition it is Lin's turn: her English leads, the Chinese under it, no spotlight |
+| The owner speaks Chinese, today / with speaker recognition | `live-24`, `live-25` | Today it is placed on a roommate's side (English leads; a spotlight may fall on their own word). With recognition it is the owner's turn: their Chinese leads, the English under it is the check |
+| A switch part-way through a turn | `live-26-switch-mid-turn` | Nothing in the layout changes: the lead is by side |
+| Two people at once | `live-27-overlap` | Each chunk whole and in one language, in the order they began, both in focus |
+| Another app on this iPhone plays sound | `live-28-background-audio` | Ear row "Paused while another app plays sound"; the paused control; resumes by itself |
+| Acknowledgements | `live-para-14-ack`, `live-29-ack-roommate`, `live-30-ack-grows`, `live-31-short-answer` | One quiet line between the speaker's chunks; when "yeah" becomes a reply, the turn opens under it; a short answer to a question is a turn |
+| A whole paragraph | `live-para-01` … `live-para-11` | 42 s of Lin talking, every 4 s and the pause; measured in `calm-transcript.md` 12.3 |
+| Reading back during a paragraph | `live-para-12-reading-back` | Everything at full tone; nothing the owner reads moves; "4 new" in place of "Latest" |
+| The owner's own paragraph | `live-para-13-owner` | Chinese leads, arriving about 2 s behind each English chunk into its reserved line |
+| Long sentences | `live-para-15`, `-16`, `-17` | No punctuation (the 20-em cap), six clauses, numbers and names |
+| Quick view | `live-32` … `live-35` | The ⋯ menu's toggle row with mixed states; How it sounds on; Word marks off; What was said off |
+| Holding and pressing | `touch-01` … `touch-10` | The band at the top line, the last line, both edges and on the owner's lead; pressed word, English, sound pair, menu row, grade bar |
 
 ### 14.3 Word sheet
 
@@ -631,9 +661,9 @@ When the content is taller than the sheet's maximum, the sheet scrolls and the a
 
 - Shown only after a roommate's question to the owner and 1.5 s of silence; removed when anyone speaks.
 - First row (48 tall): a lightbulb icon (15, `inkTertiary`) at the start and the sound pair (13.19, `inkSecondary`) at the end, pulled to the 20 pt edge. No label text: the owner removed "You could say" (2026-12-06). Screen-reader label: "Suggested reply". The sound pair plays in the owner's ear only.
-- The Chinese at `zh.suggestion` (20/28) in `inkSecondary`, plain and evenly spaced.
-- Under it, how to say it as one respelled line (`gloss.aid`, `inkTertiary`, pitch lines over each syllable, words separated by a space). It is the moment the owner is about to speak, so the aid shows; on its own line, it cannot spread the characters. Superseded: an aid over each word, which pushed the Chinese into clumps.
-- The English (`en.secondary`, `inkTertiary`).
+- The Chinese at `zh.suggestion` (24/32) in `inkSecondary`, plain and evenly spaced.
+- Under it, how to say it as one respelled line (`soundLine` 17/22, `inkTertiary`, pitch lines over each syllable, words separated by a space). It is the moment the owner is about to speak, so the aid shows; on its own line, it cannot spread the characters. Superseded: an aid over each word, which pushed the Chinese into clumps.
+- The English (17/23, `inkTertiary`).
 - It is quieter than every transcript line by size and tone. Its words open the word sheet like transcript words.
 
 ### 14.5 Learn
@@ -707,8 +737,8 @@ When the content is taller than the sheet's maximum, the sheet scrolls and the a
 - Long press: Delete.
 
 **Conversation** [`history-02-conversation`]
-- Header "Today, 9:40 PM" with ⋯ (Rename, Delete).
-- The same turn layout and marks as Live, read from the top, with no bar: plain Chinese, the spotlights and their gloss lines as they appeared.
+- Header "Today, 9:40 PM" with ⋯: the quick view row (the same three choices as Live, `history-05`), then Rename and Delete.
+- The same turn layout, size and marks as Live, read from the top, with no bar and no recession: the lead and secondary lines, the spotlights and their gloss lines as they appeared (every spotlight of a long turn keeps its gloss here). The one size is kept rather than a denser reading size: the owner's reason for it ("less things on the screen") is about reading, one transcript look everywhere is the rule, and History's own search finds lines.
 - Tapping a word opens the word sheet; holding one shows its peek; tapping the English opens the sentence with its clip and "Save phrase".
 
 **Search** [`history-03-search`]
@@ -727,7 +757,7 @@ When the content is taller than the sheet's maximum, the sheet scrolls and the a
 Groups 24 apart, with no group titles:
 1. Gemini key: "•••• 7Qx" ›; Speakers: "3" ›
 2. Your ear: Left / Right (segmented); Both ears in English (switch). This group shows once two AirPods have been connected to Ting; with one AirPod or none it has nothing to decide (`settings-01-main` shows the owner's one-AirPod case).
-3. Words you know: "HSK 2" ›; Reading aid: "Sound it out" ›
+3. Words you know: "HSK 2" ›; Spelling: "Sound it out" ›
 4. Data and privacy: "214 MB" ›; Latency: "0.62 s behind" ›
 
 "Both ears in English" on means both ears play English (the owner wears both buds). The ear status then shows only "English".
@@ -740,9 +770,9 @@ Groups 24 apart, with no group titles:
 - Error: "Google rejected this key. Paste a new one."
 - Other errors: "No internet. The key is saved and will be checked when you're online." and "The clipboard has no key."
 
-**Reading aid** [`settings-07-reading-aid`]
+**Spelling** (was Reading aid) [`settings-07-reading-aid`]
 - Three options: Sound it out (default), Pinyin, Both. Each shows how 谢谢 would read, in `inkQuiet` at the trailing edge ("sheeyeh-sheeyeh" with its pitch line, "xièxie", "sheeyeh-sheeyeh / xièxie").
-- It chooses the spelling used wherever an aid appears (peek, gloss, suggestion, sheet, rows, cards), not when aids appear: the app decides that. Superseded: "None" (a stored `none` reads as Sound it out).
+- It chooses the spelling used wherever an aid appears (peek, gloss, How it sounds line, suggestion, sheet, rows, cards), not whether aids appear: the app decides that, and the owner's one switch for it is the quick view (⋯ › How it sounds, `calm-transcript.md` 14). Superseded: "None" (a stored `none` reads as Sound it out).
 - Selected: white, medium, with a check. Nothing on Live re-lays out when it changes, because the transcript holds no aid.
 
 **Speakers** [`settings-03-speakers`]
@@ -854,9 +884,9 @@ Saving from Search behaves as in the word sheet (success haptic; tapping Saved a
 
 1. **Accessibility labels, haptics, Dynamic Type and Reduce Motion are missing from NitroUI 0.4.0.** One app-local native module (haptics plus system settings) and one renderer extension (accessibility label and traits on `View`/`Text`) are needed before the app meets section 12. This is the largest gap.
 2. **Han glyph forms.** The system fallback should give PingFang SC on an English-language iPhone. Verify on the device. If Japanese forms appear (for example 誤 rendered in its Japanese shape), bundle Noto Sans SC.
-3. **Small word targets.** At 24 pt a single-character word is 24 pt wide and a line 34 pt tall, under the 44 pt iOS minimum. The recovery is the hold-and-slide peek (feedback before anything opens) and the sheet's tappable sentence. Watch real mis-tap rates; if they are high, the first fix is a larger hit slop on the tap recognizer, not larger text.
-9. **Table detection needs native code.** "Lying flat and still" needs the gravity vector (Core Motion) from `Modules/MotionKit`; NitroUI 0.4.0 does not expose it. Until it exists, the transcript stays at hand size.
-10. **The spotlight and the stage need the learning core.** Choosing the spotlight (section 5) and the 80% coverage measure (14.2) are learning-core work; `docs/design/calm-transcript.md` section 7 lists the inputs.
+3. **Small word targets.** A roommate's Chinese is 24 pt (the line they learn from, under the English lead), so a single-character word is 24 pt wide; with the line box extended 5 above and below it is 44 tall, but still under 44 wide. The recovery is the hold-and-slide peek (feedback before anything opens) and the sheet's tappable sentence. Watch real mis-tap rates; if they are high, the first fix is a larger hit slop on the tap recognizer, not larger text.
+9. **Table detection is no longer needed.** There is one transcript size (owner, 2026-12-07), so the lying-flat signal is not used for size.
+10. **The spotlight needs the learning core.** Choosing the spotlight (section 5, one on screen at a time in a long turn) is learning-core work; `docs/design/calm-transcript.md` sections 7, 11.12 and 12.10 list the inputs. The 80% reading-stage measure is no longer read by the UI.
 4. **The engine contract the UI expects:**
    - `connecting | listening | paused | reconnecting | blocked(reason)`
    - input level 0–1 at display rate

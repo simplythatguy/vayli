@@ -99,7 +99,7 @@ svg.i{display:block;flex:none}
 .edge{position:absolute;left:0;right:0;pointer-events:none;z-index:3;opacity:0}
 .edge.top{top:0}.edge.bottom{bottom:0}
 .edge i,.edge b{position:absolute;inset:0;display:block}
-</style><div class="soft" data-soft="top" data-y="0" data-rest="232" data-et="56" data-eb="40" style="top:103px;bottom:34px;left:20px;right:20px"><div class="col"><div style="padding-top:16px"><div class="res" style="margin-bottom:24px">
+</style><div class="soft" data-soft="top" data-y="0" data-rest="232" data-floor="232" data-tail="0" data-et="56" data-eb="40" style="top:103px;bottom:34px;left:20px;right:20px"><div class="col"><div style="padding-top:16px"><div class="res" style="margin-bottom:24px">
   <div style="display:flex;align-items:flex-end;flex-wrap:wrap;column-gap:12px"><span class="w plain"><span class="g zh-row"><span class="h">你好</span></span></span><span class="py-row" style="color:var(--inkTertiary);padding-bottom:3px"><span class="aid" style="--pg:2px"><span class="syl"><svg width="10" height="5" viewBox="0 0 10 5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" style="display:block;overflow:visible"><path d="M1 4.3L9 .7" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><span>nee</span></span><span class="hy">-</span><span class="syl"><svg width="10" height="5" viewBox="0 0 10 5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" style="display:block;overflow:visible"><path d="M1 1.6Q4.6 6.4 9 .8" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><span>how</span></span></span></span></div>
   <div class="en-body" style="color:var(--inkSecondary)">Hello</div>
   
@@ -140,7 +140,19 @@ const col=f.querySelector('.col'),H=f.clientHeight,h=col.offsetHeight,m=f.datase
 if(m==='rest'){const pin=col.querySelector('[data-pin]');const restY=Math.max(H-+f.dataset.rest,H/2);if(pin){const pt=pin.offsetTop,pb=pt+pin.offsetHeight;top=pt>restY?restY-pt:0;if(top+pb>H-8)top=H-8-pb}if(top+h>H)top=H-h}
 if(m==='anchor'){top=+f.dataset.y-col.querySelector('[data-anchor]').offsetTop}
 if(m==='bottom'){top=Math.min(0,H-h)}
+if(m==='para'){const ch=[...col.querySelectorAll('[data-chunk][data-open]')];const E=+f.dataset.et,restY=Math.max(H-+f.dataset.rest,H/2),floorY=H-+f.dataset.floor;
+const T=ch.map(e=>e.offsetTop),TR=ch.map(e=>{const x=e.querySelector('[data-tr]');return x?x.offsetHeight:0}),LR=ch.map(e=>+e.dataset.lr||31),O=ch.map(e=>+e.dataset.open),C=ch.map(e=>+e.dataset.c),RB=ch.map(e=>+e.dataset.r),PE=ch.map(e=>+e.dataset.pe);const y=[];
+for(let n=0;n<ch.length;n++){const est=(j)=>C[j]>O[n]?Math.max(PE[j],LR[j])-TR[j]:0;const nat=n===0?T[0]:y[n-1]+(T[n]-T[n-1])+(C[n-1]>O[n]?LR[n-1]-TR[n-1]:0);let need=-1e9,D=0;
+for(let j=n-1;j>=0;j--){D+=(T[j+1]-T[j])+est(j);if(RB[j]>O[n])need=Math.max(need,E+D)}
+y[n]=Math.min(nat,Math.min(floorY,Math.max(restY,need)))}
+const L=ch.length-1,src=ch[L].querySelector('[data-src]'),grow=src?Math.max(0,TR[L]-LR[L]):0;top=y[L]-T[L]-grow;if(f.dataset.tail==='1'&&top+h>H-8)top=H-8-h}
 col.style.transform='translateY('+top+'px)';
 const s=(v,b)=>Math.max(0,Math.min(1,v/b));
 f.querySelector('.edge.top').style.opacity=s(-top,+f.dataset.et);f.querySelector('.edge.bottom').style.opacity=s(top+h-H,+f.dataset.eb);
-f.dataset.top=top;f.dataset.h=h}};run();addEventListener('load',run)})()</script><div class="home"></div></div></body></html>
+f.dataset.top=top;f.dataset.h=h}
+for(const x of document.querySelectorAll('.screen>.lifted'))x.remove();for(const p of document.querySelectorAll('.peek:not(.lifted)')){p.style.visibility='';p.style.transform='';const r=p.getBoundingClientRect(),t=p.closest('[data-turn]'),tl=t.getBoundingClientRect().left+parseFloat(getComputedStyle(t).paddingLeft);let dx=0;if(r.right>370)dx=370-r.right;if(r.left+dx<tl)dx=tl-r.left;p.style.transform='translateX('+dx+'px)';const q=p.getBoundingClientRect(),c=p.cloneNode(true);c.classList.add('lifted');c.style.cssText+=';position:absolute;z-index:26;transform:none;display:flex;align-items:flex-end;white-space:nowrap;left:'+q.left+'px;top:'+q.top+'px';p.style.visibility='hidden';document.querySelector('.screen').appendChild(c)}
+
+const sc=document.querySelector('.screen');for(const o of sc.querySelectorAll('.pressed-layer'))o.remove();const groups={};for(const e of document.querySelectorAll('[data-pg]'))(groups[e.dataset.pg]??=[]).push(e);
+for(const es of Object.values(groups)){const rs=es.map(e=>e.getBoundingClientRect());const [pt,pr,pb,pl]=(es[0].dataset.pp||'0,0,0,0').split(',').map(Number);const d=document.createElement('div');d.className='pressed-layer';
+const l=Math.min(...rs.map(r=>r.left))-pl,t=Math.min(...rs.map(r=>r.top))-pt,r=Math.max(...rs.map(r=>r.right))+pr,b=Math.max(...rs.map(r=>r.bottom))+pb;
+d.style.cssText='position:absolute;pointer-events:none;z-index:25;background:var(--pressedOnPage);border-radius:'+(es[0].dataset.pr||8)+'px;left:'+l+'px;top:'+t+'px;width:'+(r-l)+'px;height:'+(b-t)+'px';sc.appendChild(d)}};run();addEventListener('load',run)})()</script><div class="home"></div></div></body></html>

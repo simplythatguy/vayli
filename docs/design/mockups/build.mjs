@@ -31,7 +31,14 @@ const FREE_TOP = { plain: SAFE_TOP, ear: SAFE_TOP + size.earStatusHeight, header
 const FREE_BOTTOM = { bar: BAR_BOTTOM + size.bottomBarHeight, none: SAFE_BOTTOM }
 // Drawn pitch lines over respelled syllables, and the transcript bands that make room for them (DESIGN-SYSTEM section 6).
 const PITCH = { small: { w: 10, h: 5, gap: 2, stroke: 1.5 }, large: { w: 16, h: 8, gap: 2, stroke: 2 } }
-const BAND = { soundItOut: aid.band.soundItOut, both: aid.band.both } // the token bands already include the pitch line
+// The per-line transcript bands were removed from tokens.ts (no aid is reserved over running text any more). Only the
+// rejected "before" screens still draw an aid over every New word. They keep the bands they were rendered with: the aid
+// line alone (18), and the aid line plus its pitch line (25), both derived from the current tokens.
+const BAND = { soundItOut: aid.ruby.lineHeight, both: aid.ruby.lineHeight + PITCH.small.h + PITCH.small.gap }
+// `.turn` and `.trans` draw only the records of rejected designs (the old paragraph turns). tokens.ts has moved on (the
+// turn gap is now the chunk design's 56, and the translation gap is gone), so the records keep the values they were
+// rendered with, written here once.
+const RECORD = { turnGap: 24, translationGap: 4 }
 
 const styles = `
 :root{${Object.entries(color).map(([k, v]) => `--${k}:${css(v)};`).join('')}}
@@ -67,9 +74,9 @@ svg.i{display:block;flex:none}
   background-size:${dottedUnderline.pitch}px ${dottedUnderline.dot}px;background-repeat:repeat-x}
 .w.match .h{color:var(--ink)} .w.match .h::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--ink)}
 .w.dim .h,.w.dim .p{color:var(--inkSecondary)}
-.turn{margin-bottom:${size.turnGap}px}
+.turn{margin-bottom:${RECORD.turnGap}px}
 .speaker{color:var(--inkTertiary);margin-bottom:4px;display:flex;align-items:center;gap:6px}
-.trans{color:var(--inkTranslation);margin-top:${size.translationGap}px}
+.trans{color:var(--inkTranslation);margin-top:${RECORD.translationGap}px}
 .trans .pt{color:var(--inkQuiet)}
 .feed{position:absolute;left:${M}px;right:${M}px;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
 /* controls */
@@ -217,14 +224,32 @@ const CALM = {
   hand: { zh: [24, 34], en: [19, 26], enStep: [17, 23], turn: 24, gloss: [17, 15] },
   small: { zh: [21, 30], en: [17, 23], enStep: [16, 21], turn: 20, gloss: [17, 15] },
   table: { zh: [34, 46], en: [26, 33], enStep: [24, 31], turn: 32, gloss: [24, 20] },
+  // The one transcript size (owner, 2026-12-07, on the table mockup: "this larger version looked nicer than the smaller
+  // ones, cause now there less things on the screen"). In the hand and on the table alike.
+  'one-zh': { zh: [34, 46], en: [24, 31], enStep: [24, 31], turn: 56, gloss: [24, 20], peekBand: 60 },
+  // Translation first (owner, 2026-12-07): "their phrases should turn out english for me and then chinese as secondary, my
+  // phrases should turn out chinese for them and english as secondary". A roommate's chunk leads with English (28 semibold)
+  // over the Chinese they said (24 regular); the owner's leads with Chinese (34 semibold) over their English (20 regular).
+  one: { zh: [24, 34], zhLead: [34, 46], en: [28, 35], enSec: [20, 26], turn: 56, gloss: [20, 20], peekBand: 64 },
 }
+// Which size a mockup uses when it names none. 'one' for every chosen screen; the records of rejected and superseded
+// designs (R, FIT) are drawn at the size they were judged at, 'hand'.
+let SCALE = 'one'
+const LATIN = /[A-Za-z0-9]/
+// Width of a word in ems of the Chinese size: a Han character is 1; a Latin word is about 0.55 em a letter plus its two
+// thin spaces (the app measures the real advance width instead).
+const em = (h) => (LATIN.test(h) ? Math.ceil(h.length * 0.55 + 0.5) : [...h].length)
+// The held word's peek at the one size (calm-transcript.md section 13). The held line opens a band above itself
+// (`peekBand` in CALM: 64 = 8 clear of the line above, the peek row of 32 (pitch line 5, gap 2, text 25), 24 clear of the
+// held line's box), so the peek sits about 41 pt above the point where the finger touches a 24 pt glyph.
+const PEEK = { top: 8, text: [20, 25] }
 const PEEK_BAND = aid.peekBand // one row in every mode: respelling (with pitch lines), pinyin in Both, meaning
 const dots = `background-image:radial-gradient(circle at ${dottedUnderline.dot / 2}px ${dottedUnderline.dot / 2}px,${css(dottedUnderline.color)} ${dottedUnderline.dot / 2}px,transparent ${dottedUnderline.dot / 2 + 0.2}px);background-size:${dottedUnderline.pitch}px ${dottedUnderline.dot}px;background-repeat:repeat-x`
 const calmStyle = `<style>
 .cz{display:flex;flex-wrap:wrap;align-items:flex-end}
 .cw{position:relative;white-space:nowrap;display:inline-flex;flex-direction:column;align-items:flex-start}
 .cw .hg{position:relative}
-.cw.spot .hg,.cw.c-new .hg,.cw.c-heard .hg{color:var(--accent)}
+.cw.spot .hg,.cw.c-new .hg,.cw.c-heard .hg{color:var(--accent)} .cz.said .cw.spot .hg{font-weight:600}
 .cw.partial{color:var(--inkTertiary)}
 .cw.dots .hg::after{content:"";position:absolute;left:0;right:0;bottom:1px;height:${dottedUnderline.dot}px;${dots}}
 .cw.dots.s .hg::after{left:2px} .cw.dots.e .hg::after{right:2px}
@@ -251,42 +276,60 @@ const wordClass = (x, st, o, isSpot) => {
 }
 // from / to: the words of one chunk (indices into the whole turn, so partialFrom and the spotlight still apply).
 const calmWords = (t, o, from = 0, to = t.words.length) => {
-  const s = CALM[o.scale ?? 'hand']
-  const spot = o.mode === 'spot' ? spotOf(t, o) : null
+  const s = CALM[o.scale ?? SCALE]
+  const zsz = o.zhSize ?? s.zh
+  const spots = o.mode === 'spot' ? spotsOf(t, o) : []
   const ruby = o.ruby && t.who === 'roommate' || o.ruby === 'all'
-  return `<div class="cz" style="font-size:${s.zh[0]}px;line-height:${s.zh[1]}px;${ruby ? `column-gap:${size.wordGap}px;` : ''}${o.zhInk ? `color:var(--${o.zhInk});` : ''}${o.zhWeight ? `font-weight:${o.zhWeight};` : ''}${o.side === 'end' && t.who === 'owner' ? 'justify-content:flex-end;' : ''}">${t.words.slice(from, to).map((x, j) => {
+  return `<div class="cz${o.zhSize ? ' said' : ''}" style="font-size:${zsz[0]}px;line-height:${zsz[1]}px;${ruby ? `column-gap:${size.wordGap}px;` : ''}${o.zhInk ? `color:var(--${o.zhInk});` : ''}${o.zhWeight ? `font-weight:${o.zhWeight};` : ''}${o.side === 'end' && t.who === 'owner' ? 'justify-content:flex-end;' : ''}">${t.words.slice(from, to).map((x, j) => {
     const i = from + j
     const partial = o.partialFrom !== undefined && i >= o.partialFrom
     const st = x[o.level ?? 'beg']
     const held = o.held === x.h
-    const cls = partial ? 'partial' : `${wordClass(x, st, o, spot === x)}${held ? ' held' : ''}`
-    const band = held ? PEEK_BAND : 0
+    // Pressed (a tap on its way to the sheet) shows the held word's 2 pt underline under exactly its characters: a state
+    // layer behind white glyphs on black is invisible, and a padded one would cover the neighbouring characters.
+    const pressedW = o.pressed === x.h
+    const cls = partial ? 'partial' : `${wordClass(x, st, o, spots.includes(x))}${held || pressedW ? ' held' : ''}`
+    const band = held ? s.peekBand ?? PEEK_BAND : 0
     // The peek: how the word sounds (pitch lines over the respelling; pinyin beside it in Both mode) and what it means here.
-    const peek = held ? `<span class="peek ${o.peekEnd ? 'end' : ''}"><span class="py-ruby" style="color:var(--accent)">${aidHtml(x.p)}</span>${o.aid === 'both' ? `<span class="py-ruby" style="color:var(--inkTertiary)">${x.p}</span>` : ''}<span class="en-sec" style="color:var(--inkSecondary)">${x.mean}</span></span>` : ''
+    // It starts at the word's first character; a script keeps it inside the column (13.7).
+    const [ps, pl] = s.peekBand ? PEEK.text : [aid.ruby.size, aid.ruby.lineHeight]
+    const peek = held ? `<span class="peek" style="top:${s.peekBand ? PEEK.top : 0}px;${s.peekBand ? 'gap:12px' : ''}"><span style="font-size:${ps}px;line-height:${pl}px;color:var(--accent)">${aidHtml(x.p)}</span>${o.aid === 'both' ? `<span style="font-size:${ps - 3}px;line-height:${pl}px;color:var(--inkTertiary)">${x.p}</span>` : ''}<span style="font-size:${ps}px;line-height:${pl}px;color:var(--inkSecondary)">${x.mean}</span></span>` : ''
+    const press = pressedW ? ' data-touch' : ''
     if (ruby) {
       const rb = `<span class="rb">${!partial && st === 'new' ? aidHtml(x.p) : ''}</span>`
       return `<span class="cw ${cls}">${rb}<span><span class="hg">${x.h}</span>${x.punct}</span></span>`
     }
+    const hang = (lastC) => lastC && i === to - 1 && o.layout !== 'para' && o.side !== 'end' && x.punct
+    // A Latin word inside Chinese (a name, a brand, an English word) is one unbreakable box in the system Latin face at the
+    // same size and weight, with a thin space (a quarter em) between it and the Han characters on either side.
+    if (LATIN.test(x.h)) {
+      const prev = t.words[i - 1], next = t.words[i + 1]
+      const ml = j > 0 && prev && !LATIN.test(prev.h) && !prev.punct ? '.25em' : '0'
+      const mr = i < to - 1 && next && !x.punct && !LATIN.test(next.h) ? '.25em' : '0'
+      const punct = hang(true) ? `<span style="position:absolute;left:100%;bottom:0">${x.punct}</span>` : x.punct
+      return `<span class="cw ${cls}" style="margin:0 ${mr} 0 ${ml};${band ? `padding-top:${band}px` : ''}"${press}>${peek}<span style="position:relative"><span class="hg">${x.h}</span>${punct}</span></span>`
+    }
     // Running text: one box per character, so a line breaks between any two characters as Chinese does (never before
-    // punctuation, which rides on the character before it). Marks span the word's characters; the peek rides on the word
-    // (here on its first character; at a line end it is pulled back to end at the word's last character).
+    // punctuation, which rides on the character before it). Marks span the word's characters.
     const chars = [...x.h]
-    return chars.map((ch, j) => {
-      const first = j === 0, lastC = j === chars.length - 1
-      const pad = band && (o.peekEnd ? lastC : first) ? `padding-top:${band}px` : band ? `padding-top:${band}px` : ''
+    return chars.map((ch, j2) => {
+      const first = j2 === 0, lastC = j2 === chars.length - 1
       // A chunk's closing punctuation hangs into the right margin, so it never wraps alone or pulls its character down.
-      const punct = !lastC ? '' : i === to - 1 && o.layout !== 'para' && o.side !== 'end' && x.punct ? `<span style="position:absolute;left:100%;bottom:0">${x.punct}</span>` : x.punct
-      return `<span class="cw ${cls} ${first ? 's' : ''} ${lastC ? 'e' : ''}" style="${pad}">${(o.peekEnd ? lastC : first) ? peek : ''}<span><span class="hg">${ch}</span>${punct}</span></span>`
+      const punct = !lastC ? '' : hang(true) ? `<span style="position:absolute;left:100%;bottom:0">${x.punct}</span>` : x.punct
+      // Only the character that carries the peek opens the band, so a word broken across two lines opens one band.
+      return `<span class="cw ${cls} ${first ? 's' : ''} ${lastC ? 'e' : ''}" style="${band && (o.peekEnd ? lastC : first) ? `padding-top:${band}px` : ''}"${press}>${(o.peekEnd ? lastC : first) ? peek : ''}<span><span class="hg">${ch}</span>${punct}</span></span>`
     }).join('')
   }).join('')}</div>`
 }
 // The spotlight: at most one word per roommate turn, decided when its first sentence ends (the learning core picks it).
-const spotOf = (t, o) => (t.who !== 'roommate' ? null : t.words.find((x) => x.h === (o.spotOverride ?? t.spot?.[o.level ?? 'beg'])) ?? null)
+// In a long turn a new spotlight may be chosen once the previous one has left the clear area (`spots`, the words in order).
+const spotsOf = (t, o) => (t.who !== 'roommate' ? [] : (o.spots ?? [o.spotOverride ?? t.spot?.[o.level ?? 'beg']]).map((h) => t.words.find((x) => x.h === h)).filter(Boolean))
+const spotOf = (t, o) => spotsOf(t, o).at(-1) ?? null
 const gloss = (x, [zs, as] = CALM.hand.gloss) => `<div class="gl"><span style="font-size:${zs}px;line-height:${zs + 5}px;color:var(--ink)">${x.h}</span><span style="font-size:${as}px;line-height:${as + 5}px;color:var(--inkSecondary)">${aidHtml(x.p)}</span><span style="font-size:${as}px;line-height:${as + 5}px;color:var(--inkTertiary)">${x.mean}</span></div>`
 const soundLine = (t) => `<div class="sline py-row">${t.words.map((x) => `<span>${aidHtml(x.p)}</span>`).join('')}</div>`
 const calmTurn = (t, o = {}) => {
-  if (o.layout !== 'para') return chunkTurn(t, o)
-  const s = CALM[o.scale ?? 'hand']
+  if (o.layout !== 'para') return (o.scale ?? SCALE) === 'one' ? pairTurn(t, o) : chunkTurn(t, o)
+  const s = CALM[o.scale ?? SCALE]
   const step = (o.level ?? 'beg') === 'mid' && t.who === 'roommate'
   const [es, el] = step ? s.enStep : s.en
   const enInk = t.who === 'owner' ? 'inkTertiary' : step ? 'inkTranslation' : 'inkSecondary'
@@ -308,7 +351,7 @@ const calmFeed = (turns, o = {}) => {
   // At a pause the focus is the last roommate turn and everything after it (the owner's reply reads with the question).
   const lastRoommate = Math.max(0, turns.findLastIndex(([t]) => t.who === 'roommate'))
   const turnStart = turns.slice(0, lastRoommate).reduce((a, [t]) => a + count(t), 0)
-  const focusFrom = !o.recede || o.focus === 'all' ? 0 : o.focus === 'turn' ? turnStart : n - 1
+  const focusFrom = !o.recede || o.focus === 'all' ? 0 : o.focus === 'turn' ? turnStart : o.focus === 'last2' ? n - 2 : n - 1
   let g = 0
   return calmStyle + turns.map(([t, own = {}], i) => {
     const g0 = g
@@ -325,8 +368,15 @@ const calmFeed = (turns, o = {}) => {
 // the Chinese carries the weight (semibold), the English sits 2 under it, smaller and lighter; pairs are 20 apart and
 // turns 40. Two tones: what is being said now, and what has been said (`said`: ladder steps for every earlier chunk).
 const CHUNK = {
-  hand: { cpl: 14, inner: 2, chunk: 20, turn: 40, rest: 232, edgeTop: 56, edgeBottom: 40, said: 1, zhWeight: 600, en: [17, 23] },
-  table: { cpl: 10, inner: 2, chunk: 28, turn: 56, rest: 272, edgeTop: 72, edgeBottom: 48, said: 1, zhWeight: 600, en: [24, 31] },
+  hand: { cpl: 14, inner: 2, chunk: 20, turn: 40, rest: 232, floor: 232, edgeTop: 56, edgeBottom: 40, said: 1, zhWeight: 600, en: [17, 23] },
+  table: { cpl: 10, inner: 2, chunk: 28, turn: 56, rest: 272, floor: 272, edgeTop: 72, edgeBottom: 48, said: 1, zhWeight: 600, en: [24, 31] },
+  // The one size. `rest` is where the newest chunk's top rests (from the area's bottom); `floor` is the lowest it may
+  // start when earlier English is still being read (calm-transcript.md section 12): two Chinese lines, two English, 8.
+  'one-zh': { cpl: 10, inner: 2, chunk: 28, turn: 56, rest: 272, floor: 164, edgeTop: 72, edgeBottom: 48, said: 1, zhWeight: 600, en: [24, 31] },
+  // Translation first: the Chinese a roommate said is the secondary line at 24 (14 a line); a chunk holds at most 20 ems so
+  // its English lead stays within about three lines. `floor` leaves room under the newest chunk's top for its reserved lead
+  // line (35), 4, two secondary lines (68) and 8.
+  one: { cpl: 14, cap: 20, inner: 4, chunk: 28, turn: 56, rest: 272, floor: 116, edgeTop: 72, edgeBottom: 48, said: 1, zhWeight: 400, en: [28, 35] },
 }
 const OWNER_INSET = 32
 const CHUNK_MIN = 4 // characters (punctuation excluded): a shorter sentence does not end a chunk, except at the turn's end
@@ -334,14 +384,14 @@ const CLAUSE_MIN = 8 // a clause mark ends a chunk once the chunk holds this man
 const SENTENCE_MARK = /[。？！；…?!;]$/
 const CLAUSE_MARK = /[，、：,:]$/
 // The rule on final text that carries punctuation. The pause and length fallbacks (missing punctuation) are in the doc.
-const chunkStarts = (words, cpl) => {
+const chunkStarts = (words, cpl, cap = 2 * cpl) => {
   const starts = [0]
   let n = 0
   words.forEach((x, i) => {
-    n += [...x.h].length
+    n += em(x.h)
     const next = words[i + 1]
     if (!next) return
-    if ((SENTENCE_MARK.test(x.punct) && n >= CHUNK_MIN) || (CLAUSE_MARK.test(x.punct) && n >= CLAUSE_MIN) || n + [...next.h].length > 2 * cpl) {
+    if ((SENTENCE_MARK.test(x.punct) && n >= CHUNK_MIN) || (CLAUSE_MARK.test(x.punct) && n >= CLAUSE_MIN) || n + em(next.h) > cap) {
       starts.push(i + 1)
       n = 0
     }
@@ -355,46 +405,141 @@ const ink = (base, d) => LADDER[Math.min(base + d, LADDER.length - 1)]
 const chunkGloss = (x, [zs, as], d) => `<div class="gl" style="margin-top:4px"><span style="font-size:${zs}px;line-height:${zs + 5}px;color:var(--${ink(0, d)})">${x.h}</span><span style="font-size:${as}px;line-height:${as + 5}px;color:var(--${ink(1, d)})">${aidHtml(x.p)}</span><span style="font-size:${as}px;line-height:${as + 5}px;color:var(--${ink(3, d)})">${x.mean}</span></div>`
 // Per-turn options: en { [chunk]: [final, tail] | [''] (closed, English not arrived: one line reserved) | null (open, none yet) },
 // upto (words shown so far), partialFrom, gloss, held.
+// An acknowledgement ("yeah", 对对对) said by the other side while this turn goes on (calm-transcript.md 11.9): one small
+// quiet line between the chunk it fell in and the next, at the listener's own edge. It never opens a turn.
+// 12 under the chunk it fell in (it belongs to that moment), 16 above the speaker's next chunk.
+const ACK = { above: 12, below: 16, en: [20, 25], zh: [24, 32] }
+const SPEAKER = [15, 20]
+const ackLine = ({ text, who, lang }, turnOwner) => {
+  const x = who === 'owner' && !turnOwner ? `padding-left:${OWNER_INSET}px;` : who !== 'owner' && turnOwner ? `margin-left:-${OWNER_INSET}px;` : ''
+  const [fs, lh] = lang === 'zh' ? ACK.zh : ACK.en
+  return `<div data-ack style="margin-top:${ACK.above}px;${x}font-size:${fs}px;line-height:${lh}px;color:var(--${lang === 'zh' ? 'inkTertiary' : 'inkQuiet'})">${text}</div>`
+}
+// Per-turn options: en { [chunk]: [final, tail] | [''] (closed, English not arrived: one line reserved) | null (open, none yet) },
+// upto (words shown so far), partialFrom, gloss, held, pressed, pressEn, zhReserve (English-led chunks whose Chinese has
+// not arrived: one Chinese line reserved), meta (timing per chunk, for the paragraph placement rule).
+// A chunk entry is [first word, English, lead]: lead 'en' puts the English first (English was spoken), 'zh' the Chinese.
+// Without a lead, owner turns lead with English and roommate turns with Chinese. `t.free` skips the chunk-rule check for
+// hand-made mixed-language turns (English-led chunks are cut by the English rule on the English).
+// The quick view (calm-transcript.md section 14): o.view = { sound, marks, english }. Defaults: sound off, marks on, English
+// on. Sound on adds one quiet respelled line under each chunk's Chinese; marks off drops the spotlight, the dots and the
+// gloss; English off hides the English Ting translated (the owner's own English stays: they said it).
+const VIEW = { sound: false, marks: true, english: true, said: true }
+const SOUND_LINE = [17, 22]
+const soundLine2 = (words, d) => `<div class="sline" style="margin-top:2px;font-size:${SOUND_LINE[0]}px;line-height:${SOUND_LINE[1]}px;color:var(--${ink(3, d)})">${words.filter((x) => x.p).map((x) => `<span>${aidHtml(x.p)}</span>`).join('')}</div>`
 const chunkTurn = (t, o) => {
-  const scale = o.scale ?? 'hand'
+  const view = { ...VIEW, ...o.view }
+  if (!view.marks) o = { ...o, mode: 'plain', gloss: false }
+  const scale = o.scale ?? SCALE
   const s = CALM[scale]
-  const g = { ...CHUNK[scale === 'table' ? 'table' : 'hand'], ...o.gaps }
+  const g = { ...(CHUNK[scale] ?? CHUNK.hand), ...o.gaps }
   const owner = t.who === 'owner'
   const step = (o.level ?? 'beg') === 'mid' && !owner
   const [es, el] = o.enSize ?? g.en
-  if (!owner) {
+  if (!owner && !t.free) {
     const want = chunkStarts(t.words, g.cpl).join()
     const got = t.ch.map(([k]) => k).join()
     if (want !== got) throw new Error(`chunk rule gives ${want}, data has ${got}: ${t.en}`)
   }
-  const spot = o.mode === 'spot' ? spotOf(t, o) : null
-  const spotAt = spot ? t.words.indexOf(spot) : -1
+  const glossWord = o.mode === 'spot' && o.gloss ? spotOf(t, o) : null
+  const spotAt = glossWord ? t.words.indexOf(glossWord) : -1
   // The speaker line: the name when the speaker changes; the 12-hour time only where a conversation starts.
-  const head = t.name && o.names !== false ? `<div class="speaker en-meta">${t.name}${t.time ? ` · ${t.time}` : ''}</div>` : ''
+  // At the one size the speaker line is 15/20 semibold (13 read as a speck beside 34 pt Chinese), 6 above the first chunk.
+  const head = t.name && o.names !== false ? `<div class="speaker en-meta" style="${scale === 'one-zh' ? `font-size:${SPEAKER[0]}px;line-height:${SPEAKER[1]}px;margin-bottom:6px` : ''}">${t.name}${t.time ? ` · ${t.time}` : ''}</div>` : ''
   const end = o.side === 'end' && owner
-  const chunks = t.ch.map(([from, en], k) => {
+  let afterAck = false
+  const chunks = t.ch.map(([from, en, lead], k) => {
     const gi = (o.g0 ?? 0) + k
     const d = gi < (o.focusFrom ?? 0) ? o.saidStep ?? g.said : 0
     const to = Math.min(t.ch[k + 1]?.[0] ?? t.words.length, o.upto ?? Infinity)
-    if (to <= from) return ''
+    const enFirst = (lead ?? (owner ? 'en' : 'zh')) === 'en'
+    if (to <= from && !enFirst) return ''
     const zhInk = ink(owner ? 1 : 0, d)
     const enInk = ink(owner ? 3 : step ? 2 : 1, d)
-    const live = o.en && k in o.en ? o.en[k] : [en]
-    const english = live === null ? '' : `<div style="font-size:${es}px;line-height:${el}px;min-height:${el}px;color:var(--${enInk})">${live[0]}${live[1] ? ` <span style="color:var(--inkQuiet)">${live[1]}</span>` : ''}</div>`
-    const chinese = calmWords(t, { ...o, zhInk, zhWeight: o.zhWeight ?? g.zhWeight }, from, to)
-    const glossHere = o.gloss && spotAt >= from && spotAt < to ? chunkGloss(spot, s.gloss, d) : ''
-    const gap = english ? `<div style="height:${g.inner}px"></div>` : ''
-    const body = owner ? english + gap + chinese : chinese + gap + english + glossHere
+    const live = !enFirst && !view.english ? null : o.en && k in o.en ? o.en[k] : [en]
+    // Pressed English (a tap on its way to the sentence): the layer spans its lines, 8 past each end, 4 below, 0 above
+    // (the Chinese is 2 away).
+    const pressEn = o.pressEn === k ? ' data-pg="en" data-pp="0,8,4,8" data-pr="10"' : ''
+    const english = live === null ? '' : `<div data-en style="font-size:${es}px;line-height:${el}px;min-height:${el}px;color:var(--${enInk})"><span${pressEn}>${live[0]}${live[1] ? ` <span style="color:var(--inkQuiet)">${live[1]}</span>` : ''}</span></div>`
+    const chinese = to > from ? calmWords(t, { ...o, zhInk, zhWeight: o.zhWeight ?? g.zhWeight }, from, to) : o.zhReserve?.includes(k) ? `<div style="height:${s.zh[1]}px"></div>` : ''
+    const glossHere = !enFirst && spotAt >= from && spotAt < to ? chunkGloss(glossWord, s.gloss, d) : ''
+    const gap = english && chinese ? `<div style="height:${g.inner}px"></div>` : ''
+    const sound = view.sound && to > from ? soundLine2(t.words.slice(from, to), d) : ''
+    const body = enFirst ? english + gap + chinese + sound : chinese + sound + gap + english + glossHere
     const pin = gi === o.n - 1 ? ' data-pin' : ''
-    return `<div data-chunk${pin}${o.anchor === k ? ' data-anchor' : ''} style="margin-top:${k ? g.chunk : 0}px;${end ? 'text-align:right;' : ''}">${body}</div>`
+    const m = o.meta?.[k]
+    const meta = m ? ` data-open="${m.open}" data-c="${m.c}" data-r="${m.r}" data-pe="${m.pe}"` : ''
+    const top = k ? (afterAck ? ACK.below : g.chunk) : 0
+    const ack = t.acks?.[k]
+    afterAck = !!ack
+    return `<div data-chunk${pin}${meta}${o.anchor === k ? ' data-anchor' : ''} style="margin-top:${top}px;${end ? 'text-align:right;' : ''}">${body}</div>${ack ? ackLine(ack, owner) : ''}`
   })
   const inset = owner && o.side !== 'end' && o.side !== 'none' ? `padding-left:${OWNER_INSET}px;` : ''
   const sideEnd = end ? 'padding-left:48px;' : ''
   return `<div class="turn" data-turn style="margin-bottom:${o.last ? 0 : g.turn}px;${inset}${sideEnd}">${head}${chunks.join('')}</div>`
 }
 
+// ---------- translation first (calm-transcript.md 10.17) ----------
+// Owner, 2026-12-07: "for conversations lets say i speak english other person speaks chinese, their phrases should turn out
+// english for me and then chinese as secondary, my phrases should turn out chinese for them and english as secondary".
+// The lead line is by side: a roommate's chunk leads with English, the owner's with Chinese, whichever language was
+// spoken. The line that was said sits under it. The lead line's place is reserved (one line) until it arrives; while it
+// grows past one line, everything above the said line moves up together, so the said line never moves.
+const LEAD = { leadInk: 0, secInk: 1, reserveEn: 35, reserveZh: 46 }
+const pairTurn = (t, o) => {
+  const view = { ...VIEW, ...o.view }
+  if (!view.marks) o = { ...o, mode: 'plain', gloss: false }
+  const s = CALM.one
+  const g = { ...CHUNK.one, ...o.gaps }
+  const owner = t.who === 'owner'
+  if (!owner && !t.free) {
+    const want = chunkStarts(t.words, g.cpl, g.cap).join()
+    const got = t.ch.map(([k]) => k).join()
+    if (want !== got) throw new Error(`chunk rule gives ${want}, data has ${got}: ${t.ch.map((c) => c[1]).join(' ')}`)
+  }
+  const glossWord = o.mode === 'spot' && o.gloss && view.said ? spotOf(t, o) : null
+  const spotAt = glossWord ? t.words.indexOf(glossWord) : -1
+  const head = t.name && o.names !== false ? `<div class="speaker en-meta" style="font-size:${SPEAKER[0]}px;line-height:${SPEAKER[1]}px;margin-bottom:6px">${t.name}${t.time ? ` · ${t.time}` : ''}</div>` : ''
+  let afterAck = false
+  const chunks = t.ch.map(([from, en], k) => {
+    const gi = (o.g0 ?? 0) + k
+    const d = gi < (o.focusFrom ?? 0) ? o.saidStep ?? g.said : 0
+    const to = Math.min(t.ch[k + 1]?.[0] ?? t.words.length, o.upto ?? Infinity)
+    const live = o.en && k in o.en ? o.en[k] : [en]
+    const hasEn = live !== null && (live[0] || live[1])
+    const enText = hasEn ? `${live[0]}${live[1] ? ` <span style="color:var(--inkTertiary)">${live[1]}</span>` : ''}` : ''
+    const pressEn = o.pressEn === k ? ' data-pg="en" data-pp="4,8,0,8" data-pr="10"' : ''
+    const zh = (size, weight, inkName) => to > from ? calmWords(t, { ...o, zhInk: inkName, zhWeight: weight, zhSize: size }, from, to) : ''
+    let lead, sec
+    if (owner) {
+      // The owner's chunk: the Chinese (for the roommate, who may be reading the phone) leads; their English sits under it.
+      lead = to > from ? `<div data-tr>${zh(s.zhLead, 600, ink(LEAD.leadInk, d))}</div>` : `<div data-tr style="height:${LEAD.reserveZh}px"></div>`
+      sec = view.said && hasEn ? `<div data-src style="font-size:${s.enSec[0]}px;line-height:${s.enSec[1]}px;color:var(--${ink(LEAD.secInk, d)})">${enText}</div>` : ''
+    } else {
+      // A roommate's chunk: the English (for the owner) leads; the Chinese they said sits under it, the learning layer.
+      lead = `<div data-tr style="font-size:${s.en[0]}px;line-height:${s.en[1]}px;min-height:${LEAD.reserveEn}px;font-weight:600;color:var(--${ink(LEAD.leadInk, d)})"><span${pressEn}>${enText}</span></div>`
+      sec = view.said ? `<div data-src>${zh(s.zh, 400, ink(LEAD.secInk, d))}</div>` : ''
+    }
+    // How it sounds: one respelled line under whichever line is Chinese (the owner's lead, a roommate's said line).
+    const sound = view.sound && to > from && (owner || view.said) ? soundLine2(t.words.slice(from, to), d) : ''
+    const soundAt = owner ? 'lead' : 'sec'
+    const glossHere = !owner && spotAt >= from && spotAt < to ? chunkGloss(glossWord, s.gloss, d) : ''
+    const gap = sec ? `<div style="height:${g.inner}px"></div>` : ''
+    const body = soundAt === 'lead' ? lead + sound + gap + sec : lead + gap + sec + sound + glossHere
+    const pin = gi === o.n - 1 ? ' data-pin' : ''
+    const m = o.meta?.[k]
+    const meta = m ? ` data-open="${m.open}" data-c="${m.c}" data-r="${m.r}" data-pe="${m.pe}" data-lr="${owner ? LEAD.reserveZh : LEAD.reserveEn}"` : ''
+    const top = k ? (afterAck ? ACK.below : g.chunk) : 0
+    const ack = t.acks?.[k]
+    afterAck = !!ack
+    return `<div data-chunk${pin}${meta}${o.anchor === k ? ' data-anchor' : ''} style="margin-top:${top}px">${body}</div>${ack ? ackLine({ ...ack, who: 'edge' }, false) : ''}`
+  })
+  return `<div class="turn" data-turn style="margin-bottom:${o.last ? 0 : g.turn}px">${head}${chunks.join('')}</div>`
+}
+
 // ---------- soft edges (owner, 2026-12-07: "i want it to blur/fade on the top and bottom where text overflows") ----------
-// One component for every scrolling area. An edge exists only where content runs past it. In the band, content goes out
+// One component for every scrolling area. An edge exists only where content runs past it. The transcript (Live, History's
+// conversation) uses the one size's bands, 72 / 48; lists keep 56 / 40 (`scale: 'hand'`), because their type did not change. In the band, content goes out
 // of focus and into the black together: a real blur ramp (stacked backdrop blurs, strongest at the edge) under a black
 // fade on a smoothstep curve. The overlay sits inside the scrolling area, so nothing outside it (bars, controls) is touched.
 const EDGE_BLUR = 8 // pt of blur at the very edge
@@ -428,13 +573,25 @@ const col=f.querySelector('.col'),H=f.clientHeight,h=col.offsetHeight,m=f.datase
 if(m==='rest'){const pin=col.querySelector('[data-pin]');const restY=Math.max(H-+f.dataset.rest,H/2);if(pin){const pt=pin.offsetTop,pb=pt+pin.offsetHeight;top=pt>restY?restY-pt:0;if(top+pb>H-8)top=H-8-pb}if(top+h>H)top=H-h}
 if(m==='anchor'){top=+f.dataset.y-col.querySelector('[data-anchor]').offsetTop}
 if(m==='bottom'){top=Math.min(0,H-h)}
+if(m==='para'){const ch=[...col.querySelectorAll('[data-chunk][data-open]')];const E=+f.dataset.et,restY=Math.max(H-+f.dataset.rest,H/2),floorY=H-+f.dataset.floor;
+const T=ch.map(e=>e.offsetTop),TR=ch.map(e=>{const x=e.querySelector('[data-tr]');return x?x.offsetHeight:0}),LR=ch.map(e=>+e.dataset.lr||31),O=ch.map(e=>+e.dataset.open),C=ch.map(e=>+e.dataset.c),RB=ch.map(e=>+e.dataset.r),PE=ch.map(e=>+e.dataset.pe);const y=[];
+for(let n=0;n<ch.length;n++){const est=(j)=>C[j]>O[n]?Math.max(PE[j],LR[j])-TR[j]:0;const nat=n===0?T[0]:y[n-1]+(T[n]-T[n-1])+(C[n-1]>O[n]?LR[n-1]-TR[n-1]:0);let need=-1e9,D=0;
+for(let j=n-1;j>=0;j--){D+=(T[j+1]-T[j])+est(j);if(RB[j]>O[n])need=Math.max(need,E+D)}
+y[n]=Math.min(nat,Math.min(floorY,Math.max(restY,need)))}
+const L=ch.length-1,src=ch[L].querySelector('[data-src]'),grow=src?Math.max(0,TR[L]-LR[L]):0;top=y[L]-T[L]-grow;if(f.dataset.tail==='1'&&top+h>H-8)top=H-8-h}
 col.style.transform='translateY('+top+'px)';
 const s=(v,b)=>Math.max(0,Math.min(1,v/b));
 f.querySelector('.edge.top').style.opacity=s(-top,+f.dataset.et);f.querySelector('.edge.bottom').style.opacity=s(top+h-H,+f.dataset.eb);
-f.dataset.top=top;f.dataset.h=h}};run();addEventListener('load',run)})()</script>`
-const soft = (html, { top = SAFE_TOP + size.earStatusHeight + space.s8, bottom = CONTENT_BOTTOM, left = M, right = M, mode = 'rest', y = 0, scale = 'hand' } = {}) => {
-  const g = CHUNK[scale === 'table' ? 'table' : 'hand']
-  return `${softStyle}<div class="soft" data-soft="${mode}" data-y="${y}" data-rest="${g.rest}" data-et="${g.edgeTop}" data-eb="${g.edgeBottom}" style="top:${top}px;bottom:${bottom}px;left:${left}px;right:${right}px"><div class="col">${html}</div>${edge('top', g.edgeTop)}${edge('bottom', g.edgeBottom)}</div>${PLACE}`
+f.dataset.top=top;f.dataset.h=h}
+for(const x of document.querySelectorAll('.screen>.lifted'))x.remove();for(const p of document.querySelectorAll('.peek:not(.lifted)')){p.style.visibility='';p.style.transform='';const r=p.getBoundingClientRect(),t=p.closest('[data-turn]'),tl=t.getBoundingClientRect().left+parseFloat(getComputedStyle(t).paddingLeft);let dx=0;if(r.right>370)dx=370-r.right;if(r.left+dx<tl)dx=tl-r.left;p.style.transform='translateX('+dx+'px)';const q=p.getBoundingClientRect(),c=p.cloneNode(true);c.classList.add('lifted');c.style.cssText+=';position:absolute;z-index:26;transform:none;display:flex;align-items:flex-end;white-space:nowrap;left:'+q.left+'px;top:'+q.top+'px';p.style.visibility='hidden';document.querySelector('.screen').appendChild(c)}
+
+const sc=document.querySelector('.screen');for(const o of sc.querySelectorAll('.pressed-layer'))o.remove();const groups={};for(const e of document.querySelectorAll('[data-pg]'))(groups[e.dataset.pg]??=[]).push(e);
+for(const es of Object.values(groups)){const rs=es.map(e=>e.getBoundingClientRect());const [pt,pr,pb,pl]=(es[0].dataset.pp||'0,0,0,0').split(',').map(Number);const d=document.createElement('div');d.className='pressed-layer';
+const l=Math.min(...rs.map(r=>r.left))-pl,t=Math.min(...rs.map(r=>r.top))-pt,r=Math.max(...rs.map(r=>r.right))+pr,b=Math.max(...rs.map(r=>r.bottom))+pb;
+d.style.cssText='position:absolute;pointer-events:none;z-index:25;background:var(--pressedOnPage);border-radius:'+(es[0].dataset.pr||8)+'px;left:'+l+'px;top:'+t+'px;width:'+(r-l)+'px;height:'+(b-t)+'px';sc.appendChild(d)}};run();addEventListener('load',run)})()</script>`
+const soft = (html, { top = SAFE_TOP + size.earStatusHeight + space.s8, bottom = CONTENT_BOTTOM, left = M, right = M, mode = 'rest', y = 0, scale = SCALE, tail = false } = {}) => {
+  const g = CHUNK[scale] ?? CHUNK.hand
+  return `${softStyle}<div class="soft" data-soft="${mode}" data-y="${y}" data-rest="${g.rest}" data-floor="${g.floor}" data-tail="${tail ? 1 : 0}" data-et="${g.edgeTop}" data-eb="${g.edgeBottom}" style="top:${top}px;bottom:${bottom}px;left:${left}px;right:${right}px"><div class="col">${html}</div>${edge('top', g.edgeTop)}${edge('bottom', g.edgeBottom)}</div>${PLACE}`
 }
 
 const CONVO = {
@@ -472,12 +629,14 @@ const LATEST = `<div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM
 
 // The reply suggestion: the lightbulb and the sound pair share one row; the Chinese is plain and quieter than the transcript;
 // how to say it is one respelled line under it (no per-word ruby, so the characters keep even spacing); then the English.
+// Sizes at the one transcript size: Chinese 24 (the transcript is 34), how to say it 17, the English 17.
+const SUG = { zh: [24, 32], aid: [17, 22], en: [17, 23] }
 const SUGGEST = [['是', 'shì'], ['我的', 'wǒde', '，'], ['我', 'wǒ'], ['今天', 'jīntiān'], ['晚上', 'wǎnshang'], ['喝完', 'hēwán', '。']]
 const suggestion = () => `<div class="turn" style="margin-bottom:0">
   <div style="display:flex;align-items:center;justify-content:space-between;height:${size.minTarget}px;margin:-12px 0 -8px"><span style="color:var(--inkTertiary)">${icon('lightbulb', 15)}</span>${soundPair({ color: 'var(--inkSecondary)', edge: 'end' })}</div>
-  <div style="font-size:20px;line-height:28px;color:var(--inkSecondary)">${SUGGEST.map(([h, , pu = '']) => h + pu).join('')}</div>
-  <div class="sline py-row" style="margin-top:2px">${SUGGEST.map(([, p]) => `<span>${aidHtml(p)}</span>`).join('')}</div>
-  <div class="en-sec" style="color:var(--inkTertiary);margin-top:4px">It’s mine, I’ll finish it tonight.</div></div>`
+  <div style="font-size:${SUG.zh[0]}px;line-height:${SUG.zh[1]}px;color:var(--inkSecondary)">${SUGGEST.map(([h, , pu = '']) => h + pu).join('')}</div>
+  <div class="sline" style="margin-top:2px;font-size:${SUG.aid[0]}px;line-height:${SUG.aid[1]}px">${SUGGEST.map(([, p]) => `<span>${aidHtml(p)}</span>`).join('')}</div>
+  <div style="color:var(--inkTertiary);margin-top:4px;font-size:${SUG.en[0]}px;line-height:${SUG.en[1]}px">It’s mine, I’ll finish it tonight.</div></div>`
 
 // ---------- Live controls ----------
 const meter = (hs) => `<span class="meter">${hs.map((h) => `<i style="height:${h}px"></i>`).join('')}</span>`
@@ -548,12 +707,9 @@ S['live-09-mic-permission'] = ['Live: microphone permission needed',
   mid(`<div class="en-title">Ting can’t hear the room</div><div class="en-sec" style="color:var(--inkTertiary)">Microphone access is off for Ting.</div>`, FREE_TOP.plain, FREE_BOTTOM.bar, 6) + liveBar('allow', { badge: '' })]
 S['live-10-suggestion'] = ['Live: reply suggestion after Lin asks', soft(calmFeed([[CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true }]], { ...LIVE, focus: 'turn', tail: suggestion() })) + liveBar('idle', { badge: '' })]
 // The route lives one step away: the menu's first row shows it while the ear row is hidden.
-S['live-11-menu-open'] = ['Live: more menu open', soft(CALM_PAUSE()) + liveBar('idle', { pressed: 'more', badge: '' }) +
-  `<div class="menu en-body" style="right:${M}px;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px">${[['airpod.right', 'AirPod and iPhone'], ['magnifyingglass', 'Search'], ['text.quote', 'Phrases'], ['clock', 'History'], ['gearshape', 'Settings']].map(([i, l]) => `<div class="row">${i.startsWith('airpod') ? `<span style="width:24px;display:flex;justify-content:center">${icon(i, 20)}</span>` : icon(i)}<span>${l}</span></div>`).join('')}</div>`]
 S['live-12-scrolled-back'] = ['Live: owner scrolling back (every chunk in focus, both edges soft, way back to live)', soft(SCROLLED(), { mode: 'anchor', y: 150, bottom: CONTENT_BOTTOM + 40 }) + LATEST + liveBar('speaking', { badge: '' })]
 S['live-14-pause'] = ['Live: beginner, a pause after the paragraph (the turn comes into focus; the gloss arrives under its chunk)', soft(CALM_PAUSE()) + liveBar('idle', { badge: '' })]
 S['live-15-hold-word'] = ['Live: holding 过期 opens its line with how it sounds and what it means', soft(calmFeed([...LONG, [CONVO.milk, { gloss: true, held: '过期' }]], { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
-S['live-16-table'] = ['Live: phone lying flat on the table (table size)', soft(calmFeed([...LONG, [CONVO.milk, { gloss: true }]], { ...LIVE, focus: 'turn', scale: 'table' }), { scale: 'table' }) + liveBar('idle', { badge: '' })]
 S['live-17-intermediate'] = ['Live: intermediate learner at the same pause', soft(CALM_PAUSE({ level: 'mid' })) + liveBar('idle', { badge: '' })]
 S['live-18-back-and-forth'] = ['Live: a quick back-and-forth of short turns', soft(calmFeed(BACK.map((t) => [t]), { ...LIVE, focus: 'chunk' })) + liveBar('speaking', { badge: '' })]
 S['live-19-short'] = ['Live: a short conversation (it fits, so no edge is soft)', soft(calmFeed([[CONVO.dinner, { gloss: true }], [CONVO.yes]], { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
@@ -631,7 +787,7 @@ const grades = () => `<div class="bar" style="gap:8px">${['Again', 'Hard', 'Good
 S['learn-03-listen-card'] = ['Learn: listening card, before reveal', sessionTop(4, 18) +
   mid(`${soundPair({ large: true, centred: true })}<div class="en-meta" style="color:var(--inkTertiary)">Lin, Tuesday</div>`, FREE_TOP.header, FREE_BOTTOM.bar, 14) + bottomPill('Show')]
 S['learn-04-listen-revealed'] = ['Learn: listening card, revealed, grading', sessionTop(4, 18) +
-  `<div class="center" style="top:230px">${calmFeed([[{ ...CONVO.pork, name: 'Lin, Tuesday' }, { gloss: true, spotOverride: '红烧肉' }]], { mode: 'spot' })}
+  `<div class="center" style="top:230px">${calmFeed([[{ ...CONVO.pork, name: 'Lin, Tuesday' }, { gloss: true, spotOverride: '红烧肉' }]], { mode: 'spot', scale: 'hand' })}
    <div style="margin-top:20px">${soundPair({ edge: 'start' })}</div></div>` + grades()]
 const contour = (target, yours) => `<svg width="40" height="22" viewBox="0 0 40 22" fill="none" stroke-linecap="round"><path d="${target}" stroke="${css(color.inkQuiet)}" stroke-width="2" stroke-dasharray="0.1 4.5"/>${yours ? `<path d="${yours}" stroke="${css(color.ink)}" stroke-width="2.2"/>` : ''}</svg>`
 const TONE = { 1: 'M4 5H36', 2: 'M4 17L36 4', 3: 'M4 9Q16 22 36 4', 4: 'M4 4L36 18', 5: 'M10 13H30' }
@@ -658,7 +814,7 @@ S['learn-08-done'] = ['Learn: end of session', mid(`<div class="en-title">You kn
 // Phrase bank
 const phrases = [['你好', 'níhǎo', 'Hello', 'you good'], ['吃了吗？', 'chīle ma', 'Hi, how’s it going?', 'eaten yet?'], ['做多了', 'zuò duōle', 'made too much', 'made many'], ['快过期了', 'kuài guòqī le', 'about to go off', 'quickly past the date'], ['不好意思', 'bù hǎoyìsi', 'excuse me, sorry', 'not good meaning'], ['没关系', 'méi guānxi', 'it doesn’t matter', 'no connection'], ['等一下', 'děng yíxià', 'wait a moment', 'wait one time'], ['辛苦了', 'xīnkǔ le', 'thanks for all your work', 'it was bitter work'], ['慢慢来', 'mànmàn lái', 'take your time', 'slowly slowly come']]
 S['phrases-01-list'] = ['Phrase bank', header('Phrases', `<div class="ib" style="width:48px;height:48px">${icon('magnifyingglass', 22, 2)}</div>`) +
-  soft(`<div style="padding-top:${space.s16}px">${phrases.map(([z, py, m]) => resultRow({ zh: z, py, meaning: m, state: 'plain' })).join('')}</div>`, { top: SAFE_TOP + size.headerHeight, bottom: SAFE_BOTTOM, mode: 'top' })]
+  soft(`<div style="padding-top:${space.s16}px">${phrases.map(([z, py, m]) => resultRow({ zh: z, py, meaning: m, state: 'plain' })).join('')}</div>`, { top: SAFE_TOP + size.headerHeight, bottom: SAFE_BOTTOM, mode: 'top', scale: 'hand' })]
 S['phrases-02-empty'] = ['Phrase bank, empty', header('Phrases', '', true, true) + mid(`<div class="en-title">No phrases yet</div>`, FREE_TOP.header, FREE_BOTTOM.none)]
 
 // History
@@ -741,6 +897,8 @@ S['search-09-phrase-saved'] = ['Search: a translated sentence, saved', searchFie
   sheet({ ...CHARGER, phrase: true, saved: true, markKnown: false })]
 
 // ---------- rejected directions ----------
+// Records of rejected and superseded designs are drawn at the size they were judged at (the retired hand size).
+SCALE = 'hand'
 const R = {}
 R['live-B-floating-dock'] = ['Rejected Live B: speaker gutter + tonal floating toolbar', ear(true, false) +
   `<div class="feed" style="top:${SAFE_TOP + 40}px;bottom:${CONTENT_BOTTOM}px">${[['Lin', T.dinner + T.pork], ['You', T.you], ['Speaker 2', T.milk]].map(([n, h]) => `<div style="display:flex;gap:10px"><div class="en-meta" style="width:58px;color:var(--inkTertiary);padding-top:22px;flex:none">${n}</div><div style="flex:1;min-width:0">${h.replace(/<div class="speaker en-meta">[^<]*<\/div>/g, '')}</div></div>`).join('')}</div>` +
@@ -763,7 +921,7 @@ for (const [k, [slug, o, what]] of Object.entries(CALM_DIRECTIONS)) for (const l
     feed(calmFeed([[CONVO.pork], [CONVO.you], [CONVO.milk]], { ...o, level, layout: 'para' })) + liveBar('idle', { badge: '' })]
 // Three sizes for the chosen direction on a longer exchange, so how much fits shows. 24 is chosen; 28 and 21 lost.
 const SCALE_TURNS = [[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork, { gloss: true }], [CONVO.you], [CONVO.milk, { gloss: true }]]
-S['calm-scale-24'] = ['Calm transcript at Chinese 24 / English 19 (chosen, in the hand), in chunks', soft(calmFeed(SCALE_TURNS, { ...LIVE, focus: 'turn', scale: 'hand' })) + liveBar('idle', { badge: '' })]
+R['calm-scale-24'] = ['Calm transcript at Chinese 24 / English 17 in chunks (the hand size, retired 2026-12-07 for the one large size)', soft(calmFeed(SCALE_TURNS, { ...LIVE, focus: 'turn', scale: 'hand' })) + liveBar('idle', { badge: '' })]
 R['calm-scale-28'] = ['Calm transcript at Chinese 28 / English 20', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'large', layout: 'para' })) + liveBar('idle', { badge: '' })]
 R['calm-scale-32'] = ['Calm transcript at the old size, Chinese 32 / English 20', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'old', layout: 'para' })) + liveBar('idle', { badge: '' })]
 R['calm-scale-21'] = ['Calm transcript at Chinese 21 / English 17', feed(calmFeed(SCALE_TURNS, { mode: 'spot', scale: 'small', layout: 'para' })) + liveBar('idle', { badge: '' })]
@@ -792,11 +950,218 @@ const FIT = {
   'fit-table-chunks-focus': soft(calmFeed(SCALE_TURNS, { ...LIVE, focus: 'turn', scale: 'table' }), { scale: 'table' }) + liveBar('idle', { badge: '' }),
 }
 
+SCALE = 'one'
+// The one size, on the same five-turn exchange as the scale study, and the hand size it replaced at the same pause.
+S['calm-scale-34'] = ['Calm transcript at the one size: Chinese 34 semibold / English 24, in chunks (chosen 2026-12-07)', soft(calmFeed(SCALE_TURNS, { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
+R['lead-chinese-one-size'] = ['Superseded: the one size with the Chinese leading in a roommate’s chunk (before the owner’s translation-first rule)', soft(CALM_PAUSE({ scale: 'one-zh' }), { scale: 'one-zh' }) + liveBar('idle', { badge: '' })]
+R['size-hand-24-pause'] = ['Retired: the hand size (Chinese 24 / English 17) at the pause after the paragraph, before the owner chose the large size', soft(CALM_PAUSE({ scale: 'hand' }), { scale: 'hand' }) + liveBar('idle', { badge: '' })]
+
 AID = 'both'
 S['live-13-reading-aid-both'] = ['Live: reading aid set to Both, holding 过期', soft(calmFeed([...LONG, [CONVO.milk, { gloss: true, held: '过期', aid: 'both' }]], { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
 AID = 'soundItOut'
 
 S['live-01-listening-empty'] = ['Live: listening, nothing said yet', mid(`<div class="en-tr" style="color:var(--inkQuiet)">Listening</div>`, FREE_TOP.ear, FREE_BOTTOM.bar) + liveBar('idle')]
+
+// ---------- words from a spaced string ----------
+// 'A B， C。' -> words with their trailing punctuation; `known` lists words a beginner already knows (plain either way);
+// `spots` gives the pinyin and meaning of the words that can be a spotlight or be held.
+const seg = (str, spots = {}) => str.trim().split(/\s+/).map((tok) => {
+  const [, h, punct] = tok.match(/^(.*?)([，。？！、：；,.?!…]*)$/)
+  const sp = spots[h]
+  return cw(h, sp?.[0] ?? '', 'new', 'new', punct, sp?.[1] ?? '')
+})
+const turnOf = (who, str, en, o = {}) => {
+  const words = seg(str, o.spots)
+  const cs = CHUNK[SCALE] ?? CHUNK.hand
+  const starts = o.starts ?? (who === 'owner' ? [0] : chunkStarts(words, cs.cpl, cs.cap))
+  if (starts.length !== en.length) throw new Error(`${str}: ${starts.length} chunks, ${en.length} English lines`)
+  return { who, name: o.name, time: o.time, free: o.free, acks: o.acks, spot: o.spot ? { beg: o.spot, mid: o.spot } : undefined, words, ch: starts.map((k, i) => [k, en[i], o.lead?.[i]]) }
+}
+const LATEST_NEW = (n) => `<div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px;display:flex;justify-content:center;z-index:6"><span class="tbtn en-button">${icon('arrow.down', 18, 2)}${n ? `<span class="tab">${n} new</span>` : 'Latest'}</span></div>`
+// A fingertip, drawn to scale for the touch mockups (about 10.6 mm, 64 pt, wide at the contact): the contact point is the
+// centre of the element `target` selects. Outline only, so the screen under it stays readable.
+const finger = (target, angle = -16) => `<script>addEventListener('load',()=>{const fg=document.querySelector('[data-finger]'),tg=document.querySelector(fg.dataset.finger);if(!tg)throw new Error('no finger target');const r=tg.getBoundingClientRect();fg.style.left=(r.left+r.width/2-32)+'px';fg.style.top=(r.top+r.height/2-26)+'px'})</script><i data-finger="${target}" style="position:absolute;z-index:40;width:64px;height:360px;pointer-events:none;transform-origin:32px 26px;transform:rotate(${angle}deg)"><svg width="64" height="360" viewBox="0 0 64 360"><path d="M0 34A32 32 0 0 1 64 34V360H0Z" fill="rgba(255,255,255,0.14)" stroke="rgba(255,255,255,0.55)" stroke-width="1.5"/><circle cx="32" cy="26" r="2" fill="rgba(255,255,255,0.8)"/></svg></i>`
+
+// ---------- mixed-language conversations (calm-transcript.md section 11) ----------
+// Each case on household lines. Turns are laid out by language today (the engine knows which language was spoken, not who
+// spoke); the "speakers" mockups show the same moment once speaker recognition lands.
+const COSTCO = turnOf('roommate', '明天 去 Costco， 要 带 什么 吗？', ['Going to Costco tomorrow, want anything?'], { name: 'Lin', spots: { 带: ['dài', 'bring'] }, spot: '带' })
+const SOY = { ...turnOf('owner', '你 能 帮 我 买 点 酱油 吗？', ['Can you get me some 酱油?']) }
+const APP = turnOf('roommate', '好， 我 用 app 下单。', ['OK, I’ll order it on the app.'], { spots: { 下单: ['xiàdān', 'place an order'] }, spot: '下单' })
+S['live-21-code-switch'] = ['Live: English words inside Chinese (Costco, app) and a Chinese word inside the owner’s English (酱油)',
+  soft(calmFeed([[COSTCO], [SOY], [APP, { gloss: true }]], { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
+
+const FREE_Q = turnOf('roommate', '你 周末 有空 吗？', ['Are you free this weekend?'], { name: 'Lin' })
+const WHY = turnOf('owner', '我 觉得 有， 怎么 了？', ['I think so, why?'])
+const HIKE_EN = (who) => ({ ...turnOf(who, '我们 去 爬山， 你 来 吗？', ['We go hiking, you come?'], { free: true, lead: ['en'] }), name: who === 'roommate' ? 'Lin' : undefined })
+S['live-22-roommate-english-today'] = ['Live, today: Lin answers in English; with no speaker recognition it is laid out like the owner’s English (inset, English first)',
+  soft(calmFeed([[FREE_Q], [WHY], [HIKE_EN('owner')]], { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
+S['live-23-roommate-english-speakers'] = ['Live, with speaker recognition: Lin’s English is Lin’s turn (her name, her side), English first because she said it',
+  soft(calmFeed([[FREE_Q], [WHY], [HIKE_EN('roommate')]], { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
+
+const PLANS = turnOf('roommate', '你 周末 打算 做 什么？', ['What are you planning to do this weekend?'], { name: 'Lin' })
+const RUN = (who) => ({ ...turnOf(who, '我 想 去 公园 跑步。', ['I want to go running in the park.'], { spots: { 跑步: ['pǎobù', 'run, jog'] }, spot: '跑步', lead: ['zh'], free: true }) })
+const ME_TOO = turnOf('roommate', '好啊， 我 也 想 去！', ['Nice, I want to go too!'])
+S['live-24-owner-chinese-today'] = ['Live, today: the owner says a sentence in Chinese; with no speaker recognition it looks like a roommate’s turn',
+  soft(calmFeed([[PLANS], [RUN('roommate'), { gloss: true }], [ME_TOO]], { ...LIVE, focus: 'all' })) + liveBar('idle', { badge: '' })]
+S['live-25-owner-chinese-speakers'] = ['Live, with speaker recognition: the owner’s Chinese on their inset, Chinese first, the English under it to check',
+  soft(calmFeed([[PLANS], [RUN('owner')], [ME_TOO]], { ...LIVE, focus: 'all' })) + liveBar('idle', { badge: '' })]
+
+const TIRED = turnOf('roommate', '我 刚 下班， 累死 了。', ['I just got off work,', 'so tired, man.'], { name: 'Lin', free: true, starts: [0, 3], lead: ['zh', 'en'] })
+const MARKET = turnOf('owner', '我 要 去 市场， 你 要 什么 吗？', ['I’m going to the market,', 'Do you want anything?'], { starts: [0, 4], lead: ['en', 'zh'] })
+S['live-26-switch-mid-turn'] = ['Live: Lin switches to English part-way through a turn, and the owner switches to Chinese part-way through theirs',
+  soft(calmFeed([[TIRED], [MARKET]], { ...LIVE, focus: 'all' })) + liveBar('idle', { badge: '' })]
+
+const RAIN = turnOf('roommate', '我 觉得 这个 周末 会 下雨， 所以 我们 可以 在家 包 饺子', ['I think it’s going to rain this weekend,', 'so we could stay in and'], { name: 'Lin' })
+const WAIT = { ...turnOf('owner', '', ['Wait, I thought'], { starts: [0] }), words: [] }
+S['live-27-overlap'] = ['Live: Lin and the owner talk at once; each keeps its own chunk, in the order they began, both in focus',
+  soft(calmFeed([[CONVO.dinner], [CONVO.yes], [RAIN, { partialFrom: 9, en: { 1: ['so we could', 'stay in and'] } }], [WAIT, { en: { 0: ['Wait, I thought', 'it was sunny?'] } }]], { ...LIVE, focus: 'last2' })) + liveBar('speaking', { badge: '' })]
+
+const SHOW = [turnOf('roommate', '你 到底 爱 不 爱 我？', ['Do you love me or not?'], { name: 'Speaker 3' }), turnOf('roommate', '我 已经 等 了 你 三 年 了。', ['I’ve already waited three years for you.'])]
+S['live-28-background-audio'] = ['Live: another app on this iPhone plays a drama; Ting pauses itself and says why',
+  `<div class="ear en-meta" style="color:var(--inkTertiary)">Paused while another app plays sound</div>` + soft(calmFeed([[CONVO.dinner], [CONVO.yes], ...SHOW.map((t) => [t])], { ...LIVE, focus: 'all' })) + liveBar('paused', { badge: '' })]
+
+// ---------- a whole paragraph (calm-transcript.md section 12) ----------
+// Owner, 2026-12-07: "but make sure you account for what happens if the person is speaking a whole paragraph".
+// Lin talks for about 40 s without stopping: 11 sentences, 16 chunks, at 4.8 characters a second.
+const PARA_SPOTS = { 洗衣机: ['xǐyījī', 'washing machine'], 房东: ['fángdōng', 'landlord'], 开会: ['kāihuì', 'have a meeting'], 帮: ['bāng', 'help'], 中午: ['zhōngwǔ', 'noon'], 收钱: ['shōuqián', 'charge money'] }
+const PARA_WORDS = seg(`跟 你 说， 今天 下午 洗衣机 又 坏了。 我 洗到 一半 它 就 停了， 衣服 和 水 全 在 里面。 我 给 房东 打了 三次 电话， 他 一直 没接。 后来 王先生 发 微信 说 明天 上午 十点 找 人 来 修。 可是 我 明天 上午 要 去 公司 开会， 没办法 在家 等。 你 明天 在家 吗？ 如果 你 在 的话， 能不能 帮 我 开 一下 门， 让 他 进去 看看？ 修好了 你 给 我 发 个 消息 就行， 我 中午 回来 再 洗。 对了， 上次 修 的时候 他 收了 我们 两百 块， 这次 应该 不用 钱， 因为 才 过了 一个 月。 要是 他 还要 收钱， 你 就 说 等 我 回来 跟 他 说。`, PARA_SPOTS)
+const PARA_EN = ['Listen, the washing machine broke again this afternoon.', 'It stopped halfway through my wash,', 'with the clothes and water still inside.', 'I called the landlord three times,', 'and he never picked up.', 'Then Mr. Wang texted that someone will come at ten tomorrow morning to fix it.', 'But I have a meeting at the office tomorrow morning,', 'so I can’t wait at home.', 'Will you be home tomorrow?', 'If you are, could you open the door for me', 'and let him in to take a look?', 'Once it’s fixed, just send me a message,', 'and I’ll come back at noon and wash again.', 'Oh, last time he fixed it he charged us two hundred,', 'but this time it should be free, it’s only been a month.', 'If he still wants money, tell him to wait and I’ll talk to him.']
+// The timing model (calm-transcript.md 12.2): speech pace and pauses; the input transcript ~0.9 s behind the voice, final
+// 0.3 s later; each chunk's English arriving word by word ~2 s behind the speech it translates; reading at 15 characters
+// a second (at least 1.5 s); the English height predicted from the Chinese length before it arrives.
+const PT = { cps: 4.8, clause: 0.15, sentence: 0.35, zhLag: 0.9, final: 0.3, enLag: 2.0, readCps: 15, readMin: 1.5, takeIn: 1.0, enPerHan: 4.2, enCpl: 25 }
+const timeline = (words, en, cpl = CHUNK.one.cpl, cap = CHUNK.one.cap) => {
+  let t = 0
+  const W = words.map((x) => { const s0 = t; t += [...x.h].length / PT.cps; const s1 = t; t += SENTENCE_MARK.test(x.punct) ? PT.sentence : CLAUSE_MARK.test(x.punct) ? PT.clause : 0; return { s0, s1, appear: s1 + PT.zhLag } })
+  const starts = chunkStarts(words, cpl, cap)
+  if (starts.length !== en.length) throw new Error(`paragraph: ${starts.length} chunks, ${en.length} English lines`)
+  const C = starts.map((from, k) => {
+    const to = starts[k + 1] ?? words.length
+    const han = words.slice(from, to).reduce((a, x) => a + [...x.h].length, 0)
+    const s0 = W[from].s0, s1 = W[to - 1].s1, ew = en[k].split(' ')
+    const enAt = ew.map((_, i) => s0 + PT.enLag + ((s1 - s0) * (i + 1)) / ew.length)
+    const c = enAt.at(-1)
+    // Read by: the English is read as it arrives, like a subtitle, so it must stay clear until the later of 1 s after its
+    // last word and the full reading time counted from its first word.
+    const need = Math.max(PT.readMin, en[k].length / PT.readCps)
+    return { from, to, han, s0, s1, open: W[from].appear, enAt, c, need, r: Math.max(c + PT.takeIn, enAt[0] + need), pe: Math.ceil((PT.enPerHan * han) / PT.enCpl) * CHUNK.one.en[1] }
+  })
+  return { W, C, starts, end: W.at(-1).s1 }
+}
+const PTL = timeline(PARA_WORDS, PARA_EN)
+// Spotlights: one at a time on screen. The candidate of each sentence, chosen at that sentence's end once the previous
+// spotlight's chunk has left the clear area (the measurement in checks/para-measure.json confirms it has).
+const PARA_SPOT_AT = [[0, '洗衣机', 0], [3, '房东', 4], [6, '开会', 7], [9, '帮', 10], [12, '中午', 12], [15, '收钱', 15]].map(([, h, endChunk]) => [h, PTL.W[PTL.C[endChunk].to - 1].appear + PT.final])
+const WHAT = { who: 'owner', ch: [[0, 'What happened?']], words: [cw('怎么', 'zěnme', 'known'), cw('了', 'le', null, null, '？')] }
+const WHAT_META = { meta: { 0: { open: -4, c: -2, r: -1, pe: 31 } } }
+// Lin's turn as it stands at time t: the words heard so far, the chunks opened, each chunk's English so far.
+const paraTurn = (t, { acks } = {}) => {
+  const shown = PTL.W.filter((w) => w.appear <= t).length
+  const C = PTL.C.filter((c) => c.open <= t)
+  const en = {}, meta = {}
+  C.forEach((c, k) => {
+    const ew = PARA_EN[k].split(' ')
+    const n = c.enAt.filter((a) => a <= t).length, fin = c.enAt.filter((a) => a <= t - PT.final).length
+    en[k] = n === 0 ? (k < C.length - 1 ? [''] : null) : [ew.slice(0, fin).join(' '), ew.slice(fin, n).join(' ')]
+    meta[k] = { open: c.open.toFixed(2), c: c.c.toFixed(2), r: c.r.toFixed(2), pe: c.pe }
+  })
+  const pf = PTL.W.findIndex((w) => w.appear > t - PT.final)
+  const words = PARA_WORDS.slice(0, shown)
+  const turn = { who: 'roommate', name: 'Lin', words, ch: C.map((c, k) => [c.from, PARA_EN[k]]), acks }
+  return [turn, { en, meta, partialFrom: pf >= 0 && pf < shown ? pf : undefined, spots: PARA_SPOT_AT.filter(([, at]) => at <= t).map(([h]) => h) }]
+}
+const PARA_END = PTL.end
+const PARA_PAUSE = PARA_END + PT.zhLag + 1.5 + 0.6 // 1.5 s of silence after the last word was heard, the gloss resolved
+const paraFeed = (t, o = {}) => {
+  const over = t >= PARA_END + 1.5 + PT.zhLag
+  const [turn, opts] = paraTurn(t, o)
+  return calmFeed([[WHAT, WHAT_META], ...(turn.ch.length ? [[turn, { ...opts, gloss: over, ...o.turnOpts }]] : [])], { ...LIVE, focus: over ? 'turn' : 'chunk', ...o.feedOpts })
+}
+const paraScreen = (t, o = {}) => soft(paraFeed(t, o), { mode: 'para', tail: t >= PARA_END + 1.5 + PT.zhLag }) + liveBar(t < PARA_END + 1.5 + PT.zhLag ? 'speaking' : 'idle', { badge: '' })
+const PARA_FRAMES = [4, 8, 12, 16, 20, 24, 28, 32, 36, 40]
+PARA_FRAMES.forEach((t, i) => {
+  S[`live-para-${String(i + 1).padStart(2, '0')}-t${t}`] = [`Live, a whole paragraph: Lin at ${t} s (newest chunk being said, earlier chunks said, older ones dissolving at the top)`, paraScreen(t)]
+})
+S['live-para-11-pause'] = ['Live, a whole paragraph: the pause after it (the whole turn in focus, the last spotlight’s gloss under its chunk)', paraScreen(PARA_PAUSE)]
+// Reading back: the owner scrolled up at 24 s to re-read chunk 5; Lin is still talking at 33 s. Nothing they read moves.
+const SCROLL_AT = 24, READ_AT = 33
+const newSince = PTL.C.filter((c) => c.open > SCROLL_AT && c.open <= READ_AT).length
+S['live-para-12-reading-back'] = ['Live, a whole paragraph: the owner scrolled back to re-read while Lin keeps talking (everything at full ink; the count of new chunks on the way back)',
+  soft(paraFeed(READ_AT, { turnOpts: { anchor: 5 }, feedOpts: { focus: 'all' } }), { mode: 'anchor', y: 96, bottom: CONTENT_BOTTOM + 40 }) + LATEST_NEW(newSince) + liveBar('speaking', { badge: '' })]
+// The same length of speech from the owner: English leads, the Chinese Ting says for them arrives under each chunk.
+const OWNER_PARA = { who: 'owner', words: seg('我 今天 早上 跟 房东 谈过 了。 他 说 暖气 星期五 之前 会 修好， 但 在 那 之前 我们 得 一直 关着 窗户。 另外， 他 星期四 想 进来'), ch: [[0, 'So I talked to the landlord this morning.'], [7, 'He said the heating will be fixed by Friday,'], [14, 'but we have to keep the windows closed until then.'], [23, 'Also, he wants to come in on Thursday'], [28, 'to check the']] }
+const LANDLORD_Q = turnOf('roommate', '房东 怎么 说？', ['What did the landlord say?'], { name: 'Lin' })
+const ownerParaFeed = (acks) => calmFeed([[LANDLORD_Q], [{ ...OWNER_PARA, acks }, { partialFrom: 26, en: { 4: ['to check the', 'smoke alarms,'] } }]], { ...LIVE, focus: 'chunk' })
+S['live-para-13-owner'] = ['Live, a whole paragraph from the owner: English leads, the Chinese arrives under each chunk about 2 s later',
+  soft(ownerParaFeed()) + liveBar('speaking', { badge: '' })]
+// An acknowledgement inside the paragraph: the owner murmurs while Lin keeps going. Two in one gap collapse into one line.
+S['live-para-14-ack'] = ['Live, a whole paragraph: the owner’s “oh no” and “seriously?” while Lin keeps talking, one quiet line between her chunks',
+  soft(paraFeed(15, { acks: { 4: { text: 'oh no · seriously?', who: 'owner', lang: 'en' } } }), { mode: 'para' }) + liveBar('speaking', { badge: '' })]
+// Long sentences: no usable punctuation, many clauses, numbers and names in the middle.
+const RUN_ON = turnOf('roommate', '我 跟 你 说 那个 新来 的 室友 他 每天 晚上 都 很 晚 回来 而且 回来 以后 还要 洗澡 吹 头发。', ['I’m telling you, the new roommate comes home really late every night', 'and then showers and blow-dries their hair after getting back.'], { name: 'Lin' })
+S['live-para-15-run-on'] = ['Live: a 34-character sentence with no punctuation and no pause, cut by the two-line cap', soft(calmFeed([[CONVO.dinner], [CONVO.yes], [RUN_ON]], { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
+const CLAUSES = turnOf('roommate', '周六 我们 先 去 超市， 买完 菜 回来， 你 洗菜， 我 切 肉， 小王 做饭， 吃完 一起 打扫。', ['On Saturday we’ll go to the supermarket first,', 'come back with the groceries, you wash the vegetables,', 'I cut the meat, Xiao Wang cooks, and after we eat we all clean up.'], { name: 'Lin' })
+const FLIGHT = turnOf('roommate', 'Amy 说 她 12月 3号 早上 7点45 的 航班， 从 JFK 起飞。', ['Amy says her flight is at 7:45 a.m. on December 3,', 'out of JFK.'])
+S['live-para-16-clauses'] = ['Live: one sentence of six short clauses, cut where the clause rule allows', soft(calmFeed([[CONVO.dinner], [CONVO.yes], [CLAUSES]], { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
+S['live-para-17-numbers-names'] = ['Live: numbers, a name and an airport code in the middle of a sentence', soft(calmFeed([[CONVO.dinner], [CONVO.yes], [{ ...FLIGHT, name: 'Lin' }]], { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
+
+// ---------- acknowledgements (calm-transcript.md 11.9) ----------
+S['live-29-ack-roommate'] = ['Live: Lin’s 对对对 while the owner keeps talking: one quiet Chinese line at her edge, no new turn',
+  soft(ownerParaFeed({ 3: { text: '对对对', who: 'roommate', lang: 'zh' } })) + liveBar('speaking', { badge: '' })]
+const STORY = turnOf('roommate', '我 给 房东 打了 三次 电话， 他 一直 没接。', ['I called the landlord three times,', 'and he never picked up.'], { name: 'Lin', acks: { 1: { text: 'yeah,', who: 'owner', lang: 'en' } } })
+const BUT = { who: 'owner', words: seg('但 我 觉得 我们 应该 再 给 他'), ch: [[0, 'but I think we should call him again.']] }
+S['live-30-ack-grows'] = ['Live: the owner’s “yeah,” turns into a real reply; the reply opens right under it and nothing above moves',
+  soft(calmFeed([[CONVO.dinner], [CONVO.yes], [STORY, { gaps: { turn: ACK.below } }], [BUT, { partialFrom: 5 }]], { ...LIVE, focus: 'chunk' })) + liveBar('speaking', { badge: '' })]
+const HOME_Q = turnOf('roommate', '你 明天 上午 在家 吗？', ['Will you be home tomorrow morning?'], { name: 'Lin' })
+const NO = { who: 'owner', words: seg('不 在。'), ch: [[0, 'No.']] }
+const XIAOWANG = turnOf('roommate', '那 我 问问 小王。', ['Then I’ll ask Xiao Wang.'])
+S['live-31-short-answer'] = ['Live: a one-word answer to a question is a real turn, never an acknowledgement',
+  soft(calmFeed([[CONVO.pork], [CONVO.you], [HOME_Q], [NO], [XIAOWANG]], { ...LIVE, focus: 'turn' })) + liveBar('idle', { badge: '' })]
+
+// ---------- quick view (calm-transcript.md section 14) ----------
+// Owner, 2026-12-07: "also to make ui simpler we can have toggle buttons to hide or show things such as transliteration,
+// color highlighting, etc". Three icon toggles in one row at the top of the ⋯ menu: how it sounds, word marks, English.
+// On: the glyph in ink with a 2 pt bar under it. Off: the glyph in inkQuiet, no bar. No labels.
+const VIEW_ICONS = [['sound', 'abc'], ['marks', 'highlighter'], ['said', 'quote.bubble']]
+const viewRow = (v) => `<div style="height:56px;display:flex;align-items:center;justify-content:space-around;padding:0 4px">${VIEW_ICONS.map(([k, n]) => `<div class="ib" style="width:64px;height:48px;flex-direction:column;gap:6px;color:var(--${v[k] ? 'ink' : 'inkQuiet'})"><span style="height:24px;display:flex;align-items:center">${icon(n, 22)}</span><i style="display:block;width:16px;height:2px;border-radius:1px;background:${v[k] ? 'var(--ink)' : 'transparent'}"></i></div>`).join('')}</div>`
+const menuRows = (rows) => rows.map(([i, l]) => `<div class="row">${i.startsWith('airpod') ? `<span style="width:24px;display:flex;justify-content:center">${icon(i, 20)}</span>` : icon(i)}<span>${l}</span></div>`).join('')
+const LIVE_MENU_ROWS = [['airpod.right', 'AirPod and iPhone'], ['magnifyingglass', 'Search'], ['text.quote', 'Phrases'], ['clock', 'History'], ['gearshape', 'Settings']]
+const liveMenu = (v) => `<div class="menu en-body" style="right:${M}px;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px">${viewRow(v)}${menuRows(LIVE_MENU_ROWS)}</div>`
+const PAUSE_VIEW = (view) => CALM_PAUSE({ view })
+S['live-11-menu-open'] = ['Live: more menu open (the quick view row on top, at its defaults; then the route and the places)', soft(CALM_PAUSE()) + liveBar('idle', { pressed: 'more', badge: '' }) + liveMenu(VIEW)]
+S['live-32-view-toggles'] = ['Live: the ⋯ menu with the quick view row on top (how it sounds on, word marks off, what was said on); the transcript behind already shows it',
+  soft(PAUSE_VIEW({ sound: true, marks: false, said: true })) + liveBar('idle', { pressed: 'more', badge: '' }) + liveMenu({ sound: true, marks: false, said: true })]
+S['live-33-sound-on'] = ['Live: how it sounds on: one quiet respelled line under each chunk’s Chinese, over a whole paragraph', soft(PAUSE_VIEW({ sound: true })) + liveBar('idle', { badge: '' })]
+S['live-34-marks-off'] = ['Live: word marks off: no spotlight colour, no dots, no gloss; holding and tapping still give everything', soft(PAUSE_VIEW({ marks: false })) + liveBar('idle', { badge: '' })]
+S['live-35-said-off'] = ['Live: what was said, off: only the translations (English for the owner, Chinese for the roommate); the learning layer goes with it', soft(PAUSE_VIEW({ said: false })) + liveBar('idle', { badge: '' })]
+S['history-05-view-toggles'] = ['History: the conversation’s ⋯ menu carries the same quick view row (the same three choices as Live)',
+  header('Today, 9:40 PM', `<div class="ib pressed" style="width:48px;height:48px">${icon('ellipsis', 22)}</div>`) + soft(calmFeed([...LONG, [CONVO.milk, { gloss: true }]], { mode: 'spot', view: { sound: true } }), { top: SAFE_TOP + size.headerHeight + space.s8, bottom: SAFE_BOTTOM, mode: 'top' }) +
+  `<div class="menu en-body" style="right:${M}px;top:${SAFE_TOP + size.headerHeight + space.s8}px">${viewRow({ sound: true, marks: true, said: true })}${menuRows([['pencil', 'Rename'], ['trash', 'Delete']])}</div>`]
+
+// ---------- touch: holding and pressing at the one size (calm-transcript.md section 13) ----------
+const held = (h, o = {}) => calmFeed([...LONG, [CONVO.milk, { gloss: true, held: h, ...o }]], { ...LIVE, focus: 'turn' })
+S['touch-01-hold-top'] = ['Holding 牛奶 on the first holdable line near the top edge: the band opens under its English, which moves up into the edge; the peek is drawn over the edge',
+  soft(calmFeed([...LONG, [CONVO.milk, { gloss: true, held: '牛奶', anchor: 0 }]], { ...LIVE, focus: 'all' }), { mode: 'anchor', y: CHUNK.one.edgeTop - CALM.one.peekBand }) + finger('.cw.held .hg') + liveBar('idle', { badge: '' })]
+S['touch-02-hold-bottom'] = ['Holding 喝完 in the newest chunk, just above the controls: the band opens between its English and its Chinese; nothing below moves',
+  soft(held('喝完')) + finger('.cw.held .hg') + liveBar('idle', { badge: '' })]
+S['touch-03-hold-left'] = ['Holding 如果 at the start of a line: the peek starts at the 20 pt edge',
+  soft(held('如果')) + finger('.cw.held .hg', -10) + liveBar('idle', { badge: '' })]
+S['touch-04-hold-right'] = ['Holding 晚上 near the right end of the line: the peek is pulled left to end at the right margin',
+  soft(held('晚上')) + finger('.cw.held .hg', -22) + liveBar('idle', { badge: '' })]
+S['touch-05-hold-owner'] = ['Holding 一点 in the owner’s own turn (their Chinese lead line, 34 pt): the same band, sized for the larger line',
+  soft(calmFeed([[CONVO.dinner], [CONVO.yes], [CONVO.pork], [{ ...CONVO.you, words: CONVO.you.words.map((x) => (x.h === '一点' ? { ...x, mean: 'a little' } : x)) }, { held: '一点' }]], { ...LIVE, focus: 'all' })) + finger('.cw.held .hg') + liveBar('idle', { badge: '' })]
+S['touch-06-press-word'] = ['Tapping 过期: the pressed word takes the 2 pt underline under exactly its characters (no box)',
+  soft(held(null, { pressed: '过期' })) + finger('[data-touch]') + liveBar('idle', { badge: '' })]
+S['touch-07-press-english'] = ['Tapping a chunk’s English: the pressed layer spans its lines, clear of the Chinese above',
+  soft(calmFeed([...LONG, [CONVO.milk, { gloss: true, pressEn: 2 }]], { ...LIVE, focus: 'turn' })) + finger('[data-pg=en]') + liveBar('idle', { badge: '' })]
+const PAIR_PRESSED = (n) => soundPair({ edge: 'end' }).replace(new RegExp(`(<div class="ib"[^>]*>)(${icon(n, PAIR.regular.glyph).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`), `$1<span data-touch style="position:absolute;width:44px;height:44px;border-radius:50%;background:var(--pressedOnPage)"></span>$2`)
+S['touch-08-press-sound-pair'] = ['Word sheet: pressing play slowly; a 44 circle centred on the glyph, 8 clear of the play button’s',
+  wordSheet(false).replace(soundPair({ edge: 'end' }), PAIR_PRESSED('tortoise')) + finger('[data-touch]', -20)]
+const menuPressed = S['live-11-menu-open'][1].replace('<div class="row">' + icon('text.quote') + '<span>Phrases</span></div>', `<div class="row" data-touch style="background:var(--pressedOnPage)">${icon('text.quote')}<span>Phrases</span></div>`)
+S['touch-09-press-menu-row'] = ['Menu: pressing Phrases; the layer fills its row inside the menu’s 8 inset, radius 12', menuPressed + finger('[data-touch]', -12)]
+S['touch-10-press-grade'] = ['Review: pressing Hard; the layer is a 56-tall capsule inside its own quarter of the bar, 8 clear of its neighbours',
+  S['learn-04-listen-revealed'][1].replace('<div class="tbtn en-button" style="flex:1;justify-content:center;height:56px">Hard</div>', `<div class="tbtn en-button" data-touch style="flex:1;justify-content:center;height:56px;border-radius:28px;background:var(--pressedOnPage)">Hard</div>`) + finger('[data-touch]', -14)]
 
 // ---------- write + render ----------
 const out = (dir, set) => {
@@ -852,7 +1217,7 @@ if (pwDir) {
     const shot = await page.screenshot({ path: p.png, clip: { x: 0, y: 0, width: 390, height: 844 } })
     if (/^(live-|calm-scale|chunks-|fit-|history-02|phrases-01)/.test(p.name)) report[p.name] = await measure()
     if (['live-14-pause', 'live-18-back-and-forth', 'chunks-0-before'].includes(p.name)) report[p.name].inkRows = await inkRows(shot)
-    if (['live-14-pause', 'live-18-back-and-forth', 'live-03-speaking', 'live-16-table'].includes(p.name)) {
+    if (['live-14-pause', 'live-18-back-and-forth', 'live-03-speaking', 'live-para-08-t32'].includes(p.name)) {
       await page.addStyleTag({ content: '.screen{filter:grayscale(1)}' })
       await page.screenshot({ path: join(here, 'checks', `${p.name}-greyscale.png`), clip: { x: 0, y: 0, width: 390, height: 844 } })
       await page.addStyleTag({ content: '.screen{filter:grayscale(1) blur(4px)}' })
@@ -863,6 +1228,37 @@ if (pwDir) {
       await page.screenshot({ path: join(here, 'checks', 'live-04-both-ears-greyscale.png'), clip: { x: 0, y: 0, width: 390, height: 844 } })
     }
   }
+  // The paragraph, simulated every 0.1 s (calm-transcript.md section 12): the real layout of Lin's turn at each moment,
+  // placed by the paragraph rule, and where each chunk and its English sit. From it: how long each chunk stays clear of
+  // the top edge and on screen, and whether its English stays clear long enough to read.
+  const sim = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  const track = []
+  for (let i = 0; i * 0.1 <= PARA_PAUSE + 0.01; i++) {
+    const t = +(i * 0.1).toFixed(1)
+    await sim.setContent(screen(soft(paraFeed(t), { mode: 'para', tail: t >= PARA_END + 1.5 + PT.zhLag }), 'sim'))
+    const pos = await sim.evaluate(() => {
+      const f = document.querySelector('[data-soft]'), ft = f.getBoundingClientRect().top
+      return [...f.querySelectorAll('[data-chunk][data-open]')].filter((e) => +e.dataset.open >= 0).map((e) => {
+        const r = e.getBoundingClientRect(), en = (e.querySelector('[data-tr]') ?? e.querySelector('[data-en]'))?.getBoundingClientRect()
+        return { top: +(r.top - ft).toFixed(1), bottom: +(r.bottom - ft).toFixed(1), enTop: en ? +(en.top - ft).toFixed(1) : null }
+      })
+    })
+    track.push([t, pos])
+  }
+  await sim.close()
+  const E = CHUNK.one.edgeTop, r1 = (v) => (v === null || v === undefined ? null : +v.toFixed(1))
+  const para = PTL.C.map((c, k) => {
+    const at = track.filter(([, p]) => p[k])
+    const first = (pred) => at.find(([t, p]) => pred(p[k], t))?.[0] ?? null
+    const leaveClear = first((p) => p.top < E), gone = first((p) => p.bottom < 0)
+    const enLeave = first((p, t) => t >= c.c && p.enTop !== null && p.enTop < E)
+    const need = c.need
+    return { chunk: k + 1, text: PARA_WORDS.slice(c.from, c.to).map((x) => x.h + x.punct).join(''), opens: r1(c.open), topAtOpen: at[0][1][k].top, englishFirst: r1(c.enAt[0]), englishDone: r1(c.c), clearFor: r1(leaveClear === null ? null : leaveClear - c.open), onScreenFor: r1(gone === null ? null : gone - c.open), englishClearAfterDone: r1(enLeave === null ? null : enLeave - c.c), englishClearAfterFirst: r1(enLeave === null ? null : enLeave - c.enAt[0]), readNeeds: r1(need), readBy: r1(c.r), readable: enLeave === null || enLeave >= c.r - 0.05, strict: enLeave === null || enLeave - c.c >= need - 0.05 }
+  })
+  const spotsOk = PARA_SPOT_AT.slice(1).map(([h, at], i) => { const prev = PTL.C.findIndex((c) => PARA_WORDS.slice(c.from, c.to).some((x) => x.h === PARA_SPOT_AT[i][0])); const row = track.find(([t]) => t >= at - 0.001)?.[1][prev]; return { spot: h, at: r1(at), previousTop: row?.top ?? null, previousHasLeftClearArea: row ? row.top < E : true } })
+  writeFileSync(join(here, 'checks', 'para-measure.json'), JSON.stringify({ model: PT, speechEnds: r1(PARA_END), rows: para, spotlights: spotsOk }, null, 1))
+  console.table(para.map(({ text, ...r }) => r))
+  console.table(spotsOk)
   await browser.close()
   writeFileSync(join(here, 'checks', 'chunks-measure.json'), JSON.stringify(report, null, 1))
 }
