@@ -17,6 +17,10 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Find NitroUI dev servers on your network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ting listens to the conversation so it can translate it into your earbuds.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Ting uses your AirPods head tracking only to tell whether an AirPod is in your ear.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -34,6 +38,10 @@
 			</array>
 		</dict>
 	</dict>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 </dict>

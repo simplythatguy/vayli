@@ -1,0 +1,35 @@
+/**
+ * Playback health since `start`, both voices together. An underrun is the player running out
+ * of audio between two chunks of the same utterance (heard as a hole); holes under 400 ms are
+ * transport jitter, longer ones are the interpreter pausing for more source words.
+ * @see {@linkcode PlaybackStats.underrunsPerMinute}
+ */
+export interface PlaybackStats {
+  /** Minutes of playback measured. */
+  minutes: number
+  underruns: number
+  underrunsPerMinute: number
+  /** Underruns with a hole under 400 ms (what a cushion can absorb). */
+  jitterUnderruns: number
+  /** Total length of all holes, ms. */
+  gapMsTotal: number
+  /** Chunks that arrived more than 50 ms after the previous one finished arriving on schedule. */
+  lateChunks: number
+  /** Silent chunks dropped to drain a backlog. */
+  droppedSilentChunks: number
+  /** Chunks played faster than 1× to drain a backlog. */
+  stretchedChunks: number
+  /** Current jitter cushion, ms (largest of the two voices). */
+  cushionMs: number
+  /** Worst lateness of the engine's 100 ms timer, ms: a sign the CPU was starved. */
+  schedulerLateMaxMs: number
+  /** Output switches between earbud and loudspeaker (`switching` tier). Always set by the engines. */
+  routeSwitches?: number
+  /** Slowest switch, ms: from asking for the new output until it was confirmed. */
+  routeSwitchMsMax?: number
+  /**
+   * Audio in flight when the output engine restarted (route or format change), ms. It is played
+   * again from the start of its chunk rather than lost, so up to this much may be heard twice.
+   */
+  requeuedOnRestartMs?: number
+}

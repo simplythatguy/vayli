@@ -1,0 +1,22 @@
+{
+  "environment": "bare",
+  "cxxNamespace": [
+    "app",
+    "liveinterpreter"
+  ],
+  "apple": {
+    "moduleName": "LiveInterpreter"
+  },
+  "android": {
+    "namespace": [
+      "app",
+      "liveinterpreter"
+    ],
+    "cxxLibName": "LiveInterpreter"
+  },
+  "ignorePaths": [
+    "**/node_modules",
+    "**/.build",
+    "**/.swiftpm"
+  ]
+}

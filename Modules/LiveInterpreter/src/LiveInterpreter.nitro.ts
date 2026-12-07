@@ -1,0 +1,80 @@
+import { Android, iOS, type HybridObject } from 'nitro-core'
+import type { AudioRouteInfo } from './types/AudioRouteInfo'
+import type { LatencySummary } from './types/LatencySummary'
+import type { LevelEvent } from './types/LevelEvent'
+import type { ListenerSubscription } from './types/ListenerSubscription'
+import type { LiveConfig } from './types/LiveConfig'
+import type { LiveState } from './types/LiveState'
+import type { OutputMode } from './types/OutputMode'
+import type { StateEvent } from './types/StateEvent'
+import type { TranscriptEvent } from './types/TranscriptEvent'
+import type { UtteranceTiming } from './types/UtteranceTiming'
+
+export * from '#nitro/LiveInterpreter'
+
+/**
+ * Native live interpreter: captures the microphone, streams it to two Gemini Live Translate
+ * sessions (owner's language and the other language), and plays each translation in its own
+ * ear. Audio never passes through JavaScript; JS receives small events only.
+ *
+ * Configure with {@linkcode LiveConfig}; observe with the `addOn…Listener` methods.
+ */
+@iOS({ language: 'swift', implementation: { className: 'HybridLiveInterpreter' } })
+@Android({ language: 'kotlin', implementation: { className: 'HybridLiveInterpreter' } })
+export declare class LiveInterpreter extends HybridObject {
+  public constructor()
+
+  /** Current {@linkcode LiveState}. Cheap to read. */
+  readonly state: LiveState
+
+  /**
+   * Opens both sessions, then starts the microphone. Resolves once listening or once an
+   * error state was emitted; never rejects for runtime conditions (see state events).
+   */
+  start(config: LiveConfig): Promise<void>
+
+  /**
+   * Same pipeline, but feeds a 16-bit PCM WAV file in real time instead of the microphone.
+   * For testing without people talking.
+   */
+  startFromFile(path: string, config: LiveConfig): Promise<void>
+
+  /**
+   * Changes the output mode while listening, without restarting the translation sessions or
+   * dropping queued speech. A manual mode overrides `auto` until earbuds are connected or
+   * disconnected; pass `auto` to hand the choice back.
+   */
+  setOutputMode(mode: OutputMode): void
+
+  /** Stops audio and closes both sessions. */
+  stop(): Promise<void>
+
+  /**
+   * Asks for Motion access (iOS), used only to confirm that an AirPod is worn and in which ear.
+   * Resolves with whether it is granted; always false on Android. Call it at a calm moment; the
+   * engine never prompts by itself.
+   */
+  requestHeadMotionAccess(): Promise<boolean>
+
+  /** Asks for microphone access when it has not been decided. Resolves with whether it is granted. */
+  requestMicrophonePermission(): Promise<boolean>
+
+  /**
+   * Writes the microphone audio of an utterance (16 kHz mono WAV) and resolves with its path.
+   * Needs {@linkcode LiveConfig.enableClipSaving}; recent audio only (about two minutes).
+   */
+  saveClip(utteranceId: string): Promise<string>
+
+  /** Rolling p50/p95 of each latency stage. */
+  getLatencySummary(): LatencySummary
+
+  /** Current output and whether the ear split can work. */
+  getRoute(): AudioRouteInfo
+
+  addOnStateListener(listener: (event: StateEvent) => void): ListenerSubscription
+  addOnTranscriptListener(listener: (event: TranscriptEvent) => void): ListenerSubscription
+  /** About 15 events per second while running. */
+  addOnLevelListener(listener: (event: LevelEvent) => void): ListenerSubscription
+  addOnTimingListener(listener: (event: UtteranceTiming) => void): ListenerSubscription
+  addOnRouteListener(listener: (event: AudioRouteInfo) => void): ListenerSubscription
+}

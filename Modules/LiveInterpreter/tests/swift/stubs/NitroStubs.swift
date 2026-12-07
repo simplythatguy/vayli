@@ -1,0 +1,69 @@
+// Minimal stand-ins for NitroModules and the Nitrogen-generated types, so the engine files can be
+// typechecked on macOS without Xcode. Shapes copied from nitrogen/generated/apple/swift.
+import Foundation
+
+public protocol Callback<Arguments, Return>: Sendable {
+  associatedtype Arguments
+  associatedtype Return
+  func callAndForget(_ arguments: Arguments)
+}
+public struct Callback_void: Callback {
+  public typealias Arguments = ()
+  public typealias Return = Void
+  public init(_ closure: @escaping @Sendable () throws -> Void) {}
+  public func callAndForget(_ arguments: ()) {}
+}
+public struct RuntimeError: Error { public init(_ message: String) {} }
+public protocol Promise<T>: Sendable { associatedtype T; func resolve(result: T) }
+public extension Promise where T == Void { func resolve() { resolve(result: ()) } }
+public final class Promise_void: Promise, @unchecked Sendable {
+  public func resolve(result: Void) {}
+  public static func pending() -> Promise_void { Promise_void() }
+  public static func parallel(_ queue: DispatchQueue, _ run: @escaping @Sendable () throws -> Void) -> Promise_void { Promise_void() }
+}
+public final class Promise_bool: Promise, @unchecked Sendable {
+  public func resolve(result: Bool) {}
+  public static func pending() -> Promise_bool { Promise_bool() }
+}
+public final class Promise_swift__String: Promise, @unchecked Sendable {
+  public func resolve(result: String) {}
+  public static func parallel(_ queue: DispatchQueue, _ run: @escaping @Sendable () throws -> String) -> Promise_swift__String { Promise_swift__String() }
+}
+open class HybridLiveInterpreterSpec { public init() throws {} }
+extension Promise_bool { public static func parallel(_ queue: DispatchQueue, _ run: @escaping @Sendable () throws -> Bool) -> Promise_bool { Promise_bool() } }
+
+public struct ListenerSubscription { public let remove: any Callback<(), Void>; public init(remove: any Callback<(), Void>) { self.remove = remove } }
+public enum Ear { case left, right }
+public enum LiveLanguage {
+  case en, zhHans
+  public init?(fromString string: String) { switch string { case "en": self = .en; case "zh-Hans": self = .zhHans; default: return nil } }
+  public var stringValue: String { self == .en ? "en" : "zh-Hans" }
+}
+public enum LiveState { case idle, connecting, listening, reconnecting, error }
+public enum LiveIssue { case none, nokey, microphonepermission, network, keyrejected, audioroute, audiodevice, server }
+public enum TranscriptRole { case source, translation }
+public enum AudioOutputKind { case airpods, bluetooth, wiredheadphones, speaker, receiver, other, none }
+public enum RouteWarning {
+  case none, monoaudio, bluetoothhandsfree, notheadphones, monooutput, dualoutputunavailable
+  public var stringValue: String { "\(self)" }
+}
+public struct LiveConfig {
+  public let apiKey: String; public let ownerEar: Ear; public let ownerLanguage: LiveLanguage; public let otherLanguage: LiveLanguage
+  public let ownerGain: Double; public let otherGain: Double; public let outputMode: OutputMode; public let enableClipSaving: Bool; public let chunkMs: Double
+}
+public struct StateEvent { public init(state: LiveState, issue: LiveIssue, detail: String, timestampMs: Double) {} }
+public struct TranscriptEvent { public init(utteranceId: String, role: TranscriptRole, session: LiveLanguage, language: String, text: String, isFinal: Bool, timestampMs: Double, speechStartMs: Double) {} }
+public struct LevelEvent { public init(inputLevel: Double, isSpeechDetected: Bool, isOwnerEarPlaying: Bool, isOtherEarPlaying: Bool, timestampMs: Double) {} }
+public struct UtteranceTiming { public init(utteranceId: String, sourceLanguage: String, speechStartMs: Double, firstAudioSentMs: Double, firstTranslationReceivedMs: Double, firstTranslationPlayedMs: Double, lagMs: Double) {} }
+public struct StageStats { public init(p50: Double, p95: Double) {} }
+public struct LatencySummary { public init(samples: Double, capture: StageStats, model: StageStats, playout: StageStats, lag: StageStats, playback: PlaybackStats) {} }
+public enum OutputMode { case splitears, bothears, earsandspeaker, speakerturns, auto }
+public enum BudsInEar { case none, one, two, unknown }
+public enum SpeakerTier { case simultaneous, switching, unavailable, off }
+public struct PlaybackStats { public init(minutes: Double, underruns: Double, underrunsPerMinute: Double, jitterUnderruns: Double, gapMsTotal: Double, lateChunks: Double, droppedSilentChunks: Double, stretchedChunks: Double, cushionMs: Double, schedulerLateMaxMs: Double, routeSwitches: Double?, routeSwitchMsMax: Double?, requeuedOnRestartMs: Double?) {} }
+public struct AudioRouteInfo {
+  public let warning: RouteWarning; public let outputLatencyMs: Double
+  public init(output: AudioOutputKind, outputName: String, isStereo: Bool, isMonoAudioEnabled: Bool, outputLatencyMs: Double, warning: RouteWarning, activeMode: OutputMode, isEchoCancelledInput: Bool, speakerTier: SpeakerTier?, speakerTierDetail: String?, routeSwitchMs: Double?, budsInEar: BudsInEar?, budsConfidence: Double?, requestedMode: OutputMode?, isModeGuess: Bool?, modeReason: String?, budSide: Ear?, isHeadMotionActive: Bool?) {
+    self.warning = warning; self.outputLatencyMs = outputLatencyMs
+  }
+}

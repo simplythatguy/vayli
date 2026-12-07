@@ -1,0 +1,32 @@
+package com.margelo.nitro.app.liveinterpreter
+
+import com.margelo.nitro.app.liveinterpreter.core.LatencyStats
+import com.margelo.nitro.app.liveinterpreter.core.TimingRecord
+import com.margelo.nitro.app.liveinterpreter.core.VoiceStats
+
+/** The four rolling latency stages behind `LatencySummary`. */
+internal class StageSet {
+  private val capture = LatencyStats()
+  private val model = LatencyStats()
+  private val playout = LatencyStats()
+  private val lag = LatencyStats()
+
+  fun add(record: TimingRecord) {
+    capture.add(record.firstAudioSentMs - record.speechStartMs)
+    model.add(record.firstTranslationReceivedMs - record.firstAudioSentMs)
+    playout.add(record.firstTranslationPlayedMs - record.firstTranslationReceivedMs)
+    lag.add(record.firstTranslationPlayedMs - record.speechStartMs)
+  }
+
+  fun summary(playback: VoiceStats, schedulerLateMaxMs: Double): LatencySummary {
+    fun stage(stats: LatencyStats) = StageStats(stats.percentile(50.0), stats.percentile(95.0))
+    val minutes = playback.playedMs / 60_000
+    val health = PlaybackStats(
+      minutes, playback.underruns.toDouble(), if (minutes > 0) playback.underruns / minutes else 0.0,
+      playback.jitterUnderruns.toDouble(), playback.gapMsTotal, playback.lateChunks.toDouble(),
+      playback.droppedSilentChunks.toDouble(), playback.stretchedChunks.toDouble(), playback.cushionMs, schedulerLateMaxMs,
+      0.0, 0.0, 0.0,
+    )
+    return LatencySummary(lag.values.size.toDouble(), stage(capture), stage(model), stage(playout), stage(lag), health)
+  }
+}

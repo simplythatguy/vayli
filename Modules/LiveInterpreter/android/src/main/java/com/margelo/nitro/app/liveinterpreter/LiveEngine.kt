@@ -1,0 +1,547 @@
+package com.margelo.nitro.app.liveinterpreter
+
+import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioManager
+import android.media.AudioDeviceInfo
+import android.os.Handler
+import android.util.Log
+import com.margelo.nitro.app.liveinterpreter.core.AudioLevel
+import com.margelo.nitro.app.liveinterpreter.core.CloseReason
+import com.margelo.nitro.app.liveinterpreter.core.EchoGate
+import com.margelo.nitro.app.liveinterpreter.core.EchoText
+import com.margelo.nitro.app.liveinterpreter.core.LanguageFamily
+import com.margelo.nitro.app.liveinterpreter.core.LiveProtocol
+import com.margelo.nitro.app.liveinterpreter.core.MicRingBuffer
+import com.margelo.nitro.app.liveinterpreter.core.ModeResolver
+import com.margelo.nitro.app.liveinterpreter.core.OutputPlan
+import com.margelo.nitro.app.liveinterpreter.core.PcmChunker
+import com.margelo.nitro.app.liveinterpreter.core.ScriptFamily
+import com.margelo.nitro.app.liveinterpreter.core.ServerEvent
+import com.margelo.nitro.app.liveinterpreter.core.TimingRecord
+import com.margelo.nitro.app.liveinterpreter.core.TranscriptUpdate
+import com.margelo.nitro.app.liveinterpreter.core.TurnTaking
+import com.margelo.nitro.app.liveinterpreter.core.UtteranceTracker
+import com.margelo.nitro.app.liveinterpreter.core.VoiceActivity
+import com.margelo.nitro.app.liveinterpreter.core.VoiceStats
+import com.margelo.nitro.app.liveinterpreter.core.WavCodec
+import java.io.File
+import java.util.UUID
+
+/**
+ * Orchestrates one listening run: two translation sessions, two AudioTrack voices, the
+ * microphone, utterance tracking, timing and events. Same behaviour as LiveEngine.swift.
+ * Everything except the snapshot getters runs on [handler]'s thread.
+ */
+internal class LiveEngine(private val handler: Handler, private val events: EngineEvents, private val context: () -> Context) {
+  private val snapshotLock = Any()
+  private var stateValue = LiveState.IDLE
+  private var statsValue = StageSet()
+  private var playbackValue = VoiceStats()
+  private var schedulerLateMaxMs = 0.0
+  @Volatile private var route: AudioRouteInfo? = null
+
+  private var config: LiveConfig? = null
+  private var sessions: List<TranslateSession> = emptyList()
+  private var voices: Map<String, TranslationVoice> = emptyMap()
+  private var microphone: MicrophoneInput? = null
+  private var fileInput: FileAudioInput? = null
+  private var tracker = UtteranceTracker("u")
+  private var vad = VoiceActivity()
+  private var chunker = PcmChunker(640)
+  private var ring: MicRingBuffer? = null
+  private var plan: OutputPlan? = null
+  private var tier = SpeakerTier.OFF
+  private var tierDetail = ""
+  private val echoGates = HashMap<String, EchoGate>()
+  private var resolution = ModeResolver.resolve(null, null, false)
+  private var manualMode: ModeResolver.Mode? = null
+  private var lastEarbudsConnected: Boolean? = null
+  private var turns = TurnTaking()
+  private var echoText = EchoText()
+  private var deviceCallback: AudioDeviceCallback? = null
+  private var capturedSamples = 0L
+  private var lastCaptureEndMs = 0.0
+  private var lastLevelMs = 0.0
+  private var lastTickMs = 0.0
+  private var inputLevel = 0.0
+  private var startCompletion: (() -> Unit)? = null
+  private var ticking = false
+  private var foreground = false
+
+  val state: LiveState get() = synchronized(snapshotLock) { stateValue }
+
+  fun latencySummary(): LatencySummary = synchronized(snapshotLock) { statsValue.summary(playbackValue, schedulerLateMaxMs) }
+
+  fun currentRoute(): AudioRouteInfo = route ?: AudioRoutes.info(context(), null)
+
+  fun start(config: LiveConfig, filePath: String?, completion: () -> Unit) {
+    stopEverything()
+    this.config = config
+    startCompletion = completion
+    if (config.apiKey.isBlank()) return fail(LiveIssue.NOKEY, "No API key")
+    if (filePath == null && !MicrophonePermission.isGranted(context())) {
+      MicrophonePermission.request { granted ->
+        handler.post {
+          if (this.config == null) return@post
+          if (granted) begin(config, null) else fail(LiveIssue.MICROPHONEPERMISSION, "Microphone access denied")
+        }
+      }
+      return
+    }
+    begin(config, filePath)
+  }
+
+  fun stop() {
+    stopEverything()
+    setState(LiveState.IDLE, LiveIssue.NONE, "Stopped")
+  }
+
+  private val chunkMs: Double get() = (config?.chunkMs ?: 40.0).coerceIn(20.0, 100.0)
+
+  private fun begin(config: LiveConfig, filePath: String?) {
+    if (filePath != null) {
+      fileInput = runCatching { FileAudioInput(filePath, handler, chunkMs) }
+        .getOrElse { return fail(LiveIssue.AUDIODEVICE, "Replay file: ${it.message}") }
+    } else {
+      microphone = MicrophoneInput(context(), handler)
+    }
+    tracker = UtteranceTracker(UUID.randomUUID().toString().take(8))
+    vad = VoiceActivity()
+    chunker = PcmChunker((chunkMs * LiveProtocol.INPUT_SAMPLE_RATE / 1000).toInt())
+    ring = if (config.enableClipSaving) MicRingBuffer(CLIP_SECONDS, LiveProtocol.INPUT_SAMPLE_RATE) else null
+    capturedSamples = 0
+    echoGates.clear()
+    echoText = EchoText()
+    turns = TurnTaking()
+    manualMode = null
+    synchronized(snapshotLock) {
+      statsValue = StageSet()
+      playbackValue = VoiceStats()
+      schedulerLateMaxMs = 0.0
+    }
+    voices = mapOf(
+      config.ownerLanguage.stringValue to TranslationVoice(config.ownerLanguage.stringValue),
+      config.otherLanguage.stringValue to TranslationVoice(config.otherLanguage.stringValue),
+    )
+    setState(LiveState.CONNECTING, LiveIssue.NONE, "Opening both sessions")
+    val pendingLimit = (MAX_GAP_SECONDS * 1000 / chunkMs).toInt()
+    sessions = listOf(config.ownerLanguage, config.otherLanguage).map { language ->
+      TranslateSession(language.stringValue, config.apiKey, handler, pendingLimit).also { session ->
+        session.onStatus = { status -> sessionStatus(status, session) }
+        session.onEvent = { event, receivedMs -> serverEvent(event, session, receivedMs) }
+      }
+    }
+    sessions.forEach { it.connect() }
+    handler.postDelayed({
+      if (state == LiveState.CONNECTING) {
+        setState(LiveState.RECONNECTING, LiveIssue.NETWORK, "Sessions not ready after 10 s; retrying")
+        finishStart()
+      }
+    }, 10_000)
+  }
+
+  /** Both sessions are set up: open the outputs and start audio so the first chunk meets warm sockets. */
+  private fun startAudio() {
+    val config = config ?: return
+    val owner = voices[config.ownerLanguage.stringValue] ?: return
+    val other = voices[config.otherLanguage.stringValue] ?: return
+    val connected = AudioRoutes.earbuds(context()) != null
+    lastEarbudsConnected = connected
+    resolution = ModeResolver.resolve(requested(config.outputMode), null, connected)
+    try {
+      owner.start(null) { handler.post { verifyDualRoute() } }
+      other.start(null) { handler.post { verifyDualRoute() } }
+      applyMode()
+      watchDevices()
+      val file = fileInput
+      if (file != null) {
+        file.start({ samples, endMs -> captured(samples, endMs) }, { sessions.forEach { it.send(LiveProtocol.AUDIO_STREAM_END) } })
+      } else {
+        microphone?.start { samples, endMs -> captured(samples, endMs) }
+        LiveListeningService.start(context())
+        foreground = true
+      }
+    } catch (error: Throwable) {
+      return fail(LiveIssue.AUDIODEVICE, "Audio start: ${error.message}")
+    }
+    startTicker()
+    enterListening()
+    finishStart()
+  }
+
+  /** In ears-and-speaker mode, checks the tracks really went to the earbuds and the speaker. */
+  private fun verifyDualRoute() {
+    val config = config ?: return
+    if (tier != SpeakerTier.SIMULTANEOUS) return
+    val ownerType = voices[config.ownerLanguage.stringValue]?.routedDeviceType ?: return
+    val otherType = voices[config.otherLanguage.stringValue]?.routedDeviceType ?: return
+    if (AudioRoutes.isEarbuds(ownerType) && otherType == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) return
+    Log.i(TAG, "dual route refused: owner on $ownerType, other on $otherType")
+    applyPlan(dualAvailable = false, refusedDetail = "This phone would not play to the earbud and the speaker at the same time")
+    if (state == LiveState.LISTENING) enterListening()
+  }
+
+  /** Points the two tracks at their devices for the resolved mode and publishes the route. */
+  private fun applyMode() {
+    val config = config ?: return
+    val owner = voices[config.ownerLanguage.stringValue] ?: return
+    val other = voices[config.otherLanguage.stringValue] ?: return
+    val earbuds = AudioRoutes.earbuds(context())
+    val speaker = AudioRoutes.speaker(context())
+    when (resolution.mode) {
+      ModeResolver.Mode.EARS_AND_SPEAKER -> {
+        owner.setPreferredDevice(earbuds)
+        other.setPreferredDevice(speaker)
+        applyPlan(dualAvailable = earbuds != null && speaker != null)
+        owner.release()
+        other.release()
+      }
+      ModeResolver.Mode.SPEAKER_TURNS -> {
+        owner.setPreferredDevice(speaker)
+        other.setPreferredDevice(speaker)
+        applyPlan(dualAvailable = false)
+        owner.hold()
+        other.hold()
+      }
+      else -> {
+        owner.setPreferredDevice(null)
+        other.setPreferredDevice(null)
+        applyPlan(dualAvailable = false)
+        owner.release()
+        other.release()
+      }
+    }
+  }
+
+  /** Follows earbuds connecting and disconnecting (Android has no in-ear signal). */
+  private fun watchDevices() {
+    val manager = context().getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val callback = object : AudioDeviceCallback() {
+      override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = devicesChanged()
+      override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = devicesChanged()
+    }
+    manager.registerAudioDeviceCallback(callback, handler)
+    deviceCallback = callback
+  }
+
+  private fun devicesChanged() {
+    val config = config ?: return
+    val connected = AudioRoutes.earbuds(context()) != null
+    if (connected == lastEarbudsConnected) return
+    lastEarbudsConnected = connected
+    manualMode = null
+    val next = ModeResolver.resolve(requested(config.outputMode), null, connected)
+    if (next.mode != resolution.mode) Log.i(TAG, "output mode ${resolution.mode} -> ${next.mode}: ${next.reason}")
+    resolution = next
+    applyMode()
+    if (state == LiveState.LISTENING) enterListening()
+  }
+
+  fun setOutputMode(mode: OutputMode) {
+    val config = config ?: return
+    manualMode = requested(mode)
+    resolution = ModeResolver.resolve(requested(config.outputMode), manualMode, AudioRoutes.earbuds(context()) != null)
+    applyMode()
+    if (state == LiveState.LISTENING) enterListening()
+  }
+
+  private fun requested(mode: OutputMode): ModeResolver.Mode? = when (mode) {
+    OutputMode.AUTO -> null
+    OutputMode.SPLITEARS -> ModeResolver.Mode.SPLIT_EARS
+    OutputMode.BOTHEARS -> ModeResolver.Mode.BOTH_EARS
+    OutputMode.EARSANDSPEAKER -> ModeResolver.Mode.EARS_AND_SPEAKER
+    OutputMode.SPEAKERTURNS -> ModeResolver.Mode.SPEAKER_TURNS
+  }
+
+  /** speakerTurns: hold translations while someone talks, then play the oldest waiting one. */
+  private fun updateTurns() {
+    val config = config ?: return
+    if (resolution.mode != ModeResolver.Mode.SPEAKER_TURNS) return
+    val nowMs = MonotonicClock.nowMs()
+    val named = listOfNotNull(
+      voices[config.ownerLanguage.stringValue]?.let { config.ownerLanguage.stringValue to it },
+      voices[config.otherLanguage.stringValue]?.let { config.otherLanguage.stringValue to it },
+    )
+    val turnActive = turns.isTurnActive(nowMs)
+    if (turnActive) named.filter { !it.second.isPlayingSpeech(nowMs) }.forEach { it.second.hold() }
+    val anyPlaying = named.any { it.second.isPlayingSpeech(nowMs) }
+    val held = named.filter { it.second.isHeld }.map { it.first to it.second.heldSpeechSinceMs }
+    val name = TurnTaking.next(turnActive, anyPlaying, held) ?: return
+    val voice = named.first { it.first == name }.second
+    val waited = voice.release()
+    val latency = route?.outputLatencyMs ?: 0.0
+    echoGates.getOrPut(name) { EchoGate() }.addPlayback(nowMs + latency, nowMs + latency + waited)
+    named.firstOrNull { it.first != name }?.second?.hold()
+    Log.i(TAG, "turn over; playing $name (${waited.toInt()} ms waited)")
+  }
+
+  private fun applyPlan(dualAvailable: Boolean, refusedDetail: String? = null) {
+    val config = config ?: return
+    val ownerGain = config.ownerGain.toFloat()
+    val otherGain = config.otherGain.toFloat()
+    val owner = voices[config.ownerLanguage.stringValue]
+    val other = voices[config.otherLanguage.stringValue]
+    val next = if (resolution.mode == ModeResolver.Mode.SPEAKER_TURNS) {
+      tier = SpeakerTier.OFF
+      tierDetail = ""
+      OutputPlan(floatArrayOf(ownerGain, ownerGain), floatArrayOf(otherGain, otherGain), OutputPlan.Mode.BOTH_EARS, false)
+    } else if (resolution.mode == ModeResolver.Mode.EARS_AND_SPEAKER) {
+      val earbuds = AudioRoutes.earbuds(context())
+      when {
+        dualAvailable -> {
+          tier = SpeakerTier.SIMULTANEOUS
+          tierDetail = "Earbud and phone speaker play together"
+          OutputPlan(floatArrayOf(ownerGain, ownerGain), floatArrayOf(otherGain, otherGain), OutputPlan.Mode.EARS_AND_SPEAKER, false)
+        }
+        earbuds != null -> {
+          // One output: the earbud carries English on both channels (fine with a single AirPod).
+          tier = SpeakerTier.UNAVAILABLE
+          tierDetail = (refusedDetail ?: "The phone speaker is not available") + ": English plays in the earbud; Chinese is captions only"
+          owner?.setPreferredDevice(earbuds)
+          other?.setPreferredDevice(null)
+          OutputPlan(floatArrayOf(ownerGain, ownerGain), floatArrayOf(0f, 0f), OutputPlan.Mode.EARS_AND_SPEAKER, true)
+        }
+        else -> {
+          tier = SpeakerTier.UNAVAILABLE
+          tierDetail = "No earbud connected: Chinese plays from the phone speaker; English is captions only"
+          other?.setPreferredDevice(AudioRoutes.speaker(context()))
+          OutputPlan(floatArrayOf(0f, 0f), floatArrayOf(otherGain, otherGain), OutputPlan.Mode.EARS_AND_SPEAKER, true)
+        }
+      }
+    } else {
+      tier = SpeakerTier.OFF
+      tierDetail = ""
+      val requested = if (resolution.mode == ModeResolver.Mode.BOTH_EARS) OutputPlan.Mode.BOTH_EARS else OutputPlan.Mode.SPLIT_EARS
+      val stereo = AudioRoutes.earbuds(context()) != null
+      OutputPlan.make(requested, config.ownerEar == Ear.LEFT, ownerGain, otherGain, false, stereo)
+    }
+    plan = next
+    owner?.setGains(next.ownerGains)
+    other?.setGains(next.otherGains)
+    val requestedMode = manualMode?.let(::outputMode) ?: config.outputMode
+    val info = AudioRoutes.info(context(), next, tier, tierDetail, resolution, requestedMode)
+    route = info
+    events.route.emit(info)
+  }
+
+  private fun outputMode(mode: ModeResolver.Mode): OutputMode = when (mode) {
+    ModeResolver.Mode.SPLIT_EARS -> OutputMode.SPLITEARS
+    ModeResolver.Mode.BOTH_EARS -> OutputMode.BOTHEARS
+    ModeResolver.Mode.EARS_AND_SPEAKER -> OutputMode.EARSANDSPEAKER
+    ModeResolver.Mode.SPEAKER_TURNS -> OutputMode.SPEAKERTURNS
+  }
+
+  private fun enterListening() {
+    val warning = route?.warning ?: RouteWarning.NONE
+    val degraded = warning != RouteWarning.NONE && resolution.mode != ModeResolver.Mode.BOTH_EARS && resolution.mode != ModeResolver.Mode.SPEAKER_TURNS
+    setState(LiveState.LISTENING, if (degraded) LiveIssue.AUDIOROUTE else LiveIssue.NONE, if (degraded) "Route: $warning" else "Listening")
+  }
+
+  private fun finishStart() {
+    val completion = startCompletion
+    startCompletion = null
+    completion?.invoke()
+  }
+
+  private fun fail(issue: LiveIssue, detail: String) {
+    stopEverything()
+    setState(LiveState.ERROR, issue, detail)
+    finishStart()
+  }
+
+  private fun stopEverything() {
+    ticking = false
+    fileInput?.stop()
+    fileInput = null
+    microphone?.stop()
+    microphone = null
+    deviceCallback?.let { callback ->
+      runCatching { (context().getSystemService(Context.AUDIO_SERVICE) as AudioManager).unregisterAudioDeviceCallback(callback) }
+    }
+    deviceCallback = null
+    voices.values.forEach { it.stop() }
+    voices = emptyMap()
+    sessions.forEach { it.close() }
+    sessions = emptyList()
+    if (foreground) {
+      runCatching { LiveListeningService.stop(context()) }
+      foreground = false
+    }
+    config = null
+    plan = null
+    tier = SpeakerTier.OFF
+  }
+
+  private fun setState(newState: LiveState, issue: LiveIssue, detail: String) {
+    synchronized(snapshotLock) { stateValue = newState }
+    events.state.emit(StateEvent(newState, issue, detail, MonotonicClock.nowMs()))
+  }
+
+  private fun sessionStatus(status: TranslateSession.Status, session: TranslateSession) {
+    when (status) {
+      is TranslateSession.Status.Connecting -> Unit
+      is TranslateSession.Status.Ready -> {
+        val allReady = sessions.all { it.isReady }
+        if (allReady && state == LiveState.CONNECTING) startAudio()
+        if (allReady && state == LiveState.RECONNECTING) {
+          if (ticking) enterListening() else startAudio()
+        }
+      }
+      is TranslateSession.Status.Reconnecting ->
+        if (state == LiveState.LISTENING || state == LiveState.CONNECTING) {
+          setState(LiveState.RECONNECTING, LiveIssue.NETWORK, "Session ${session.target} reconnecting")
+        }
+      is TranslateSession.Status.Failed -> when (val reason = status.reason) {
+        is CloseReason.KeyRejected -> fail(LiveIssue.KEYREJECTED, "The service rejected the API key")
+        is CloseReason.Network -> fail(LiveIssue.NETWORK, "Network unavailable")
+        is CloseReason.Server -> fail(LiveIssue.SERVER, reason.detail)
+      }
+    }
+  }
+
+  /** Heard from the loudspeaker: both voices in speakerTurns; the other voice in earsAndSpeaker. */
+  private fun isSpeakerVoice(target: String): Boolean = when (resolution.mode) {
+    ModeResolver.Mode.SPEAKER_TURNS -> true
+    ModeResolver.Mode.EARS_AND_SPEAKER -> target == config?.otherLanguage?.stringValue &&
+      (tier == SpeakerTier.SIMULTANEOUS || (tier == SpeakerTier.UNAVAILABLE && plan?.otherGains?.any { it > 0f } == true))
+    else -> false
+  }
+
+  private fun speakerPlayback(fromMs: Double, toMs: Double): List<String> =
+    echoGates.filter { (target, gate) -> isSpeakerVoice(target) && gate.overlapsPlayback(fromMs, toMs) }.keys.toList()
+
+  private fun isCaptionEcho(text: String, language: String, atMs: Double): Boolean {
+    val family = ScriptFamily.of(text).languageFamily ?: LanguageFamily.of(language)
+    if (echoText.isEcho(text, atMs)) return true
+    return echoGates.any { (target, gate) -> isSpeakerVoice(target) && LanguageFamily.of(target) == family && gate.coversCaption(atMs) }
+  }
+
+  private fun serverEvent(event: ServerEvent, session: TranslateSession, receivedMs: Double) {
+    when (event) {
+      is ServerEvent.Audio -> {
+        val voice = voices[session.target] ?: return
+        val voiced = AudioLevel.voicedSpan(event.pcm, LiveProtocol.OUTPUT_SAMPLE_RATE)
+        val scheduled = voice.enqueue(event.pcm, voiced, route?.outputLatencyMs ?: 0.0) ?: return
+        if (voiced == null) return
+        if (isSpeakerVoice(session.target)) {
+          echoGates.getOrPut(session.target) { EchoGate() }.addPlayback(scheduled.voicedStartMs, scheduled.voicedEndMs)
+        }
+        updateTurns()
+        val voicedReceivedMs = receivedMs + voiced.first * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE
+        tracker.translationAudio(session.target, voicedReceivedMs, scheduled.voicedStartMs)?.let(::recordTiming)
+      }
+      is ServerEvent.Transcript -> when (event.kind) {
+        ServerEvent.TranscriptKind.OUTPUT -> {
+          if (isSpeakerVoice(session.target)) echoText.played(event.text, receivedMs)
+          tracker.translation(event.text, event.language, session.target, receivedMs).forEach(::publish)
+        }
+        ServerEvent.TranscriptKind.INPUT -> {
+          if (!isCaptionEcho(event.text, event.language, receivedMs)) tracker.source(event.text, event.language, session.target, receivedMs)?.let(::publish)
+        }
+        ServerEvent.TranscriptKind.INTERIM_INPUT -> Unit
+      }
+      else -> Unit
+    }
+  }
+
+  private fun captured(samples: ShortArray, endMs: Double) {
+    if (sessions.isEmpty()) return
+    capturedSamples += samples.size
+    lastCaptureEndMs = endMs
+    for ((start, chunk) in chunker.append(samples)) {
+      val fromMs = captureTime(start)
+      val toMs = captureTime(start + chunk.size)
+      val audible = speakerPlayback(fromMs, toMs)
+      val isEcho = audible.isNotEmpty()
+      val message = LiveProtocol.audioMessage(chunk)
+      val sentMs = MonotonicClock.nowMs()
+      for (session in sessions) {
+        // While the loudspeaker plays, the owner's-language session hears silence instead.
+        if (audible.any { it != session.target }) session.send(LiveProtocol.audioMessage(ShortArray(chunk.size)))
+        else session.send(message)
+      }
+      ring?.append(chunk)
+      inputLevel = AudioLevel.level(chunk)
+      // The detector is frozen while the loudspeaker plays (see LiveEngine.swift).
+      val events = if (isEcho) emptyList() else vad.process(chunk, start)
+      if (!isEcho && vad.isSpeaking) turns.heardSpeech(toMs)
+      for (event in events) {
+        when (event) {
+          is VoiceActivity.Event.Onset -> if (!isEcho) tracker.speechStarted(captureTime(event.sample), sentMs, event.sample)
+          is VoiceActivity.Event.Offset -> tracker.speechEnded(captureTime(event.sample), event.sample)
+        }
+      }
+    }
+    emitLevel()
+  }
+
+  private fun captureTime(sample: Long) = lastCaptureEndMs - (capturedSamples - sample) * 1000.0 / LiveProtocol.INPUT_SAMPLE_RATE
+
+  private fun startTicker() {
+    ticking = true
+    lastTickMs = MonotonicClock.nowMs()
+    handler.postDelayed(object : Runnable {
+      override fun run() {
+        if (!ticking) return
+        val nowMs = MonotonicClock.nowMs()
+        val late = maxOf(0.0, nowMs - lastTickMs - 100)
+        lastTickMs = nowMs
+        val total = voices.values.fold(VoiceStats()) { sum, voice -> sum + voice.stats }
+        synchronized(snapshotLock) {
+          playbackValue = total
+          schedulerLateMaxMs = maxOf(schedulerLateMaxMs, late)
+        }
+        updateTurns()
+        tracker.tick(nowMs).forEach(::publish)
+        emitLevel()
+        handler.postDelayed(this, 100)
+      }
+    }, 100)
+  }
+
+  private fun emitLevel() {
+    val nowMs = MonotonicClock.nowMs()
+    val config = config ?: return
+    if (nowMs - lastLevelMs < LEVEL_INTERVAL_MS) return
+    lastLevelMs = nowMs
+    val owner = voices[config.ownerLanguage.stringValue]?.isPlayingSpeech(nowMs) ?: false
+    val other = voices[config.otherLanguage.stringValue]?.isPlayingSpeech(nowMs) ?: false
+    events.level.emit(LevelEvent(inputLevel, vad.isSpeaking, owner, other, nowMs))
+  }
+
+  private fun publish(update: TranscriptUpdate) {
+    val session = LiveLanguage.fromString(update.sessionTarget) ?: LiveLanguage.EN
+    val role = if (update.isSource) TranscriptRole.SOURCE else TranscriptRole.TRANSLATION
+    events.transcript.emit(TranscriptEvent(update.utteranceId, role, session, update.language, update.text, update.isFinal, update.atMs, update.speechStartMs))
+  }
+
+  private fun recordTiming(record: TimingRecord) {
+    synchronized(snapshotLock) { statsValue.add(record) }
+    val lag = record.firstTranslationPlayedMs - record.speechStartMs
+    Log.i(TAG, "utterance ${record.utteranceId} lag ${lag.toInt()} ms")
+    events.timing.emit(UtteranceTiming(record.utteranceId, record.sourceLanguage, record.speechStartMs, record.firstAudioSentMs, record.firstTranslationReceivedMs, record.firstTranslationPlayedMs, lag))
+  }
+
+  /** Writes the utterance's microphone audio (200 ms before, 300 ms after) as a WAV; returns its path. */
+  fun saveClip(utteranceId: String): String {
+    val ring = ring ?: throw IllegalStateException("Clip saving is off for this run")
+    val utterance = tracker.utterance(utteranceId)?.takeIf { it.startSample >= 0 }
+      ?: throw IllegalArgumentException("Unknown utterance $utteranceId")
+    val rate = LiveProtocol.INPUT_SAMPLE_RATE.toLong()
+    val end = if (utterance.endSample >= 0) utterance.endSample else capturedSamples
+    val samples = ring.extract(utterance.startSample - rate / 5, end + rate * 3 / 10)
+      ?: throw IllegalStateException("Audio for $utteranceId is no longer buffered")
+    val directory = File(context().cacheDir, "clips").apply { mkdirs() }
+    val file = File(directory, "$utteranceId.wav")
+    file.writeBytes(WavCodec.encode(samples, LiveProtocol.INPUT_SAMPLE_RATE))
+    return file.absolutePath
+  }
+
+  private companion object {
+    const val TAG = "TingEngine"
+    const val MAX_GAP_SECONDS = 8.0
+    const val CLIP_SECONDS = 120
+    const val LEVEL_INTERVAL_MS = 66.0
+  }
+}

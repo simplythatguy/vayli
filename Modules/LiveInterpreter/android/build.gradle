@@ -1,0 +1,5 @@
+// Applied to the NitroUI runtime library by the CLI (see nitro-ui-native-code skill).
+dependencies {
+  // WebSocket client for the Gemini Live API (Android has none built in).
+  implementation "com.squareup.okhttp3:okhttp:4.12.0"
+}
