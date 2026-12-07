@@ -2,10 +2,10 @@
  "calm-scale-24": {
   "feed": 631,
   "turnsWhole": 1,
-  "chunksWhole": 4,
+  "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 1121,
+  "exchange": 1019,
   "edges": [
    1,
    0
@@ -15,9 +15,9 @@
   "feed": 699,
   "turnsWhole": 4,
   "chunksWhole": 6,
-  "chunksCrisp": 5,
-  "turnsCrisp": 3,
-  "exchange": 1121,
+  "chunksCrisp": 6,
+  "turnsCrisp": 4,
+  "exchange": 997,
   "edges": [
    0,
    1
@@ -29,9 +29,9 @@
   "feed": 631,
   "turnsWhole": 1,
   "chunksWhole": 5,
-  "chunksCrisp": 4,
+  "chunksCrisp": 5,
   "turnsCrisp": 1,
-  "exchange": 989,
+  "exchange": 930,
   "edges": [
    1,
    0
@@ -43,7 +43,7 @@
   "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 1006,
+  "exchange": 955,
   "edges": [
    1,
    0
@@ -52,10 +52,10 @@
  "live-05-reconnecting": {
   "feed": 631,
   "turnsWhole": 1,
-  "chunksWhole": 4,
+  "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 1099,
+  "exchange": 997,
   "edges": [
    1,
    0
@@ -64,10 +64,10 @@
  "live-06-paused": {
   "feed": 631,
   "turnsWhole": 1,
-  "chunksWhole": 4,
+  "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 1099,
+  "exchange": 997,
   "edges": [
    1,
    0
@@ -76,10 +76,10 @@
  "live-07-demo-no-key": {
   "feed": 631,
   "turnsWhole": 1,
-  "chunksWhole": 4,
+  "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 1099,
+  "exchange": 997,
   "edges": [
    1,
    0
@@ -87,13 +87,13 @@
  },
  "live-08-route-problem": {
   "feed": 555,
-  "turnsWhole": 1,
+  "turnsWhole": 2,
   "chunksWhole": 4,
   "chunksCrisp": 4,
-  "turnsCrisp": 1,
-  "exchange": 396,
+  "turnsCrisp": 2,
+  "exchange": 380,
   "edges": [
-   0.16,
+   0,
    0
   ]
  },
@@ -104,19 +104,19 @@
   "chunksWhole": 4,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 845,
+  "exchange": 757,
   "edges": [
    1,
-   1
+   0
   ]
  },
  "live-11-menu-open": {
   "feed": 631,
   "turnsWhole": 1,
-  "chunksWhole": 4,
+  "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 1099,
+  "exchange": 997,
   "edges": [
    1,
    0
@@ -128,7 +128,7 @@
   "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 2,
-  "exchange": 1225,
+  "exchange": 1118,
   "edges": [
    1,
    1
@@ -140,7 +140,7 @@
   "chunksWhole": 4,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 1126,
+  "exchange": 1024,
   "edges": [
    1,
    0
@@ -149,10 +149,10 @@
  "live-14-pause": {
   "feed": 631,
   "turnsWhole": 1,
-  "chunksWhole": 4,
+  "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 1099,
+  "exchange": 997,
   "edges": [
    1,
    0
@@ -163,60 +163,56 @@
     33.5
    ],
    [
-    107.5,
+    113.5,
     129
    ],
    [
-    130,
-    132
+    140,
+    162
    ],
    [
-    181,
-    203
+    163,
+    165
    ],
    [
-    218.5,
+    214,
     236
    ],
    [
-    257,
-    262
+    248.5,
+    264.5
    ],
    [
-    266,
-    282.5
+    281,
+    286
    ],
    [
-    307,
-    328.5
+    290,
+    306.5
    ],
    [
-    344,
-    361.5
+    334.5,
+    357
    ],
    [
-    386.5,
-    410
+    369.5,
+    385
    ],
    [
-    424,
-    441.5
+    413.5,
+    437.5
    ],
    [
-    451.5,
-    464.5
+    448.5,
+    464
    ],
    [
     492.5,
-    516
+    516.5
    ],
    [
-    528,
-    548.5
-   ],
-   [
-    564,
-    581.5
+    527.5,
+    543.5
    ],
    [
     734,
@@ -234,7 +230,7 @@
   "chunksWhole": 4,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 1126,
+  "exchange": 1024,
   "edges": [
    1,
    0
@@ -246,7 +242,7 @@
   "chunksWhole": 3,
   "chunksCrisp": 2,
   "turnsCrisp": 0,
-  "exchange": 1644,
+  "exchange": 1483,
   "edges": [
    1,
    0
@@ -258,7 +254,7 @@
   "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 1006,
+  "exchange": 955,
   "edges": [
    1,
    0
@@ -266,11 +262,11 @@
  },
  "live-18-back-and-forth": {
   "feed": 631,
-  "turnsWhole": 4,
-  "chunksWhole": 4,
+  "turnsWhole": 5,
+  "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 4,
-  "exchange": 710,
+  "exchange": 675,
   "edges": [
    1,
    0
@@ -281,40 +277,48 @@
     33.5
    ],
    [
-    114,
-    131.5
+    105,
+    118.5
    ],
    [
-    180,
-    197.5
+    120,
+    122
    ],
    [
-    210.5,
-    232.5
+    131.5,
+    147
    ],
    [
-    284.5,
-    307.5
+    194.5,
+    210
    ],
    [
-    322,
-    339.5
+    220.5,
+    243
    ],
    [
-    388,
-    405.5
+    294.5,
+    318.5
+   ],
+   [
+    329.5,
+    345
+   ],
+   [
+    392.5,
+    408
    ],
    [
     418.5,
-    441.5
+    442
    ],
    [
     492.5,
-    514.5
+    515
    ],
    [
-    530,
-    544.5
+    527.5,
+    540.5
    ],
    [
     734,
@@ -332,7 +336,7 @@
   "chunksWhole": 2,
   "chunksCrisp": 2,
   "turnsCrisp": 2,
-  "exchange": 236,
+  "exchange": 222,
   "edges": [
    0,
    0
@@ -340,11 +344,11 @@
  },
  "live-20-returned": {
   "feed": 631,
-  "turnsWhole": 1,
-  "chunksWhole": 4,
+  "turnsWhole": 2,
+  "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 927,
+  "exchange": 834,
   "edges": [
    1,
    0
@@ -408,6 +412,92 @@
   "edges": [
    0,
    0
+  ],
+  "inkRows": [
+   [
+    20,
+    33.5
+   ],
+   [
+    156.5,
+    166.5
+   ],
+   [
+    181.5,
+    205
+   ],
+   [
+    216,
+    237.5
+   ],
+   [
+    253,
+    270.5
+   ],
+   [
+    279.5,
+    296.5
+   ],
+   [
+    317.5,
+    322.5
+   ],
+   [
+    326.5,
+    343
+   ],
+   [
+    374.5,
+    392
+   ],
+   [
+    403,
+    428
+   ],
+   [
+    461,
+    483
+   ],
+   [
+    495,
+    518.5
+   ],
+   [
+    529,
+    552.5
+   ],
+   [
+    563.5,
+    585
+   ],
+   [
+    600.5,
+    618
+   ],
+   [
+    626.5,
+    644
+   ],
+   [
+    652.5,
+    670
+   ],
+   [
+    691,
+    696
+   ],
+   [
+    700,
+    716.5
+   ],
+   [
+    734,
+    798
+   ],
+   [
+    831,
+    836
+   ]
   ]
  },
  "chunks-A-spacing-only": {
@@ -424,11 +514,11 @@
  },
  "chunks-B-chat-sides": {
   "feed": 631,
-  "turnsWhole": 1,
-  "chunksWhole": 4,
+  "turnsWhole": 5,
+  "chunksWhole": 5,
   "chunksCrisp": 4,
-  "turnsCrisp": 1,
-  "exchange": 1099,
+  "turnsCrisp": 4,
+  "exchange": 675,
   "edges": [
    1,
    0
@@ -438,9 +528,9 @@
   "feed": 631,
   "turnsWhole": 1,
   "chunksWhole": 5,
-  "chunksCrisp": 4,
+  "chunksCrisp": 5,
   "turnsCrisp": 1,
-  "exchange": 989,
+  "exchange": 930,
   "edges": [
    1,
    0
@@ -449,10 +539,10 @@
  "chunks-plain-2-pause": {
   "feed": 631,
   "turnsWhole": 1,
-  "chunksWhole": 4,
+  "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 1099,
+  "exchange": 997,
   "edges": [
    1,
    0
@@ -464,7 +554,7 @@
   "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 2,
-  "exchange": 1225,
+  "exchange": 1118,
   "edges": [
    1,
    1
@@ -472,11 +562,11 @@
  },
  "chunks-plain-4-returned": {
   "feed": 631,
-  "turnsWhole": 1,
-  "chunksWhole": 4,
+  "turnsWhole": 2,
+  "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 927,
+  "exchange": 834,
   "edges": [
    1,
    0
@@ -524,7 +614,7 @@
   "chunksWhole": 6,
   "chunksCrisp": 6,
   "turnsCrisp": 2,
-  "exchange": 1121,
+  "exchange": 1019,
   "edges": [
    0,
    0
@@ -533,10 +623,10 @@
  "fit-hand-chunks-focus": {
   "feed": 631,
   "turnsWhole": 1,
-  "chunksWhole": 4,
+  "chunksWhole": 5,
   "chunksCrisp": 4,
   "turnsCrisp": 1,
-  "exchange": 1121,
+  "exchange": 1019,
   "edges": [
    1,
    0
@@ -560,7 +650,7 @@
   "chunksWhole": 3,
   "chunksCrisp": 2,
   "turnsCrisp": 0,
-  "exchange": 1666,
+  "exchange": 1505,
   "edges": [
    1,
    0

@@ -511,3 +511,48 @@ States looked at, phone width only (the app is portrait-only): `live-01`, `live-
 
 During this pass `rejected/live-C-focus-line.png` re-rendered with pixel differences and no HTML change (WebKit's dotted underlines); it was restored from git after each render. The respellings in `learn-08`, `search-05`, `search-07` and `search-09` changed ("zai" → "zye") because `src/core/respell.ts` changed in another unit's commit; those PNGs were re-rendered from the current module.
 
+
+## 7. Chunks, soft edges and the focus transcript (owner, 2026-12-07)
+
+Four requests on the same screen: "theres like no seperation, I think it would be easier to seperate small chunks rather than on big blob of text"; the blur/fade where text overflows, with attention on "the important text in the center and the buttons at the bottom"; "showing only one block of text at a time but still being able to scroll"; and two calm reference screens ("do you see how minimalist spotify is?"). The design, the rule for builders and the measurements are in `docs/design/calm-transcript.md` section 10.
+
+### Directions
+
+| Direction | Files | Result |
+|---|---|---|
+| Before | `rejected/chunks-0-before` | one paragraph of Chinese, then one of English; turn gaps only twice a line gap |
+| A. Spacing only | `rejected/chunks-A-spacing-only` | lost: turns separate, the Chinese-to-English matching problem stays |
+| B. Chat sides | `rejected/chunks-B-chat-sides` | lost: a ragged left edge for the owner's Chinese, two reading axes, a messaging look |
+| **Chunks, rest line, soft edges, focus transcript** | `live-03`, `live-14`, `live-12`, `live-20`, `live-15`, `live-16`, `live-17`, `live-18`, `live-19` | **chosen** (44 against 42 for the plain list; decided by the owner's "one block at a time") |
+| Plain chunked list | `rejected/chunks-plain-1-speaking` … `-4-returned` | close second; the fallback, one token away (`said: 0`) |
+| Weight study | `checks/weight-1-regular-19` … `weight-5-semibold-17-pairs` | 24 semibold Chinese over 17 regular English chosen |
+| Fit | `checks/fit-*` | 807 → 1019 pt for the five-turn exchange; four clear chunks on the Live screen at rest |
+
+### minimal-ui "Verify a screen" on the chosen mockups
+
+Looked at after the last render, phone width only (portrait-only app): `live-03`, `live-12`, `live-14`, `live-15`, `live-16`, `live-17`, `live-18`, `live-19`, `live-20`, `live-10`, `history-02`, `phrases-01`, `sheet-02`, and the captures `checks/live-03-speaking-greyscale.png`, `checks/live-14-pause-squint.png`, `checks/live-18-back-and-forth-squint.png`.
+
+1. **Major thing:** the conversation. In every Live state the chunk being said (white, on the rest line) is the brightest text; the earlier chunks are one tone down. Pass.
+2. **Elements** (live-14): the transcript (major); the listen control (primary); the Learn icon and ⋯ (one step away); one spotlight word, one gloss and one dotted word (minor, inside the text); the soft top edge (only because older text runs past it). The speaker line shows only at a change of speaker. Removal test: nothing else is on the screen, and nothing listed can go without losing a capability (the element table in `calm-transcript.md` 10.15). Pass.
+3. **Words:** content, "Lin · 9:40 PM" (`live-19`) and "Latest" (`live-12`). Nothing above a title; no explanatory text. Pass.
+4. **Colours:** marigold on the spotlight only (1 on `live-14`, 1 on `live-18`, 1 on `live-17`); the peek's respelling on `live-15`. Everything else is a tone of white. Pass.
+5. **Containers:** none in the transcript (no box, card, divider or bubble per chunk or turn); the listen control is the one fill. The soft edge is not a surface: it is the content fading. Pass.
+6. **Squint:** in `live-14-pause-squint` and `live-18-back-and-forth-squint` each chunk is one heavy bar over a thin one; the chunks and the turns count at a glance (five shapes on each screen, the owner's turns indented). The eye lands on the white chunk at the rest line, then on the listen control. Pass.
+7. **Capability:** everything from section 6's list is still reachable. Taps and holds work on said chunks without scrolling first (`live-15` holds a word in a chunk at full ink; the rule covers said ones). Scrolling shows the whole history at full ink (`live-12`), and "Latest" returns. Pass.
+
+**Greyscale:** `checks/live-03-speaking-greyscale.png` shows three tones of text (being said, said, not yet final) apart without colour; the spotlight is #B0B0B0, the pair the earlier design accepted.
+
+### Fixes found while looking
+
+| Screen | Finding | Fix |
+|---|---|---|
+| `live-14` (first chunk render) | The column was not placed on the rest line; the last chunks fell off the bottom | The placement measures chunks by their offset in the column, not by screen position |
+| `live-17`, `live-14` | 吧。 wrapped alone onto a second line (15 boxes in a 14-box line) | A chunk's closing punctuation hangs into the margin |
+| `live-19` | At a pause the owner's short reply was in focus and Lin's question had receded | At a pause the focus is the last roommate turn and everything after it |
+| `live-10` | The reply suggestion's last lines went into the bottom soft edge | Content after the newest chunk is always shown whole |
+| `live-14` | The gloss sat 21 under its English and 24 above the next chunk | The gloss is 4 under its chunk's English: 16.5 above, 28 below |
+| `rejected/chunks-B-chat-sides` | The roommate's Chinese was right-aligned too | Only the owner's turns sit on the right in that direction |
+| `history-02` | "Lin" was shown twice with one roommate | The name rule applied (first turn only) |
+| `live-03` (two tones) | "Said" at #ABABAB was nearly the grey of the not-yet-final tail (#919191) | "Said" is #C6C6C6; the three tones separate |
+
+During this pass several rejected PNGs and `search-03-chinese.png` re-rendered with pixel differences and no HTML change (WebKit rasterising the dotted underlines and blur differently between runs). Those were restored from git after the final render.
