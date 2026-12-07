@@ -3,6 +3,13 @@
 // the package's default export. Selected by the "bun" export condition in package.json.
 
 import type { HapticKind } from './types/HapticKind'
+import type { MicrophoneAccess } from './types/MicrophoneAccess'
+import type { ToneAttempt } from './types/ToneAttempt'
+import type { ToneRecordOptions } from './types/ToneRecordOptions'
+import type { ToneStopReason } from './types/ToneStopReason'
+import type { ToneSyllable } from './types/ToneSyllable'
+import type { ToneTrace } from './types/ToneTrace'
+import type { ToneVerdict } from './types/ToneVerdict'
 import type { LifecycleEvent } from './types/LifecycleEvent'
 import type { PlatformSubscription } from './types/PlatformSubscription'
 import type { PlaybackEnd } from './types/PlaybackEnd'
@@ -12,7 +19,7 @@ import type { SessionUse } from './types/SessionUse'
 import type { SpeechLanguage } from './types/SpeechLanguage'
 import type { VoiceInfo } from './types/VoiceInfo'
 
-export type { HapticKind, LifecycleEvent, PlatformSubscription, PlaybackEnd, PlaybackProgress, PlaybackStart, SessionUse, SpeechLanguage, VoiceInfo }
+export type { HapticKind, MicrophoneAccess, ToneAttempt, ToneRecordOptions, ToneStopReason, ToneSyllable, ToneTrace, ToneVerdict, LifecycleEvent, PlatformSubscription, PlaybackEnd, PlaybackProgress, PlaybackStart, SessionUse, SpeechLanguage, VoiceInfo }
 
 const none: PlatformSubscription = { remove: () => {} }
 
@@ -93,6 +100,30 @@ export class AppEvents {
     return 1
   }
   addOnTextScaleListener(_listener: (scale: number) => void): PlatformSubscription {
+    return none
+  }
+}
+
+export class TonePractice {
+  readonly microphoneAccess: MicrophoneAccess = 'undetermined'
+  requestMicrophoneAccess(): Promise<boolean> {
+    return Promise.resolve(false)
+  }
+  start(_tones: number[], _options: ToneRecordOptions): Promise<void> {
+    return Promise.reject(new Error('No native tone practice under Bun'))
+  }
+  finish(): Promise<ToneAttempt> {
+    return Promise.reject(new Error('No native tone practice under Bun'))
+  }
+  cancel(): void {}
+  analyzeFile(_path: string, _tones: number[]): Promise<ToneAttempt> {
+    return Promise.reject(new Error('No native tone practice under Bun'))
+  }
+  resetSpeaker(): void {}
+  addOnTraceListener(_listener: (trace: ToneTrace) => void): PlatformSubscription {
+    return none
+  }
+  addOnStopListener(_listener: (reason: ToneStopReason) => void): PlatformSubscription {
     return none
   }
 }

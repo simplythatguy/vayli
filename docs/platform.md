@@ -1,6 +1,6 @@
 # Platform capabilities
 
-`Modules/Platform` (package `app-platform`) is one Nitro module with six native objects, in Swift for iOS and Kotlin for Android. `src/platform/` adapts them to the interfaces the app already uses, so each stub is replaced by one line. Audio never passes through JavaScript: JS gets a play's id, its length, a progress signal and its end.
+`Modules/Platform` (package `app-platform`) is one Nitro module with seven native objects, in Swift for iOS and Kotlin for Android (tone practice is iOS-only for now). `src/platform/` adapts them to the interfaces the app already uses, so each stub is replaced by one line. Audio never passes through JavaScript: JS gets a play's id, its length, a progress signal and its end.
 
 | Native object | Kind | Adapter (`src/platform`) | Replaces |
 | --- | --- | --- | --- |
@@ -10,6 +10,7 @@
 | `Pasteboard` | static | `createClipboardReader` | no reader ("Paste key" only focuses the field) |
 | `HapticFeedback` | static | `createHapticDriver` | the no-op haptic driver |
 | `AppEvents` | instance | `createPlatformAppEvents`, `useTextScale` | flushes only at app-chosen moments; no text size |
+| `TonePractice` | instance | `createPlatformToneRecorder`, `installToneRecorder` | no recorder: the speaking card is listen-and-self-grade in Release |
 
 Names avoid the SDK's own hybrid objects: the scaffold's `Platform` class clashed with `nitro-ui-core`'s `Platform`, so the module has no class of that name.
 
@@ -43,7 +44,14 @@ All imports are from `src/platform` unless shown. Nothing else in the app has to
    On iOS the listener runs inside UIKit's notification handler (`willResignActive`, `didEnterBackground`, `willTerminate`) under a background task, so `core.flush()` finishes before the app can be suspended.
 4. **Haptics, "Paste key", clip files** (`src/App.tsx`, module scope, after the services import): `import { installPlatform } from './platform/install'` and `installPlatform()`. It calls `setHapticDriver(createHapticDriver())`, `setClipboardReader(createClipboardReader())` and `setClipFiles(createPlatformClipFiles())`. `install.ts` is kept out of the barrel because `history/deps` loads services.
 5. **System text size** (transcript text, wherever the size is computed): `const scale = useTextScale(appEvents)` and multiply the transcript's font sizes by it (or by `Math.min(scale, cap)`).
-6. Remove the "stub" notes in `src/app/speech.ts`, `src/app/secureStore.ts`, `src/ui/haptics.ts`, `settings/clipboard.ts` and `history/deps.ts`, and keep `createStubSpeech` only for fixtures.
+6. **Tone practice** (`src/App.tsx`, module scope, after `installPlatform()`): one call, see [10. Tone practice](#10-tone-practice).
+
+   ```ts
+   import { installPlatform, installToneRecorder } from './platform/install'
+   installToneRecorder({ pauseLive })
+   ```
+
+7. Remove the "stub" notes in `src/app/speech.ts`, `src/app/secureStore.ts`, `src/ui/haptics.ts`, `settings/clipboard.ts` and `history/deps.ts`, and keep `createStubSpeech` only for fixtures.
 
 ## 1. Speech player
 
@@ -110,6 +118,134 @@ One sound at a time: a play replaces the current one, which reports `completed: 
 `android/app/src/main/AndroidManifest.xml`: `android:screenOrientation="portrait"` on `MainActivity`.
 
 `ios/NitroUI/Info.plist` has `UISupportedInterfaceOrientations` and `UISupportedInterfaceOrientations~iphone` = portrait, **but the built app still allows landscape**. The target's build settings generate the same keys, and the build settings win. The built `Info.plist` has `~iphone` = Portrait, LandscapeLeft, LandscapeRight. **Needed in `ios/NitroUI.xcodeproj/project.pbxproj`** (this unit does not own it), in both the Debug and Release target configurations (lines 188 and 218): `INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;`. Then check the built plist with `plutil -p <NitroUI.app>/Info.plist | grep -A3 Orientations`.
+
+## 10. Tone practice
+
+`TonePractice` records one spoken attempt at a phrase and judges each syllable's **tone from its pitch shape**. It does not judge pronunciation: initials, finals, vowel quality and fluency are never checked, and nothing in the app may say they were. The speaking card (`src/screens/learn/SpeakCard.tsx`) uses it through `createPlatformToneRecorder` (`src/platform/toneRecorder.ts`), which implements the card's `ToneRecorder` (`src/screens/learn/tone.ts`).
+
+```ts
+class TonePractice {
+  readonly microphoneAccess: 'granted' | 'denied' | 'undetermined'
+  requestMicrophoneAccess(): Promise<boolean>
+  start(tones: number[], options: { autoStop: boolean; sourceFile?: string }): Promise<void> // spoken tones after tone changes, 1–5
+  finish(): Promise<ToneAttempt>      // stops if still recording, analyses, resolves
+  cancel(): void
+  analyzeFile(path: string, tones: number[]): Promise<ToneAttempt>
+  resetSpeaker(): void                // forgets the learned voice range
+  addOnTraceListener((trace: { index; contour }) => void)   // each syllable once, as soon as it is finished
+  addOnStopListener((reason: 'silence' | 'noSpeech' | 'maxLength') => void)  // stopped by itself
+}
+interface ToneAttempt { syllables: ToneSyllable[]; score; syllablesHeard; countMismatch; nothingHeard; speechMs; recordedMs; analysisMs; stopReason }
+interface ToneSyllable { expected; detected; best; verdict: 'match' | 'mismatch' | 'unclear' | 'silent'; confidence; probabilities[5]; contour[12]; startMs; endMs; voicedMs }
+```
+
+### 10.1 Recording, the microphone and live listening
+
+- **Rule: practice pauses live listening for the length of an attempt.** The live engine owns the microphone while it listens, and an attempt said while it listens would be translated and voiced to the roommate. The adapter calls `pauseLive()` before each attempt and the function it returns when the attempt ends (finish, failure or cancel, exactly once). Natively, `start` rejects with "Live listening holds the microphone" while the engine's `TingLiveSessionActive` notification says its session is active, and a running attempt fails if live listening starts during it. Sharing one capture was rejected: the attempt would still reach the translation sessions.
+- **Permission:** `start` asks for the microphone when undetermined and rejects when denied. `NSMicrophoneUsageDescription` is already in `Info.plist` (the live engine's).
+- **Audio session** (only when live listening is not running): `.playAndRecord`, mode `.measurement` (no automatic gain or voice processing, which bend pitch), options `.defaultToSpeaker` and `.allowBluetoothA2DP`, the built-in microphone preferred (the AirPods microphone is never used, as in the live engine). Released with `notifyOthersOnDeactivation` when the attempt ends, unless the live engine has taken the session meanwhile. An interruption (a call) fails the attempt.
+- **Capture:** its own `AVAudioEngine` input tap, resampled to 16 kHz mono float by `AVAudioConverter`, pushed into the core on a serial queue. **The audio stays in memory and is dropped with the attempt; nothing is written to disk or sent anywhere.** Only the learned voice range (three numbers) is stored, in `Application Support/TingTone/speaker.json`, excluded from backup.
+- **Stopping:** the card's tap (`finish()`), or by itself: after speech, 650 ms of silence once as many syllables as the phrase has were heard, 1.4 s while fewer were (a learner may pause mid-phrase); 6 s with no speech; a length limit of 2.5 s + 1.2 s per syllable (at most 15 s). A self-stop analyses at once, emits the stop event, and `finish()` then returns the stored result.
+- **Live traces:** every 100 ms the recorder finds the syllables already finished (a level peak 6 dB above the dip after it and at least 120 ms old) and sends each one's contour once, in order. `finish()` returns the final, aligned contours, which replace the traces.
+- **Testing input:** `sourceFile` feeds a WAV through the same path (10 ms every 10 ms, then room-level noise until the stop). No session, no permission.
+
+### 10.2 Method (shared C++ core, `Modules/Platform/cpp/tone`)
+
+One implementation, compiled three times: into the iOS app (SwiftPM target `PlatformTone`, imported by Swift), into the Android module library (`cpp/` is compiled there, but nothing calls it yet), and into the desktop probe (`tools/tone-probe`). It is self-written (no library): about 800 lines of C++ with a C interface.
+
+1. **Pitch: YIN with pYIN-style candidates and a Viterbi path** (de Cheveigné & Kawahara 2002; Mauch & Dixon 2014). Every 10 ms, a 30 ms window of the 1 kHz low-passed signal gives the cumulative mean normalised difference for 60–500 Hz. Every dip is a candidate, weighted by the prior mass of YIN thresholds that would pick it first (Beta(2, 6), so the first deep dip beats its octave-down double). Voicing comes from the best dip's depth (logistic around 0.55): pYIN's narrower prior marked fast falling fourth tones unvoiced (their dips are 0.3–0.5). A Viterbi path through the candidates and an unvoiced state penalises jumps (Gaussian, 1.2 semitones per 10 ms; an octave costs about 50 nats). Then voiced runs shorter than 40 ms are dropped, runs 8.5 semitones or more from the attempt's median are folded by an octave, single-frame slips are fixed against a 7-frame median, and the track is smoothed (median of 5, mean of 3). **Checked against librosa's pYIN** (`librosa.pyin`, 60–500 Hz) on 60 files per set: 98.9 % of frames voiced in both are within 2 semitones on synthetic speech, 96.2 % on real conversation.
+2. **Syllables: forced split to the expected count.** Speech is the span of level regions above the noise floor that contain voicing. Dynamic programming places `count − 1` boundaries, preferring level dips (up to 24 dB deep, relative to the louder side within 150 ms), unvoiced frames (consonants), silence and pitch breaks over 2 semitones, with a duration prior: syllables share the speech time equally, neutral tones 0.55 of a syllable, the last syllable 1.2 (final lengthening). Silence inside the span counts 0.2, so a hesitation does not stretch a syllable. **Too many or too few syllables:** the core also counts level peaks with 3 dB prominence. If the count is off by 2 or more (by half the phrase or more for 3+ syllables), the attempt is `countMismatch` and every syllable is `unclear` (contours are still returned). If it is off by one, nothing can be called wrong, only right or unclear.
+3. **Speaker normalisation.** Pitch is in semitones against the owner's own centre (median voiced pitch) and range (bottom to top of the tone space, 7–16 semitones, 11 until learned), learned across attempts and stored. Height counts fully once about 3 s of voice is known; before that, a one-syllable attempt is judged on shape alone. An attempt whose median is 6 semitones or more from the learned centre (a cold, a pitch slip, someone else) is judged on its own centre, and does not update the range.
+4. **Tone per syllable: template fit.** The voiced part of the syllable (edge frames of each run and frames 20 dB below its peak dropped) is resampled to 10 points in units of half the range, and fitted against templates: tone 1 high level; tone 2 dip-then-rise, level-then-rise, and (before another syllable only) a mid rise and a late rise; tone 3 full dip, half-third low fall, low level; tone 4 full fall and (before another syllable only) a partial fall. Each fit allows a free scale of the shape (0.5–1.6, penalised) and compares height with a robust (Huber) penalty. The first three points count less after another syllable (the previous tone's ending carries over). A voicing break low in the voice (creak) favours tone 3. Neutral is proposed only for a short, weak non-initial syllable. Costs become probabilities at temperature 1.5. The `contour` for the card is 12 points from 0 (owner's lowest) to 1 (highest).
+5. **Verdict: leaning towards the learner.** `match` when the expected tone's probability is at least 0.10; `mismatch` only when another tone (not neutral) is at least 0.65 likely **and** the evidence is good (reliability ≥ 0.7: at least 200 ms voiced, periodic, syllable count matching); otherwise `unclear`. An expected neutral tone is always `match` when heard. `detected` (what the card shows) is the expected tone on a match, the heard tone on a mismatch, and empty otherwise. Thresholds were chosen with `tools/tone-probe/sweep.ts` on the synthetic set and half the ASCEND speakers, putting false alarms first.
+6. **Score:** the mean probability of the expected tones (tone shape only).
+
+### 10.3 Accuracy
+
+Test sets (`bun tools/tone-probe/dataset.ts synth | ascend | lingualibre`, audio in `tools/tone-probe/.data/`, git-ignored):
+
+- **synth:** 8 macOS Mandarin voices (Tingting, Eddy, Flo, Reed, Shelley, Sandy, Rocko, and Meijia for Taiwan Mandarin), 60 single-reading characters (15 per tone) and 70 household words and phrases each: 1,040 recordings. **A weak proxy:** synthesised contours are clean and regular.
+- **ascend:** real native speakers in spontaneous conversation: the 428 short all-Chinese turns (23 speakers) of the ASCEND sample that `tools/speaker-probe/fetch-ascend.ts` fetched (CAiRE/ASCEND, CC BY-SA 4.0). Thresholds were tuned on half the speakers (A); half B is held out.
+- **lingualibre:** read single words by native speakers (Lingua Libre on Wikimedia Commons, CC BY-SA 4.0 / CC0). Only 6 recordings arrived: Wikimedia's media server answered this unattended client with HTTP 429 and a 600 s Retry-After on every request after the first few.
+
+Labels are the app's own spoken tones (`Analyzer.syllables`: CC-CEDICT readings with the tone changes of 一, 不 and third tones); words with more than one dictionary reading are skipped. **Wrong tones** are tested by asking for another tone than the one spoken (as if the learner said tone 3 when tone 4 was asked), for every syllable and every other tone.
+
+| Set | Syllables right, judged right | Judged wrong although right (per syllable) | Attempts told wrong although all right | Wrong tone caught | Wrong tone judged right (missed) | Classifier's best tone right |
+|---|---|---|---|---|---|---|
+| synth, isolated (480) | 99.2 % | **0.4 %** | 2 of 480 (0.4 %) | 38.3 % | 43.9 % | 93.5 % |
+| synth, 2–5 syllables (1,112) | 97.0 % | **1.1 %** | 11 of 560 (2.0 %) | 19.8 % | 49.3 % | 84.2 % |
+| synth, isolated, first attempt ever (nothing known about the voice) | 99.0 % | 0.2 % | 1 of 480 | 12.2 % | 63.0 % | 81.3 % |
+| ascend B held out, 2–5 syllables (560) | 69.8 % | **1.6 %** | 8 of 166 (4.8 %) | 3.2 % | 63.6 % | 31.8 % |
+| ascend B, isolated (27) | 55.6 % | 14.8 % | 4 of 27 | 7.4 % | 70.4 % | 7.4 % |
+| lingualibre, read words, cold (6 recordings, 9 syllables) | 100 % | 0 % | 0 of 6 | — | — | 100 % |
+
+Per tone on synth, isolated syllables (warm): classifier right 100 % (tone 1), 84.2 % (2), 90.8 % (3), 99.2 % (4). Confusion (rows spoken, columns best):
+
+| | 1 | 2 | 3 | 4 | none |
+|---|---|---|---|---|---|
+| 1 | 120 | 0 | 0 | 0 | 0 |
+| 2 | 1 | 101 | 18 | 0 | 0 |
+| 3 | 0 | 3 | 109 | 8 | 0 |
+| 4 | 0 | 0 | 0 | 119 | 1 |
+
+In words and phrases: tone 2 is read as tone 3 54 times in 240 and as tone 1 22 times; tone 3 as tone 4 30 times in 280. Which mistakes are caught (synth, isolated): a flat syllable for a rising or falling one is caught (asked 4 said 1: 70 %; asked 1 said 4: 71 %; asked 2 said 4: 79 %; asked 3 said 1: 77 %), **the tone 2/3 pair is mostly not** (asked 2 said 3: 12.5 %; asked 3 said 2: 8.3 %), nor a flat syllable when tone 2 was asked (2.5 %). Full tables: `bun tools/tone-probe/evaluate.ts synth`.
+
+**What the numbers say.** On clean, deliberate speech the classifier is good (93 % isolated, 84 % in phrases) and false alarms are rare (0.4–2 % of attempts). On real spontaneous conversation it is near chance (32 %, against 25 % for guessing), because conversational tones are reduced and coarticulated; the verdict policy keeps false alarms at 1.6 % of syllables there by answering "unclear" (29 %) instead. A learner's practice attempt is deliberate read speech, between the two; the 6 read native recordings were all right, which is too few to state a number. **Catching mistakes is the weak side by design:** about a third of wrong isolated tones are named wrong, a fifth in phrases, and the tone 2/3 confusion, the hardest pair for learners, is rarely caught. Only the owner's own voice on the phone can say where real practice falls.
+
+**Rerun:** `bun tools/tone-probe/dataset.ts synth && bun tools/tone-probe/dataset.ts ascend` (after `bun tools/speaker-probe/fetch-ascend.ts`), then `bun tools/tone-probe/evaluate.ts synth ascend --half B` and `bun tools/tone-probe/sweep.ts synth ascend --half A`. `tools/tone-probe/.build/tone-probe pitch <file.wav>` prints the cleaned pitch track.
+
+**Speed:** the analysis after stop takes 0.02 ms median, 0.4 ms at most, on the Mac (Apple silicon); the stop-to-result time on the simulator is in 10.5.
+
+### 10.4 What the screens should change (for the app worker; this unit does not own them)
+
+1. **Wire it** (`src/App.tsx`): `installToneRecorder({ pauseLive })`, where `pauseLive` pauses live listening if it is running and resolves with a function that resumes it, for example with the live session (`src/app/liveSession.ts`):
+
+   ```ts
+   installToneRecorder({
+     pauseLive: async () => {
+       const s = live.snapshot.get()
+       if (s.kind !== 'native' || s.state !== 'listening' || s.paused) return undefined
+       await live.toggle() // pause
+       return () => void live.toggle() // resume
+     },
+   })
+   ```
+
+   Without `pauseLive`, an attempt made while listening fails and the card shows its retry line.
+2. **Stop on silence:** `installToneRecorder` returns the recorder; `SpeakCard` should subscribe with `recorder.onAutoStop(() => stop())` while recording, so the result appears 650 ms after the owner finishes without a tap. Today the card only stops on its own tap.
+3. **"Unclear" is not wrong:** `toneFeedback` and `gradeFromFeedback` treat `detected: null` as a miss and say "Ting didn't hear 你". The adapter's syllables carry `verdict`; a syllable with `verdict: 'unclear'` should count as neither right nor wrong (left out of "N of M", not graded down), with a line such as "你 was unclear". `countMismatch: true` deserves its own line ("Say the whole phrase once").
+4. **Honest copy:** the summary speaks of tones only ("3 of 4 tones"), as now. Nothing on the card may suggest pronunciation is checked.
+5. **Android:** nothing to do; `installToneRecorder` registers nothing there, so the card stays listen-and-self-grade.
+
+### 10.5 Verification (2026-12-07)
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Adapter on a fake native object | `bun test src/platform` (`__tests__/tone.test.ts`) | 7 tone tests (30 in `src/platform`) pass: verdict mapping onto the card, unclear never shown as a tone, traces only for the running attempt, live listening paused and resumed exactly once (also on a failed start and on cancel before the start lands), auto-stop event |
+| Types | `bun run typecheck` | no errors (whole project) |
+| iOS build | `bun run ios --build-only` | BUILD SUCCEEDED |
+| Android build | `bun run android --build-only` (Homebrew openjdk@17, android-commandlinetools) | BUILD SUCCESSFUL; `ToneCore.cpp.o` (arm64-v8a, x86_64) and `HybridTonePractice.class` in the runtime build |
+| Simulator, the real module | `bun run nitro-ui test --platform ios --device <udid> 'Tone\.ios'` (`tests/harness/Tone.ios.harness.ts`, "Ting iPhone 14", iOS 27.2) | 6 of 6 pass |
+| Pitch tracker against a reference | librosa 1.0.1 `pyin` on 60 files per set | 98.9 % (synthetic) and 96.2 % (ASCEND) of frames voiced in both within 2 semitones |
+
+What the simulator run measured (Debug build, file-backed input of 你好 by Tingting, 0.85 s):
+
+- **Tap to result: 3.0 ms** as measured in JS (`finish()` called at 1.2 s, while recording), of which 1.2 ms native. The card's budget is 300 ms.
+- **Stop on silence:** the stop event came 1,203 ms after `start` (speech ends about 0.55 s in, so about 650 ms of trailing silence); `finish()` then returned in 2.3 ms (0.7 ms of analysis, done at the stop).
+- **Live traces:** syllables 0 and 1 arrived once each, in order, while recording.
+- **Verdicts:** 你好 asked as 2 3 → `match`, `match`; the same audio asked as 4 1 → `unclear`, `unclear` (neither called right). The adapter path gave the card's line "2 of 2 tones.".
+- `analyzeFile` of the whole clip (pitch tracking included): 16.8 ms in the Debug build.
+
+**Not verified: everything with a real microphone.** The simulator's microphone is the Mac's and nobody speaks into it during a test, so capture, the `.measurement` session, the permission prompt, the session hand-back and the live-listening guard (`TingLiveSessionActive`) have only been compiled, not run. The owner's own voice on the iPhone is the real test: how often a correct attempt is called wrong, and whether the voice range settles after a few attempts.
+
+### 10.6 Android
+
+Not built. `HybridTonePractice.kt` rejects every attempt ("Tone practice is not built on Android"). The core compiles into the Android library; a Kotlin recorder (`AudioRecord` at 16 kHz, `UNPROCESSED` source) plus a small JNI bridge to the core's C interface is the remaining work.
+
+### 10.7 What the live engine could expose
+
+- **A pause that keeps the translation sessions open** (`pauseCapture()` / `resumeCapture()`: stop the microphone tap and stop sending audio, post `TingLiveSessionActive` false, then resume and post true). Pausing through the live session's toggle stops and restarts the sessions, which costs a reconnect (about a second) after each attempt.
+- The engine already posts `TingLiveSessionActive`; the recorder relies on it to refuse to start and to end an attempt if listening starts. It must keep posting it on every start, stop and pause.
 
 ## Verification
 

@@ -15,8 +15,9 @@ let cxxSettings: [CXXSetting] = [
 ]
 let swiftSources = ["ios", "\(generated)/apple/swift"]
 let bridgeSources = ["c++", "Platform-Swift-Cxx-Bridge.cpp", "PlatformAutolinking.cpp"]
-// Handwritten C++ in cpp/ is shared with Android and compiles with the generated shared C++.
-let userCxxSources = ["cpp"].filter(exists)
+// Handwritten C++ in cpp/ is shared with Android (it compiles into the module's library there).
+// On iOS its only code, the tone core, is a target of its own so Swift can import it.
+let userCxxSources: [String] = []
 let cxxSources = ["\(generated)/shared/c++"] + userCxxSources
 func userHeaderSearchPaths(relativeTo targetPath: String) -> [CXXSetting] {
   let packageDirectory = URL(fileURLWithPath: Context.packageDirectory)
@@ -62,8 +63,14 @@ let package = Package(
       cxxSettings: cxxSettings
     ),
     .target(
+      name: "\(name)Tone",
+      path: "cpp/tone",
+      publicHeadersPath: "include",
+      cxxSettings: cxxSettings
+    ),
+    .target(
       name: name,
-      dependencies: [.target(name: "\(name)AppleCxx")] + nitroDependencies,
+      dependencies: [.target(name: "\(name)AppleCxx"), .target(name: "\(name)Tone")] + nitroDependencies,
       path: ".",
       exclude: excludes(in: ".", keeping: swiftSources),
       sources: swiftSources,
