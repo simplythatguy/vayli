@@ -22,7 +22,7 @@ import {
   type ViewRef,
 } from 'nitro-ui-renderer'
 import type { Utterance } from '../../core/log'
-import { HeaderRow, Menu, TranscriptTurn, type MenuItem } from '../../ui'
+import { HeaderRow, Menu, SoftEdges, TranscriptTurn, useSoftEdges, type MenuItem } from '../../ui'
 import type { LineWord, TranscriptLineData } from '../../ui/transcript/types'
 import { color, size, space } from '../../theme/tokens'
 import { WordSheet, type WordSheetTarget } from '../live/WordSheet'
@@ -58,6 +58,9 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
   const detail = useMemo(() => history.conversation(id), [history, id, version])
   // The English step is decided when a conversation is opened, never while reading it.
   const [stage] = useState(() => calm.readingStage())
+  // Lines scrolled past the top fade into the page (the kit's soft edges; the List reports no content height,
+  // so the bottom edge stays off).
+  const edges = useSoftEdges()
 
   const [menuOpen, setMenuOpen] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -203,14 +206,17 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
           </View>
         ) : undefined}
       </HeaderRow>
+      <SoftEdges edges={edges} layout={{ flex: 1 }}>
       <List
         dataSource={source}
         renderers={renderers}
+        onScroll={edges.onScroll}
         anchorItem={focus !== undefined ? { type: 'turn', key: focus, alignment: 0 } : undefined}
         estimatedItemSize={160}
         contentPadding={{ top: space.s8, bottom: insets.bottom + space.s16 }}
         layout={{ flex: 1 }}
       />
+      </SoftEdges>
       <Menu
         visible={menuOpen}
         items={MENU}

@@ -71,7 +71,7 @@ function SpeakersScreen(_: ScreenProps) {
   return (
     <View ref={container} layout={{ flex: 1 }}>
       <Page title="Speakers">
-        <Group>
+        <Group first>
           {people.map((person) =>
             person.id === editing ? (
               <View key={person.id} layout={{ minHeight: size.rowTwo, paddingHorizontal: space.margin, justifyContent: 'center' }}>

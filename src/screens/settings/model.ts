@@ -52,16 +52,15 @@ function splitBlocker(route: AudioRouteInfo): string | undefined {
 function sentence(text: string): string {
   const t = text.trim()
   if (t === '') return t
-  const capital = t[0]!.toUpperCase() + t.slice(1)
+  // Capitalised, except a name that is lower-case on purpose ("iOS 26.2 is needed…", "iPhone").
+  const capital = /^i[A-Z]/.test(t) ? t : t[0]!.toUpperCase() + t.slice(1)
   return /[.!?]$/.test(capital) ? capital : `${capital}.`
 }
 
 /**
- * Each output mode with its real availability on the current route, as the engine reports it.
- * - Automatic shows the engine's reason for what it picked (`modeReason`), including that it is a guess.
- * - AirPods and phone speaker shows the engine's own reason (`speakerTierDetail`) whenever it is refused
- *   or delivered one output at a time; the engine falls back and says so, and that is never hidden.
- * A mode the phone can't do now stays choosable (the AirPods may connect later).
+ * Each output mode with its real availability on the current route, as the engine reports it, in one line
+ * per row (a row's second line does not wrap). The engine's own sentence about it is `outputReason`, shown
+ * in full under the list. A mode the phone can't do now stays choosable (the AirPods may connect later).
  */
 export function outputModeAvailability(
   route: AudioRouteInfo | undefined,
@@ -83,21 +82,21 @@ export function outputModeAvailability(
   const detail: Record<OutputModeSetting, { detail: string; available: boolean }> = {
     auto: {
       detail:
-        requested === 'auto' && route?.modeReason !== undefined && route.modeReason !== ''
-          ? `${LABELS[route.activeMode]}. ${sentence(route.modeReason)}`
+        requested === 'auto' && route !== undefined && route.activeMode !== 'auto'
+          ? `Now: ${SHORT[route.activeMode]}${route.isModeGuess === true ? ', a guess' : ''}`
           : 'Picks by the AirPods in your ears',
       available: !nothing,
     },
     earsAndSpeaker: noBuds
       ? { detail: "AirPods aren't connected.", available: false }
       : refused
-        ? { detail: tierDetail ?? "This iPhone won't play the AirPods and its speaker together.", available: false }
-        : route?.speakerTier === 'switching' && tierDetail !== undefined
-          ? { detail: tierDetail, available: true }
-          : { detail: 'English in your AirPods, Chinese from the phone', available: true },
+        ? { detail: "This iPhone can't play both now", available: false }
+        : route?.speakerTier === 'switching'
+          ? { detail: 'One output at a time on this iPhone', available: true }
+          : { detail: 'English in AirPods, Chinese from iPhone', available: true },
     splitEars: { detail: split ?? `English in your ${ownerEar} ear, Chinese in the ${other}`, available: split === undefined },
     bothEars: { detail: nothing ? 'Nothing is connected to play audio.' : 'English and Chinese in both ears', available: !nothing },
-    speakerTurns: { detail: 'Both from the phone, each after its speaker finishes', available: true },
+    speakerTurns: { detail: 'From iPhone, after each speaker', available: true },
   }
 
   // The settings store's order: `auto` first.
@@ -107,6 +106,21 @@ export function outputModeAvailability(
     ...detail[mode],
     active: mode !== 'auto' && active === mode && detail[mode].available,
   }))
+}
+
+/**
+ * The engine's own sentence about the output, shown in full under the modes: why Automatic picked what it
+ * did (and that the AirPod count is a guess), or why AirPods and phone speaker is refused or switching.
+ * Undefined when there is nothing to explain.
+ */
+export function outputReason(route: AudioRouteInfo | undefined, requested: OutputModeSetting): string | undefined {
+  if (route === undefined) return undefined
+  const tier = route.speakerTierDetail !== undefined && route.speakerTierDetail !== '' ? sentence(route.speakerTierDetail) : undefined
+  const speakerTrouble = route.warning === 'dualOutputUnavailable' || route.speakerTier === 'unavailable' || route.speakerTier === 'switching'
+  const speakerMode = requested === 'earsAndSpeaker' || (requested === 'auto' && route.activeMode === 'earsAndSpeaker')
+  if (speakerMode && speakerTrouble) return tier ?? "This iPhone won't play the AirPods and its speaker together."
+  if (requested === 'auto' && route.modeReason !== undefined && route.modeReason !== '') return sentence(route.modeReason)
+  return undefined
 }
 
 export function outputModeLabel(mode: OutputModeSetting): string {

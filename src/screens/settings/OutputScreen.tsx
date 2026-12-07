@@ -1,13 +1,14 @@
-// Output: where the two translations play. Three options, each with its real availability on the
-// current audio route as the engine reports it. A mode the phone can't do now stays choosable (the
-// AirPods may connect later), and its row says why instead of what it does. The third mode is only
-// known once tried; when the engine falls back, its reason shows on that row.
+// Output: where the two translations play. Automatic (the default) first, then the manual modes, each with
+// its real availability on the current audio route as the engine reports it, in one line. A mode the phone
+// can't do now stays choosable (the AirPods may connect later). Under the list, the engine's own sentence
+// in full: why Automatic picked what it did (and when the AirPod count is a guess), or why AirPods and
+// phone speaker was refused or plays one output at a time.
 
 import { ListRow } from '../../ui'
 import { useDeps } from '../history/deps'
 import { withDevState, type ScreenProps } from '../history/devState'
-import { Group, Page, useAudioRoute, useSetting } from './common'
-import { outputModeAvailability } from './model'
+import { Group, Note, Page, useAudioRoute, useSetting } from './common'
+import { outputModeAvailability, outputReason } from './model'
 
 function OutputScreen(_: ScreenProps) {
   const { settings, engine } = useDeps()
@@ -15,9 +16,10 @@ function OutputScreen(_: ScreenProps) {
   const ear = useSetting(settings, 'ownerEar')
   const route = useAudioRoute(engine)
   const options = outputModeAvailability(route, mode, ear)
+  const reason = outputReason(route, mode)
   return (
     <Page title="Output">
-      <Group>
+      <Group first>
         {options.map((option) => (
           <ListRow
             key={option.mode}
@@ -34,6 +36,7 @@ function OutputScreen(_: ScreenProps) {
           />
         ))}
       </Group>
+      {reason !== undefined ? <Note text={reason} /> : null}
     </Page>
   )
 }

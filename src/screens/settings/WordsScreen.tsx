@@ -25,7 +25,7 @@ function WordsScreen(_: ScreenProps) {
 
   return (
     <Page title="Words you know">
-      <Group>
+      <Group first>
         <ListRow title={hskLabel(0)} selected={level === 0} onPress={() => choose(0)} />
         {HSK_LEVELS.map((n, i) => (
           <ListRow key={n} title={hskLabel(n)} value={count(counts[i]!)} selected={level === n} onPress={() => choose(n)} />

@@ -77,9 +77,11 @@ export const ListenCard = memo(function ListenCard({ item, mode, onOpenWord, rev
     setTimeout(() => setRevealed(true), ms)
   }, [])
 
+  // The two faces are keyed apart: the front's views were just defocused away, so none of them may be
+  // reused for the answer (the grade bar once took the Show pill's faded view and stayed invisible).
   if (!revealed) {
     return (
-      <View layout={{ flex: 1 }}>
+      <View key="front" layout={{ flex: 1 }}>
         <Reveal ref={front} play={false} layout={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.margin }}>
           {/* Centred on what is visible: the pair's spare hit height above its glyphs does not count (section 7). */}
           <View layout={{ marginTop: -LARGE_SLACK }}>
@@ -101,7 +103,7 @@ export const ListenCard = memo(function ListenCard({ item, mode, onOpenWord, rev
   }
 
   return (
-    <View layout={{ flex: 1 }}>
+    <View key="answer" layout={{ flex: 1 }}>
       <View layout={{ flex: 1, justifyContent: 'center', paddingHorizontal: space.margin }}>
         <Reveal step="answer" order={0}>
           <TranscriptTurn line={content.line} mode={mode} onWordPress={onOpenWord} spacing={0} />

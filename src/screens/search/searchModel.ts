@@ -174,8 +174,10 @@ export function createSearchModel(options: SearchModelOptions): SearchModel {
       query = next
       if (timer !== undefined) timers.clear(timer)
       timer = undefined
-      translation = null
       response = search.search(next)
+      // A "needs a connection / your key" notice stays while the next sentence's request is pending: the
+      // reason does not change between keystrokes, and dropping it would jump the rows under it each time.
+      if (!(response.offerTranslation && translation?.status === 'needs-connection')) translation = null
       translating = response.offerTranslation
       if (response.offerTranslation) {
         const asked = next

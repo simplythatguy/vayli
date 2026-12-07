@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ScrollView, ScrollViewContent, Text, View } from 'nitro-ui-renderer'
 import { openRoute, useAppNavigation } from '../../app/navigation'
 import { color, space, zh } from '../../theme/tokens'
-import { HeaderRow, Pill, Reveal } from '../../ui'
+import { HeaderRow, Pill, Reveal, SoftEdges } from '../../ui'
+import { useScrollEdges } from './shared/scrollEdges'
 import { blankDeps, queueDeps, scheduledDeps } from './fixtures'
 import type { LearnRouteParams } from './params'
 import { learnView, type LearnView } from './queue'
@@ -43,6 +44,8 @@ function useLearnView(): LearnView {
 function LearnBody() {
   const navigation = useAppNavigation()
   const view = useLearnView()
+  // Content beyond the top or bottom fades into the page (the kit's soft edges).
+  const soft = useScrollEdges([view])
   const back = useCallback(() => navigation.goBack(), [navigation])
   const search = useMemo(() => ({ icon: 'search' as const, label: 'Search', onPress: () => openRoute(navigation, 'Search') }), [navigation])
   const review = useCallback(() => navigation.navigate('ReviewSession', { mode: 'review' }), [navigation])
@@ -61,8 +64,9 @@ function LearnBody() {
   return (
     <View layout={{ flex: 1 }} style={{ background: color.page }}>
       <HeaderRow title="Learn" onBack={back} trailing={search} />
-      <ScrollView layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
-        <ScrollViewContent layout={{ paddingHorizontal: space.margin, paddingTop: space.s24, paddingBottom: space.s16 }}>
+      <SoftEdges edges={soft.edges} layout={{ flex: 1 }}>
+      <ScrollView ref={soft.scroll} onScroll={soft.edges.onScroll} layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
+        <ScrollViewContent ref={soft.content} layout={{ paddingHorizontal: space.margin, paddingTop: space.s24, paddingBottom: space.s16 }}>
           {/* The content comes into focus as the push lands. */}
           <Reveal step="screenContent">
             <View layout={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.s24, rowGap: space.s4 }}>
@@ -75,6 +79,7 @@ function LearnBody() {
           </Reveal>
         </ScrollViewContent>
       </ScrollView>
+      </SoftEdges>
       <BottomBar>
         <Pill label={`Review ${view.reviews}`} onPress={review} />
       </BottomBar>

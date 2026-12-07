@@ -19,7 +19,8 @@ import { useSetting } from '../../app/services'
 import { useAppNavigation } from '../../app/navigation'
 import type { Search } from '../../core/search'
 import { color, en, size, space } from '../../theme/tokens'
-import { a11yProps, Icon, Reveal, usePress } from '../../ui'
+import { a11yProps, Icon, Reveal, SoftEdges, usePress } from '../../ui'
+import { useScrollEdges } from '../learn/shared/scrollEdges'
 import { DepsProvider, useDeps } from '../learn/shared/deps'
 import { ItemSheet, type SheetItem } from '../learn/shared/ItemSheet'
 import type { ResultRowData } from '../learn/shared/ResultRow'
@@ -117,6 +118,8 @@ function SearchBody({ setup }: { readonly setup?: SearchFixtureSetup }) {
   const bottom = insets.bottom + keyboard
   const empty = view.query.trim() === ''
   const results = useMemo(() => (view.translated === null ? view.rows : [view.translated, ...view.rows]), [view.translated, view.rows])
+  // Results beyond the top or bottom fade into the page (the kit's soft edges).
+  const soft = useScrollEdges([results, view.recents, view.notice, keyboard])
 
   return (
     <View ref={container} layout={{ flex: 1 }} style={{ background: color.page }}>
@@ -134,16 +137,19 @@ function SearchBody({ setup }: { readonly setup?: SearchFixtureSetup }) {
           <Statement title={`No match for “${view.query.trim()}”`} />
         </View>
       ) : (
+        <SoftEdges edges={soft.edges} layout={{ flex: 1 }}>
         <ScrollView
+          ref={soft.scroll}
           layout={{ flex: 1 }}
           contentInsetAdjustmentBehavior="never"
           showsVerticalScrollIndicator={false}
           onScroll={(event) => {
+            soft.edges.onScroll(event)
             if (keyboard > 0 && event.contentOffset.y > space.s8) void Keyboard.dismiss({ keepFocus: false })
           }}
         >
           {/* Results start 16 under the field row; result rows carry 12 of it themselves, recent rows none. */}
-          <ScrollViewContent layout={{ paddingTop: empty ? space.s16 : space.s16 - space.s12, paddingBottom: bottom + space.s16 }}>
+          <ScrollViewContent ref={soft.content} layout={{ paddingTop: empty ? space.s16 : space.s16 - space.s12, paddingBottom: bottom + space.s16 }}>
             {empty
               ? view.recents.map((query, i) => (
                   <Reveal key={query} step="row" order={i}>
@@ -160,6 +166,7 @@ function SearchBody({ setup }: { readonly setup?: SearchFixtureSetup }) {
             <ResultList rows={results} mode={mode} onPress={open} />
           </ScrollViewContent>
         </ScrollView>
+        </SoftEdges>
       )}
       {recentMenu.element}
       <ItemSheet item={sheet} onClose={closeSheet} mode={mode} onChanged={refresh} />

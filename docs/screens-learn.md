@@ -51,7 +51,8 @@ Search also has a "needs your Gemini key" notice (no key set, a sentence typed) 
 - **Nothing due:** `core.nextReview()`. Its count is cards, so the line says "Next review on Tuesday, 9 cards" (never "words" for a card count).
 - **Listening card:** the newest logged Chinese line containing the card's text, preferring a roommate's line (`shared/context.ts`). Its clip plays once when the card appears; "Lin, Tuesday" is that line's speaker and day.
 - **Speaking card:** the same line, and the line just before it from a different speaker within two minutes: that is what the roommate asked ("Lin asked" for a question, "Lin said" otherwise). The reply's syllables, spoken tones and respellings come from `core.view(text)` (`reply.ts`).
-- **Phrases:** `core.savedPhrases()` first, then `core.topPhrases(60)` in the core's ranking. "Heard from Lin, Tuesday" is the newest logged line the phrase was heard in. Delete is `core.deletePhrase`.
+- **Phrases:** `core.savedPhrases()`, most recently saved first: every phrase on this screen is saved (14.6). Rows show the phrase, its reading and its meaning; the literal meaning and where it was heard are in the phrase sheet. Delete is `core.deletePhrase`.
+- **Listening card, revealed:** the kit's `TranscriptTurn`: plain sentence, the card's word as the spotlight, its gloss line.
 - **Sheet saved state:** `core.isSaved(text)`; saving a phrase is `core.savePhrase(text, meaning?)`, passing the translation's meaning for a translated sentence (no second Gemini request).
 - **Search:** `createSearch({ learning: core, … })` from `src/core/search.ts`, one instance per core (`search/searchService.ts`), recent searches in their own MMKV store (`ting-search`). `searchModel.ts` drives it. An English sentence's word-by-word rows are the core's `in-sentence` results; the translate row follows `offerTranslation`.
 
@@ -109,6 +110,14 @@ Register it once at startup: `setToneRecorder(nativeRecorder)`.
 
 All landed and adopted; the fallbacks that stood in for them are deleted (`shared/phraseSaved.ts`, `search/searchLearning.ts`, the sentence lookup in `searchModel.ts`, the next-review fallback in `session.ts`).
 
+## Device findings (simulator pass, 2026-12-07)
+
+- **Increment inside an expression.** In the app bundle (React Compiler on), `s.days[s.next++]` in a component callback read the element after the increment, so History skipped its newest day. Fixed by writing the read and the increment as two statements; the same pattern was removed from `ResultList` and `ToneContour`. Other areas may have it.
+- **Keyboard inset.** NitroUI's `useKeyboardInset` is the overlap with the safe area: add it to the bottom inset. `Math.max(keyboard, insets.bottom)` left "No match" 17 pt low.
+- **Grade bar.** The kit `Pill` keeps 24 side padding, so "Good" truncated in a quarter of the bar; the Good cell is drawn here in the pill's colours.
+- **Speaking card glyphs** are `zh.live` (now 24); `learn-05`/`06`/`07` were drawn at the old 32 and have not been re-rendered.
+- **Summary line on the speaking card** stays below the sound pair (reserved), so nothing moves when it appears; the mockup puts it between the English and the pair, which moves the pair.
+
 ## Deviations from the design system
 
 | Spec | What the screens do | Why |
@@ -117,7 +126,6 @@ All landed and adopted; the fallbacks that stood in for them are deleted (`share
 | 14.5 speaking card, ready: pitch lines on the respelling | Each syllable's large pitch line (16 × 8) sits in the 22 pt slot where the 40 × 22 contour appears when recording starts | One slot, so the reply never moves between ready, recording and result (principle 3) |
 | 13.21 return key "search" | System default return key; the query is remembered when a result is opened or a recent search is run | NitroUI 0.4.0 `TextInput` has no return-key type or submit event |
 | 13.21 query text `en.body` `ink`, placeholder `inkQuiet` | System colours in dark appearance | `TextInput` has no colour props (docs/ui-kit.md) |
-| 14.6 "every phrase here is saved" | Saved phrases first, then the core's phrase bank from real conversations | The brief asks for "the phrase bank from real conversations, ranked by the core"; until `savedPhrases()` exists, a list of saved phrases alone would be empty after every restart |
 | 14.5 Learn: "Review 18" equals the wall | "Review N" is the number of cards; the wall shows each text once | A new word has a listen and a speak card; both are due |
 | 14.5 Nothing due: "Next review on Tuesday, 9 words" | "…, 9 cards" | `nextReview()` counts cards; a word has two |
 | 14.5 next card: `defaultSpatial` horizontal move | The answered card recedes, the next comes forward out of blur | MOTION.md replaces the side slide |
@@ -145,16 +153,21 @@ The kit lacked these; they live in `src/screens/learn/shared/` and are used by a
 
 ## Motion
 
-| What | How |
-|---|---|
-| Learn queue, Phrases, centred statements | `Reveal` `screenContent` per block; `Statement` titles `message`, the line 80 ms later |
-| Listening card: Show | The front and the Show pill `stepOut('leave')`, then the answer blocks `Reveal step="answer"` 35 ms apart |
-| Next card | `ReviewSessionScreen` keeps the answered card mounted in a `CardFrame` that `stepOut('recede')`s while the next mounts with `advance`; it unmounts after 320 ms. A card's clip stops on unmount only if it is still the one playing |
-| Tone result | `ToneContour` mounts each new voice trace in a `trace` wipe (90 ms apart per syllable in a result, at once while recording); "you" resolves after its trace; the summary line resolves last |
-| Session end | Title `message`; its number counts up in place (`useCountUp`, the final value laid out invisibly to hold the width); words `wordInOrder`; the line follows, its count counting too |
-| Search rows | `search/ResultList.tsx` + `presence.ts`: a row arrives once (`row`, 25 ms apart), keeps its view while it matches, and a row that stops matching defocuses where it is (`leave`, 220 ms) before the rows close up |
-| A row saved | `ResultRow` cross-fades its Chinese (`mark`) when its mark changes |
-| Sound buttons | The kit `SoundPair` through `screens/live/SoundPair.tsx`: the playing glyph draws its playback line at the clip's speed |
+Owner rules (2026-12-07): no scale or zoom; two pieces of text never in the same place at once (one element refocusing in place, or strictly out then in); the one arrival is a blur resolving in place, no movement.
+
+| What | How | Checked on the simulator |
+|---|---|---|
+| Learn queue, Phrases, Settings pages, centred statements | `Reveal` `screenContent` / `message` (blur in place) | screenshots |
+| Listening card: Show | The front and the Show pill `stepOut('leave')`; then the answer blocks resolve (`answer`, 35 ms apart). The two faces are keyed apart so no faded view is reused (a reused view once hid the grade bar) | `built/motion/after-review-show-strip.png`; the bug: `before-review-show-grade-bar-missing.mp4` |
+| Next card | On the grade the card `stepOut('recede')`s at once; when it is gone the next card mounts with `advance`. The grade reaches the scheduler on the tap | `after-review-next-card-strip.png`: ~4 frames out, ~5 blank, then in; no overlap |
+| Tone result | Each new voice trace is a left-to-right wipe (`trace`, 90 ms apart in a result); "you" and the summary resolve after the traces | not recorded (no recorder on the simulator; fixture only) |
+| Session end | Title `message`; its number and the line's count count up in place (`useCountUp`; the label spans the reserved width of the final value); words `wordInOrder` | `after-session-end-strip.png`: "12 → 13 → 14 more reviewed" in place |
+| Search rows | `search/ResultList.tsx` + `presence.ts`: a row that stops matching goes at once; new rows resolve in place only when every kept row keeps its place, otherwise the list changes without animating. The "needs a connection / key" notice stays between keystrokes | `after-search-typing-strip.png`, `after-search-sentence-strip.png` |
+| A row saved | `ResultRow` cross-fades its Chinese (`mark`): same text, the dots appear | not recorded |
+| Sound buttons | The kit `SoundPair` through `screens/live/SoundPair.tsx` (playback line at the clip's speed) | not recorded |
+| Soft scroll edges | The kit's `SoftEdges` on Learn's queue, Phrases, Search (`shared/scrollEdges.ts` measures the ScrollView for the bottom edge) | not yet seen on the simulator (landed after the pass) |
+
+Tokens `recede`, `advance` and `message` carried a 0.97 / 1.03 / 1.02 scale when the pass ran; they are the kit's (the other integration worker is removing scale). The screens use the step names, so they follow the tokens.
 
 ## Tests
 

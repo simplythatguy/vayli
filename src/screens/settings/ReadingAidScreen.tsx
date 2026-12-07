@@ -49,7 +49,7 @@ function ReadingAidScreen(_: ScreenProps) {
 
   return (
     <Page title="Reading aid">
-      <Group>
+      <Group first>
         {READING_AIDS.map((option) => (
           <ListRow
             key={option.value}

@@ -183,4 +183,17 @@ describe('search view model', () => {
     advance(TRANSLATE_DELAY_MS)
     expect(asked).toEqual([])
   })
+
+  test('the needs-a-connection notice stays while the next keystroke of a sentence waits, so rows do not jump', async () => {
+    const { model, advance } = setup(() => Promise.resolve({ status: 'needs-connection', reason: 'offline' }))
+    model.setQuery('where is the charger')
+    advance(400)
+    await flush()
+    expect(model.getView().notice).toBe('offline')
+    model.setQuery('where is the chargers')
+    expect(model.getView().notice).toBe('offline')
+    // A word, not a sentence: the notice goes.
+    model.setQuery('fridge')
+    expect(model.getView().notice).toBeNull()
+  })
 })

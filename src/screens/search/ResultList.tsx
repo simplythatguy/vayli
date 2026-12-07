@@ -24,15 +24,20 @@ export function ResultList({ rows, mode, onPress }: ResultListProps) {
   useLayoutEffect(() => {
     previous.current = keys
   }, [keys])
-  let order = 0
+  // Stagger index of each arriving row, computed without an increment inside an expression (see
+  // HistoryScreen: the bundle's compiler mis-ordered one on the simulator).
+  const orders = useMemo(() => {
+    const out = new Map<string, number>()
+    for (const key of keys) if (change.arriving.has(key)) out.set(key, Math.min(MAX_ORDER, out.size))
+    return out
+  }, [keys, change])
   return (
     <>
       {rows.map((row) => {
-        const arriving = change.arriving.has(row.key)
         // Read once, when the row mounts: a kept row never replays.
-        const play = arriving && change.animate
+        const play = change.animate && change.arriving.has(row.key)
         return (
-          <Reveal key={row.key} step="row" order={play ? Math.min(MAX_ORDER, order++) : 0} play={play}>
+          <Reveal key={row.key} step="row" order={play ? (orders.get(row.key) ?? 0) : 0} play={play}>
             <ResultRow row={row} mode={mode} onPress={onPress} />
           </Reveal>
         )

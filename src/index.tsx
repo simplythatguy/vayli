@@ -1,4 +1,4 @@
 import { registerApp } from 'nitro-ui-renderer'
-import { Shots } from './screens/learn/devShots'
+import { App } from './App'
 
-registerApp(Shots)
+registerApp(App)

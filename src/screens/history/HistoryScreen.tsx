@@ -11,11 +11,12 @@ import {
   TextInput,
   View,
   createListDataSource,
+  useKeyboardInset,
   useSafeAreaInsets,
   type ListRenderers,
   type TextInputRef,
 } from 'nitro-ui-renderer'
-import { HeaderRow, Icon, Reveal, TextButton } from '../../ui'
+import { HeaderRow, Icon, Reveal, SoftEdges, TextButton, useSoftEdges } from '../../ui'
 import { color, en, size, space } from '../../theme/tokens'
 import { ConfirmSheet } from './ConfirmSheet'
 import { useDeps, type DataDeps } from './deps'
@@ -68,7 +69,10 @@ function useHistoryRows(deps: DataDeps) {
       const titles = history.titles()
       let added = false
       while (s.rows.length < target && s.next < s.days.length) {
-        const day = s.days[s.next++]!
+        // Read, then advance, as two statements: the bundle's compiler read `s.days[s.next++]` after the
+        // increment on the simulator, which skipped the newest day (seen 2026-12-07).
+        const day = s.days[s.next]!
+        s.next += 1
         const rows = dayRows(day, history.conversationsOn(day), names, titles, now(), s.rows.length === 0)
         for (const row of rows) {
           s.rows.push(row)
@@ -131,6 +135,9 @@ function HistoryScreen({ route }: ScreenProps) {
   const [searching, setSearching] = useState(devState === 'search' || devState === 'searchNoResults')
   const [deleting, setDeleting] = useState<string | null>(null)
   const { source, status, onScroll } = useHistoryRows(deps)
+  // Rows scrolled past the top fade into the page (the kit's soft edges). NitroUI's List reports no content
+  // height, so the bottom edge cannot know when rows lie below; it stays off.
+  const edges = useSoftEdges()
   useLiveRefresh(deps)
 
   const open = useCallback(
@@ -182,16 +189,21 @@ function HistoryScreen({ route }: ScreenProps) {
             onBack={goBack}
             trailing={{ icon: 'search', label: 'Search', onPress: () => setSearching(true) }}
           />
+          <SoftEdges edges={edges} layout={{ flex: 1 }}>
           <Reveal step="screenContent" layout={{ flex: 1 }}>
             <List
               dataSource={source}
               renderers={renderers}
               estimatedItemSize={CONVERSATION_ROW_ESTIMATE}
               contentPadding={{ bottom: insets.bottom + space.s16 }}
-              onScroll={(event) => onScroll(event.contentOffset.y)}
+              onScroll={(event) => {
+                edges.onScroll(event)
+                onScroll(event.contentOffset.y)
+              }}
               layout={{ flex: 1 }}
             />
           </Reveal>
+          </SoftEdges>
         </>
       )}
       <ConfirmSheet
@@ -238,6 +250,8 @@ function HistorySearch({
 }) {
   const { core, history, now } = deps
   const insets = useSafeAreaInsets()
+  const keyboard = useKeyboardInset()
+  const edges = useSoftEdges()
   const input = useRef<TextInputRef | null>(null)
   const [query, setQuery] = useState(initialQuery)
   const [result, setResult] = useState<{ query: string; count: number; done: boolean }>({ query: '', count: 0, done: true })
@@ -351,17 +365,21 @@ function HistorySearch({
         <TextButton label="Cancel" onPress={onCancel} />
       </View>
       {noResults ? (
-        <View layout={{ flex: 1, paddingBottom: insets.bottom }}>
+        // Centred between the field row and the keyboard (the inset is what it covers of the safe area).
+        <View layout={{ flex: 1, paddingBottom: insets.bottom + keyboard }}>
           <CentredStatement text={`No lines with ${result.query}`} type={en.translation} />
         </View>
       ) : (
+        <SoftEdges edges={edges} layout={{ flex: 1 }}>
         <List
           dataSource={source}
           renderers={renderers}
+          onScroll={edges.onScroll}
           estimatedItemSize={96}
-          contentPadding={{ bottom: insets.bottom + space.s16 }}
+          contentPadding={{ bottom: insets.bottom + keyboard + space.s16 }}
           layout={{ flex: 1 }}
         />
+        </SoftEdges>
       )}
     </View>
   )

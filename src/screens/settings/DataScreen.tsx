@@ -65,7 +65,7 @@ function DataScreen({ route }: ScreenProps) {
   return (
     <View layout={{ flex: 1 }}>
       <Page title="Data and privacy">
-        <Group>
+        <Group first>
           <ListRow title="Save audio clips" trailing={<Switch value={saveClips} label="Save audio clips" onChange={(on) => settings.set({ saveClips: on })} />} />
           <ListRow title="Saved clips" value={clipValue} />
           <ListRow title="Delete clips" leadingIcon="trash" disabled={clipCount === 0} onPress={() => setConfirm('clips')} />

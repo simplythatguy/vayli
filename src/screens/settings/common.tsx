@@ -6,7 +6,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { ScrollView, ScrollViewContent, Text, View, useKeyboardInset, useSafeAreaInsets } from 'nitro-ui-renderer'
 import type { Settings, SettingsStore } from '../../app/settings'
 import type { AudioRouteInfo } from '../../live/types'
-import { HeaderRow, Reveal } from '../../ui'
+import { HeaderRow, Reveal, SoftEdges } from '../../ui'
+import { useScrollEdges } from '../learn/shared/scrollEdges'
 import { color, en, size, space } from '../../theme/tokens'
 import type { EngineLike } from '../history/deps'
 import type { ClipFiles, HistoryStats, HistoryStore } from '../history/store'
@@ -18,8 +19,9 @@ export function useSetting<K extends keyof Settings>(store: SettingsStore, key: 
   return useSyncExternalStore(store.subscribe, () => store.get()[key])
 }
 
-export function Group({ children }: { readonly children: ReactNode }) {
-  return <View layout={{ marginTop: size.groupGap }}>{children}</View>
+/** Groups sit 24 apart; the first sits 16 under the header row (as every settings mockup draws it). */
+export function Group({ children, first = false }: { readonly children: ReactNode; readonly first?: boolean }) {
+  return <View layout={{ marginTop: first ? space.s16 : size.groupGap }}>{children}</View>
 }
 
 export interface PageProps {
@@ -36,18 +38,22 @@ export function Page({ title, children, footer, centred = false }: PageProps) {
   const insets = useSafeAreaInsets()
   const keyboard = useKeyboardInset()
   const back = () => navigation.goBack()
+  // Content beyond the top or bottom fades into the page (the kit's soft edges).
+  const soft = useScrollEdges([children])
   return (
     <View layout={{ flex: 1 }} style={{ background: color.page }}>
       {centred ? <CenteredHeader title={title} onBack={back} /> : <HeaderRow title={title} onBack={back} />}
       {centred ? (
         <View layout={{ flex: 1, paddingBottom: insets.bottom }}>{children}</View>
       ) : (
-        <ScrollView layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
-          <ScrollViewContent layout={{ paddingBottom: (footer === undefined ? insets.bottom : 0) + space.s24 }}>
+        <SoftEdges edges={soft.edges} layout={{ flex: 1 }}>
+        <ScrollView ref={soft.scroll} onScroll={soft.edges.onScroll} layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
+          <ScrollViewContent ref={soft.content} layout={{ paddingBottom: (footer === undefined ? insets.bottom : 0) + space.s24 }}>
             {/* The page's content comes into focus as the push lands (MOTION.md, "Moving between screens"). */}
             <Reveal step="screenContent">{children}</Reveal>
           </ScrollViewContent>
         </ScrollView>
+        </SoftEdges>
       )}
       {footer !== undefined ? (
         <View

@@ -39,7 +39,7 @@ function SettingsScreen({ route }: ScreenProps) {
 
   return (
     <Page title="Settings">
-      <Group>
+      <Group first>
         <ListRow title="Gemini key" value={keyHint(apiKey)} chevron onPress={go('SettingsKey')} />
         <ListRow title="Speakers" value={speakers === undefined || speakers === 0 ? undefined : String(speakers)} chevron onPress={go('SettingsSpeakers')} />
       </Group>

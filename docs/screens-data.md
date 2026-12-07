@@ -73,21 +73,34 @@ All three closed and adopted: real deletion (`log.remove`, `log.clear`), HSK un-
 
 | Spec | Built | Why |
 | --- | --- | --- |
-| 14.8 main group 2: "Both ears in English" switch | An "Output" row opens `SettingsOutput`: Automatic (the default), then AirPods and phone speaker, One AirPod each, Both ears hear both, Phone speaker taking turns. Automatic shows what the engine picked and its reason (`modeReason`, including that the bud count is a guess). AirPods and phone speaker shows the engine's own `speakerTierDetail` when it is refused or switches one output at a time | The owner asked for the automatic mode and the speaker modes; the engine's names are the settings values |
+| 14.8 main group 2 "Your ear; Both ears in English" | "Your ear; Output" in that group, shown by the same two-AirPods rule | Output (Automatic + manual modes) covers what the switch did |
+| 14.8 main: no About row | About stays last in group 4 | The CC-CEDICT licence needs its attribution reachable |
+| 14.8 main group 2: "Both ears in English" switch (earlier) | An "Output" row opens `SettingsOutput`: Automatic (the default), then AirPods and phone speaker, One AirPod each, Both ears hear both, Phone speaker taking turns. Automatic shows what the engine picked and its reason (`modeReason`, including that the bud count is a guess). AirPods and phone speaker shows the engine's own `speakerTierDetail` when it is refused or switches one output at a time | The owner asked for the automatic mode and the speaker modes; the engine's names are the settings values |
 | 14.8 Gemini key: first 8 and last 3 shown, with an eye toggle | The masked value only, with no eye toggle | The task says "show only that a key is set" |
 | 14.8 Gemini key: "Paste key" reads the clipboard | Reads it when a reader is registered; otherwise focuses the field | No clipboard API (see above) |
 | 14.8 Latency: "behind the speaker, last 10 minutes"; three stage rows | "behind the speaker, last 42 lines", then the slowest 5 % (p95), the three stages (p50), and "Gaps in the audio" (per minute) | The engine's summary covers the last 50 utterances, not a time window. The task asks for p95 and playback gaps |
 | 14.8 Data and privacy | Adds a "Save audio clips" switch row. Without a native file API the clip value is a count | Task. |
 | 14.8 Speakers: long press offers "Merge with…" and "Forget" | Built in the app's data: merging gives every voice of one person the other's name, and voices that share a name are one row (Live, History and Learn show the one name); Forget removes the name and hides the row until that voice is heard again (History store `forgotten`). Lines stay | The engine has no call to merge or forget a voiceprint (passive speaker identity is not built natively yet). When it has one, call it from the same two menu actions |
-| 14.7 Conversation: a long press on a word marks it Known | A long press on a line (anywhere on it, words included) plays its clip and offers "Save phrase" (or "Remove from phrases"); a word is marked Known from the word sheet | 14.7 gives the line long press; two long presses on one line would race |
+| 14.7 Conversation | Calm transcript as on Live; the sentence sheet from the English replaces the earlier line long press | Matches the updated 14.7 |
 | — | About page added (`SettingsAbout`) | The CC-CEDICT licence requires the attribution |
 | — | Reading aid: a live sample line (谢谢你做的饺子, every word shown as New) above the four options | The task asks for a sample that changes with the choice |
 
 ## Motion
 
-- History's list and every Settings page come into focus as the push lands (`Reveal` `screenContent`); centred statements resolve with `message`.
-- History row → conversation: the row and the conversation screen wear one `SharedElement` (`conversation:<id>`), and the `Conversation` route's options name it when the row opened it (`fromRow`), so the conversation zooms out of the row on iOS 18+ (the plain push before). `history/routes.ts` passes the options as a function; the shell's `ScreenRoute.options` type takes only the object form, so the function is cast there until that type widens.
+- History's list and every Settings page come into focus as the screen lands (`Reveal` `screenContent`); centred statements resolve with `message`.
+- No zoom (owner, 2026-12-07): the shared-element zoom from a History row into its conversation was removed. The conversation opens with the native stack push, which slides the whole screen; NitroUI 0.4.0's stack has no other transition (see the report).
 - Logged lines set `endedAt`, so History's words never replay their arrival.
+- Soft scroll edges (the kit's `SoftEdges`): Settings pages (top and bottom), History's list, its search and a conversation (top only: NitroUI's `List` reports no content height, so the bottom edge cannot know when rows lie below).
+
+## A conversation (calm transcript)
+
+`ConversationScreen` draws each line with the kit's `TranscriptTurn`, the same as Live. `calmMarks.ts` applies Live's rules to a logged conversation in order, with the app's `calm` service: one spotlight per roommate turn with its gloss, practising words dotted on first appearance, a roommate's name on their first turn and on every change once two roommates have spoken, never "You". Word states are today's (the log keeps text, not the marks it was shown with). Tap a word for the word sheet (`screens/live/WordSheet`); tap the English for the sentence in the sheet's phrase layout with its clip and Save phrase. This replaces the line long press, which would race the kit's hold-to-peek.
+
+## Settings: what shows when
+
+- **Your ear and Output** show once two AirPods have been in use (`settings/budsSeen.ts`, learned from the engine's route events from startup, kept in MMKV `ting-seen`), or while the owner has picked an output by hand. With one AirPod or none, Automatic has nothing to decide (`settings-01`).
+- **Output** lists Automatic and the four manual modes, each with a one-line detail; the engine's own sentence (`modeReason`, or `speakerTierDetail` when the speaker mode is refused or switching) is shown in full under the list, so it is never cut off.
+- **Reading aid** has three options; a stored `none` reads as Sound it out.
 
 ## Verification
 

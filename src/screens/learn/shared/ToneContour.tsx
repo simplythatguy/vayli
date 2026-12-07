@@ -33,7 +33,11 @@ export const ToneContour = memo(function ToneContour({ target, voice, showTarget
   )
   const strokes = useMemo(() => (voice === undefined ? [] : polylineStrokes(contourPoints(voice, width, height, stroke), stroke)), [voice, width, height, stroke])
   // A new voice contour mounts a new wipe, so each trace draws once; re-renders never replay it.
-  const trace = useMemo(() => (voice === undefined ? undefined : { key: ++traces, entrance: entranceOf('trace', order, 0, isReducedMotion()) }), [voice, order])
+  const trace = useMemo(() => {
+    if (voice === undefined) return undefined
+    traces += 1
+    return { key: traces, entrance: entranceOf('trace', order, 0, isReducedMotion()) }
+  }, [voice, order])
   return (
     <View layout={{ width, height }} isUserInteractionEnabled={false}>
       {dots.map(([x, y], i) => (
