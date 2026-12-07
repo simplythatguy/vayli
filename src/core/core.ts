@@ -684,7 +684,10 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
       for (const id of targets) pendingRefine.delete(id)
       const utterances = targets.map((id) => log.get(id)).filter((utterance): utterance is Utterance => utterance !== undefined)
       try {
-        return await refineLines(utterances, log, analyzer, gemini())
+        // Lines whose request failed (offline, quota, server error) are refined on a later call.
+        return await refineLines(utterances, log, analyzer, gemini(), (unanswered) => {
+          for (const id of unanswered) if (log.get(id) !== undefined) pendingRefine.add(id)
+        })
       } catch {
         return 0
       }

@@ -1,5 +1,5 @@
 import type { Analyzer } from './analyzer'
-import { generateJson, type GeminiOptions } from './gemini'
+import { requestJson, type GeminiOptions } from './gemini'
 import type { Language } from './log'
 import type { PhraseBank, Reply } from './phrases'
 
@@ -81,14 +81,33 @@ export function suggestRepliesOffline(lines: readonly ConversationLine[], bank: 
 }
 
 const REPLY_SCHEMA = {
-  type: 'OBJECT',
+  type: 'object',
   properties: {
     replies: {
-      type: 'ARRAY',
-      items: { type: 'OBJECT', properties: { zh: { type: 'STRING' }, en: { type: 'STRING' } }, required: ['zh', 'en'] },
+      type: 'array',
+      items: { type: 'object', properties: { zh: { type: 'string' }, en: { type: 'string' } }, required: ['zh', 'en'] },
     },
   },
   required: ['replies'],
+}
+
+const HAN = /\p{Script=Han}/u
+
+/** Replies with Chinese in `zh` and English in `en`; undefined when there is none (the call is then retried once). */
+function parseReplies(value: unknown): { zh: string; en: string }[] | undefined {
+  const replies = (value as { replies?: unknown } | undefined)?.replies
+  if (!Array.isArray(replies)) return undefined
+  const out: { zh: string; en: string }[] = []
+  for (const raw of replies as unknown[]) {
+    if (typeof raw !== 'object' || raw === null) continue
+    const reply = raw as { zh?: unknown; en?: unknown }
+    if (typeof reply.zh !== 'string' || typeof reply.en !== 'string') continue
+    const zh = reply.zh.trim()
+    const en = reply.en.trim()
+    if (!HAN.test(zh) || en.length === 0 || HAN.test(en)) continue
+    out.push({ zh, en })
+  }
+  return out.length > 0 ? out : undefined
 }
 
 /**
@@ -116,15 +135,10 @@ export async function suggestReplies(
     `Suggest ${max} short, natural replies in simplified Chinese the learner could say next, each with an English translation.`,
     'Keep them simple enough for a beginner.',
   ].join('\n')
-  const result = (await generateJson(prompt, REPLY_SCHEMA, gemini)) as { replies?: unknown } | undefined
-  if (result === undefined || !Array.isArray(result.replies)) return offline
+  const result = await requestJson({ task: 'replies', prompt, schema: REPLY_SCHEMA, parse: parseReplies }, gemini)
+  if (!result.ok) return offline
   const out: Reply[] = [...specific]
-  for (const raw of result.replies as unknown[]) {
-    const reply = raw as { zh?: unknown; en?: unknown }
-    if (typeof reply.zh !== 'string' || typeof reply.en !== 'string' || reply.zh.trim().length === 0) continue
-    const zh = reply.zh.trim()
-    pushUnique(out, { zh, en: reply.en.trim(), pinyin: analyzer.pinyin(zh), respelling: analyzer.respelling(zh), source: 'gemini' }, max)
-  }
+  for (const { zh, en } of result.value) pushUnique(out, { zh, en, pinyin: analyzer.pinyin(zh), respelling: analyzer.respelling(zh), source: 'gemini' }, max)
   for (const reply of offline) pushUnique(out, reply, max)
   return out
 }

@@ -167,10 +167,13 @@ describe('Gemini refinement in the background', () => {
       requests++
       const body = JSON.parse(init.body) as { contents: { parts: { text: string }[] }[] }
       expect(body.contents[0]!.parts[0]!.text).toContain('chunkEnglish')
+      // Lines are named by their place in the batch; the stored id is not sent.
+      expect(body.contents[0]!.parts[0]!.text).toContain('id: L1')
+      expect(body.contents[0]!.parts[0]!.text).not.toContain('r1')
       const reply = {
         lines: [
           {
-            id: 'r1',
+            id: 'L1',
             meanings: [{ start: 6, meaning: 'to want' }],
             chunkEnglish: ['On Saturday morning I want to clean the kitchen and living room', 'because the floor is really a bit dirty.'],
           },
@@ -192,5 +195,24 @@ describe('Gemini refinement in the background', () => {
     const offline = createLearningCore({ dictionary: loadDictionary(), storage: createMemoryStorage() })
     offline.finalizeUtterance({ id: 'q', time: 1, speaker: 'S1', language: 'zh', text: '好的。', translation: 'OK.' })
     expect(await offline.refineLines()).toBe(0)
+  })
+
+  test('lines whose request failed are refined on the next call', async () => {
+    let up = false
+    let sent = 0
+    const fetch: FetchLike = async () => {
+      sent++
+      if (!up) return { ok: false, status: 400, json: async () => ({ error: { code: 400, message: 'bad' } }) }
+      const reply = { lines: [{ id: 'L1', meanings: [{ start: 0, meaning: 'OK' }], chunkEnglish: ['OK.'] }] }
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }] }) }
+    }
+    const core = createLearningCore({ dictionary: loadDictionary(), storage: createMemoryStorage(), writeScheduler: manualScheduler, gemini: { apiKey: () => 'k', fetch }, now: () => Date.UTC(2026, 11, 7, 9) })
+    core.finalizeUtterance({ id: 'f1', time: Date.UTC(2026, 11, 7, 9), speaker: 'S1', language: 'zh', text: '好的。', translation: 'OK.' })
+    expect(await core.refineLines()).toBe(0)
+    up = true
+    expect(await core.refineLines()).toBe(1)
+    expect(core.log.get('f1')!.meanings).toEqual({ '0': 'OK' })
+    expect(await core.refineLines()).toBe(0)
+    expect(sent).toBe(2)
   })
 })

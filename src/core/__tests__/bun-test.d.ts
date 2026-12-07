@@ -23,6 +23,9 @@ declare module 'bun:test' {
   }
   export function describe(name: string, body: () => void): void
   export function test(name: string, body: () => void | Promise<void>, timeout?: number): void
+  export namespace test {
+    function skipIf(condition: boolean): (name: string, body: () => void | Promise<void>, timeout?: number) => void
+  }
   export function beforeEach(body: () => void): void
   export function expect(actual: unknown): Matchers
 }

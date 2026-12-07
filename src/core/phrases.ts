@@ -1,6 +1,6 @@
 import type { Analyzer } from './analyzer'
 import type { AnnotatedToken } from './annotate'
-import { generateJson, type GeminiOptions } from './gemini'
+import { requestJson, type GeminiOptions } from './gemini'
 import type { Knowledge } from './knowledge'
 import type { KeyValueStorage } from './storage'
 
@@ -273,9 +273,9 @@ export class PhraseBank {
     const unique = Array.from(new Set(texts)).filter((text) => text.length > 0)
     const fallback = () => unique.map((text) => this.meaning(text))
     if (unique.length === 0) return []
-    const result = await generateJson(enrichPrompt(unique), ENRICH_SCHEMA, gemini)
-    const items = parseEnrichment(result)
-    if (items === undefined) return fallback()
+    const result = await requestJson({ task: 'enrich', prompt: enrichPrompt(unique), schema: ENRICH_SCHEMA, parse: parseEnrichment }, gemini)
+    if (!result.ok) return fallback()
+    const items = result.value
     return unique.map((text) => {
       const item = items.find((candidate) => candidate.phrase === text)
       if (item === undefined) return this.meaning(text)
@@ -334,20 +334,20 @@ export class PhraseBank {
 }
 
 const ENRICH_SCHEMA = {
-  type: 'OBJECT',
+  type: 'object',
   properties: {
     phrases: {
-      type: 'ARRAY',
+      type: 'array',
       items: {
-        type: 'OBJECT',
+        type: 'object',
         properties: {
-          phrase: { type: 'STRING' },
-          literal: { type: 'STRING' },
-          meaning: { type: 'STRING' },
-          usage: { type: 'STRING' },
+          phrase: { type: 'string' },
+          literal: { type: 'string' },
+          meaning: { type: 'string' },
+          usage: { type: 'string' },
           replies: {
-            type: 'ARRAY',
-            items: { type: 'OBJECT', properties: { zh: { type: 'STRING' }, en: { type: 'STRING' } }, required: ['zh', 'en'] },
+            type: 'array',
+            items: { type: 'object', properties: { zh: { type: 'string' }, en: { type: 'string' } }, required: ['zh', 'en'] },
           },
         },
         required: ['phrase', 'literal', 'meaning', 'usage', 'replies'],
@@ -361,7 +361,7 @@ function enrichPrompt(texts: readonly string[]): string {
   return [
     'You help an English speaker learn the Mandarin their Chinese roommates use at home.',
     'For each phrase give:',
-    '- literal: a word-by-word English rendering (你好 → "you good").',
+    '- literal: the Chinese glossed word by word, in Chinese word order, plain English words with no explanation (你好 → "you good", 好吃 → "good eat").',
     '- meaning: what it actually means in context (你好 → "hello").',
     '- usage: one short sentence on when people say it.',
     '- replies: one to three short, natural replies in simplified Chinese, each with English.',
@@ -380,18 +380,21 @@ interface EnrichmentItem {
 }
 
 const isString = (value: unknown): value is string => typeof value === 'string'
+const HAN = /\p{Script=Han}/u
 
 function parseEnrichment(value: unknown): EnrichmentItem[] | undefined {
   const phrases = (value as { phrases?: unknown } | undefined)?.phrases
   if (!Array.isArray(phrases)) return undefined
   const out: EnrichmentItem[] = []
   for (const raw of phrases as unknown[]) {
+    if (typeof raw !== 'object' || raw === null) continue
     const item = raw as Record<string, unknown>
     if (!isString(item.phrase) || !isString(item.literal) || !isString(item.meaning)) continue
+    if (item.literal.trim().length === 0 || item.meaning.trim().length === 0) continue
     const replies = Array.isArray(item.replies)
       ? (item.replies as unknown[])
-          .map((reply) => reply as Record<string, unknown>)
-          .filter((reply) => isString(reply.zh) && isString(reply.en) && reply.zh.length > 0)
+          .filter((reply): reply is Record<string, unknown> => typeof reply === 'object' && reply !== null)
+          .filter((reply) => isString(reply.zh) && isString(reply.en) && HAN.test(reply.zh))
           .map((reply) => ({ zh: (reply.zh as string).trim(), en: (reply.en as string).trim() }))
           .slice(0, 3)
       : []

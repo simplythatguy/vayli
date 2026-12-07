@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { createLearningCore, createMemoryStorage, loadDictionary, MAX_MEANING_LENGTH, meaningInSentence } from '../index'
+import { loadDictionary, MAX_MEANING_LENGTH, meaningInSentence } from '../index'
 import { Analyzer } from '../analyzer'
 import { BLIND, DEV, TEST, type MeaningCase } from './fixtures/meanings'
 import { report } from './helpers'
@@ -60,22 +60,5 @@ describe('meaning in this sentence', () => {
     expect(at('下雨了。', '了')).toBe('(change: now)')
   })
 
-  test('with Gemini (runs only when GEMINI_API_KEY is set)', async () => {
-    const key = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GEMINI_API_KEY
-    if (key === undefined || key.length === 0) {
-      report('meaning in sentence, Gemini: not run (no GEMINI_API_KEY in the environment)')
-      return
-    }
-    const all = [...DEV, ...TEST, ...BLIND]
-    const core = createLearningCore({ dictionary, storage: createMemoryStorage(), gemini: { apiKey: () => key }, now: () => Date.UTC(2026, 11, 7, 9) })
-    all.forEach((testCase, i) => core.finalizeUtterance({ id: `m${i}`, time: Date.UTC(2026, 11, 7, 9) + i, speaker: 'S1', language: 'zh', text: testCase.zh, translation: testCase.en }))
-    const updated = await core.refineLines(all.map((_, i) => `m${i}`))
-    let right = 0
-    all.forEach((testCase, i) => {
-      const { index, tokens } = indexOf(testCase)
-      const word = core.wordInLine({ id: `m${i}`, text: testCase.zh }, tokens[index]!.start)
-      if (word !== undefined && word.meaningSource === 'gemini' && testCase.ok.test(word.meaning)) right++
-    })
-    report(`meaning in sentence, Gemini refinement: ${right}/${all.length} (${updated} lines refined)`)
-  }, 120_000)
+  // The same 163 cases through Gemini (`refineLines`) run in gemini-live.test.ts, with the real key.
 })

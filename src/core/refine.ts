@@ -6,12 +6,14 @@
  * use what is stored.
  */
 import type { Analyzer } from './analyzer'
-import { generateJson, type GeminiOptions } from './gemini'
+import { requestJson, type GeminiOptions } from './gemini'
 import type { ConversationLog, LoggedChunk, Utterance } from './log'
 import { MAX_MEANING_LENGTH } from './sense'
 
 /** Lines per Gemini request. */
-export const REFINE_BATCH = 6
+export const REFINE_BATCH = 12
+/** Requests in flight at once. */
+export const REFINE_CONCURRENCY = 3
 
 interface LineJob {
   readonly utterance: Utterance
@@ -22,19 +24,19 @@ interface LineJob {
 }
 
 const SCHEMA = {
-  type: 'OBJECT',
+  type: 'object',
   properties: {
     lines: {
-      type: 'ARRAY',
+      type: 'array',
       items: {
-        type: 'OBJECT',
+        type: 'object',
         properties: {
-          id: { type: 'STRING' },
+          id: { type: 'string' },
           meanings: {
-            type: 'ARRAY',
-            items: { type: 'OBJECT', properties: { start: { type: 'INTEGER' }, meaning: { type: 'STRING' } }, required: ['start', 'meaning'] },
+            type: 'array',
+            items: { type: 'object', properties: { start: { type: 'integer' }, meaning: { type: 'string' } }, required: ['start', 'meaning'] },
           },
-          chunkEnglish: { type: 'ARRAY', items: { type: 'STRING' } },
+          chunkEnglish: { type: 'array', items: { type: 'string' } },
         },
         required: ['id', 'meanings', 'chunkEnglish'],
       },
@@ -44,9 +46,10 @@ const SCHEMA = {
 }
 
 function prompt(jobs: readonly LineJob[]): string {
-  const lines = jobs.map((job) =>
+  // Lines are named by their place in the batch (L1, L2, …), so no stored id leaves the phone.
+  const lines = jobs.map((job, i) =>
     [
-      `id: ${job.utterance.id}`,
+      `id: L${i + 1}`,
       `chinese: ${job.chinese}`,
       `english: ${job.english}`,
       `words (start: word): ${job.words.map((word) => `${word.start}: ${word.text}`).join(' | ')}`,
@@ -56,7 +59,7 @@ function prompt(jobs: readonly LineJob[]): string {
   return [
     'You help an English speaker learn the Mandarin their Chinese roommates use at home.',
     'For each line below:',
-    `- meanings: for every listed word, what it means in THIS sentence, in English, at most ${MAX_MEANING_LENGTH} characters. Verbs as "to …". Grammar particles as a short note in brackets, e.g. "(completed action)". Copy each start number exactly.`,
+    `- meanings: for every listed word, what it means in THIS sentence, in lowercase English, at most ${MAX_MEANING_LENGTH} characters: the word or words a translator would use for it here (a verb as "to …"; a modal, adverb, preposition or negation as its English word, never a description of its grammar). A particle with no English word of its own gets a short note in brackets, in this style: 了 "(completed action)" or "(change: now)", 过 "(have done before)", 着 "(ongoing state, -ing)", 在 before a verb "(doing: -ing)", 吗 "(yes/no question)", 呢 "(and…? what about…?)", 的 "('s; of)", 把 "(marks the object)". Copy each start number exactly.`,
     '- chunkEnglish: the given English split into one piece per chunk, in order, so each piece translates its chunk. Use the English words exactly as given, in order, every word once. If a chunk has no English of its own, give "" for it and keep its meaning in the neighbouring piece.',
     '',
     ...lines.flatMap((line) => [line, '']),
@@ -69,21 +72,23 @@ interface Reply {
   readonly chunkEnglish: readonly string[]
 }
 
+/** Checks the reply's shape; undefined when it has no `lines` array (the call is then retried once). */
 function parse(value: unknown): Reply[] | undefined {
   const lines = (value as { lines?: unknown } | undefined)?.lines
   if (!Array.isArray(lines)) return undefined
   const out: Reply[] = []
   for (const raw of lines as unknown[]) {
+    if (typeof raw !== 'object' || raw === null) continue
     const line = raw as Record<string, unknown>
     if (typeof line.id !== 'string') continue
     const meanings = Array.isArray(line.meanings)
       ? (line.meanings as unknown[])
-          .map((m) => m as Record<string, unknown>)
-          .filter((m) => typeof m.start === 'number' && typeof m.meaning === 'string' && (m.meaning as string).trim().length > 0)
+          .filter((m): m is Record<string, unknown> => typeof m === 'object' && m !== null)
+          .filter((m) => Number.isInteger(m.start) && typeof m.meaning === 'string' && (m.meaning as string).trim().length > 0)
           .map((m) => ({ start: m.start as number, meaning: (m.meaning as string).trim() }))
       : []
     const chunkEnglish = Array.isArray(line.chunkEnglish) ? (line.chunkEnglish as unknown[]).map((piece) => (typeof piece === 'string' ? piece.trim() : '')) : []
-    out.push({ id: line.id, meanings, chunkEnglish })
+    out.push({ id: line.id.trim(), meanings, chunkEnglish })
   }
   return out
 }
@@ -92,9 +97,17 @@ const normalize = (text: string) => text.replace(/\s+/g, ' ').trim()
 
 /**
  * Refines the given logged lines. Returns how many lines were updated.
- * Never rejects: with no key, no network or a bad reply, nothing changes.
+ * Never rejects: with no key, no network or a bad reply, nothing changes; each
+ * failed request is in `recentGeminiCalls()` and `GeminiOptions.onCall` with why.
  */
-export async function refineLines(utterances: readonly Utterance[], log: ConversationLog, analyzer: Analyzer, gemini: GeminiOptions): Promise<number> {
+export async function refineLines(
+  utterances: readonly Utterance[],
+  log: ConversationLog,
+  analyzer: Analyzer,
+  gemini: GeminiOptions,
+  /** Called with the ids of lines whose request failed (no answer after the retry), so they can be tried again later. */
+  onUnanswered?: (ids: readonly string[]) => void,
+): Promise<number> {
   const jobs: LineJob[] = []
   for (const utterance of utterances) {
     const chinese = utterance.language === 'zh' ? utterance.text : utterance.translation
@@ -106,18 +119,18 @@ export async function refineLines(utterances: readonly Utterance[], log: Convers
       .map((token) => ({ start: token.start, text: token.text }))
     jobs.push({ utterance, chinese, english, words, chunks: utterance.chunks ?? [] })
   }
+  const batches: LineJob[][] = []
+  for (let i = 0; i < jobs.length; i += REFINE_BATCH) batches.push(jobs.slice(i, i + REFINE_BATCH))
   let updated = 0
-  for (let i = 0; i < jobs.length; i += REFINE_BATCH) {
-    const batch = jobs.slice(i, i + REFINE_BATCH)
-    let replies: Reply[] | undefined
-    try {
-      replies = parse(await generateJson(prompt(batch), SCHEMA, gemini))
-    } catch {
-      replies = undefined
+  const refineBatch = async (batch: readonly LineJob[]) => {
+    const result = await requestJson({ task: 'refine', prompt: prompt(batch), schema: SCHEMA, parse }, gemini)
+    if (!result.ok) {
+      if (result.error.kind !== 'no-key') onUnanswered?.(batch.map((job) => job.utterance.id))
+      return
     }
-    if (replies === undefined) continue
-    for (const job of batch) {
-      const reply = replies.find((candidate) => candidate.id === job.utterance.id)
+    const replies = result.value
+    for (const [i, job] of batch.entries()) {
+      const reply = replies.find((candidate) => candidate.id === `L${i + 1}`)
       if (reply === undefined) continue
       const starts = new Set(job.words.map((word) => word.start))
       const meanings: Record<string, string> = {}
@@ -139,5 +152,7 @@ export async function refineLines(utterances: readonly Utterance[], log: Convers
       updated++
     }
   }
+  // A few batches at a time: a long conversation is refined in the time of its slowest batch, not their sum.
+  for (let i = 0; i < batches.length; i += REFINE_CONCURRENCY) await Promise.all(batches.slice(i, i + REFINE_CONCURRENCY).map(refineBatch))
   return updated
 }

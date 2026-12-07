@@ -452,8 +452,8 @@ hng hung
 
 - Phrases come from final Chinese utterances: each clause between punctuation with 2–12 Chinese characters and at least one learnable word, plus long set expressions (3+ characters, e.g. 不好意思). Each utterance counts a phrase once.
 - Rank: `score = log2(1 + times heard) × weight(unfamiliar words)`, where unfamiliar means `new` or `heard`, and weight is 0.35, 1, 0.75, 0.45, 0.25, 0.1 for 0, 1, 2, 3, 4, 5+ unfamiliar words.
-- Meanings keep the literal and the real meaning apart: 你好 → literal "you good", meaning "hello". Offline, the literal meaning is word by word (character by character for a one-word phrase) from CC-CEDICT, and the meaning is the dictionary sense when the phrase is one dictionary word, otherwise the literal meaning. `enrichPhrases` asks Gemini (`DEFAULT_GEMINI_TEXT_MODEL = 'gemini-flash-latest'`, `generateContent` over `fetch`, JSON schema response, 8 s timeout) for literal, meaning, a usage note and 1–3 typical replies, and stores them. With no key, no network, an HTTP error, bad JSON or a timeout, it returns dictionary meanings instead.
-- Replies: replies stored for phrases found in the last Chinese line from someone else (longest phrase first), then built-in household exchanges (谢谢 → 不客气, 你吃了吗 → 吃了 / 还没, …), then 好的 / 我听不懂 / 请再说一遍 when nothing matches. `suggestReplies` asks Gemini for the remaining slots when a key is set. Pinyin and respelling of every reply are computed offline.
+- Meanings keep the literal and the real meaning apart: 你好 → literal "you good", meaning "hello". Offline, the literal meaning is word by word (character by character for a one-word phrase) from CC-CEDICT, and the meaning is the dictionary sense when the phrase is one dictionary word, otherwise the literal meaning. `enrichPhrases` asks Gemini for literal, meaning, a usage note and 1–3 typical replies, and stores them (model, limits and measured quality: [Gemini](#gemini)). With no key, no network, an HTTP error, bad JSON or a timeout, it returns dictionary meanings instead, and the reason is in the Gemini call log.
+- Replies: replies stored for phrases found in the last Chinese line from someone else (longest phrase first), then built-in household exchanges (谢谢 → 不客气, 你吃了吗 → 吃了 / 还没, …), then 好的 / 我听不懂 / 请再说一遍 when nothing matches. `suggestReplies` asks Gemini for the remaining slots when a key is set ([Gemini](#gemini)). Pinyin and respelling of every reply are computed offline.
 
 ## Calm transcript
 
@@ -514,7 +514,7 @@ History draws a conversation with `learning.viewConversation(utterances)`: per l
 | `wordInLine({ id?, text, translation?, words? }, start)` | `WordInLine \| undefined` | The word containing offset `start`: `state`, `learnable`, `particle`, `readings` (per syllable: pinyin, respelling, tone), `pinyin`, `respelling`, `meaning` and `meaningSource` in this sentence, `saved`, `heard: { count, last: { utteranceId, time, speaker } \| null }` (the latest other line). Pass `words` from the live snapshot so offsets match. |
 | `understanding()` | `Understanding` | `{ share, words, stage, since }`, below. |
 | `viewConversation(utterances)` | `LineView[]` | History's lines with marks and chunks. Pass a conversation or a day, oldest first. |
-| `refineLines(ids?)` | `Promise<number>` | Gemini, after the turn: each word's meaning in its sentence and the English per chunk, stored with the line (`meanings`, `chunks`). Default: lines logged since the last call. Batches of 6 lines per request. Never rejects; without a key it sends nothing. |
+| `refineLines(ids?)` | `Promise<number>` | Gemini, after the turn: each word's meaning in its sentence and the English per chunk, stored with the line (`meanings`, `chunks`). Default: lines logged since the last call. 12 lines per request (`REFINE_BATCH`), 3 requests at once (`REFINE_CONCURRENCY`). Lines whose request failed stay pending and are sent again on the next call. Never rejects; without a key it sends nothing. Returns the number of lines updated. |
 
 Pure functions and constants for tests and tuning: `decideSpotlight(tokens, facts, chunkOf?)`, `spotlightCooldownMs(times)`, `nextReadingStage(stage, share, words)`, `sameConversation(previous, next)`, `splitConversations(utterances)`, `completeSentencesEnd(text)`, `meaningInSentence(dictionary, tokens, index, translation)`, `Chunker`, `EnglishAligner`, `chunkFinal`, `alignFinal`, `chunkIndexAt`, `CHUNK_RULES`, and the `SPOTLIGHT_*`, `READING_*`, `UNDERSTANDING_*`, `CONVERSATION_GAP_MS` constants.
 
@@ -562,7 +562,7 @@ Hand-checked set (`fixtures/meanings.ts`, 163 word-in-sentence cases):
 | Test (written before the rules, same author) | 62/62 | 55/62 | 39/62 |
 | Blind (written after the rules, measured once, untuned) | 40/42 (95%) | 37/42 | 26/42 |
 
-The blind set is the honest figure. Its two misses: 再 in 等一下我们再吃 ("then", given "again") and 开 in 水开了 ("to boil", given "to open"). With Gemini: not measured (no key on this machine); `GEMINI_API_KEY=… bun test src/core/__tests__/sense.test.ts` runs the same 163 cases through `refineLines` and prints the score.
+The blind set is the honest figure. Its two misses: 再 in 等一下我们再吃 ("then", given "again") and 开 in 水开了 ("to boil", given "to open"). With Gemini (`refineLines`, real key): see [Gemini](#gemini); `GEMINI_API_KEY=… bun test src/core/__tests__/gemini-live.test.ts` runs the same 163 cases and prints the score.
 
 ### Chunks
 
@@ -614,6 +614,101 @@ Bun 1.4.3 on the Apple M5 Pro, load average 4 unless noted. Hermes not measured 
 | `wordInLine` sliding along a 20-character line | median 0.6–0.8 µs, p99 7–16 µs |
 | Spotlight decision, 34-character turn | median 11–22 µs |
 | `understanding()` full recount, 529 words / cached | 245–303 µs / 2.5 µs |
+
+## Gemini
+
+The core makes four kinds of Gemini text call. All of them go through `requestJson` in `gemini.ts`, and every setting (model, thinking, output limit, time limits) is in one place, `GEMINI_PLANS`. The live translation itself (the Gemini Live WebSocket) is not part of the core; see `docs/live-engine.md`.
+
+| Call | Core API | Who waits | Sent to Google |
+| --- | --- | --- | --- |
+| `translate` | `search.translate(text)` | The owner, after submitting a search | Only the text the owner typed and submitted. |
+| `replies` | `suggestReplies(lines)` | The owner, after a roommate's turn | The last 6 lines of the conversation as text (Chinese or English, as logged), each marked `OWNER` or `ROOMMATE`. No names, speaker ids, times or audio. |
+| `enrich` | `enrichPhrases(texts)` | Nobody (after a conversation, or saving a phrase that has no meaning yet) | The phrase texts only: short Chinese clauses from the roommates' speech, with no surrounding line. |
+| `refine` | `refineLines(ids?)` | Nobody (after the turn) | For each line: its Chinese, its English translation, its words with their character offsets, and its chunks. Lines are named `L1`…`L12` within the request. No ids, speakers, names, times or audio. |
+
+### Privacy: what the text calls add
+
+The live translation already streams all microphone audio to Google, and Google returns the transcript and the translation. The background calls (`enrich`, `refine`) send that same text back to Google: they reveal nothing a roommate said that Google has not already received as audio. What they add:
+
+- The text is sent a second time, to a different endpoint (`generateContent`), under the same API key. `refine` and `replies` put several lines of one conversation in one request.
+- `translate` sends what the owner types in Search, which is not otherwise sent.
+- How Google may use the text depends on the key's billing. Google's Gemini API terms (https://ai.google.dev/gemini-api/terms) say that on unpaid services Google may use submitted content to improve its products, and human reviewers may read it; with billing enabled it does not. The same applies to the Live audio. The key measured here is a free-tier key. Verify the current wording before the app states it to the owner.
+
+Nothing is sent without a key. Nothing is sent for lines the owner deletes before refinement.
+
+### Models and limits (measured 2026-12-07)
+
+Each plan is in `GEMINI_PLANS`. The first model is used. The second is used only when the first is unavailable to the key or over its limit. The chosen model was measured through the plan in the final run of the whole suite with the key. The other rows are single-model runs of the same tests (`GEMINI_MODEL=…`).
+
+| Call | Plan (model / thinking) | Limits | Measured: latency p50 / worst | Quality on the hand-checked set |
+| --- | --- | --- | --- | --- |
+| `translate` | `gemini-3.5-flash-lite` / minimal, then `gemini-3.1-flash-lite` / minimal | 1,024 output tokens; 3.5 s per request; 8 s per call | 880 / 1,592 ms (24 calls). Earlier run: 810 / 1,038 ms | 12/12 English → Chinese, 11/12 Chinese → English (literal and meaning both right). Earlier run 24/24. 你好: "you good" / "hello" |
+| | `gemini-3.1-flash-lite` / minimal (alone) | | 1,581 / 5,164 ms | 24/24 |
+| `replies` | `gemini-3.5-flash-lite` / minimal, then `gemini-3.1-flash-lite` / minimal | as `translate` | 938 / 1,111 ms (10 calls). Earlier run: 919 / 2,487 ms | Suggestions that fit the line for 10/10 lines |
+| | `gemini-3.1-flash-lite` / minimal (alone) | | 999 / 3,206 ms | 10/10 |
+| `enrich` | `gemini-3.5-flash-lite` / low, then `gemini-3.6-flash` / low | 8,192 output tokens; 30 s per request; 60 s per call | 982 / 3,520 ms (11 calls) | One phrase per call 10/10 (literal and meaning), all 10 with a usage note and replies; all 10 in one call 9/10. 你好: "you good" / "hello" |
+| | `gemini-3.6-flash` / low (alone) | | 3.2 / 3.3 s | 2/2, then its daily quota ran out |
+| `refine`, meaning in sentence | `gemini-3.5-flash-lite` / low, then `gemini-3.6-flash` / low; 12 lines a request, 3 requests at once | as `enrich` | 2.7 / 4.3 s per 12-line request (14 calls) | 160/163 (98%). Other runs: 161/163, 161/163; with minimal thinking 160/163 at the same speed. Offline rules: 161/163 |
+| | `gemini-3.6-flash` / low (alone) | | 8.3 / 16.3 s | 159/163 |
+| | `gemini-4-hydrogen` / low (alone) | | 26 / 60 s | 71/72 on the 6 of 14 requests it answered; the rest were 503s, timeouts and its daily quota |
+| | `gemini-3.8-flash` / low (alone; `gemini-flash-latest`, the old default) | | none answered | 0/163: 503 "high demand" or no answer in 30 s on all 14, then its daily quota |
+| `refine`, English per chunk | same request | | (in the same requests) | 50/50 chunk groups right (offline alignment: 47/51); Gemini's split was stored for 7 of 16 paragraphs, and the offline split was kept for the rest |
+
+Why these models: the owner wants the fastest and the most accurate, and price is no concern. `gemini-3.5-flash-lite` was the fastest model that answered, and on every set it scored as high as any slower model that answered. So it comes first for every call, including the background ones, where the most accurate model was the goal. No measured model beat it on accuracy. The Pro and Gemini 4 Neon/Carbon models were not measured, because a free-tier key has no quota for them. Thinking is `minimal` where a person waits; it made no measured difference to quality on these sets. Background calls use `low`, because the refinement scored the same with it at no cost in speed. The fallback models keep the calls working when a free-tier key runs out of requests (15 a minute per Flash-Lite model).
+
+Meaning in sentence, Gemini against the offline rules: both get 160–161 of 163. Gemini is not more accurate on this set. Its value is outside the set: words the 40 context rules do not cover, and an English split under chunks that follows the meaning.
+
+How the numbers were taken: `GEMINI_API_KEY=… bun test src/core/__tests__/gemini-live.test.ts`, through the core's own code (`search.translate`, `suggestReplies`, `enrichPhrases`, `refineLines`). Latency is the whole call as the caller sees it, retries included, from a Mac on home broadband. To measure another model through the same code, set `GEMINI_MODEL=<id> GEMINI_THINKING=<level>`. `GEMINI_PACE_MS` spaces the requests, so a free-tier key's per-minute limit is not what gets measured. `GEMINI_TASKS` limits the run to some of the calls.
+
+Hand-checked sets: `fixtures/gemini-cases.ts` (12 English and 12 Chinese search phrases, 10 roommate lines for replies, 10 phrases for enrichment, with the owner's 你好 → literal "you good", meaning "hello" in all three), `fixtures/meanings.ts` (the 163 word-in-sentence cases) and `fixtures/chunk-paragraphs.ts` (16 paragraphs). Two `meanings.ts` patterns were widened for Gemini's correct wordings: 别 accepts "Don't" and "do not". The offline scores are unchanged.
+
+What this free-tier key could use (`GET /v1beta/models`, then one request each, 2026-12-07). Google's docs do not list free-tier text limits; these come from the 429 replies:
+
+| Model | On this key |
+| --- | --- |
+| `gemini-3.5-flash-lite` (`gemini-flash-lite-latest`) | Answers. No daily limit hit in about 250 requests today, sent up to 3 at once; a few 503s and per-minute 429s. |
+| `gemini-3.1-flash-lite` | Answers. |
+| `gemini-3.6-flash` | 5 requests a minute, 20 a day. |
+| `gemini-3-flash-preview` | 5 a minute. Answered "Say OK" in 1.2 s and a phrase in 4.7 s once; later requests timed out. |
+| `gemini-4-hydrogen` | 20 a day; many 503s; 3–22 s per phrase even with low thinking. |
+| `gemini-3.8-flash` (`gemini-flash-latest`, the old default) | 20 a day. `gemini-3.7-flash` shares its quota. |
+| `gemini-3.5-flash` | One request got no answer in 40 s. |
+| `gemini-pro-latest` (`gemini-3.1-pro`), `gemini-3.1-pro-preview`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-omni-1.2-flash` | Limit 0 on the free tier: not usable without billing, so not measured. |
+| `gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.5-pro`, `gemini-4-argon` | 404, "no longer available to new users". |
+
+A free-tier key therefore runs the background calls mostly on the fallback model. With billing on, the first model in each plan answers, and the Pro and Gemini 4 Neon/Carbon models become available. They should be measured with that key (`GEMINI_MODEL=…`) before any is put first in a plan.
+
+### How a call behaves
+
+- **Request**: `POST /v1beta/models/<model>:generateContent`. The key goes in the `x-goog-api-key` header, never in the URL. `generationConfig` = `responseMimeType: 'application/json'`, `responseJsonSchema` (the call's JSON Schema), `maxOutputTokens`, `thinkingConfig.thinkingLevel`. No `temperature`: Gemini 3.6 and later and Gemini 4 ignore it, and Google's docs say it will be rejected in a future release.
+- **Answer**: the text parts that are not thoughts, parsed as JSON, then checked by the call's own parser. Chinese fields must contain Han characters, English fields must contain no Han characters, and required fields must not be empty. Anything else is a failure.
+- **Retry**: once, after a backoff (250 ms for the calls a person waits for, 1 s for background calls, with jitter, or the server's own `retryDelay` if it fits the time budget). A call is retried after a request timeout, a network error, a per-minute 429, a 5xx, an answer that is not JSON, the wrong shape, or a cut-off answer (`MAX_TOKENS`).
+- **Next model**: a daily quota or a limit of 0 on the key's tier (429 with a `…PerDay…` quota id), a retired model (404), and a per-minute 429 that will not clear within the budget all move to the plan's next model at once. The core remembers that model as unavailable for this key (1 hour for a quota, 1 day for a 404, the retry delay for a per-minute limit), so later calls skip the wasted round trip.
+- **Not retried**: 400, 401, 403 (a bad request or a bad key), and a safety block.
+- **Never throws**. Each caller falls back as before: dictionary meanings (`enrich`), offline replies (`replies`), `needs-connection` (`translate`), and nothing changed (`refine`, whose failed lines stay pending for the next `refineLines()` call).
+- **Debug log**: every call is recorded. `recentGeminiCalls()` returns the last 50, and `GeminiOptions.onCall(record)` (pass it in `createLearningCore({ gemini })` or `createSearch({ gemini })`) receives each one as it finishes. A record is `{ task, at, ok, model, ms, attempts: { model, ms, error? }[], error? }`, and `error` is `{ kind, status?, message? }`. `kind` is one of `no-key`, `no-fetch`, `timeout`, `network`, `rate-limited`, `quota`, `unavailable`, `server`, `rejected`, `blocked`, `truncated`, `bad-json`, `invalid`; `message` is Google's own message, shortened. The key is never logged.
+
+### Why refinement refined nothing (0/163)
+
+Two causes, both reproduced on 2026-12-07 by running the original `refine.ts` and `gemini.ts` (from git `HEAD`) on six lines with the real key:
+
+1. **The model would not answer.** The old default `gemini-flash-latest` is `gemini-3.8-flash`. On this free-tier key it has a quota of 20 requests a day, and that quota was spent when the coordinator ran the test. Every request got `429 RESOURCE_EXHAUSTED` (at 06:56 UTC: "requests per day limit exceeded on Free Tier … retry in 1h3m"). After the daily reset at 08:00 UTC, the old code's first request got `503` "This model is currently experiencing high demand" after 7,970 ms. In the measurement run after the reset, all 14 requests to `gemini-3.8-flash` failed with 503s or got no answer in 30 s, and then the quota ran out again: failed requests count against it. Even with quota, the 163 lines take 28 requests at 6 lines each, which is more than 20.
+2. **The failure was invisible.** `generateJson` turned every failure (HTTP status, timeout, bad JSON) into `undefined`. It had no retry and no other model to try. `refineLines` then skipped the batch and returned 0, so "0 lines refined" was the only sign.
+
+The request itself was valid. The same `responseSchema` request to `gemini-3.5-flash-lite` returned correct JSON.
+
+The fix: each call has a plan with a model that answers on this key, and a fallback model. A daily quota, a retired model or a per-minute limit moves the call to the next model. Transient failures are retried once. Every failure is recorded with Google's reason (`recentGeminiCalls()`, `onCall`). Batches are 12 lines, so a conversation takes half as many requests. Lines whose request failed are sent again on the next `refineLines()` call.
+
+### What Gemini gets wrong (do not rely on it)
+
+Seen in the measurement runs above. The app should not rely on any of these:
+
+- **The literal meaning is sometimes not literal.** 不好意思 came back as "not have meaning" (it is "not good meaning"); 随便 once as "as you wish", which is a meaning, not a word-by-word gloss. 你好 → "you good" was right in every run. Show the literal meaning as a learning aid, never as the definition.
+- **Some words get the wrong sense in context.** 就 in 我马上就来 ("I'll be right there") came back as "then" in every run; 还 in 我还要一碗饭 ("another bowl") as "still"; 给 in 你给我一个苹果 as "to" rather than "to give"; 要 in 你要去哪儿 once as "to go". In one run 3.6 Flash gave 在 in 钥匙在桌子上 as "are" and 没 in 我没钱了 as "to be out of". About 2% of words are wrong, the same rate as the offline rules, though not the same words.
+- **Style drifts.** Grammar described instead of translated ("(emphasizes imminence)", "(sequential particle)") before the prompt asked for the house style; "Don't" capitalised, "dont" without its apostrophe. Meanings are cut to 28 characters with "…" when longer.
+- **The English split under chunks is often refused.** Gemini's split is stored only when its pieces, joined, are exactly the line's English, with one piece per chunk. That held for 3–7 of 16 paragraphs; for the rest, the offline alignment stays.
+- **Some answers are left out.** In a batch, a phrase or word is occasionally missing from the answer (慢走 once came back without enrichment, and 吧 in 吃吧 once had no meaning). The offline meaning then stays.
+- **Availability on a free-tier key.** Flash-Lite allows 15 requests a minute and occasionally returns 503s. 3.6 Flash and Gemini 4 Hydrogen allow 20 a day; 3.8 Flash also 20 a day, and it was overloaded. Latency varies with load: the same 3-word request to Gemini 4 Hydrogen took 2.9 s once and 22 s another time. A request can hang with no answer (3.5 Flash for more than 40 s, 3.8 Flash for more than 5 minutes), which is why every request has its own time limit.
 
 ## Storage layout
 

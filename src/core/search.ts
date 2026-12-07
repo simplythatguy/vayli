@@ -10,7 +10,7 @@ import type { LearningCore } from './core'
 import { shortGloss, type Dictionary } from './dict/dictionary'
 import { B64_VALUE, PINYIN_SEPARATOR, READING_SEPARATOR, SENSE_SEPARATOR, decodeFixed, decodeOffset, unescapeNonAscii, type PackedSearch } from './dict/format'
 import { ENTRY_WIDTH, OBSCURE, OFFSET_WIDTH, TONES, decodePrior } from './dict/search-data'
-import { generateJson, type FetchLike, type GeminiOptions } from './gemini'
+import { requestJson, type GeminiOptions } from './gemini'
 import type { WordState } from './knowledge'
 import type { WordView } from './live'
 import { markSyllable, parseNumbered, type Tone } from './pinyin'
@@ -115,7 +115,7 @@ export interface SearchOptions {
   /** Where recent searches live (the learning store is fine; keys start with `q/`). */
   readonly storage: KeyValueStorage
   /** Gemini settings for `translate`; `apiKey` is read on every call. */
-  readonly gemini?: { readonly apiKey?: () => string | undefined; readonly fetch?: FetchLike; readonly model?: string; readonly timeoutMs?: number }
+  readonly gemini?: Omit<GeminiOptions, 'apiKey'> & { readonly apiKey?: () => string | undefined }
   readonly now?: () => number
 }
 
@@ -1182,19 +1182,19 @@ export function createSearch(options: SearchOptions): Search {
 // Gemini translation
 
 const TRANSLATE_SCHEMA = {
-  type: 'OBJECT',
+  type: 'object',
   properties: {
-    chinese: { type: 'STRING' },
-    literal: { type: 'STRING' },
-    meaning: { type: 'STRING' },
-    usage: { type: 'STRING' },
+    chinese: { type: 'string' },
+    literal: { type: 'string' },
+    meaning: { type: 'string' },
+    usage: { type: 'string' },
   },
   required: ['chinese', 'literal', 'meaning', 'usage'],
 }
 
 function translatePrompt(source: string, direction: 'en-zh' | 'zh-en'): string {
   const common = [
-    '- literal: a word-by-word English rendering of the Chinese (你好 → "you good").',
+    '- literal: the Chinese glossed word by word, in Chinese word order, plain English words with no explanation (你好 → "you good", 好吃 → "good eat").',
     '- meaning: what the Chinese actually means, in natural English (你好 → "hello").',
     '- usage: one short sentence on when people say it.',
   ]
@@ -1214,13 +1214,31 @@ function translatePrompt(source: string, direction: 'en-zh' | 'zh-en'): string {
       ].join('\n')
 }
 
+interface TranslateReply {
+  readonly chinese: string
+  readonly literal: string
+  readonly meaning: string
+  readonly usage: string
+}
+
+/** Checks a translation reply: Chinese with Han characters (English → Chinese), an English meaning. */
+function parseTranslation(direction: 'en-zh' | 'zh-en', source: string): (value: unknown) => TranslateReply | undefined {
+  return (value) => {
+    if (typeof value !== 'object' || value === null) return undefined
+    const reply = value as Record<string, unknown>
+    const field = (name: string) => (typeof reply[name] === 'string' ? (reply[name] as string).trim() : '')
+    const chinese = direction === 'zh-en' ? source : field('chinese')
+    const meaning = field('meaning')
+    if (chinese.length === 0 || !hasHan(chinese) || meaning.length === 0 || hasHan(meaning)) return undefined
+    return { chinese, literal: field('literal'), meaning, usage: field('usage') }
+  }
+}
+
 async function translateWithGemini(source: string, gemini: GeminiOptions, learning: SearchLearning): Promise<TranslateResult> {
   const direction = hasHan(source) ? 'zh-en' : 'en-zh'
-  const reply = (await generateJson(translatePrompt(source, direction), TRANSLATE_SCHEMA, gemini)) as Record<string, unknown> | undefined
-  const field = (name: string) => (typeof reply?.[name] === 'string' ? (reply[name] as string).trim() : '')
-  const chinese = direction === 'zh-en' ? source : field('chinese')
-  const meaningText = field('meaning')
-  if (reply === undefined || chinese.length === 0 || !hasHan(chinese) || meaningText.length === 0) return { status: 'needs-connection', reason: 'offline' }
+  const result = await requestJson({ task: 'translate', prompt: translatePrompt(source, direction), schema: TRANSLATE_SCHEMA, parse: parseTranslation(direction, source) }, gemini)
+  if (!result.ok) return { status: 'needs-connection', reason: 'offline' }
+  const { chinese, literal, meaning: meaningText, usage } = result.value
   const words = learning.view(chinese)
   return {
     status: 'ok',
@@ -1228,9 +1246,9 @@ async function translateWithGemini(source: string, gemini: GeminiOptions, learni
       direction,
       source,
       chinese,
-      literal: field('literal'),
+      literal,
       meaning: meaningText,
-      usage: field('usage'),
+      usage,
       words,
       readings: words.flatMap((word) => word.readings),
       pinyin: words.map((word) => word.pinyin).filter((part) => part.length > 0).join(' '),
