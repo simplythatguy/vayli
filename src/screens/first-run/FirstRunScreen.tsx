@@ -196,11 +196,14 @@ export function FirstRunScreen({ route }: FirstRunScreenProps) {
   const [step, setStep] = useState<FirstRunStep>(initial)
   useEffect(() => setStep(initial), [initial])
   const toMic = useCallback(() => setStep('mic'), [])
-  const toEar = useCallback(() => setStep('ear'), [])
+  const finish = useFinish()
+  // "Which ear is yours?" only matters when one AirPod each is the chosen mode. The default mode plays
+  // English in the owner's AirPod and Chinese from the phone speaker, so first run ends after the microphone.
+  const afterMic = useCallback(() => (settings.get().outputMode === 'split' ? setStep('ear') : finish()), [finish])
   return (
     <View layout={{ flex: 1, paddingTop: insets.top }} style={{ background: color.page }}>
       {step === 'key' ? <KeyStep onDone={toMic} {...(requested === undefined ? {} : { fixture: requested })} /> : null}
-      {step === 'mic' ? <MicStep onDone={toEar} /> : null}
+      {step === 'mic' ? <MicStep onDone={afterMic} /> : null}
       {step === 'ear' ? <EarStep /> : null}
     </View>
   )

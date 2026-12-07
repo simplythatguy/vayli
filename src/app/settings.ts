@@ -27,7 +27,8 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
   ownerEar: 'left',
-  outputMode: 'split',
+  // English in the owner's AirPod, Chinese from the phone speaker: the owner's main mode (2026-12-07; they have one AirPod).
+  outputMode: 'earsAndSpeaker',
   readingAid: defaultReadingAid,
   speakerNames: {},
   hskSeedLevel: 0,
