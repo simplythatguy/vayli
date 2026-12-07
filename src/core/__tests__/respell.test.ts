@@ -32,7 +32,7 @@ const HOUSEHOLD: readonly (readonly [string, string])[] = [
   ['冷', 'lung'], ['累', 'lay'], ['饿', 'uh'], ['困', 'kwun'], ['回家', 'hway-jeeyah'],
   ['出去', 'choo-chew'], ['上班', 'shahng-bahn'], ['下班', 'sheeyah-bahn'], ['起床', 'chee-chwahng'], ['洗碗', 'shee-wahn'],
   ['拖地', 'twoh-dee'], ['开门', 'kye-mun'], ['声音', 'shung-yin'], ['一下', 'ee-sheeyah'], ['等一下', 'dung-ee-sheeyah'],
-  ['好的', 'how duh'], ['不是', 'boo-shur'], ['对', 'dway'], ['没有', 'may-yo'], ['有空', 'yo-koong'],
+  ['好的', 'how-duh'], ['不是', 'boo-shur'], ['对', 'dway'], ['没有', 'may-yo'], ['有空', 'yo-koong'],
   ['谁', 'shay'], ['哪里', 'nah-lee'], ['多少', 'dwoh-shao'], ['几点', 'jee-deeyen'], ['已经', 'ee-jing'],
   ['还没', 'high may'], ['马上', 'mah-shahng'], ['一会儿', 'ee-hwayr'], ['明白', 'ming-by'], ['听不懂', 'ting-boo-doong'],
   ['玩儿', 'wahr'], ['这儿', 'juhr'], ['学校', 'shweh-sheeyow'], ['工作', 'goong-zwoh'], ['生日', 'shung-rur'],

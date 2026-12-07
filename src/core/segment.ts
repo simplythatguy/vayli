@@ -108,7 +108,10 @@ export class Segmenter {
       switch (cls) {
         case CharClass.Han: {
           while (j < length && classOf(text, j) === CharClass.Han) j++
-          this.segmentHan(text, i, j, out)
+          // Resuming inside a run (an incremental split keeps the words before): those words share the clause.
+          const before = out.length > 0 ? out[out.length - 1]! : undefined
+          const joined = before !== undefined && before.end === i && (before.kind === 'unknown' || (before.kind === 'word' && !this.dictionary.isParticle(before.entryId)))
+          this.segmentHan(text, i, j, out, joined)
           break
         }
         case CharClass.Digit: {
@@ -162,8 +165,49 @@ export class Segmenter {
    * over every dictionary word that starts at each position, scored by -ln p
    * from conversational word counts.
    */
-  private segmentHan(text: string, start: number, end: number, out: Token[]): void {
+  private segmentHan(text: string, start: number, end: number, out: Token[], joined = false): void {
     const n = end - start
+    this.bestPath(text, start, n, true)
+    // A word that is a word only as a clause of its own (好的 "OK", 知道了 "got it") splits when the clause holds
+    // anything besides it and particles: 好的东西 is 好 的 东西, 我知道了 is 我 知道 了.
+    if (this.hasAloneWithOthers(n, joined)) this.bestPath(text, start, n, false)
+    const back = this.back
+    const ids = this.ids
+    const dictionary = this.dictionary
+    // Walk back, then emit in order, merging Chinese numeral runs.
+    const firstIndex = out.length
+    let k = n
+    while (k > 0) {
+      const i = back[k]!
+      const id = ids[k]!
+      out.push({
+        text: text.slice(start + i, start + k),
+        start: start + i,
+        end: start + k,
+        kind: id >= 0 ? 'word' : 'unknown',
+        entryId: id,
+      })
+      k = i
+    }
+    reverseFrom(out, firstIndex)
+    mergeNumerals(out, firstIndex, dictionary)
+  }
+
+  /** The best path holds a one-clause word and some other word that is not a particle. */
+  private hasAloneWithOthers(n: number, joined: boolean): boolean {
+    const dictionary = this.dictionary
+    let alone = false
+    let other = joined
+    for (let k = n; k > 0; k = this.back[k]!) {
+      const id = this.ids[k]!
+      if (id >= 0 && dictionary.isAlone(id)) alone = true
+      else if (id < 0 || !dictionary.isParticle(id)) other = true
+    }
+    return alone && other
+  }
+
+  /** Forward Viterbi pass over the run; fills `best`, `back`, `ids`. `alone`: one-clause words are candidates. */
+  private bestPath(text: string, start: number, n: number, alone: boolean): void {
     if (this.best.length < n + 1) {
       const size = Math.max(n + 1, this.best.length * 2)
       this.best = new Float64Array(size)
@@ -194,7 +238,7 @@ export class Segmenter {
       const limit = Math.min(this.maxLength, n - i)
       for (let length = single + 1; length <= limit; length++) {
         const id = dictionary.idAt(text, position, length)
-        if (id < 0) continue
+        if (id < 0 || (!alone && dictionary.isAlone(id))) continue
         const cost = base + dictionary.cost(id)
         if (cost < best[i + length]!) {
           best[i + length] = cost
@@ -203,23 +247,6 @@ export class Segmenter {
         }
       }
     }
-    // Walk back, then emit in order, merging Chinese numeral runs.
-    const firstIndex = out.length
-    let k = n
-    while (k > 0) {
-      const i = back[k]!
-      const id = ids[k]!
-      out.push({
-        text: text.slice(start + i, start + k),
-        start: start + i,
-        end: start + k,
-        kind: id >= 0 ? 'word' : 'unknown',
-        entryId: id,
-      })
-      k = i
-    }
-    reverseFrom(out, firstIndex)
-    mergeNumerals(out, firstIndex, dictionary)
   }
 }
 

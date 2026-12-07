@@ -3,6 +3,7 @@ import {
   META_CHAR_BASE,
   META_FLAG_PARTICLE,
   META_FLAG_PROPER_ONLY,
+  META_FLAG_ALONE,
   PINYIN_SEPARATOR,
   READING_SEPARATOR,
   SENSE_SEPARATOR,
@@ -140,6 +141,11 @@ export class Dictionary {
 
   isParticle(id: number): boolean {
     return (((this.data.meta.charCodeAt(id) - META_CHAR_BASE) >> 3) & META_FLAG_PARTICLE) !== 0
+  }
+
+  /** A word only as a clause of its own (好的 "OK"); the splitter divides it inside a longer clause (好的东西). */
+  isAlone(id: number): boolean {
+    return (((this.data.meta.charCodeAt(id) - META_CHAR_BASE) >> 3) & META_FLAG_ALONE) !== 0
   }
 
   /** The headword of an entry id. */

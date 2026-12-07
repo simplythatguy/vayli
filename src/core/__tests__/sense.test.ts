@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'bun:test'
 import { loadDictionary, MAX_MEANING_LENGTH, meaningInSentence } from '../index'
 import { Analyzer } from '../analyzer'
-import { BLIND, DEV, TEST, type MeaningCase } from './fixtures/meanings'
+import { BLIND, BLIND2, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
 import { report } from './helpers'
 
 const dictionary = loadDictionary()
 const analyzer = new Analyzer(dictionary)
 
-function indexOf(testCase: MeaningCase): { tokens: ReturnType<Analyzer['split']>; index: number } {
+function indexOf(testCase: MeaningCase): { tokens: ReturnType<Analyzer['split']>; index: number | undefined } {
   const tokens = analyzer.split(testCase.zh)
   const hits = tokens.flatMap((token, index) => (token.text === testCase.word ? [index] : []))
-  return { tokens, index: hits[testCase.nth ?? 0]! }
+  return { tokens, index: hits[testCase.nth ?? 0] }
 }
 
 function score(set: readonly MeaningCase[], withTranslation: boolean): { right: number; misses: string[] } {
@@ -18,6 +18,10 @@ function score(set: readonly MeaningCase[], withTranslation: boolean): { right: 
   const misses: string[] = []
   for (const testCase of set) {
     const { tokens, index } = indexOf(testCase)
+    if (index === undefined) {
+      misses.push(`${testCase.zh} ${testCase.word} → split as ${tokens.map((token) => token.text).join(' ')}`)
+      continue
+    }
     const { meaning } = meaningInSentence(dictionary, tokens, index, withTranslation ? testCase.en : '')
     expect(meaning.length).toBeLessThanOrEqual(MAX_MEANING_LENGTH)
     if (testCase.ok.test(meaning)) right++
@@ -33,15 +37,17 @@ describe('meaning in this sentence', () => {
       ['dev (rules written against it)', DEV, 0.95],
       ['test (written before the rules)', TEST, 0.95],
       ['blind (written after, untuned)', BLIND, 0.9],
+      ['round-1 cases and grammar uses (rules written against it)', GRAMMAR, 0.97],
+      ['round-1 blind (written after the round-1 rules, untuned; measured 116/132 and 114/132 without, 2026-12-07)', BLIND2, 0.85],
     ] as const) {
       const offline = score(set, true)
       const bare = score(set, false)
       let firstGloss = 0
       for (const testCase of set) {
         const { tokens, index } = indexOf(testCase)
-        if (testCase.ok.test(tokens[index]!.gloss)) firstGloss++
+        if (index !== undefined && testCase.ok.test(tokens[index]!.gloss)) firstGloss++
       }
-      lines.push(`${name}: ${offline.right}/${set.length} with the translation, ${bare.right}/${set.length} without, dictionary first gloss ${firstGloss}/${set.length}${offline.misses.length > 0 ? ` (misses: ${offline.misses.join('; ')})` : ''}`)
+      lines.push(`${name}: ${offline.right}/${set.length} with the translation, ${bare.right}/${set.length} without, dictionary first gloss ${firstGloss}/${set.length}${offline.misses.length > 0 ? ` (misses: ${offline.misses.join('; ')})` : ''}${bare.misses.length > 0 ? ` (without the translation, misses: ${bare.misses.join('; ')})` : ''}`)
       expect(offline.right / set.length).toBeGreaterThanOrEqual(floor)
     }
     report(`meaning in sentence, offline:\n  ${lines.join('\n  ')}`)

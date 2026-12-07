@@ -72,6 +72,8 @@ export const META_CHAR_BASE = 48
 /** meta = META_CHAR_BASE + hsk (0..7) + 8 * flags */
 export const META_FLAG_PARTICLE = 1
 export const META_FLAG_PROPER_ONLY = 2
+/** A word only when it is a clause on its own (好的 "OK", 知道了 "got it"); inside a longer clause it splits (好的东西, 我知道了). */
+export const META_FLAG_ALONE = 4
 
 export const READING_SEPARATOR = '`'
 export const PINYIN_SEPARATOR = '~'

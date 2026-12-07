@@ -75,6 +75,8 @@ const WORD_DEFAULTS: Record<string, string> = {
   教室: 'jiao4 shi4', 头发: 'tou2 fa5', 爱好: 'ai4 hao4', 重新: 'chong2 xin1', 应该: 'ying1 gai1', 空调: 'kong1 tiao2',
   有空: 'you3 kong4', 银行: 'yin2 hang2', 不行: 'bu4 xing2', 音乐: 'yin1 yue4', 快乐: 'kuai4 le4',
   疏散: 'shu1 san4', 当天: 'dang4 tian1', 当晚: 'dang4 wan3',
+  // 告诉 gào su "to tell", not gào sù "to press charges".
+  告诉: 'gao4 su5',
 }
 
 // First sense to show for a reading when CC-CEDICT's order leads with a rare meaning.
@@ -95,12 +97,119 @@ const SENSE_OVERRIDES: Record<string, string> = {
   // Moves an existing sense first: in speech 先生 is "Mr.; sir; husband", and 好热 is "so hot".
   '先生 xian1 sheng5': 'gentleman; sir; mister (Mr.)',
   '热 re4': 'hot (of weather)',
+  // The 300 most heard words (2026-12-07 review, docs/learning-core.md "Meaning in this sentence"): the meaning a
+  // word has most often in everyday speech goes first, where CC-CEDICT leads with a rarer or older one
+  // (才 "ability", 别 "to leave", 后 "empress", 当 "ding dong", 被 "quilt"). The first part, up to ";", is the
+  // word's short gloss everywhere; the meaning in a sentence still follows the context rules (src/core/sense.ts).
+  '不 bu4': 'not; no',
+  '在 zai4': 'at; in; to be (at)',
+  '想 xiang3': 'to want to; to think; to miss',
+  '做 zuo4': 'to do; to make',
+  '给 gei3': 'to give; for; to',
+  '让 rang4': 'to let; to make (someone)',
+  '上 shang4': 'on; up; to go to; last (week)',
+  '下 xia4': 'down; under; next (week); to get off',
+  '个 ge4': '(measure word)',
+  '被 bei4': 'passive marker: by; quilt',
+  '跟 gen1': 'with; and; to follow',
+  '过 guo4': 'to pass; to cross; to spend (time)',
+  '就 jiu4': 'then; just; right away',
+  '还 hai2': 'still; also; even more',
+  '快 kuai4': 'fast; quick; soon; almost',
+  '找 zhao3': 'to look for; to find',
+  '才 cai2': 'only then; just; only',
+  '死 si3': 'to die; dead; extremely',
+  '请 qing3': 'please; to invite; to treat',
+  '里 li3': 'in; inside',
+  '们 men5': '(plural)',
+  '可 ke3': 'but; really; can',
+  '哪 na3': 'which',
+  '太 tai4': 'too; so',
+  '当 dang1': 'to be (a role); when; as',
+  '最 zui4': 'most; -est',
+  '带 dai4': 'to bring; to take; belt',
+  '并 bing4': 'and; (not) at all',
+  '点 dian3': "a bit; o'clock; to order; dot",
+  '钱 qian2': 'money; cash',
+  '后 hou4': 'after; behind; back',
+  '嗨 hai1': 'hi; hey',
+  '号 hao4': 'number; date (of the month)',
+  '于 yu2': 'at; in; to',
+  '呃 e4': 'er; um',
+  '您 nin2': 'you (polite)',
+  '先 xian1': 'first; earlier',
+  '以 yi3': 'with; by; in order to',
+  '别 bie2': "don't; other",
+  '叫 jiao4': 'to call; to be called; to ask',
+  '比 bi3': 'than; to compare',
+  '或 huo4': 'or; maybe',
+  '坐 zuo4': 'to sit; to take (a bus etc)',
+  '那 na4': 'that; then (so)',
+  '得 de5': '(links a verb to how)',
+  '一起 yi1 qi3': 'together',
+  '一直 yi1 zhi2': 'all along; always; straight on',
+  '一次 yi1 ci4': 'once; one time',
+  '还是 hai2 shi5': 'still; or; had better',
+  '还有 hai2 you3': 'and also; still have',
+  '当然 dang1 ran2': 'of course',
+  '明白 ming2 bai5': 'to understand; clear',
+  '没事 mei2 shi4': "it's OK; never mind; free",
+  '不会 bu4 hui4': "won't; can't; unlikely",
+  '不过 bu4 guo4': 'but; however; only',
+  '不错 bu4 cuo4': 'not bad; pretty good',
+  '不在 bu4 zai4': 'not here; not in',
+  '不用 bu4 yong4': "no need to; don't bother",
+  '不行 bu4 xing2': 'no; not OK; no good',
+  '准备 zhun3 bei4': 'to prepare; to plan to',
+  '意思 yi4 si5': 'meaning; idea',
+  '你们 ni3 men5': 'you all',
+  '谢谢 xie4 xie5': 'thanks; thank you',
+  '这么 zhe4 me5': 'so; like this',
+  '工作 gong1 zuo4': 'work; job; to work',
+  '正在 zheng4 zai4': '-ing right now',
+  '快点 kuai4 dian3': 'hurry up; faster',
+  '最好 zui4 hao3': 'had better; best',
+  '等等 deng3 deng3': 'wait a sec; and so on',
+  '肯定 ken3 ding4': 'definitely; surely',
+  '过来 guo4 lai5': 'to come over',
+  '过期 guo4 qi1': 'to expire; to be overdue',
+  '是不是 shi4 bu5 shi4': "is it…?; isn't it?",
+  '到底 dao4 di3': 'after all; on earth; finally',
+  '知道了 zhi1 dao4 le5': 'got it; OK',
+  '对了 dui4 le5': 'oh right; by the way',
+  '有了 you3 le5': "got it!; I've got it",
+  '那是 na4 shi5': 'of course; sure',
+  // Grammar words and complements (same review).
+  '关 guan1': 'to close; to turn off',
+  '错 cuo4': 'wrong; mistake',
+  '坏 huai4': 'broken; bad',
+  '进 jin4': 'to go in; to enter',
+  '满 man3': 'full',
+  '一点儿 yi1 dian3 r5': 'a bit; a little',
+  '再说 zai4 shuo1': 'later; besides; to say again',
+  '门 men2': 'door; gate',
+  '拿 na2': 'to take; to get; to hold',
+  '年 nian2': 'year',
+  '月 yue4': 'month; moon',
+  '地 di4': 'ground; floor; earth',
 }
+
+/** Spoken words CC-CEDICT lacks (each also one-clause-only, below). */
+const EXTRA_ENTRIES: readonly { readonly word: string; readonly pinyin: string; readonly senses: readonly string[] }[] = [
+  { word: '好的', pinyin: 'hao3 de5', senses: ['OK; sure; all right'] },
+]
+
+// Words that are a word only as a clause of their own (with particles at most): 好的 "OK" but 好的东西 "good
+// things"; 知道了 "got it" but 我知道了 "I know (now)"; 对了 "by the way" but 你说对了 "you got it right";
+// 那是 "of course" but 那是什么 "what is that". Inside a longer clause the splitter divides them.
+const ALONE = new Set('好的 知道了 对了 有了 那是 是的'.split(' '))
 
 // Dictionary entries whose idiomatic sense is far rarer in speech than the
 // two words they are made of (我去 "WTF" vs 我 去 "I go"; 坏了 "shoot!" vs 坏 了
 // "broke"). Splitting them is the safer default.
-const PREFER_SPLIT = new Set('我去 家的 坏了 完了 水下 到家 个人 好多 放进 没了 到了 想睡 得很 穿着'.split(' '))
+// 不想 "unexpectedly" is 不 想 "don't want to" in speech; the others swallow an ordinary pair (你等一下 is not
+// 你等 "you all", 我跟人说 not 跟人 "to marry", 把门关上 not 把门 "to keep goal").
+const PREFER_SPLIT = new Set('我去 家的 坏了 完了 水下 到家 个人 好多 放进 没了 到了 想睡 得很 穿着 不想 你我 了了 很是 走你 你等 我等 把门 跟人 给事 在教 到得 对地'.split(' '))
 const PREFER_SPLIT_PENALTY = 3
 
 // Function words that are never coloured or counted.
@@ -139,6 +248,8 @@ for (const line of lines(join(sourcesDir, 'cedict.txt'))) {
   } else list.push({ pinyin, senses, order: order++ })
   cedict.set(simplified, list)
 }
+
+for (const extra of EXTRA_ENTRIES) if (!cedict.has(extra.word)) cedict.set(extra.word, [{ pinyin: extra.pinyin, senses: [...extra.senses], order: order++ }])
 
 const subtitleCounts = new Map<string, number>()
 let subtitleTotal = 0
@@ -276,6 +387,12 @@ for (const [table, defaults] of [['CHAR_DEFAULTS', CHAR_DEFAULTS], ['WORD_DEFAUL
     if (!readings.some((reading) => reading.pinyin === pinyin)) deadDefaults.push(`${table}: ${word} "${pinyin}" is not one of [${readings.map((reading) => reading.pinyin).join(' | ')}]`)
   }
 }
+for (const key of Object.keys(SENSE_OVERRIDES)) {
+  const space = key.indexOf(' ')
+  const word = key.slice(0, space)
+  if (!(cedict.get(word) ?? []).some((reading) => reading.pinyin === key.slice(space + 1))) deadDefaults.push(`SENSE_OVERRIDES: "${key}" names no reading`)
+}
+for (const word of ALONE) if (!cedict.has(word)) deadDefaults.push(`ALONE: ${word} is not a headword`)
 if (deadDefaults.length > 0) throw new Error('Default readings that match no CC-CEDICT reading:\n' + deadDefaults.join('\n'))
 
 function orderReadings(word: string, readings: RawReading[]): RawReading[] {
@@ -358,6 +475,7 @@ for (const word of words) {
     hsk: hskLevel.get(word) ?? 0,
     particle: PARTICLES.has(word) || (word.length === 1 && (pos === 'y' || pos === 'e')),
     properOnly,
+    alone: ALONE.has(word),
   })
 }
 

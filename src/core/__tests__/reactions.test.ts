@@ -70,6 +70,21 @@ describe('reactions said inside the turn-holder\'s utterance (gap 5)', () => {
     expect(line.getSnapshot().words.some((word) => word.text === 'Costco' && word.kind === 'latin')).toBe(true)
   })
 
+  test('a run the engine calls a reaction that asks something, or is unsure with no meaning check, stays where it was said', () => {
+    const { core } = createTestCore()
+    for (const [id, text, kept] of [['q1', 'how much?', true], ['q2', 'totally', true], ['q3', 'oh no', false]] as const) {
+      const line = core.createLiveLine(`u-${id}`)
+      const a = seg('这个周末我想打扫一下厨房，', 'zh', 1000, 2000)
+      const b = seg(`${text} `, 'en', 2300)
+      const c = seg('然后', 'zh', 3000)
+      line.updateSaid(a.text + b.text + c.text, { at: 3000, segments: [a, b, c] })
+      const decision = core.acks.reaction({ ...run(id, text, 'reaction', 2300), utteranceId: `u-${id}` }, line)
+      expect([text, decision.kind, line.getSnapshot().text.includes(text)]).toEqual([text, kept ? 'turn' : 'ack', kept])
+      // Decided again (the meaning check now available, or the engine repeating itself): what is shown stays.
+      if (kept) expect(core.acks.reaction({ ...run(id, text, 'reaction', 2300), utteranceId: `u-${id}` }, line).kind).toBe('turn')
+    }
+  })
+
   test('a reaction never placed is removed by an upgrade; one placed stays where it is', () => {
     const { core } = createTestCore()
     const line = core.createLiveLine('u3')

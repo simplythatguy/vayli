@@ -4,11 +4,11 @@
 
 | Source | What is used | Licence |
 | --- | --- | --- |
-| CC-CEDICT, published by MDBG, https://www.mdbg.net/chinese/dictionary?page=cc-cedict (release dated 2026-12-06T07:40:29Z). Referenced work: CEDICT, Copyright (C) 1997, 1998 Paul Andrew Denisowski. | Simplified headwords, numbered pinyin, English senses (shortened and cleaned) | CC BY-SA 4.0 |
+| CC-CEDICT, published by MDBG, https://www.mdbg.net/chinese/dictionary?page=cc-cedict (release dated 2026-12-07T06:04:36Z). Referenced work: CEDICT, Copyright (C) 1997, 1998 Paul Andrew Denisowski. | Simplified headwords, numbered pinyin, English senses (shortened and cleaned) | CC BY-SA 4.0 |
 | FrequencyWords by Hermit Dave, `content/2018/zh_cn/zh_cn_full.txt`, word counts from the OpenSubtitles 2018 corpus, https://github.com/hermitdave/FrequencyWords | Conversational word counts that weight the word splitter | Content CC BY-SA 4.0 (code MIT) |
 | jieba `dict.txt` by Sun Junyi, https://github.com/fxsjy/jieba | Backup word counts and part-of-speech tags for particles | MIT, Copyright (c) 2013 Sun Junyi |
 | complete-hsk-vocabulary by Yanis Zafirópulos, HSK 2.0 lists, https://github.com/drkameleon/complete-hsk-vocabulary | HSK level 1–6 of each word | MIT, Copyright (c) 2026 Yanis Zafirópulos |
 
-Changes made: entries merged by simplified form; senses cleaned (classifier notes, traditional variants and pronunciation notes removed) and shortened; a default reading chosen for multi-reading words; names and places never heard in the subtitle corpus dropped; word costs computed from the counts above, with single-character subtitle counts that nothing else backs up (encoding damage) dropped; search indexes (readings as syllables, English sense tokens, a per-word search prior) derived from the entries.
+Changes made: entries merged by simplified form; senses cleaned (classifier notes, traditional variants and pronunciation notes removed) and shortened; a default reading chosen for multi-reading words; for about 90 of the most heard words the sense most used in everyday speech moved first, and one spoken word CC-CEDICT lacks (好的 "OK") added; names and places never heard in the subtitle corpus dropped; word costs computed from the counts above, with single-character subtitle counts that nothing else backs up (encoding damage) dropped; search indexes (readings as syllables, English sense tokens, a per-word search prior) derived from the entries.
 
 The app must show this attribution (for example on an About or Licences screen): "Dictionary: CC-CEDICT (MDBG), CC BY-SA 4.0. Word frequencies: FrequencyWords / OpenSubtitles 2018, CC BY-SA 4.0."

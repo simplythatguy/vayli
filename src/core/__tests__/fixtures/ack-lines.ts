@@ -18,7 +18,7 @@ export interface AckCase {
   readonly context: AckContext
   readonly expected: 'ack' | 'turn'
   /** Which list it comes from. */
-  readonly set: 'design-en' | 'design-zh' | 'design-turns' | 'extra-ack' | 'extra-turn'
+  readonly set: 'design-en' | 'design-zh' | 'design-turns' | 'extra-ack' | 'extra-turn' | 'round1-turn' | 'round1-ack' | 'blind-turn' | 'blind-ack'
   /** For `answered`: what the turn-holder says next. For `Q`: the question asked. */
   readonly question?: string
   readonly followed?: string
@@ -78,6 +78,56 @@ for (const item of DESIGN_TURNS) cases.push({ ...item, expected: 'turn', set: 'd
 for (const text of EXTRA_EN_ACKS) cases.push({ text, language: 'en', context: 'D', expected: 'ack', set: 'extra-ack' })
 for (const text of EXTRA_ZH_ACKS) cases.push({ text, language: 'zh', context: 'D', expected: 'ack', set: 'extra-ack' })
 for (const [text, language] of EXTRA_TURNS) cases.push({ text, language, context: 'D', expected: 'turn', set: 'extra-turn' })
+
+/**
+ * Round 1 (2026-12-07), written before the question and content rules: short real questions and answers, said
+ * mid-statement (the hardest place: behaviour alone takes them for reactions), and reactions in neither earlier
+ * list. Measured, not tuned against.
+ */
+const ROUND1_TURNS: readonly [string, 'en' | 'zh'][] = [
+  ['how much was it?', 'en'], ["who's coming?", 'en'], ['what time?', 'en'], ['where is it?', 'en'], ['which day?', 'en'], ['when?', 'en'],
+  ['why?', 'en'], ['how long?', 'en'], ['is it far?', 'en'], ['can I come?', 'en'], ['you coming?', 'en'], ['did you pay?', 'en'],
+  ['is he home?', 'en'], ['wait, which one?', 'en'], ['tonight?', 'en'], ['how many?', 'en'], ['what for?', 'en'], ['at the new place?', 'en'],
+  ['should I call?', 'en'], ['do we need milk?', 'en'],
+  ['at seven', 'en'], ['on Friday', 'en'], ["I'll pay", 'en'], ["it's mine", 'en'], ['not me', 'en'], ['next week', 'en'],
+  ['in the fridge', 'en'], ['fifty bucks', 'en'], ['my mom called', 'en'], ['the red one', 'en'], ["I'm out tonight", 'en'], ["don't buy it", 'en'],
+  ['什么时候？', 'zh'], ['在哪儿？', 'zh'], ['谁说的？', 'zh'], ['几个人？', 'zh'], ['为什么？', 'zh'], ['怎么了？', 'zh'],
+  ['要多久？', 'zh'], ['远不远？', 'zh'], ['你去吗？', 'zh'], ['他在家吗？', 'zh'], ['今天吗？', 'zh'], ['哪个？', 'zh'],
+  ['你付了吗？', 'zh'], ['要我帮你吗？', 'zh'], ['几号？', 'zh'], ['贵不贵？', 'zh'], ['跟谁？', 'zh'], ['去哪儿吃？', 'zh'],
+  ['那你呢？', 'zh'], ['好不好？', 'zh'],
+  ['七点', 'zh'], ['星期五', 'zh'], ['我来买', 'zh'], ['在冰箱里', 'zh'], ['下个星期', 'zh'], ['五十块', 'zh'],
+  ['我妈打电话了', 'zh'], ['红色那个', 'zh'], ['我今晚不在', 'zh'], ['别吃了', 'zh'], ['我已经买了', 'zh'], ['放桌子上', 'zh'],
+]
+const ROUND1_ACKS: readonly [string, 'en' | 'zh'][] = [
+  ['oh boy', 'en'], ['geez', 'en'], ['whoa', 'en'], ['oh snap', 'en'], ['amazing', 'en'], ['aw man', 'en'], ['ha', 'en'], ['oh totally', 'en'],
+  ['uh oh', 'en'], ['wild', 'en'], ['mm, okay', 'en'], ['sure thing', 'en'], ['oh dang', 'en'], ['oh my gosh', 'en'], ['you serious?', 'en'], ['good lord', 'en'],
+  ['哇塞', 'zh'], ['真的呀', 'zh'], ['这样子啊', 'zh'], ['太棒了', 'zh'], ['好厉害', 'zh'], ['我的天', 'zh'], ['可以啊', 'zh'], ['好吧好吧', 'zh'],
+  ['没毛病', 'zh'], ['对对', 'zh'], ['嗯嗯嗯', 'zh'], ['不会吧？', 'zh'], ['哦，是吗', 'zh'], ['好惨', 'zh'], ['笑死', 'zh'], ['绝绝子', 'zh'],
+]
+for (const [text, language] of ROUND1_TURNS) cases.push({ text, language, context: 'D', expected: 'turn', set: 'round1-turn' })
+for (const [text, language] of ROUND1_ACKS) cases.push({ text, language, context: 'D', expected: 'ack', set: 'round1-ack' })
+
+/** Written after the S6 rules (`lineForm`) were finished, measured once and never tuned against. */
+const BLIND_TURNS: readonly [string, 'en' | 'zh'][] = [
+  ['who said that?', 'en'], ['for how long?', 'en'], ['the big one?', 'en'], ['is that today?', 'en'], ['you want some?', 'en'], ['can you grab it?', 'en'],
+  ["my bad, it's yours", 'en'], ['around nine', 'en'], ['three of them', 'en'], ['upstairs', 'en'], ['just once', 'en'], ['his brother', 'en'],
+  ['with Lin', 'en'], ['no, Thursday', 'en'], ['I paid already', 'en'], ["Lin's coming too", 'en'], ['after dinner', 'en'], ['ask her', 'en'],
+  ['on the counter', 'en'], ['ten minutes', 'en'], ['which store?', 'en'], ['since when?', 'en'], ['how come?', 'en'], ['both', 'en'],
+  ['谁的？', 'zh'], ['多大？', 'zh'], ['哪家？', 'zh'], ['你也去？', 'zh'], ['明早吗？', 'zh'], ['九点左右', 'zh'],
+  ['三个', 'zh'], ['楼上', 'zh'], ['就一次', 'zh'], ['他哥哥', 'zh'], ['跟小林', 'zh'], ['不是，星期四', 'zh'],
+  ['我付过了', 'zh'], ['小林也来', 'zh'], ['吃完饭以后', 'zh'], ['问她', 'zh'], ['在桌上', 'zh'], ['十分钟', 'zh'],
+  ['坏了吗？', 'zh'], ['要钱吗？', 'zh'], ['能退吗？', 'zh'], ['怎么办？', 'zh'], ['谁买的？', 'zh'], ['用这个', 'zh'],
+]
+const BLIND_ACKS: readonly [string, 'en' | 'zh'][] = [
+  ['aha', 'en'], ['ooh, nice', 'en'], ['oh gosh', 'en'], ['no!', 'en'], ['good', 'en'], ['perfect', 'en'], ['lovely', 'en'], ['awesome', 'en'],
+  ['classic', 'en'], ['oh, yikes', 'en'], ['yeah yeah', 'en'], ['for real', 'en'], ['right?', 'en'], ['oh nice one', 'en'], ['mm hmm', 'en'], ['great', 'en'],
+  ['ew', 'en'], ['oh my', 'en'], ['dang', 'en'], ['word', 'en'],
+  ['哇哦', 'zh'], ['妈呀', 'zh'], ['啧啧', 'zh'], ['好好', 'zh'], ['厉害了', 'zh'], ['完了', 'zh'], ['可以的', 'zh'], ['牛啊', 'zh'],
+  ['我晕', 'zh'], ['哎哟', 'zh'], ['唉', 'zh'], ['哦豁', 'zh'], ['确实确实', 'zh'], ['太好了吧', 'zh'], ['没想到', 'zh'], ['那可不', 'zh'],
+  ['也是', 'zh'], ['对哦', 'zh'], ['好家伙啊', 'zh'], ['真的是', 'zh'],
+]
+for (const [text, language] of BLIND_TURNS) cases.push({ text, language, context: 'D', expected: 'turn', set: 'blind-turn' })
+for (const [text, language] of BLIND_ACKS) cases.push({ text, language, context: 'D', expected: 'ack', set: 'blind-ack' })
 
 export const ACK_CASES: readonly AckCase[] = cases
 

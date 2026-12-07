@@ -155,7 +155,8 @@ function alternatives(senses: readonly string[], key: string): readonly Alternat
       const part = raw.trim()
       if (part.length === 0 || UNUSABLE.test(part) || UNUSABLE.test(sense.trim())) continue
       const text = display(part)
-      if (text.length === 0) continue
+      // "(used in place names) River" leaves "... River": not a meaning.
+      if (text.length === 0 || /^(\.\.\.|…)/.test(text) || out.some((alternative) => alternative.text === text)) continue
       const words = englishWords(part.replace(/\([^)]*\)/g, ' '))
       const content = words.filter((word) => !FUNCTION_WORDS.has(word)).map(stem)
       const weak = content.length === 0
@@ -184,6 +185,10 @@ interface Context {
   readonly clauseStart: boolean
   /** Words after this one in the clause. */
   readonly after: readonly AnnotatedToken[]
+  /** Words before this one in the clause, in order. */
+  readonly before: readonly AnnotatedToken[]
+  /** The previous word touches this one (no space): a verb + complement pair (吃完, 关上). */
+  readonly attached: boolean
   readonly translation: Translation
 }
 
@@ -191,6 +196,39 @@ const isBreak = (token: AnnotatedToken | undefined) => token === undefined || to
 const SKIP_TO_OBJECT = new Set(['一下', '了', '个', '着', '过', '一个', '这个', '那个'])
 const PRONOUNS = new Set(['我', '你', '他', '她', '它', '我们', '你们', '他们', '她们', '咱们', '您', '大家', '自己', '谁'])
 const NUMERALS = /^[零〇一二三四五六七八九十百千万两几半\d]+$/
+const NEGATION = /^(不|没|没有|别|不要|不用|不会|不能|不想)$/
+/** Helping and mental verbs: what follows them is a second verb, never a complement (要来 "want to come"). */
+const AUXILIARY = new Set('要 想 会 能 可以 应该 应 该 得 打算 准备 喜欢 爱 敢 愿意 需要 必须 让 叫 请 帮 给 开始 继续 觉得 知道 说 告诉 希望 记得 忘 忘了 是 有 在 去 来 别 不 没 也 都 就 还 又 再 才'.split(' '))
+/** A verb (its everyday sense is "to …") that can take a result or direction after it. */
+const isVerb = (token: AnnotatedToken | undefined): token is AnnotatedToken =>
+  token !== undefined && token.learnable && !AUXILIARY.has(token.text) && token.gloss.startsWith('to ')
+/** Verbs of moving or carrying, which take 来 去 回 进 出 起 after them (拿来, 带回, 搬进). */
+const MOTION = /^(拿|带|送|寄|搬|跑|走|回|进|出|上|下|过|买|借|传|递|扔|放|叫|接|拉|推|抱|开|飞|爬|跳|站|坐|穿|找|取|捡|提|收)/
+/** What a word means right after a verb (a result or direction complement): 吃完, 做好, 买到, 关上, 坐下, 拿来. */
+const RESULT: Record<string, string> = {
+  完: '(finished)',
+  好: '(done; ready)',
+  到: '(reached; managed to)',
+  见: '(see; hear)',
+  懂: '(understood)',
+  掉: '(away; off)',
+  住: '(firmly; to hold)',
+  错: '(wrongly)',
+  对: '(correctly)',
+  光: '(all gone)',
+  坏: '(broken)',
+  满: '(full)',
+  开: '(open; apart)',
+  上: '(on; closed; up)',
+  下: '(down)',
+  走: '(away)',
+  清楚: '(clearly)',
+  干净: '(clean)',
+}
+const DIRECTION: Record<string, string> = { 来: '(here; this way)', 去: '(there; away)', 回: '(back)', 进: '(in)', 出: '(out)', 起: '(up)', 回来: '(back here)', 回去: '(back there)', 起来: '(up; start to)', 出来: '(out)', 下来: '(down)', 下去: '(down; on)', 上来: '(up here)', 进来: '(in here)', 进去: '(in there)' }
+/** Time words that put 再 "then": 等一下我们再吃, 吃完再走. */
+const LATER = /等|一会|待会|以后|之后|回头|明天|晚点|下次|先|完|了/
+const PERIOD = /^(个|次|周|星期|礼拜|月|回|年|半年|辈子)/
 
 function contextOf(tokens: readonly AnnotatedToken[], index: number, translation: Translation): Context {
   const token = tokens[index]!
@@ -207,18 +245,28 @@ function contextOf(tokens: readonly AnnotatedToken[], index: number, translation
     if (t.kind === 'punct') break
     after.push(t)
   }
+  const before: AnnotatedToken[] = []
+  for (let i = index - 1; i >= 0; i--) {
+    const t = tokens[i]!
+    if (t.kind === 'space') continue
+    if (t.kind === 'punct') break
+    before.unshift(t)
+  }
   const next = after[0]
   const object = after.find((t) => t.learnable && !SKIP_TO_OBJECT.has(t.text))
+  const previous = isBreak(prev) ? undefined : prev
   return {
     tokens,
     index,
     token,
-    prev: isBreak(prev) ? undefined : prev,
+    prev: previous,
     next,
     object,
     clauseEnd: after.every((t) => t.particle),
     clauseStart: isBreak(prev),
     after,
+    before,
+    attached: previous !== undefined && previous.end === token.start,
     translation,
   }
 }
@@ -229,7 +277,16 @@ type Rule = (c: Context) => string | undefined
 const PROGRESSIVE = /\b(?!(?:thing|something|nothing|anything|everything|morning|evening|ceiling|building|king|ring|sing|bring|spring|string|wing|darling|during|ping)\b)[a-z]{2,}ing\b/
 
 const PARTICLES: Record<string, Rule> = {
-  了: (c) => (c.clauseEnd ? '(change: now)' : '(completed action)'),
+  了: (c) => {
+    if (!c.clauseEnd) return '(completed action)'
+    // 你吃了吗？ 你吃了没？ asks whether it was done.
+    if (c.next !== undefined && /^(吗|没|没有|么)$/.test(c.next.text)) return '(completed action)'
+    const before = c.before.map((t) => t.text)
+    if (before.includes('太')) return '(so…!)'
+    if (before.some((t) => /^(快|快要|就要|要)$/.test(t))) return '(about to happen)'
+    if (c.prev !== undefined && c.attached && /^(完|好|到|掉|光|走)$/.test(c.prev.text)) return '(completed action)'
+    return '(change: now)'
+  },
   的: (c) => (c.clauseEnd ? '(emphasis)' : "('s; of)"),
   吗: () => '(yes/no question)',
   呢: (c) => (c.clauseEnd && c.after.length === 0 && c.prev !== undefined && c.index <= 2 ? '(and…? what about…?)' : '(and…?; still)'),
@@ -257,6 +314,9 @@ const RULES: Record<string, Rule> = {
     if (t.has(/ (want|wants|wanted|would like|like) /)) return 'to want'
     if (t.has(/ (should|need|needs|must|have to|has to|got to|better) /)) return 'need to; should'
     if (t.has(/ (will|going to|about to|gonna) /)) return 'will; going to'
+    if (c.prev !== undefined && /^(快|就)$/.test(c.prev.text)) return 'about to'
+    // 你要早点睡, 要小心: advice.
+    if (c.next !== undefined && /^(早|早点|多|少|小心|注意|记得|好好)/.test(c.next.text)) return 'need to; should'
     if (c.after.some((t2) => t2.text === '了')) return 'about to'
     return 'to want'
   },
@@ -265,6 +325,8 @@ const RULES: Record<string, Rule> = {
     if (t.has(/ (meeting|meetings) /)) return 'meeting'
     if (t.has(/ (can|could|able|know how|knows how) /)) return 'can; know how to'
     if (t.has(/ (will|would|going to|likely|probably|sure to) /)) return 'will (likely)'
+    // 会好的, 会来吧: a prediction.
+    if (c.after.length > 0 && /^(的|吧)$/.test(c.after[c.after.length - 1]!.text)) return 'will (likely)'
     return 'can; will'
   },
   想: (c) => {
@@ -272,14 +334,24 @@ const RULES: Record<string, Rule> = {
     if (t.has(/ (miss|misses|missed|missing) /)) return 'to miss'
     if (t.has(/ (want|wants|wanted|would like|like to|feel like) /)) return 'to want to'
     if (t.has(/ (think|thinks|thought|thinking|guess|suppose|believe|wonder) /)) return 'to think'
+    if (c.prev !== undefined && /^(在|正在)$/.test(c.prev.text)) return 'to think'
     if (c.object !== undefined && PRONOUNS.has(c.object.text) && c.after.length === 1) return 'to miss'
+    // 我想他已经睡了: a whole clause follows.
+    if (c.next !== undefined && PRONOUNS.has(c.next.text) && c.after.filter((t2) => t2.learnable).length >= 2) return 'to think'
+    if (c.next !== undefined && /^(一下|想|办法|清楚|好)$/.test(c.next.text)) return 'to think (about)'
     return 'to want to'
   },
   还: (c) => {
     if (c.token.numbered !== 'hai2') return undefined
     const t = c.translation
+    // 还行, 还可以, 还不错, 还挺好: only fairly.
+    if (c.next !== undefined && /^(行|好|可以|不错|挺|算|蛮|凑合|过得去|成)$/.test(c.next.text)) return 'fairly; pretty'
+    // 比昨天还冷: even more.
+    if (c.before.some((t2) => t2.text === '比')) return 'even (more)'
     if (t.has(/ (still|yet) /)) return 'still'
+    if (c.next !== undefined && NEGATION.test(c.next.text)) return 'still; yet'
     if (t.has(/ (also|too|another|more|else|in addition|as well) /)) return 'also; more'
+    if (c.next !== undefined && /^(要|有)$/.test(c.next.text)) return 'also; more'
     return 'still'
   },
   就: (c) => {
@@ -287,11 +359,14 @@ const RULES: Record<string, Rule> = {
     if (t.has(/ (as soon as|right after|once) /)) return 'as soon as'
     if (t.has(/ (right away|right there|right now|right back|immediately|at once|soon) /) || c.prev?.text === '马上') return 'right away'
     if (t.has(/ (just|only|exactly|simply) /)) return 'just; only'
+    // 你说就行: that alone is enough.
+    if (c.next !== undefined && /^(行|好|可以|够)$/.test(c.next.text) && c.after.length <= 2) return 'just; only'
+    if (c.next !== undefined && /^(在|是)$/.test(c.next.text)) return 'right; exactly'
     return 'then'
   },
   点: (c) => {
     const t = c.translation
-    if (t.has(/ (order|orders|ordered|ordering) /) || (c.object !== undefined && /^(菜|外卖|东西|饭|餐|单|一份)/.test(c.object.text))) return 'to order'
+    if (t.has(/ (order|orders|ordered|ordering) /) || c.after.some((t2) => /^(菜|外卖|东西|饭|餐|单|一份)/.test(t2.text))) return 'to order'
     if (c.prev !== undefined && NUMERALS.test(c.prev.text)) return "o'clock"
     if (t.has(/ (bit|little|some) /)) return 'a bit'
     return undefined
@@ -302,6 +377,8 @@ const RULES: Record<string, Rule> = {
     if (object.startsWith('电话') || t.has(/ (call|calls|called|calling|phone|ring) /)) return 'to make (a call)'
     if (PLAY_OBJECTS.test(object) || t.has(/ (play|plays|played|playing) /)) return 'to play'
     if (/^(车|的|出租车)/.test(object)) return 'to take (a taxi)'
+    // 打不开, 打得开: 打开 "to open" with can / cannot inside.
+    if (c.next !== undefined && /^(不|得)$/.test(c.next.text) && c.after[1]?.text === '开') return 'to open (打开)'
     if (t.has(/ (hit|hits|beat|fight|fought|punch) /)) return 'to hit'
     return undefined
   },
@@ -311,24 +388,37 @@ const RULES: Record<string, Rule> = {
     if (TURN_ON_OBJECTS.test(object) || t.has(/ (turn on|switch on|turned on|put on) /)) return 'to turn on'
     if (object === '车' || t.has(/ (drive|drives|drove|driving) /)) return 'to drive'
     if (object.startsWith('会') || t.has(/ (meeting) /)) return 'to hold (a meeting)'
+    if (t.has(/ (boil|boils|boiled|boiling) /)) return 'to boil'
+    // 水开了, 汤开了: what is on the stove comes to the boil.
+    if (c.before.length > 0 && /^(水|汤|锅|粥|开水)$/.test(c.before[c.before.length - 1]!.text) && c.after.some((t2) => t2.text === '了')) return 'to boil'
+    if (object.startsWith('玩笑')) return 'to make (a joke)'
+    if (c.attached && isVerb(c.prev)) return RESULT['开']
     return 'to open'
   },
   好: (c) => {
     if (c.token.numbered !== 'hao3') return undefined
     const t = c.translation
     if (c.clauseStart && c.clauseEnd) return 'OK; good'
+    // …，好吗？ after a request: OK?
+    if (c.next?.text === '吗' && c.before.length >= 2 && !(c.prev !== undefined && PRONOUNS.has(c.prev.text))) return 'OK?'
+    if (c.attached && isVerb(c.prev)) return RESULT['好']!
     if (c.next !== undefined && c.next.learnable && t.has(/ (so|very|really|such|quite) /)) return 'so; very'
+    // 好冷啊, 好累呀: an exclamation.
+    if (c.next !== undefined && c.next.learnable && c.after.length === 2 && /^(啊|呀|哦|哇|了)$/.test(c.after[1]!.text)) return 'so; very'
     return 'good'
   },
   多: (c) => {
     const t = c.translation
     if (c.prev !== undefined && /^(很|太|好|这么|那么|特别|非常|挺|最)$/.test(c.prev.text)) return 'many; much'
     if (c.next !== undefined && c.next.learnable && t.has(/ (more|extra) /)) return 'more'
+    // 多吃一点, 多穿点: do more of it.
+    if ((c.clauseStart || (c.prev !== undefined && PRONOUNS.has(c.prev.text))) && isVerb(c.next)) return 'more'
     if (t.has(/ how (much|many|old|long|far|big) /)) return 'how (much)'
     return 'many; much'
   },
   对: (c) => {
     const t = c.translation
+    if (c.attached && isVerb(c.prev)) return RESULT['对']
     if (c.clauseEnd || c.clauseStart && c.after.length === 0) return 'right; correct'
     if (c.next !== undefined && (PRONOUNS.has(c.next.text) || c.next.learnable) && c.after.length >= 2) return 'to; towards'
     if (t.has(/ (right|correct|exactly|yes) /)) return 'right; correct'
@@ -350,6 +440,9 @@ const RULES: Record<string, Rule> = {
     if (c.clauseEnd) return 'to be there'
     const t = c.translation
     if (c.next !== undefined && t.has(PROGRESSIVE) && !t.has(/ (at|in|on) (the|my|your|his|her|our|their|home) /)) return '(doing: -ing)'
+    // 他在睡觉, 我在想: a verb right after it, not a place.
+    const next = c.next
+    if (next !== undefined && next.learnable && next.gloss.startsWith('to ') && !next.gloss.startsWith('to be') && !isVerb(c.prev) && !t.has(/ (at|in|on|inside) /)) return '(doing: -ing)'
     return 'at; in'
   },
   怎么: (c) => {
@@ -364,7 +457,8 @@ const RULES: Record<string, Rule> = {
     if (t.has(/ (until|not before|only then|only after) /)) return 'not until'
     if (t.has(/ just /)) return 'just (now)'
     if (t.has(/ only /)) return 'only'
-    if (c.prev !== undefined && (c.prev.kind === 'number' || NUMERALS.test(c.prev.text))) return 'not until'
+    if (c.prev !== undefined && (c.prev.kind === 'number' || NUMERALS.test(c.prev.text) || /(点|号|天|月|年|晚上|早上|明天|昨天|今天|后|以后|现在)$/.test(c.prev.text))) return 'not until'
+    if (c.next !== undefined && (c.next.kind === 'number' || NUMERALS.test(c.next.text))) return 'only'
     return 'only then; just'
   },
   都: (c) => {
@@ -372,15 +466,28 @@ const RULES: Record<string, Rule> = {
     const t = c.translation
     if (t.has(/ already /)) return 'already'
     if (t.has(/ even /)) return 'even'
+    // 一点都不, 什么都没, 谁都不: (not) at all.
+    const before = c.before.map((t2) => t2.text).join('')
+    if (c.next !== undefined && NEGATION.test(c.next.text) && /(一点|一下|一个|一次|一口|什么|谁|哪|怎么)/.test(before)) return '(not) at all'
+    if (/(什么|谁|哪|怎么|多少)/.test(before)) return 'all; any (at all)'
+    // 都十点了: already.
+    if (c.after.some((t2) => t2.kind === 'number' || NUMERALS.test(t2.text) || /^(这么|那么)/.test(t2.text)) && c.after[c.after.length - 1]?.text === '了') return 'already'
     return 'all; both'
   },
-  把: (c) => (c.after.filter((t) => t.learnable).length >= 2 ? '(marks the object)' : undefined),
+  把: (c) => {
+    if (c.prev !== undefined && (c.prev.kind === 'number' || NUMERALS.test(c.prev.text) || /^[这那哪每几]$/.test(c.prev.text))) return '(measure: handful; chair)'
+    return c.after.some((t) => t.learnable) ? '(marks the object)' : undefined
+  },
+  被: (c) => (c.after.some((t) => t.learnable) ? '(passive) by' : undefined),
   别: (c) => (c.next !== undefined ? "don't" : undefined),
   再: (c) => {
     const t = c.translation
     if (t.has(/ (again|once more|another) /)) return 'again'
+    if (c.next !== undefined && c.next.text === '也') return '(never) again'
+    // 再说吧: we'll see later.
+    if (c.next !== undefined && c.next.text === '说' && c.after.slice(1).every((t2) => t2.particle)) return 'later (then)'
     const before = c.tokens.slice(0, c.index).map((t2) => t2.text).join('')
-    if (/完|了|先/.test(before) || t.has(/ (then|after|first|until|later) /)) return 'then (after that)'
+    if (LATER.test(before) || t.has(/ (then|after|first|until|later|in a bit|in a minute|in a moment|in a while|soon) /)) return 'then (after that)'
     return 'again'
   },
   挺: (c) => (c.next !== undefined && c.next.learnable ? 'quite; rather' : undefined),
@@ -389,6 +496,10 @@ const RULES: Record<string, Rule> = {
     const t = c.translation
     const object = c.object?.text ?? ''
     if (WATCH_OBJECTS.test(object) || t.has(/ (watch|watches|watched|watching) /)) return 'to watch'
+    if (/^(病|医生|牙)/.test(object)) return 'to see (a doctor)'
+    // 试试看, 尝尝看: try and see.
+    const b = c.before
+    if (c.clauseEnd && c.prev !== undefined && ((c.prev.text.length === 2 && c.prev.text.charAt(0) === c.prev.text.charAt(1)) || (b.length >= 2 && b[b.length - 2]!.text === c.prev.text))) return '(try and see)'
     if (t.has(/ (read|reads|reading) /) || /^(书|报)/.test(object)) return 'to read'
     if (t.has(/ (think|thinks|seem|seems|looks like|guess|reckon) /)) return 'to think; to judge'
     if (t.has(/ (see|saw|seen) /) && !t.has(/ look /)) return 'to see'
@@ -408,7 +519,7 @@ const RULES: Record<string, Rule> = {
   },
   回: (c) => {
     const t = c.translation
-    if (t.has(/ (reply|replied|replies|answer|answered|respond|responded|text back|write back|wrote back) /) || /^(消息|信|微信|短信|邮件)/.test(c.object?.text ?? '')) return 'to reply'
+    if (t.has(/ (reply|replied|replies|answer|answered|respond|responded|text back|write back|wrote back) /) || c.after.some((t2) => /^(消息|信|微信|短信|邮件|电话)/.test(t2.text))) return 'to reply'
     return undefined
   },
   没: (c) => {
@@ -419,14 +530,114 @@ const RULES: Record<string, Rule> = {
   },
   行: (c) => (c.clauseStart && c.clauseEnd ? 'OK; all right' : undefined),
   带: (c) => (c.object !== undefined || c.translation.has(/ (bring|brought|take|took|carry|carried) /) ? 'to bring; to take' : undefined),
-  让: (c) => (c.translation.has(/ (make|makes|made) /) ? 'to make (someone)' : 'to let'),
+  让: (c) => {
+    const t = c.translation
+    if (t.has(/ (make|makes|made) /)) return 'to make (someone)'
+    if (t.has(/ (ask|asks|asked|tell|told|tells) /)) return 'to ask (someone to)'
+    return 'to let'
+  },
   不要: (c) => {
     if (c.prev?.text === '要') return '(… or not?)'
     return c.translation.has(/ not want | (do not|don't) want /) ? "don't want" : "don't"
   },
   里: (c) => (c.prev !== undefined && c.prev.learnable ? 'in; inside' : undefined),
-  上: (c) => (c.prev !== undefined && c.prev.learnable && c.clauseEnd ? 'on; above' : undefined),
-  下: (c) => (c.prev !== undefined && c.prev.learnable && c.clauseEnd ? 'under; below' : undefined),
+  上: (c) => {
+    if (c.next !== undefined && PERIOD.test(c.next.text)) return 'last; previous'
+    if (c.attached && isVerb(c.prev)) return RESULT['上']
+    if (c.prev !== undefined && c.prev.learnable && !isVerb(c.prev)) return 'on; above'
+    if (c.next !== undefined && /^(班|课|学|网|楼|车|床|厕所|街|山)/.test(c.next.text)) return 'to go to; to get on'
+    return undefined
+  },
+  下: (c) => {
+    if (c.next !== undefined && PERIOD.test(c.next.text)) return 'next'
+    // 水下不去, 放得下: a direction, can or cannot.
+    if (c.next !== undefined && /^(不|得)$/.test(c.next.text) && /^(去|来)/.test(c.after[1]?.text ?? '')) return '(down)'
+    if (c.next !== undefined && /^(雨|雪)/.test(c.next.text)) return 'to fall (rain, snow)'
+    if (c.attached && isVerb(c.prev)) return RESULT['下']
+    if (c.prev !== undefined && c.prev.learnable && !isVerb(c.prev)) return 'under; below'
+    if (c.next !== undefined && /^(班|课|楼|车|床)/.test(c.next.text)) return 'to finish; to get off'
+    return undefined
+  },
+  快: (c) => {
+    const t = c.translation
+    if (c.next !== undefined && /^(点|一点|些|一些)$/.test(c.next.text)) return 'quick; hurry'
+    if (c.prev !== undefined && (c.prev.text === '得' || c.prev.text === '很' || c.prev.text === '太' || isVerb(c.prev))) return 'fast'
+    if (t.has(/ (almost|nearly|about to|soon|close to|running out|any minute) /)) return 'about to; almost'
+    // 快过期了, 快到了, 快好了: nearly there.
+    if (c.next !== undefined && c.after.some((t2) => t2.text === '了')) return 'about to; almost'
+    if (c.next !== undefined && c.next.text === '要') return 'about to'
+    if (t.has(/ (quick|quickly|fast|hurry) /)) return 'fast; quick'
+    return 'fast; quick'
+  },
+  一直: (c) => {
+    const t = c.translation
+    if (c.next !== undefined && NEGATION.test(c.next.text)) return 'never; all along'
+    if (t.has(/ (never) /)) return 'never; all along'
+    if (t.has(/ straight /)) return 'straight on'
+    return 'all along; always'
+  },
+  也: (c) => {
+    const before = c.before.map((t2) => t2.text).join('')
+    if (c.next !== undefined && NEGATION.test(c.next.text) && /(一点|一下|一个|一次|一口|什么|谁|哪|怎么)/.test(before)) return '(not) at all'
+    return undefined
+  },
+  又: (c) => {
+    if (c.after.some((t2) => t2.text === '又') || c.before.some((t2) => t2.text === '又')) return 'both… and…'
+    return 'again'
+  },
+  那: (c) => {
+    if (c.token.numbered !== 'na4') return undefined
+    // 那我们走吧, 那你呢: then; so.
+    if (c.clauseStart && c.next !== undefined && (PRONOUNS.has(c.next.text) || /^(就|还|先|再|也|要|算|好|行)$/.test(c.next.text))) return 'then; so'
+    return undefined
+  },
+  可: (c) => {
+    if (c.clauseStart && c.after.length > 0) return 'but'
+    if (c.after.length > 0 && c.after[c.after.length - 1]!.text === '了') return 'really; so'
+    return undefined
+  },
+  到: (c) => {
+    const t = c.translation
+    // 买到, 搬到客厅: after a one-character verb (外卖到了 is the takeout arriving).
+    if (c.attached && isVerb(c.prev) && c.prev.text.length === 1) return c.next !== undefined && c.next.learnable && !c.next.particle ? 'to (a place); up to' : RESULT['到']
+    if (c.next !== undefined && (c.next.kind === 'number' || NUMERALS.test(c.next.text) || /^(几点|明天|晚上|现在|什么时候|周末)/.test(c.next.text))) return 'until; up to'
+    if (t.has(/ until /)) return 'until; up to'
+    return 'to arrive; to reach'
+  },
+  关: (c) => {
+    const object = c.object?.text ?? ''
+    if (/^(门|窗|窗户|冰箱|柜)/.test(object) || c.translation.has(/ (close|closed|shut) /)) return 'to close'
+    if (TURN_ON_OBJECTS.test(object) || c.translation.has(/ (turn off|switch off|turned off) /)) return 'to turn off'
+    return undefined
+  },
+  过: (c) => {
+    if (c.token.numbered !== 'guo4') return undefined
+    const object = c.object?.text ?? ''
+    if (/^(马路|路|桥|河|街|红绿灯)/.test(object)) return 'to cross'
+    if (/^(生日|年|节|春节|圣诞|周末)/.test(object)) return 'to celebrate; to spend'
+    if (/^(日子)/.test(object)) return 'to live (life)'
+    if (c.next !== undefined && (c.next.kind === 'number' || NUMERALS.test(c.next.text) || /^(一会|几天|两天)/.test(c.next.text))) return 'after (some time)'
+    return undefined
+  },
+  等: (c) => {
+    if (c.clauseEnd && c.prev !== undefined && c.before.length >= 2 && !PRONOUNS.has(c.prev.text)) return 'and so on'
+    // 等你回来再说: once; when.
+    if (c.clauseStart && c.after.some((t2) => /^(再|就)/.test(t2.text)) && !/^(一下|一会|会儿|着)/.test(c.next?.text ?? '')) return 'once; when'
+    return 'to wait (for)'
+  },
+  不想: () => "don't want to",
+  地: (c) => (c.token.numbered === 'di4' && c.prev !== undefined && /^(拖|扫|擦|洗)/.test(c.prev.text) ? 'floor' : undefined),
+  喂: (c) => (c.clauseStart && c.clauseEnd ? 'hello? hey' : c.after.length > 0 ? 'to feed' : undefined),
+  // 再说吧 "we'll see later"; 你再说一遍 "say it again".
+  再说: (c) => (c.after.some((t2) => t2.learnable) || c.translation.has(/ again /) ? 'to say again' : 'later (we will see)'),
+  还是: (c) => {
+    const t = c.translation
+    if (t.has(/ or /) || (c.before.some((t2) => t2.learnable) && /[？?]/.test(c.tokens.slice(c.index).find((t2) => t2.kind === 'punct')?.text ?? ''))) return 'or'
+    if (t.has(/ (better|should) /)) return 'had better'
+    return 'still; had better'
+  },
+  到底: (c) => (c.after.some((t2) => /^(什么|怎么|谁|哪|为什么|多少|几|是不是|吗)/.test(t2.text)) || c.translation.has(/ (on earth|exactly|actually) /) ? 'exactly; on earth' : undefined),
+  死: (c) => (c.prev !== undefined && c.attached && c.next?.text === '了' ? 'extremely; to death' : undefined),
   跟: (c) => {
     const t = c.translation
     if (c.after.some((t2) => /^(说|讲|聊|道歉|商量)/.test(t2.text)) && !c.after.some((t2) => t2.text === '一起')) return 'to; with'
@@ -437,7 +648,7 @@ const RULES: Record<string, Rule> = {
     const t = c.translation
     const object = c.object?.text ?? ''
     if (/^(外卖|车|出租车|快递)/.test(object) || t.has(/ (order|orders|ordered) /)) return 'to order'
-    if (t.has(/ (name|named|called) /)) return 'to be called'
+    if (t.has(/ (name|named|called) /) || (c.prev !== undefined && /^(这|那|这个|那个|它)$/.test(c.prev.text))) return 'to be called'
     if (t.has(/ (shout|yell|scream) /)) return 'to shout'
     if (t.has(/ (ask|asked|tell|told) /)) return 'to ask (someone to)'
     return 'to call'
@@ -479,7 +690,7 @@ function fallback(list: readonly Alternative[], classifierOk: boolean): string |
   const first = pool[0]
   if (first === undefined) return undefined
   // Two short synonyms read better than one when they fit: "to buy; to purchase" stays one line.
-  const second = pool[1]
+  const second = pool.find((alternative) => alternative.text !== first.text)
   if (second !== undefined && first.text.length + second.text.length + 2 <= MAX_MEANING_LENGTH && first.text.length <= 12 && second.text.length <= 12) {
     return `${first.text}; ${second.text}`
   }
@@ -504,6 +715,11 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
       const meaning = particle(context)
       if (meaning !== undefined) return { meaning, source: 'rule' }
     }
+  }
+  // Right after a verb, a result or direction (吃完, 做好, 关上, 拿来) — unless the word has its own rule.
+  if (context.attached && isVerb(context.prev) && token.text !== '到' && token.text !== '开') {
+    const result = RESULT[token.text] ?? (MOTION.test(context.prev.text) ? DIRECTION[token.text] : undefined)
+    if (result !== undefined) return { meaning: result, source: 'rule' }
   }
   const rule = RULES[token.text]
   if (rule !== undefined) {

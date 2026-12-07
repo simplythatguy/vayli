@@ -458,6 +458,18 @@ export async function requestJson<T>(request: GeminiRequest<T>, options: GeminiO
   return fail(lastError, lastModel, attempts)
 }
 
+/**
+ * Whether a call for `task` can be sent now: a key, and at least one of the task's models not held back by a
+ * per-minute or daily limit it hit (a free-tier key allows about 15 calls a minute).
+ */
+export function geminiAvailable(task: GeminiTask, options: GeminiOptions): boolean {
+  const apiKey = options.apiKey?.trim()
+  if (apiKey === undefined || apiKey.length === 0) return false
+  const nowMs = Date.now()
+  const models = options.model !== undefined ? [options.model] : GEMINI_PLANS[task].models.map((choice) => choice.model)
+  return models.some((model) => (unavailableUntil.get(keyed(apiKey, model)) ?? 0) <= nowMs)
+}
+
 /** Forgets which models were unavailable (tests; a newly pasted key). */
 export function resetGeminiAvailability(): void {
   unavailableUntil.clear()

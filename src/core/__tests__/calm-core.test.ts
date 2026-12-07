@@ -98,7 +98,7 @@ describe('everything one step away', () => {
     const rain = core.wordInLine({ id: 'h2', text: '明天要下雨了。' }, 4)!
     expect([rain.word, rain.saved, rain.state, rain.readings.map((r) => r.respelling)]).toEqual(['下雨', true, 'practising', ['sheeyah', 'yoo']])
     const particle = core.wordInLine({ text: '明天要下雨了。', translation: "It's going to rain tomorrow." }, 5)!
-    expect([particle.word, particle.state, particle.meaning]).toEqual(['了', null, '(change: now)'])
+    expect([particle.word, particle.state, particle.meaning]).toEqual(['了', null, '(about to happen)']) // 要…了: going to
   })
 
   test('cheap enough to call on every finger move', () => {

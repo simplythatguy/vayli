@@ -4,6 +4,7 @@ import {
   META_CHAR_BASE,
   META_FLAG_PARTICLE,
   META_FLAG_PROPER_ONLY,
+  META_FLAG_ALONE,
   PINYIN_SEPARATOR,
   READING_SEPARATOR,
   SENSE_SEPARATOR,
@@ -25,6 +26,8 @@ export interface SourceEntry {
   readonly hsk?: number
   readonly particle?: boolean
   readonly properOnly?: boolean
+  /** A word only as a clause of its own (`META_FLAG_ALONE`). */
+  readonly alone?: boolean
 }
 
 export interface SourceReading {
@@ -71,7 +74,7 @@ export function packDictionary(entries: readonly SourceEntry[], options: PackOpt
     for (const entry of bucket) {
       const level = Math.max(0, Math.min(COST_LEVELS - 1, Math.round((entry.cost - costMin) / costStep)))
       cost += String.fromCharCode(COST_CHAR_BASE + level)
-      const flags = (entry.particle ? META_FLAG_PARTICLE : 0) | (entry.properOnly ? META_FLAG_PROPER_ONLY : 0)
+      const flags = (entry.particle ? META_FLAG_PARTICLE : 0) | (entry.properOnly ? META_FLAG_PROPER_ONLY : 0) | (entry.alone ? META_FLAG_ALONE : 0)
       meta += String.fromCharCode(META_CHAR_BASE + Math.max(0, Math.min(7, entry.hsk ?? 0)) + 8 * flags)
       offsets += encodeOffset(data.length)
       searchEntries.push({

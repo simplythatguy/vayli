@@ -31,17 +31,21 @@ test.skipIf(key.length === 0 || !tasks.has('ack'))(
   'acknowledgements with the meaning check (real Gemini)',
   async () => {
     const { core } = createTestCore()
+    const aloneCore = createTestCore().core
     const records: GeminiCallRecord[] = []
-    const rows: { expected: 'ack' | 'turn'; behaviour: AckDecision['kind']; final: AckDecision['kind']; set: string; text: string; context: string; verdict?: string; confidence?: number }[] = []
+    const rows: { expected: 'ack' | 'turn'; alone: AckDecision['kind']; behaviour: AckDecision['kind']; final: AckDecision['kind']; set: string; text: string; context: string; verdict?: string; confidence?: number }[] = []
     const cases = ACK_CASES.slice(0, limit)
     for (const [n, testCase] of cases.entries()) {
       const before = records.length
+      // Behaviour alone: no meaning check (no key, or the free-tier limit hit).
+      const alone = playCase(aloneCore, new AckDetector({ meaning: false }), testCase, n).behaviour
       const detector = new AckDetector({ gemini: () => ({ apiKey: key, onCall: (record) => records.push(record) }) })
       playCase(core, detector, testCase, n)
       await detector.settle()
       const decision = detector.decision(`c${n}`)!
       rows.push({
         expected: testCase.expected,
+        alone,
         behaviour: decision.behaviour,
         final: decision.kind,
         set: testCase.set,
@@ -59,15 +63,18 @@ test.skipIf(key.length === 0 || !tasks.has('ack'))(
     const lines: string[] = []
     for (const [label, filter] of [
       ['design set (106 lines, 201 cases)', (r: (typeof rows)[number]) => r.set.startsWith('design')],
-      ['extensions (56 cases)', (r: (typeof rows)[number]) => !r.set.startsWith('design')],
+      ['extensions (56 cases)', (r: (typeof rows)[number]) => r.set.startsWith('extra')],
+      ['round 1 (64 short questions and answers, 32 reactions)', (r: (typeof rows)[number]) => r.set.startsWith('round1')],
+      ['blind (48 short turns, 40 reactions)', (r: (typeof rows)[number]) => r.set.startsWith('blind')],
       ['all', () => true],
     ] as const) {
       const subset = rows.filter(filter)
-      const alone = score(subset.map((r) => ({ expected: r.expected, got: r.behaviour })))
+      const alone = score(subset.map((r) => ({ expected: r.expected, got: r.alone })))
+      const stage = score(subset.map((r) => ({ expected: r.expected, got: r.behaviour })))
       const checked = score(subset.map((r) => ({ expected: r.expected, got: r.final })))
       const changed = subset.filter((r) => r.behaviour !== r.final).length
       lines.push(
-        `  ${label}: behaviour alone precision ${pct(alone.precision)} recall ${pct(alone.recall)} turns kept ${pct(alone.turnsKept)}; with the meaning check precision ${pct(checked.precision)} recall ${pct(checked.recall)} turns kept ${pct(checked.turnsKept)}; changed ${changed} of ${subset.filter((r) => r.verdict !== undefined).length} judged`,
+        `  ${label}: behaviour alone precision ${pct(alone.precision)} recall ${pct(alone.recall)} turns kept ${pct(alone.turnsKept)}; behaviour before the check ${pct(stage.precision)} / ${pct(stage.recall)} / ${pct(stage.turnsKept)}; with the meaning check precision ${pct(checked.precision)} recall ${pct(checked.recall)} turns kept ${pct(checked.turnsKept)}; changed ${changed} of ${subset.filter((r) => r.verdict !== undefined).length} judged`,
       )
     }
     const wrong = rows.filter((r) => r.final !== r.expected).map((r) => `${r.text} [${r.context}] → ${r.final}${r.verdict === undefined ? '' : ` (${r.verdict} ${r.confidence})`}`)
@@ -84,8 +91,10 @@ test.skipIf(key.length === 0 || !tasks.has('ack'))(
     const checked = score(design.map((r) => ({ expected: r.expected, got: r.final })))
     // The meaning check can only turn acknowledgements into turns: answers after a question stay turns.
     expect(design.filter((r) => r.context === 'Q').every((r) => r.final === 'turn')).toBe(true)
-    expect(checked.recall).toBeGreaterThan(0.85)
-    expect(checked.turnsKept).toBeGreaterThan(0.9)
+    // Whatever the service does, no real turn is swallowed (an unsure line whose check fails is a turn).
+    expect(score(rows.map((r) => ({ expected: r.expected, got: r.final }))).turnsKept).toBeGreaterThan(0.95)
+    // Recall depends on the check answering: asserted only when most calls did (a free-tier quota or a 503 is reported above).
+    if (calls.length > 0 && failed.length / calls.length < 0.2) expect(checked.recall).toBeGreaterThan(0.85)
   },
   45 * 60_000,
 )
