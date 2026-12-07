@@ -626,3 +626,42 @@ Looked at after the final render, phone width only (portrait-only app): every `l
 | `rejected/*` paragraph records | The spotlight's new semibold applied to the old regular paragraphs | Scoped to the said line of the new chunk |
 
 `live-16-table` and `calm-scale-24` were removed from the chosen set (the first is now `live-14`; the second is `rejected/calm-scale-24`). `checks/live-16-table-*` were deleted. `checks/live-para-08-t32-greyscale` and `-squint` were added.
+
+## 9. Light appearance and the material (owner, 2026-12-07)
+
+Owner: "make it responsive to device theme so if device is light mode then background is white text is black, vice versa (colors now)", and, during this pass, "give buttons and menus like a transparent + blur effect but not too strong, very subtle". The spec is `docs/design/light-appearance.md`. Every chosen mockup now also renders in light (`node docs/design/mockups/build.mjs --scheme=light <playwright dir>`, into `light/`). The dark screens that carry the material render with `--material` into `light/material-dark/`. No dark file was touched: a plain run's HTML was diffed byte for byte against the previous script's output, and `git status` shows no tracked PNG or HTML changed.
+
+### Directions compared (`light/options/`, `light/pairs/`)
+
+| Decision | Candidates | Chosen | Why |
+|---|---|---|---|
+| Ink ladder | contrast copied from dark (#343434 / #484848 / #5C5C5C); re-derived (#474747 / #5A5A5A / #666666) | re-derived | On white the copied said tone reads as black, and the focus transcript loses its one job (`pairs/09-ladder.png`) |
+| Behind a sheet | black 60%; black 20% with a white sheet; the page colour at 60% | the page colour | The first is grey fog; the second is a grey veil and a second rule for one job (`pairs/10-backdrop.png`) |
+| Accent | marigold as is (2.17:1); #996103 (marigold's exact hue); #9D5D03 (7° toward orange); #A35A00 (12°) | #9D5D03 | Golden at 5.25:1; the exact hue goes olive; 12° reads as a warning (`pairs/12-accent.png`) |
+| Light material | the `tokens.ts` placeholder (white at 86%); #E2E2E2; #EFEFEF with no edge; #EFEFEF with a black-8% edge | #EFEFEF + edge | White has no surface over blank page; #E2E2E2 is a slab; without the edge the menu's lower half is lost (`pairs/11-material.png`) |
+
+### minimal-ui "Verify a screen" on the light set
+
+Looked at: all 100 light PNGs (in sheets of six, then at full size for `live-14`, `live-03`, `live-11`, `sheet-01`, `search-08`, `settings-08`), the greyscale and squint checks, and every option. One phone width (390), light appearance.
+
+1. **Major thing.** Unchanged on every screen; light changes only colour and the material. Pass.
+2. **Elements.** The material adds a faint disc behind the bar's and headers' icon buttons, and a capsule behind "Latest". These are new containers, and they come from the owner's newest decision ("give buttons and menus like a transparent + blur effect"). The sound pair and text buttons stay bare, so no item inside content gets a box. Pass, under that decision.
+3. **Words.** None added or changed. Pass.
+4. **Colour.** In light, the non-neutral colours are the amber spotlight (finds the word to learn) and the error colour (an error, and the Delete pill). Nothing else is coloured. Pass.
+5. **Containers.** Page; primary pill; material on the menu, sheet, snackbar and floating controls; no box in a box. Pass.
+6. **Squint** (`light/checks/*-squint.png`). The solid black listen control is the heaviest shape, as the white one is in dark: the primary has the strongest contrast, by rule. Among text, the eye goes first to the newest chunk. In `live-para-08` the chunk being said is the darkest text on screen. Pass.
+7. **Capability.** Unchanged. Pass.
+
+**Greyscale.** Dots survive in both appearances. The spotlight against its line is 1.57:1 in light and 1.36:1 in dark, so weight and the gloss carry it in both. Light is slightly better than dark (`light/checks/live-04-both-ears-greyscale.png`).
+
+### Checks and fixes during this pass
+
+| Finding | Fix |
+|---|---|
+| Headless WebKit paints no `backdrop-filter` (checked with a two-panel test page); the earlier soft edges in every mockup show only their fade | The material is drawn as the compositor draws it: a blurred copy of what is beneath each surface, clipped to it, under the tint (`MATERIAL_SCRIPT`) |
+| Option overrides did not reach the held word's peek, which the page lifts out of the transcript | Overrides set on `.screen` |
+| The first accent comparison used a screen whose spotlight sat inside the soft edge | Compared on `live-03` (in clear view) and `live-15` (the peek) |
+| Over dense dark text, `inkQuiet` on the dark menu measures 2.82:1 (2.50 over solid ink) | Quick view "off" uses `inkTertiary` on the material (3.55 / 3.65 at worst) |
+| The light sheet over solid ink under the scrim gives error text 4.25:1 | Rule: error text sits on the page only; it already does on every screen |
+| The kit's placeholder `material.light` (white tints) leaves the light menu with no surface | Light tints are the light `raised` / `raisedHigh`, with a 0.5 pt black-8% edge on every material shape |
+| `build.mjs` light run: `css()` used before it was defined | A local converter for the material colours |

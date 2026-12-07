@@ -1,6 +1,6 @@
 # Ting design system
 
-Ting is an iPhone app for one person who lives with Chinese-speaking roommates. It interprets the room into two AirPods and teaches Chinese from what it heard. The look is true black with white. One accent, marigold, marks the one word the owner should learn next.
+Ting is an iPhone app for one person who lives with Chinese-speaking roommates. It interprets the room into two AirPods and teaches Chinese from what it heard. **Ting follows the phone's appearance** (owner, 2026-12-07: "make it responsive to device theme so if device is light mode then background is white text is black, vice versa"). In dark appearance the page is true black with white ink; in light appearance it is white with black ink. Every other tone is re-derived for its page, not inverted. The app never forces either appearance. One accent marks the one word the owner should learn next: marigold on black, a deep amber of the same family on white. In this document **page** and **ink** mean the scheme's background and text colours; "black" or "white" appear only where a value belongs to one appearance. The light appearance, the material both appearances share, and the builders' change list are in `docs/design/light-appearance.md`.
 
 The values in this document live in `src/theme/tokens.ts`. Code imports them from there and never writes a literal colour, size or duration. The mockups in `docs/design/mockups/` are generated from the same file by `build.mjs`, so they cannot drift from it. `docs/design/mockups/REVIEW.md` records the design directions, why each was chosen or rejected, and the minimal-ui check of every chosen screen.
 
@@ -39,10 +39,10 @@ The table "What shows when" at the end of this section lists, for every element 
 1. **The transcript is the product.** The live screen is one major thing: the Chinese and English text. Everything else is smaller and quieter, or one step away. (MUI 1, 7; GD P3 "the content is the interface"; X tactic 7: one or two hero moments only.)
 2. **Report the real state.** The listening control, the ear indicators and every connection state come from the native engine's actual state and actual input level, never from a button's toggle. (GD P1, the Three Mile Island lesson; GD L6.)
 3. **Text never moves under the reader.** Words keep their place from the moment they appear. Partial text only changes colour when it becomes final. The running transcript carries no reading aid, so a word's box is its glyphs and never changes size. The only things that change layout are the owner's own touch (holding a word opens a band over its line) and changes made in a pause (a gloss line), never while someone is speaking. A closed chunk never changes or re-breaks. The line being said never moves: its translation fills a reserved line above it, and if that needs another line, everything above moves up together. When the next chunk opens, the whole column moves up once. Text moves only all together, never against its neighbours (`docs/design/calm-transcript.md` section 10). (GD L5; BB rule 8: state changes do not reflow text; owner decisions.)
-4. **One accent, and it means "learn this one".** The screen is black and white. Marigold marks the turn's spotlight word (at most one per turn, the word the learning core judges most worth learning now) and its gloss, and the respelling of a held New or Heard word. As the owner learns, fewer words qualify and the screen gets plainer still. (MUI 5; BA rule 5: one desaturated accent on dark; ST tension 2; owner, 2026-12-07.)
+4. **One accent, and it means "learn this one".** The screen is page and ink. The accent (marigold in dark, amber #9D5D03 in light) marks the turn's spotlight word (at most one per turn, the word the learning core judges most worth learning now) and its gloss, and the respelling of a held New or Heard word. As the owner learns, fewer words qualify and the screen gets plainer still. (MUI 5; BA rule 5: one desaturated accent on dark; ST tension 2; owner, 2026-12-07.)
 5. **Every state has two cues, one of them not hue.** A greyscale screenshot still tells every word state, selection and control state apart. (F 2.3: "states have two visual indicators"; BB rule 7; CA: selection needs two cues.)
-6. **Raised means lighter, never shadowed.** A sheet or menu sits on a lighter grey. The content behind a sheet is dimmed with black, which on a black page dims only the text and never shows a grey fog. (ST elevation: tonal separation by default; BA rule 4; SL: no milky scrims.)
-7. **One primary action per screen, and it is the only white fill.** Secondary actions are bare icons or text with full-size hit areas. A grey fill darker than #595959 fails 3:1 on black, so Ting has no grey buttons. (GD P2, F1; CA contrast consequence; SL: only the primary wears button chrome.)
+6. **Raised means a tone step from the page, never a shadow.** A sheet or menu is the app's material (section 4): a tint one tone off the page (lighter on black, a light grey on white) over a soft blur of what is behind. The content behind a sheet is covered with the page's own colour, which dims only the content and never shows a grey fog, on either page. (ST elevation: tonal separation by default; BA rule 4; SL: no milky scrims; owner, 2026-12-07, on the material.)
+7. **One primary action per screen, and it is the only solid fill in `primary`** (white on black, black on white). Secondary controls are bare text, or icon buttons in the control material (section 4), with full-size hit areas; they never take a solid fill that competes with the primary. (GD P2, F1; CA contrast consequence; SL: only the primary wears button chrome.)
 8. **No explanatory text and nothing above a title.** Labels, content, errors, blocked reasons and one privacy boundary are the only text. (MUI 4; SL.)
 9. **Latency outranks motion.** New text is laid out on the first frame it exists and is legible within 34 ms; its entrance resolves out of a soft blur without moving it or holding it back (section 10, `docs/MOTION.md`). No animation ever delays text, audio or a response to a touch. (Owner: "every ms counts"; BA rule 10; GD M1.)
 10. **Silence in the ears.** Ting never plays its own sounds into the AirPods during live translation. The ears carry translation only. (Coordinator decision; GD V1, SH1.)
@@ -55,11 +55,11 @@ Each element that used to be always on, with the moment the owner needs it. The 
 | Element | Shown when | Hidden when | One touch away |
 |---|---|---|---|
 | Reading aid (respelling, pitch lines) in the transcript | the owner holds a word (its own line only); for the spotlight word, in its gloss at the first pause; under every Chinese line while How it sounds is on (quick view) | always otherwise; never inside streaming text | hold a word; tap it for the sheet; ⋯ › How it sounds |
-| Word colour | the turn's spotlight word only (at most one per roommate turn) | every other New and Heard word is plain white | holding a word colours its respelling by state |
+| Word colour | the turn's spotlight word only (at most one per roommate turn) | every other New and Heard word is plain ink | holding a word colours its respelling by state |
 | Practising dots | a practising word's first appearance in a conversation | later appearances in the same conversation | the sheet |
 | Speaker line (name; the 12-hour time only at a conversation's start or after 5 minutes of quiet) | a roommate's first turn in the conversation; every change of speaker once two or more roommates have spoken | "You" is never shown; with one roommate, names after the first; never per chunk | tap a name to rename; Settings › Speakers |
 | Earlier chunks at full ink | while the owner scrolls; at a pause, the last roommate turn and what follows it | while someone speaks, every chunk before the one being said takes the "said" tone (one step down the ink ladder) | scroll; a tap or hold works on said text directly |
-| Soft edge (blur and fade into black) | where content runs past that edge of a scrolling area | when it does not (a short conversation, the top of a list) | n/a |
+| Soft edge (blur and fade into the page) | where content runs past that edge of a scrolling area | when it does not (a short conversation, the top of a list) | n/a |
 | Ear status row | for 4 s after the route changes; while the bud count is a guess (with its correction); while the split is impossible; in the demo | when the route is as expected. Its 32 pt band stays reserved, so nothing moves | ⋯ menu, first row |
 | Quick view (How it sounds, Word marks, What was said) | the top row of the ⋯ menu on Live and in a History conversation | the menu is closed | ⋯ |
 | Acknowledgement ("yeah", 对对对 while someone else talks) | one quiet line between the speaker's chunks, placed when the chunk it fell in closes | never voiced; never opens a turn | tap it for the sheet |
@@ -79,19 +79,19 @@ Each element that used to be always on, with the moment the owner needs it. The 
 | Arrangement of the bottom controls | `[Learn 56] [listen control, fills] [⋯ 56]`, 20 from the edges, 12 above the home indicator. | The hero control sits in the thumb's centre, as in the owner's references. The two rare controls sit at the edges (MUI 7). |
 | Tap targets for inline words | One box per character, as tall as the line (34 pt for a roommate's Chinese, 46 for the owner's Chinese lead), extended 5 above and below so a word is 44 tall. A tap resolves the character under the finger to its word. Holding a word and sliding along the line moves the peek word by word, with a selection haptic at each, so a mis-touch is corrected before anything opens. The word sheet's sentence retargets with one tap. | The calm transcript has ordinary line spacing, so a line is under 48 pt tall. Feedback under the finger (the peek) and the sheet's sentence recover precision without spacing the text out. |
 | Transcript size and which line leads (owner, 2026-12-07: "make the words smaller"; then "this larger version looked nicer than the smaller ones, cause now there less things on the screen"; then "their phrases should turn out english for me and then chinese as secondary, my phrases should turn out chinese for them and english as secondary") | One size, in the hand and on the table. A roommate's chunk: English 28/35 semibold over the Chinese they said, 24/34 regular. The owner's chunk: Chinese 34/46 semibold over the English they said, 20/26 regular. The system Text Size setting scales it. | 24 is the smallest Chinese a beginner reads comfortably at 35–40 cm, so it sets the size of the line they learn from. The lead line is the one the listener needs. `docs/design/calm-transcript.md` sections 4, 10.16, 10.17. |
-| How a sheet reads as modal on black | The sheet uses the `raised` tone (#1B1B1B) with 28 pt top corners and a drag handle. The page behind is covered with black at 60%, so white text drops to #666666. | The tone change marks the surface. The black cover dims the content without adding grey. |
+| How a sheet reads as modal | The sheet is the `sheet` material (section 4) with 28 pt top corners and a drag handle. The page behind is covered with the page colour at 60% (`scrim`): white text drops to #666666 on black, black text to #999999 on white. | The tone change marks the surface. A page-coloured cover dims the content without adding grey; a black cover on a white page is fog (`docs/design/light-appearance.md` 2.2). |
 | Icon set | SF Symbols, loaded through `ImageFactory.loadFromSymbol(name)` (present in the installed renderer). Android uses bundled SVGs of the same names. | Native weight and optical match with SF Pro, nothing to bundle, and the Image API supports it. |
 | Reading aid (owner, 2026-12-06: "not the ones that are zhi xi … would be smth like shee shé") | Default **Sound it out**: an English-style respelling from the learning core, plain letters only (谢谢 → "sheeyeh-sheeyeh", 你好 → "nee-how"). Settings › Reading aid: Sound it out / Pinyin / Both. It chooses the spelling, not how much shows: the app decides when an aid appears (section 1). Syllables in one word are joined with "-". Superseded: the "None" option (nothing appears unasked any more, so there is nothing to turn off). | Pinyin letters (x, q, zh, c) mislead an English reader. A respelling can be sounded out at a glance. Pinyin stays one tap away. |
 | How tone shows in a respelling | A drawn pitch line over each respelled syllable (section 6), never a letter mark. Neutral tone has none. Superseded: tone marks on the respelling (owner, 2026-12-07: "i dont really know accents other than the accent french e like clarte"). | The owner cannot read accent marks. The line costs 7 pt of band height and no width, and it is the same sign the speaking card uses. |
 | Reading aid wider than its word | Superseded (owner, 2026-12-07: "this is so hard to look at"). The running transcript never shows an aid over a word, so no aid can widen a word. The one aid that appears over the line (the held word's peek) floats in a band above it and may overhang its neighbours, because it is the only one. Every other aid sits on its own line (the gloss, the suggestion's sound line, result rows) or in the sheet. | Aids wider than their words pushed characters into uneven clumps with holes between them (`rejected/calm-0-before.png`). |
 | Typefaces | System face for everything. Han renders in PingFang SC, Latin, respellings and pinyin in SF Pro. No bundled font. | SF Pro carries every tone mark (ā á ǎ à ǖ). NitroUI's `Text` takes system weights or a bundled file. A full CJK font costs 10–20 MB and adds no clarity. If a device ever renders Japanese glyph forms, bundle Noto Sans SC through `Text.font` (see section 15). |
-| Accent hue | Marigold `#E9A23B`. | 9.70:1 on black. 2.17:1 against white, so it stays apart from white in greyscale (it renders as #B0B0B0). It reads as a highlighter on new vocabulary and has no "error" or "link" meaning. It is neither red, blue, nor the acid green and vermilion that generated designs default to. |
+| Accent hue | Dark: marigold `#E9A23B`. Light: amber `#9D5D03`, marigold's hue leaned 7° toward orange. | Dark: 9.70:1 on black. Light: 5.25:1 on white; marigold itself is 2.17:1 there, and darkening it at its exact hue reads olive-brown (`light-appearance.md` 2.4). It reads as a highlighter on new vocabulary and has no "error" or "link" meaning. It is neither red, blue, nor the acid green and vermilion that generated designs default to. |
 | Plain rows or M3 Expressive boxed rows | Plain rows, no dividers, grouped by spacing. | MUI 6 forbids a box per item. M3 itself says repeating lists need no dividers (CA lists). |
-| Selected item without a filled box | Selected: white label, medium weight and a check glyph. Unselected: `inkQuiet` #777777 label. | White against #777777 is 4.48:1, which clears M3's 3:1 between selected and unselected. The check gives a second cue that is not colour. |
-| Secondary buttons on black | Bare icon or text. Outlined only when the control is a state toggle (paused listen control, saved). | A grey fill below #595959 fails 3:1, and a fill above it would compete with the white primary. |
+| Selected item without a filled box | Selected: `ink` label, medium weight and a check glyph. Unselected: `inkQuiet` label. | `ink` against `inkQuiet` is 4.48:1 in dark and 4.43:1 in light, which clears M3's 3:1 between selected and unselected. The check gives a second cue that is not colour. |
+| Secondary buttons | Text buttons are bare. Icon buttons in a bar or header, and "Latest", wear the control material (section 4; owner, 2026-12-07: "give buttons and menus like a transparent + blur effect but not too strong, very subtle"). Outlined only when the control is a state toggle (paused listen control, saved). | A solid grey fill strong enough to pass 3:1 would compete with the primary; the material is a tint, not a fill, and its glyph carries the contrast. |
 | Motion scheme | M3 **Standard** for the app. **Expressive fast spatial** only for the listen control's shape change. | Ting is utilitarian and latency-first. M3 says common transitions avoid bouncy springs (X transitions) and recommends one hero moment. |
-| Snackbar colour | `raisedHigh` #2A2A2A, not M3's white inverse surface. | A white snackbar would be the brightest object on screen and compete with the primary (CB tension 5). |
-| Side margin | 20 pt on every screen (M3 compact uses 16). | Large unboxed type on black needs more air at the edge. 20 is M3's `space250`. |
+| Snackbar colour | The `surface` material, not M3's inverse surface. | An inverse snackbar (white on black, black on white) would be the strongest object on screen and compete with the primary (CB tension 5). |
+| Side margin | 20 pt on every screen (M3 compact uses 16). | Large unboxed type needs more air at the edge. 20 is M3's `space250`. |
 
 ---
 
@@ -117,46 +117,64 @@ Checked against the docs and `node_modules/nitro-ui-renderer/src/specs`.
 
 ## 4. Colour
 
-All greys have chroma 0. Each sits at the tone M3 uses for the same role in its dark scheme (checked against androidx `ColorDarkTokens`: surface N6, containers N4/N10/N12/N17/N22, on-surface N90, on-surface-variant NV80, outline NV60, outline-variant NV30). Ting moves the page to tone 0, because its screens are only text and icons, the case M3 says pure black suits (BA dark theme).
+Ting follows the phone's appearance. Each role below has one value per appearance; components name the role, never a value, and never a literal black or white. All greys have chroma 0. The dark tones sit where M3 puts the same role in its dark scheme (androidx `ColorDarkTokens`: surface N6, containers N4/N10/N12/N17/N22, on-surface N90, on-surface-variant NV80, outline NV60, outline-variant NV30), with the page moved to tone 0 because Ting's screens are only text and icons, the case M3 says pure black suits (BA dark theme). The light tones are re-derived for a white page, not inverted: `docs/design/light-appearance.md` gives the reasoning, the candidates compared and the full contrast table, computed by `build.mjs --scheme=light` into `docs/design/mockups/light/checks/contrast.json`.
 
-| Token | Hex | On #000 | On `raised` #1B1B1B | Use |
-|---|---|---|---|---|
-| `page` | #000000 | n/a | n/a | Every screen background |
-| `raised` | #1B1B1B | 1.20 | n/a | Sheet, menu. Decorative: the edge is never the only cue |
-| `raisedHigh` | #2A2A2A | 1.44 | 1.20 | Snackbar, a field or menu that sits on a sheet |
-| `scrim` | #000000 at 60% | n/a | n/a | Behind a sheet |
-| `ink` | #FFFFFF | 21.00 | 17.22 | Chinese (every word but the spotlight), titles, primary labels |
-| `inkSecondary` | #C6C6C6 | 12.29 | 10.08 | English under a roommate's Chinese (beginner stage), meanings, values in rows, the suggestion's Chinese |
-| `inkTranslation` | #ABABAB | 9.14 | 7.50 | English under a roommate's Chinese once the owner reads most of it (section 14.2), row second lines |
-| `inkTertiary` | #919191 | 6.66 | 5.47 | Speaker names, times, day headers, reading aids outside the transcript, quiet pinyin, partial Chinese |
-| `inkQuiet` | #777777 | 4.69 | 3.85 (large text only) | Unselected options, a silent ear, placeholders, the partial tail of a translation. The lowest text tone anywhere |
-| `inkDisabled` | #616161 | 3.39 | 2.78 | Disabled labels (exempt from contrast) |
-| `outline` | #777777 | 4.69 | 3.85 | Edges of outlined controls, switch off, field hairline (3:1 or more) |
-| `track` | #353535 | 1.84 | n/a | Progress track. Paired with a stop dot because it is below 3:1 |
-| `primary` / `onPrimary` | #FFFFFF / #000000 | 21.00 | n/a | The one filled control per screen and its glyph |
-| `accent` | #E9A23B | 9.70 | 7.95 | The turn's spotlight word (at most one per roommate turn), the respelling in a held New or Heard word's peek |
-| `error` | #FF6B5E | 7.52 | 6.17 | Error icon and error text. Never alone, never in the transcript |
-| `pressedOnPage` | white at 10% | n/a | n/a | Pressed state layer on black (M3 press opacity). Always paired with scale |
-| `pressedOnPrimary` | black at 10% | n/a | n/a | Pressed state layer on the white primary |
+| Token | Dark | On #000 | Light | On #FFF | Use |
+|---|---|---|---|---|---|
+| `page` | #000000 | n/a | #FFFFFF | n/a | Every screen background |
+| `raised` | #1B1B1B | 1.20 | #EFEFEF | 1.15 | The surface and sheet material's tint and solid fallback. Decorative: the edge is never the only cue |
+| `raisedHigh` | #2A2A2A | 1.44 | #E9E9E9 | 1.21 | The control material's tint and fallback; a field or menu on a sheet |
+| `scrim` | black at 60% | n/a | white at 60% | n/a | **The page colour at 60%**, behind a sheet. Ink under it becomes #666666 (dark) or #999999 (light) |
+| `ink` | #FFFFFF | 21.00 | #000000 | 21.00 | Lead lines, titles, primary labels |
+| `inkSecondary` | #C6C6C6 | 12.29 | #474747 | 9.29 | The line that was said, meanings, values, the "said" tone of a lead |
+| `inkTranslation` | #ABABAB | 9.14 | #5A5A5A | 6.90 | The said tone of a secondary line, row second lines |
+| `inkTertiary` | #919191 | 6.66 | #666666 | 5.74 | Speaker names, times, day headers, reading aids outside the transcript, partial text |
+| `inkQuiet` | #777777 | 4.69 | #737373 | 4.74 | Unselected options, a silent ear, placeholders. The lowest text tone anywhere |
+| `inkDisabled` | #616161 | 3.39 | #8B8B8B | 3.41 | Disabled labels (exempt from contrast) |
+| `outline` | #777777 | 4.69 | #737373 | 4.74 | Edges of outlined controls, switch off, field hairline (3:1 or more) |
+| `track` | #353535 | 1.71 | #D6D6D6 | 1.45 | Progress track. Paired with a stop dot because it is below 3:1 |
+| `primary` / `onPrimary` | #FFFFFF / #000000 | 21.00 | #000000 / #FFFFFF | 21.00 | The one filled control per screen and its content |
+| `accent` | #E9A23B | 9.70 | #9D5D03 | 5.25 | The turn's spotlight word (at most one per roommate turn), the respelling in a held New or Heard word's peek |
+| `error` | #FF6B5E | 7.52 | #C5372F | 5.30 | Error icon and error text. Never alone, never in the transcript, never as text on the material |
+| `pressedOnPage` | white at 10% | n/a | black at 10% | n/a | **`ink` at 10%**: the pressed state layer on the page or the material |
+| `pressedOnPrimary` | black at 10% | n/a | white at 10% | n/a | **`onPrimary` at 10%**: the pressed layer on the primary |
 
-Rules:
+The light ink ladder is not the dark ladder's contrast copied: on white, greys near black all read as black (there is no halation to lose), so the first step is wider (`ink` to `inkSecondary` 2.26:1, against 1.71:1 in dark) and the rest is redistributed above a fixed 4.5:1 floor (`light-appearance.md` 2.1). Sizes and weights do not change with the appearance (section 6).
 
-- Text on `raised` uses `inkTertiary` or brighter. `inkQuiet` appears on `raised` only at 17 pt or more.
-- No gradients, glows, shadows or translucent glass anywhere. (Brief; MUI 5.)
+Rules (both appearances):
+
+- Text on `raised` uses `inkTertiary` or stronger. `inkQuiet` appears on `raised` only at 17 pt or more.
+- No gradients, glows or shadows anywhere. (Brief; MUI 5.)
 - The accent never fills an area. It appears only as text colour.
-- Colour-blind safety: accent and error are never the only cue. In greyscale, accent renders as #B0B0B0 and error as #9B9B9B. Every error has an icon and words. Evidence: `docs/design/mockups/checks/live-04-both-ears-greyscale.png`.
+- Colour-blind safety: accent and error are never the only cue. In greyscale, dark accent renders as #AAAAAA and light accent as #646464; the spotlight is also semibold in a regular line and repeated in its gloss. Every error has an icon and words. Evidence: `docs/design/mockups/checks/live-04-both-ears-greyscale.png`, `docs/design/mockups/light/checks/live-04-both-ears-greyscale.png`.
+
+### The material (owner, 2026-12-07: "give buttons and menus like a transparent + blur effect but not too strong, very subtle")
+
+Surfaces and floating controls are a tint over a soft blur of what is behind them; the primary stays solid. Tokens: `material` in `src/theme/tokens.ts` (dark values set by the kit; light values in `light-appearance.md` section 6). No saturation boost.
+
+| Kind | Used by | Dark: tint, alpha, blur | Light: tint, alpha, blur | Solid fallback |
+|---|---|---|---|---|
+| `surface` | ⋯ menu, snackbar | #1B1B1B, 0.86, 6 | #EFEFEF, 0.86, 6 | `raised` |
+| `sheet` | word, phrase and confirm sheets | #1B1B1B, 0.90, 6 | #EFEFEF, 0.90, 6 | `raised` |
+| `control` | icon buttons in bars and headers, "Latest" | #2A2A2A, 0.78, 6 | #E9E9E9, 0.78, 6 | `raisedHigh` |
+| `primary` | listen control, pills, the 96 microphone | solid `primary` | solid `primary` | itself |
+| `edge` | | white 8%, 0.5 pt, controls only | black 8%, 0.5 pt, every material shape (a sheet's top edge) | none |
+
+- The fallback (no blur available, Reduce Transparency, Low Power Mode) is the tint at full opacity, which is exactly the flat surface the material replaced.
+- What may sit on it, from the worst case measured over the densest real content and over solid ink (`light-appearance.md` 6 and 9): on the menu and controls, text and glyphs in `ink` (a quieter glyph, such as a quick view toggle that is off, uses `inkTertiary`, never `inkQuiet`); on sheets, every text role down to `inkTertiary`, with `inkQuiet` for graphics only; on the snackbar, `inkSecondary` and `ink`. Error text never sits on the material.
+- Text buttons and the sound pair stay bare: a material disc on each would be a box per item (MUI 6).
 
 ---
 
 ## 5. Word marks in the Chinese transcript
 
-Owner, 2026-12-07: "also most words are new so its just a bunch of yellow words which is hard to look at". Colouring every New word is rejected. A beginner's transcript is almost entirely plain white text. The full word states still exist and are one touch away; the running text shows only the marks that matter at that moment.
+Owner, 2026-12-07: "also most words are new so its just a bunch of yellow words which is hard to look at". Colouring every New word is rejected. A beginner's transcript is almost entirely plain ink. The full word states still exist and are one touch away; the running text shows only the marks that matter at that moment.
 
 | Mark | Look | Greyscale cue | When | Meaning |
 |---|---|---|---|---|
 | Spotlight | glyphs in `accent`, semibold on the regular line of what a roommate said | heavier than the words around it, and a grey of its own; its gloss line repeats it at the pause | at most one word per roommate turn; in a long turn, one on screen at a time (a new one once the previous has left the clear area); coloured when its sentence ends | The word the learning core judges most worth learning now |
 | Practising | `ink` with a dotted underline | dots | the word's first appearance in a conversation | In the review deck: the owner's "you know this one" moment |
-| Plain | `ink` | white | every other word, whatever its state (New, Heard, Known) | |
+| Plain | `ink` | the line's own ink | every other word, whatever its state (New, Heard, Known) | |
 | Partial | `inkTertiary` | darker grey, at the line's end only | until final | Not yet final. Marks arrive when the text is final |
 
 **Choosing the spotlight** (the learning core decides; `docs/design/calm-transcript.md` section 3):
@@ -169,9 +187,9 @@ How many: the beginner paragraph in the owner's screenshot (Lin's turn, 25 words
 
 **The gloss.** At the first pause (1.5 s of silence, the suggestion's trigger) after a roommate turn that has a spotlight, one line arrives 4 under the Chinese of the chunk that holds the spotlight word, inside that chunk: the word (`gloss.zh`, `ink`), its respelling with pitch lines (`gloss.aid`, `inkSecondary`) and its meaning in this sentence (`gloss.aid` size, `inkTertiary`), each 20/25. It stays with the turn in History.
 
-Dotted underline: 2 pt dots, 5 pt pitch, white, under the glyphs only, never the punctuation. With no gaps between words, the dots of a word are inset 2 pt at each end so two neighbouring dotted words stay apart.
+Dotted underline: 2 pt dots, 5 pt pitch, `ink`, under the glyphs only, never the punctuation. With no gaps between words, the dots of a word are inset 2 pt at each end so two neighbouring dotted words stay apart.
 
-Greyscale check (`checks/live-04-both-ears-greyscale.png`, intermediate level): spotlight, dots and plain stay apart. The weakest pair is spotlight against plain (2.17:1 luminance), the same pair the earlier design accepted for Heard against Known. Within 1.5 s of silence the gloss adds a second cue.
+Greyscale check (`checks/live-04-both-ears-greyscale.png` and `light/checks/live-04-both-ears-greyscale.png`, intermediate level): spotlight, dots and plain stay apart in both appearances. The weakest pair is the spotlight against the line it sits in (1.36:1 in dark, 1.57:1 in light, in greyscale), so the spotlight's second cue is its weight (semibold in a regular line). Within 1.5 s of silence the gloss adds a third.
 
 Interaction:
 
@@ -250,7 +268,7 @@ Superseded: `en.translation` (19 / 26, then 17 / 23, then 24 / 31 under a Chines
 
 - Minimum text size is 13 pt (12 for the badge digit, which is the only exception).
 - Sentence case everywhere. No all caps, no exclamation marks except in content. (F 2.4.)
-- Weights stay one step lighter than a light theme would use, because white on black reads heavier (ST, BA). Large Chinese text is regular, except a lead line in the transcript (the owner's Chinese, a roommate's English), which is semibold so that each chunk's pair reads by weight; the line that was said under it is regular.
+- Sizes and weights are the same in both appearances. White on black reads heavier (ST, BA), which is why large text is regular; a heavier weight in light would change advance widths and re-break the transcript when the phone switches appearance at sunset, and NitroUI has no grade axis. The light scheme restores the recession by tone instead (section 4; `light-appearance.md` 3). Large Chinese text is regular, except a lead line in the transcript (the owner's Chinese, a roommate's English), which is semibold so that each chunk's pair reads by weight; the line that was said under it is regular.
 - Text scaling: multiply every size and line height by the system content-size factor once the native module reports it (section 3). Padding and gaps do not scale (F text-resizing). The transcript wraps and never truncates.
 
 ---
@@ -272,7 +290,7 @@ Superseded: `en.translation` (19 / 26, then 17 / 23, then 24 / 31 under a Chines
   - a held word's line gains a 64 pt band above it while the peek is open
   - an acknowledgement line: 12 under the chunk it fell in, 16 above the next
 - **The rest line (Live).** When a chunk opens, its top is placed 272 pt above the bottom of the transcript area (57% down on an iPhone 14), unless an earlier chunk's English is still being read, in which case it opens lower, never lower than 116 above the bottom (`calm-transcript.md` 12.4; 164 while How it sounds is on). The line being said never moves after that. A short conversation starts at the top of the area and runs down.
-- **Soft edges.** Every scrolling area dissolves content that runs past its top or bottom into the black (the transcript: 72 and 48; lists and other scrolling screens: 56 and 40): content alpha smoothstep(t), blur 8 × (1 − t)² pt, `t` from 0 at the edge to 1 at the band's end. Only where there is content beyond the edge; bars, headers and controls outside the area are never touched (13.24).
+- **Soft edges.** Every scrolling area dissolves content that runs past its top or bottom into the page colour (the transcript: 72 and 48; lists and other scrolling screens: 56 and 40): content alpha smoothstep(t), blur 8 × (1 − t)² pt, `t` from 0 at the edge to 1 at the band's end. Only where there is content beyond the edge; bars, headers and controls outside the area are never touched (13.24).
 - Lists: one-line rows 56 tall, two-line rows 72 tall. 24 between groups. No dividers.
 - Bottom bar: 64 tall, its bottom edge 12 above the bottom safe area (46 from the screen edge). Content ends 16 above the bar.
 - Header row: 56 tall, directly under the status bar. The back icon's 48 hit area starts 6 pt from the screen edge, so the glyph lines up optically with the 20 pt text edge.
@@ -316,20 +334,20 @@ M3 corner scale, checked against androidx `ShapeTokens`: none 0, extra-small 4, 
 
 ## 9. State feedback
 
-Every state has two cues. On black a 10% white layer is only 1.21:1, so it is never alone.
+Every state has two cues. A 10% ink layer is only 1.21:1 on black and 1.26:1 on white, so it is never alone.
 
 | State | Cue 1 | Cue 2 |
 |---|---|---|
-| Pressed (any control) | the element's content goes to full `ink` (if it was not already) | a state layer in the element's own shape (white 10% on black, black 10% on white), sized so it never touches a neighbour (`calm-transcript.md` 13.3). No scale (MOTION.md). A word in the transcript takes the 2 pt underline instead of a layer |
+| Pressed (any control) | the element's content goes to full `ink` (if it was not already) | a state layer in the element's own shape (`ink` at 10% on the page or the material, `onPrimary` at 10% on the primary), sized so it never touches a neighbour (`calm-transcript.md` 13.3). No scale (MOTION.md). A word in the transcript takes the 2 pt underline instead of a layer |
 | Disabled | `inkDisabled` label | no press response. The listen control is never disabled; it changes state instead |
-| Selected option | white, medium weight | check glyph |
+| Selected option | `ink`, medium weight | check glyph |
 | Toggle on (save) | fill → outline | check icon and the label "Saved" |
-| Switch on | white track, black 24 handle on the right | handle grows 16 → 24 |
-| Focused field | hairline 1 → 2 pt white | caret |
+| Switch on | `primary` track, `onPrimary` 24 handle on the right | handle grows 16 → 24 |
+| Focused field | hairline 1 → 2 pt `ink` | caret |
 | Field error | hairline 2 pt `error` | error icon and text under it |
-| Listening, quiet | white control, 5 dots | no partial text arriving |
+| Listening, quiet | `primary` control, 5 dots | no partial text arriving |
 | Someone speaking | bars follow the real input level | partial text appears |
-| Ear playing (while the ear row shows, section 1 "What shows when") | its label and icon turn white | the matching words are arriving |
+| Ear playing (while the ear row shows, section 1 "What shows when") | its label and icon turn `ink` | the matching words are arriving |
 | Paused | outlined control, radius 20 | microphone-slash icon and "Paused" |
 | Connecting or reconnecting | spinner in the control | the words "Connecting" or "Reconnecting" |
 | Blocked (key, microphone, route) | the primary changes to the fix | error icon and text, plus a warning haptic |
@@ -340,7 +358,7 @@ Every state has two cues. On black a 10% white layer is only 1.21:1, so it is ne
 
 The full spec is `docs/MOTION.md`: principles, tokens, every choreography with its timings, the Reduce Motion form of each, and the native technique. This section is its summary and replaces the earlier spring table (owner, 2026-12-07: "a lot of things should be animated such as text appearing … No slop basic fades … pops … powerpoints … prestigious and modern and futuristic").
 
-- **Language.** Light resolving out of black. Things arrive by coming into focus (blur and opacity together), leave by defocusing, and change state by cross-fading in place. What is behind a sheet or menu recedes by defocus and dim, not under a flat scrim. Never: bounce, overshoot, a scale-up from nothing, wiggle, confetti, side-sliding list items, spinning, a plain fade on its own.
+- **Language.** Content resolving out of the page (in dark: light resolving out of black). Things arrive by coming into focus out of the page colour (blur and opacity together), leave by defocusing into it, and change state by cross-fading in place. What is behind a sheet recedes by defocus and by fading toward the page, not under a flat grey scrim. Every timing is the same in both appearances. When the appearance changes while Ting is open, every colour cross-fades in place over 360 ms (`settle`) and nothing re-lays out. Never: bounce, overshoot, a scale-up from nothing, wiggle, confetti, side-sliding list items, spinning, a plain fade on its own.
 - **Tokens** (`src/theme/tokens.ts`): curves `ease.resolve`, `glide`, `settle`, `depart`, `linear` (none overshoots); choreography steps in `choreo`; `press` (0.97 and the 10% layer, 90 ms in, 280 ms out); `wave` (the waiting signal that replaces every spinner). The older `motion` springs remain for callers, all critically damped; `listenMorph` no longer bounces.
 - **Text arriving now animates, without costing latency** (this replaces principle 9's "no entrance animation"). Each live word resolves from blur 4 at 20% opacity over 200 ms and is legible at 34 ms. Words already on screen never move, and the arriving word itself has no movement or scale. Partial text settles to its final ink with a 200 ms cross-fade; a state change cross-fades over 360 ms; the reading aid comes into focus and its pitch lines draw left to right; the practising dots draw in. Only a turn still being spoken animates; scrolled-back and saved lines simply are there.
 - **Screens.** Platform push for Settings; `SharedElement` zoom (iOS 18+, Android) where one thing continues into the next screen (History row → conversation, Learn); each pushed screen's content comes into focus as it lands. Review cards recede into blur and the next one comes forward out of blur instead of sliding sideways (replaces 14.5's horizontal move).
@@ -352,7 +370,7 @@ The full spec is `docs/MOTION.md`: principles, tokens, every choreography with i
 
 ## 11. Icons, haptics, sound
 
-**Icons.** SF Symbols at the default weight. Earbuds are Apple's own symbols for the owner's AirPods 4 (open fit, no tips): `airpod.gen3.left` and `airpod.gen3.right` for one bud (iOS has no single-bud gen4 symbol; gen3 is the same open-fit shape) and `airpods.gen4` for the pair, in hierarchical rendering (white body, grey detail); never a hand-drawn earbud (the owner rejected the drawn stand-ins as slop, 2026-12-06). Every icon in the app is a real SF Symbol on iOS and the matching Material Symbol on Android: no hand-drawn glyphs anywhere. Hit area 48–56, glyph 24 (20 inside pills, 16 in the ear status, 32 in 96 pt controls and in the large sound pair). Play is always `speaker.wave.2` and play slowly is always `tortoise`, side by side (13.19). Search uses `magnifyingglass`, `clock.arrow.circlepath` (recent), `xmark.circle.fill` (clear) and `wifi.slash` (offline). Always tinted with an ink token and never coloured, except the error triangle. The names are in `tokens.icon`. No sparkle, magic wand or stars.
+**Icons.** SF Symbols at the default weight. Earbuds are Apple's own symbols for the owner's AirPods 4 (open fit, no tips): `airpod.gen3.left` and `airpod.gen3.right` for one bud (iOS has no single-bud gen4 symbol; gen3 is the same open-fit shape) and `airpods.gen4` for the pair, in hierarchical rendering tinted with `ink` (a white body with grey detail on black, a black body with grey detail on white); never a hand-drawn earbud (the owner rejected the drawn stand-ins as slop, 2026-12-06). Every icon in the app is a real SF Symbol on iOS and the matching Material Symbol on Android: no hand-drawn glyphs anywhere. Hit area 48–56, glyph 24 (20 inside pills, 16 in the ear status, 32 in 96 pt controls and in the large sound pair). Play is always `speaker.wave.2` and play slowly is always `tortoise`, side by side (13.19). Search uses `magnifyingglass`, `clock.arrow.circlepath` (recent), `xmark.circle.fill` (clear) and `wifi.slash` (offline). Always tinted with an ink token and never coloured, except the error triangle. The names are in `tokens.icon`. No sparkle, magic wand or stars.
 
 **Haptics** (native module needed, section 3):
 
@@ -403,11 +421,11 @@ Measurements are in pt. "M3 ✓" means the value was checked against androidx Co
 
 ### 13.2 Outlined toggle pill (saved state)
 - Same height. Radius 16, stroke 1.5 `outline`, label `ink`, a 20 check icon.
-- It morphs from the white pill with `fastSpatial` (radius) and `fastEffects` (fill).
+- It morphs from the filled pill with `fastSpatial` (radius) and `fastEffects` (fill).
 
 ### 13.3 Icon button
 - Hit area 56 × 56 in bars and 48 × 48 elsewhere; glyph 24, `ink` (M3 ✓ IconButtonMedium 56 / 24).
-- No container. Pressed: a `pressedOnPage` circle, scale 0.96 and a selection haptic where it toggles.
+- In a bar or header: a 56 (48 in headers) circle of the control material (section 4). Elsewhere (the sound pair, icons inside content or a sheet): no container. Pressed: a `pressedOnPage` layer in the button's own shape and a selection haptic where it toggles; no scale (MOTION.md).
 
 ### 13.4 Text button
 - Height 48, label `en.button`, optional 18–22 leading icon with a 6 gap.
@@ -415,7 +433,7 @@ Measurements are in pt. "M3 ✓" means the value was checked against androidx Co
 
 ### 13.5 Listen control (Live only)
 - Height 64 (M3 ✓ toolbar height, page), radius 32. It fills the bar between the two icon buttons: width = screen − 40 − 2 × 56 − 2 × 8 = 222 on iPhone 14.
-- At rest: white fill with the level meter.
+- At rest: `primary` fill with the level meter in `onPrimary`.
   - 5 bars, each 4 wide with 4 gaps, heights 4–28.
   - Height = 4 + 24 × that band's real input level. Bars are centred in the control.
   - Quiet = all five at 4 (dots).
@@ -426,7 +444,7 @@ Measurements are in pt. "M3 ✓" means the value was checked against androidx Co
 - Shown only when it helps (section 1, "What shows when"): for 4 s after the route changes, while the bud count is a guess (with its correction), while the split is impossible, and in the demo. Otherwise the row is empty. Its 32 pt band is always reserved, so the transcript never moves when it appears or leaves. The same row is the first row of the ⋯ menu (13.9), so the route is one touch away.
 - Row 32 tall under the status bar, at the 20 margins.
 - The owner's side shows the airpod icon (16) and the language of that ear ("English"). The other side shows "中文" and its icon.
-- `en.secondary`. White while audio plays in that ear, `inkQuiet` while it is silent. The engine's per-ear output activity drives it.
+- `en.secondary`. `ink` while audio plays in that ear, `inkQuiet` while it is silent. The engine's per-ear output activity drives it.
 - Tap opens Settings at the ear choice. When the split is impossible, the row shows the airpods icon and "Both ears hear both languages" in `inkQuiet`.
 
 ### 13.7 Word view (transcript)
@@ -437,15 +455,15 @@ Measurements are in pt. "M3 ✓" means the value was checked against androidx Co
 - **Peek.** A 64 pt band opens above the held word's line only: 8 clear of the line above, the peek row (32), 24 clear of the held line. In it, starting at the word's first character and kept inside the column (x 20 to 370): the respelling with pitch lines (`peek.text` 20/25, `accent` for New and Heard, `ink` otherwise), pinyin beside it in Both mode (17/25, `inkTertiary`), 12, the meaning in this sentence (20/25, `inkSecondary`). If it does not fit one row the meaning takes a second and the band is 89 for that hold. The band's height is fixed for the hold. The peek is drawn above the soft edge. The held word takes a 2 pt solid `ink` underline. Lines above move up by the band; nothing below moves. Every position (top line, last line, both edges, a line break, the owner's lead) is in `calm-transcript.md` 13.2.
 
 ### 13.8 Sheet
-- Full width; `raised`; top radius 28 (M3 ✓); content inset 24.
+- Full width; the `sheet` material (solid `raised` as the fallback); top radius 28 (M3 ✓); content inset 24.
 - Handle 32 × 4 (M3 ✓), `inkQuiet`, centred in a 48 zone (M3 page).
 - Hugs its content, up to 90% of the screen height; beyond that it scrolls inside.
-- Bottom padding = safe area + 16. Scrim 60% black.
+- Bottom padding = safe area + 16. `scrim`: the page colour at 60%.
 - Open: slide up with `defaultSpatial`, scrim in with `defaultEffects`.
 - Close: swipe down past 25% of its height or faster than 800 pt/s, tap the scrim, or tap the handle (the single-pointer path, M3 page). The handle is the accessibility "Close" control.
 
 ### 13.9 Menu
-- Width 232, `raised`, radius 20, inset 8. Rows 52 with 12 side padding, a 24 icon, a 14 gap and an `en.body` label.
+- Width 232, the `surface` material, radius 20, inset 8. Rows 52 with 12 side padding, a 24 icon, a 14 gap and an `en.body` label.
 - Anchored above its trigger with 8 between them, end-aligned. No scrim. It closes on choice, outside tap or back.
 - Live's ⋯ menu: first the **quick view row** (56 tall: three icon toggles 64 apart, glyph 22: How it sounds `abc`, Word marks `highlighter`, What was said `quote.bubble`; on = `ink` with a 16 × 2 bar 6 under the glyph, off = `inkQuiet`, no bar; a tap toggles at once and the menu stays open; each is a switch for VoiceOver). Then rows, in order: the current route (its AirPod or iPhone symbol and a short name, "AirPod and iPhone", "Both AirPods", "iPhone"; tap opens Settings at the ears), Search (magnifyingglass), Phrases (text.quote), History (clock), Settings (gearshape). Pressed row: the layer fills the row inside the 8 inset, radius 12. `calm-transcript.md` section 14.
 
@@ -472,7 +490,7 @@ Measurements are in pt. "M3 ✓" means the value was checked against androidx Co
 - Error text (`en.secondary`, `error`, with an 18 triangle) sits 8 below and replaces any supporting text, so nothing jumps.
 
 ### 13.14 Snackbar
-- Inset 20 from the sides, 8 above the bottom bar. Min height 48, 68 for two lines (M3 ✓). `raisedHigh`, radius 16, padding 16 / 8.
+- Inset 20 from the sides, 8 above the bottom bar. Min height 48, 68 for two lines (M3 ✓). The `surface` material, radius 16, padding 16 / 8.
 - Message `en.secondary` in `inkSecondary`. One text action in `ink`, `en.button`.
 - With an action it stays until acted on or replaced. Without an action it leaves after 6 s. It is announced politely.
 - Never used for errors that stop translation.
@@ -541,7 +559,7 @@ Owner, 2026-12-07: "their phrases should turn out english for me and then chines
 
 ### 13.24 Soft-edge scroll area (`SoftEdgeScroll`)
 - The one scrolling container for every scrolling screen: Live, History (days and a conversation), Phrases, Search results, Learn's queue, every Settings page, and the word sheet's content when it scrolls.
-- At an edge with content beyond it: a band (the transcript, Live and History's conversation: top 72, bottom 48; every other scrolling screen keeps 56 and 40, because its type did not change) where content fades into black on a smoothstep and goes progressively out of focus (8 pt at the edge to 0, quadratic). Strength = min(1, overflow / band), so the edge grows in as content slides under it; a sudden change takes 200 ms. A held word's peek is drawn above the edge.
+- At an edge with content beyond it: a band (the transcript, Live and History's conversation: top 72, bottom 48; every other scrolling screen keeps 56 and 40, because its type did not change) where content fades into the page colour on a smoothstep and goes progressively out of focus (8 pt at the edge to 0, quadratic). Strength = min(1, overflow / band), so the edge grows in as content slides under it; a sudden change takes 200 ms. A held word's peek is drawn above the edge.
 - The band is inside the area. Status bar, ear row, header, bottom bar, "Latest", sheet handle and pill sit outside it and stay crisp.
 - Build: NitroUI `MaskedView` for the opacity ramp; a MotionKit native `SoftEdges` view for the blur strips (iOS backdrop blur strips at 8, 4.5, 2, 0.5; Android 12+ `RenderEffect`), its strengths driven natively from the scroll offset, with no per-frame JavaScript. Fallback (no backdrop blur, Reduce Transparency, Low Power Mode): fade only.
 
@@ -651,7 +669,7 @@ Sheet content, top to bottom:
 - The word behind the scrim takes its Practising underline at once, so the change is visible through the scrim.
 - Tapping Saved again removes the card (selection haptic).
 
-"Mark known" closes the sheet and plays a selection haptic; the word turns white in place. No toast.
+"Mark known" closes the sheet and plays a selection haptic; the word turns plain `ink` in place. No toast.
 
 When the content is taller than the sheet's maximum, the sheet scrolls and the actions row stays pinned to the bottom.
 
@@ -687,7 +705,7 @@ When the content is taller than the sheet's maximum, the sheet scrolls and the a
 - Revealed:
   - Speaker and day, the sentence in `zh.live` (plain, with the card's word as its spotlight), the English, and the card word's gloss line (section 5).
   - The sound pair (13.19), 20 under the English, pulled to the 20 pt edge.
-  - The bar becomes four equal cells: Again, Hard, Good, Easy. Only Good is the white pill; the others are text. A selection haptic plays on grade, and the next card slides in with the native-feeling `defaultSpatial` horizontal move. (Reduce Motion: cross-fade.)
+  - The bar becomes four equal cells: Again, Hard, Good, Easy. Only Good is the filled `primary` pill; the others are text. A selection haptic plays on grade, and the next card slides in with the native-feeling `defaultSpatial` horizontal move. (Reduce Motion: cross-fade.)
 
 **Speaking card** [`learn-05-speak-card`, `learn-06-speak-recording`, `learn-07-speak-result`]
 - Prompt: "Lin asked" (`en.meta`), their line (`zh.row`, `inkSecondary`) and its English (`en.secondary`, `inkTertiary`).
@@ -699,8 +717,8 @@ When the content is taller than the sheet's maximum, the sheet scrolls and the a
 - Then the English (`en.translation`).
 - The respelling over each syllable carries large pitch lines (13.22) while the card is ready. Once recording starts the 40 × 22 contours take their place.
 - 16 under the English, the sound pair (13.19), pulled to the 20 pt edge. It plays a reference: Lin's own clip if one exists, otherwise synthesis. It is disabled (`inkDisabled`) while recording and comes back with the result.
-- Ready: the primary is a 96 white microphone circle at the bottom centre, alone in the bar.
-- Recording: the circle morphs to radius 28 with stop.fill (`listenMorph`). The owner's pitch trace draws live, solid white over each syllable's dotted target contour.
+- Ready: the primary is a 96 `primary` microphone circle at the bottom centre, alone in the bar.
+- Recording: the circle morphs to radius 28 with stop.fill (`listenMorph`). The owner's pitch trace draws live, solid `ink` over each syllable's dotted target contour.
 - Result:
   - Each contour shows target (dotted `inkQuiet`) against yours (solid `ink`). A wrong syllable shows "you: née" under it.
   - One line of summary: "3 of 4 tones. 你 dips, then rises." Known information first, new last (GD S3).
@@ -773,7 +791,7 @@ Groups 24 apart, with no group titles:
 **Spelling** (was Reading aid) [`settings-07-reading-aid`]
 - Three options: Sound it out (default), Pinyin, Both. Each shows how 谢谢 would read, in `inkQuiet` at the trailing edge ("sheeyeh-sheeyeh" with its pitch line, "xièxie", "sheeyeh-sheeyeh / xièxie").
 - It chooses the spelling used wherever an aid appears (peek, gloss, How it sounds line, suggestion, sheet, rows, cards), not whether aids appear: the app decides that, and the owner's one switch for it is the quick view (⋯ › How it sounds, `calm-transcript.md` 14). Superseded: "None" (a stored `none` reads as Sound it out).
-- Selected: white, medium, with a check. Nothing on Live re-lays out when it changes, because the transcript holds no aid.
+- Selected: `ink`, medium, with a check. Nothing on Live re-lays out when it changes, because the transcript holds no aid.
 
 **Speakers** [`settings-03-speakers`]
 - Rows: the name and "Heard today" or "Heard Sunday". Tap edits the name in place.
@@ -781,7 +799,7 @@ Groups 24 apart, with no group titles:
 
 **Words you know** [`settings-04-hsk`]
 - None, then HSK 1–6, each with its word count in `inkQuiet`.
-- Selected: white, medium, with a check. Choosing marks those words Known.
+- Selected: `ink`, medium, with a check. Choosing marks those words Known.
 
 **Data and privacy** [`settings-05-data`]
 - Saved clips with size, then "Delete clips". Conversations with count, then "Delete all conversations". Each deletion asks in a sheet first.
@@ -844,8 +862,8 @@ Matching: English against glosses; Chinese characters against headwords; Latin l
 |---|---|---|
 | Empty | `search-01-recent` | The focused field with its placeholder and the keyboard. Recent searches as plain rows (56): `clock.arrow.circlepath` 18 `inkQuiet`, 14, the query in `en.body` `inkSecondary`. Up to 8, newest first; tapping one runs it; long press offers Remove. With no recent searches, the field and keyboard alone |
 | English | `search-02-english` | "fridge": 冰箱 (heard at home, so it comes first and says so), 冰柜, 冷藏. Keyboard up |
-| Chinese characters | `search-03-chinese` | "牛奶" after the search key: 牛奶 saved (dotted underline) first, then 奶, 奶茶 ("Heard from Lin, Sunday") and dictionary words, all plain white. No accent in results |
-| How it sounds | `search-04-sound` | "sheeyeh": 谢谢, 鞋, 写, 谢, all plain white. Same spelling, different pitch lines. Pinyin with or without tones ("xie", "xiè") finds the same |
+| Chinese characters | `search-03-chinese` | "牛奶" after the search key: 牛奶 saved (dotted underline) first, then 奶, 奶茶 ("Heard from Lin, Sunday") and dictionary words, all plain ink. No accent in results |
+| How it sounds | `search-04-sound` | "sheeyeh": 谢谢, 鞋, 写, 谢, all plain ink. Same spelling, different pitch lines. Pinyin with or without tones ("xie", "xiè") finds the same |
 | A sentence | `search-05-sentence` | "where is the charger": the translated result first, then 充电器, 在, 哪里 |
 | No match | `search-06-no-result` | "No match for “qwzx”" (`en.title`), centred between the field row and the keyboard (section 7) |
 | Offline | `search-07-offline` | Dictionary results as usual. In place of the translated result, one line: `wifi.slash` 18 `inkTertiary` and "Translating a sentence needs a connection." (`en.secondary`, `inkSecondary`). It is a blocked reason, not an error, so no `error` colour. It goes when the connection returns and the result arrives |
@@ -896,6 +914,6 @@ Saving from Search behaves as in the word sheet (success haptic; tapping Saved a
 
    `docs/live-engine.md` did not exist when this was written; reconcile when it lands.
 5. **The word-state thresholds** (when New becomes Heard) belong to the learning core. `docs/learning-core.md` did not exist yet.
-6. **The repo's `src/assets/logo.svg` is orange (#ff5a0b).** It is not used by this system, and it conflicts with the one-accent rule if shown. The app mark, if one is needed, is white.
+6. **The repo's `src/assets/logo.svg` is orange (#ff5a0b).** It is not used by this system, and it conflicts with the one-accent rule if shown. The app mark, if one is needed, is `ink`.
 7. **`src/theme/tokens.ts` lags the calm transcript.** `zh.live` is still 32 / 40, `readingAid.band` still reserves a band over every line, `wordMark` still colours New and Heard, and the hand/table sizes, gloss styles and peek band have no tokens. `docs/design/mockups/build.mjs` defines them (`CALM`, `PEEK_BAND`) until the tokens catch up; the exact token list is in `docs/design/calm-transcript.md` section 7. `docs/learning-core.md` also still shows accented respellings ("shyèh-shyeh"); `src/core/respell.ts` already produces plain letters ("sheeyeh-sheeyeh"), and the mockups use it.
 8. **Search needs a sound-to-word index.** Matching sound-it-out spellings ("sheeyeh" → 谢谢, 鞋, 写, 谢) needs the dictionary indexed by toneless respelling as well as by pinyin. The respelling table is one-to-one with pinyin syllables (`docs/learning-core.md`), so the index can be built from the pinyin index.

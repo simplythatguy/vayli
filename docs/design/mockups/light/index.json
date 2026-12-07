@@ -1,0 +1,597 @@
+[
+  {
+    "name": "calm-scale-34",
+    "title": "Calm transcript at the one size: Chinese 34 semibold / English 24, in chunks (chosen 2026-12-07)",
+    "png": "calm-scale-34.png"
+  },
+  {
+    "name": "first-01-key",
+    "title": "First run: paste key",
+    "png": "first-01-key.png"
+  },
+  {
+    "name": "first-02-key-checking",
+    "title": "First run: checking the key",
+    "png": "first-02-key-checking.png"
+  },
+  {
+    "name": "first-03-mic",
+    "title": "First run: microphone",
+    "png": "first-03-mic.png"
+  },
+  {
+    "name": "first-04-ear",
+    "title": "First run: which ear",
+    "png": "first-04-ear.png"
+  },
+  {
+    "name": "history-01-days",
+    "title": "History by day",
+    "png": "history-01-days.png"
+  },
+  {
+    "name": "history-02-conversation",
+    "title": "History: one conversation (from the top; the bottom edge is soft because more follows)",
+    "png": "history-02-conversation.png"
+  },
+  {
+    "name": "history-03-search",
+    "title": "History: search by word",
+    "png": "history-03-search.png"
+  },
+  {
+    "name": "history-04-empty",
+    "title": "History, empty",
+    "png": "history-04-empty.png"
+  },
+  {
+    "name": "history-05-view-toggles",
+    "title": "History: the conversation’s ⋯ menu carries the same quick view row (the same three choices as Live)",
+    "png": "history-05-view-toggles.png"
+  },
+  {
+    "name": "learn-01-queue",
+    "title": "Learn: today’s queue",
+    "png": "learn-01-queue.png"
+  },
+  {
+    "name": "learn-02-empty",
+    "title": "Learn: nothing due",
+    "png": "learn-02-empty.png"
+  },
+  {
+    "name": "learn-03-listen-card",
+    "title": "Learn: listening card, before reveal",
+    "png": "learn-03-listen-card.png"
+  },
+  {
+    "name": "learn-04-listen-revealed",
+    "title": "Learn: listening card, revealed, grading",
+    "png": "learn-04-listen-revealed.png"
+  },
+  {
+    "name": "learn-05-speak-card",
+    "title": "Learn: speaking card, ready",
+    "png": "learn-05-speak-card.png"
+  },
+  {
+    "name": "learn-06-speak-recording",
+    "title": "Learn: speaking card, recording (live pitch)",
+    "png": "learn-06-speak-recording.png"
+  },
+  {
+    "name": "learn-07-speak-result",
+    "title": "Learn: speaking card, tone feedback",
+    "png": "learn-07-speak-result.png"
+  },
+  {
+    "name": "learn-08-done",
+    "title": "Learn: end of session",
+    "png": "learn-08-done.png"
+  },
+  {
+    "name": "live-01-listening-empty",
+    "title": "Live: listening, nothing said yet",
+    "png": "live-01-listening-empty.png"
+  },
+  {
+    "name": "live-02-connecting",
+    "title": "Live: first connection",
+    "png": "live-02-connecting.png"
+  },
+  {
+    "name": "live-03-speaking",
+    "title": "Live: Lin speaking a paragraph, beginner (chunk in progress; earlier chunks recede)",
+    "png": "live-03-speaking.png"
+  },
+  {
+    "name": "live-04-both-ears",
+    "title": "Live: intermediate learner, route shown after the AirPod connects",
+    "png": "live-04-both-ears.png"
+  },
+  {
+    "name": "live-05-reconnecting",
+    "title": "Live: reconnecting",
+    "png": "live-05-reconnecting.png"
+  },
+  {
+    "name": "live-06-paused",
+    "title": "Live: paused (Learn count back)",
+    "png": "live-06-paused.png"
+  },
+  {
+    "name": "live-07-demo-no-key",
+    "title": "Live: no key yet, demo conversation",
+    "png": "live-07-demo-no-key.png"
+  },
+  {
+    "name": "live-08-route-problem",
+    "title": "Live: split not possible (Mono Audio on)",
+    "png": "live-08-route-problem.png"
+  },
+  {
+    "name": "live-09-mic-permission",
+    "title": "Live: microphone permission needed",
+    "png": "live-09-mic-permission.png"
+  },
+  {
+    "name": "live-10-suggestion",
+    "title": "Live: reply suggestion after Lin asks",
+    "png": "live-10-suggestion.png"
+  },
+  {
+    "name": "live-11-menu-open",
+    "title": "Live: more menu open (the quick view row on top, at its defaults; then the route and the places)",
+    "png": "live-11-menu-open.png"
+  },
+  {
+    "name": "live-12-scrolled-back",
+    "title": "Live: owner scrolling back (every chunk in focus, both edges soft, way back to live)",
+    "png": "live-12-scrolled-back.png"
+  },
+  {
+    "name": "live-13-reading-aid-both",
+    "title": "Live: reading aid set to Both, holding 过期",
+    "png": "live-13-reading-aid-both.png"
+  },
+  {
+    "name": "live-14-pause",
+    "title": "Live: beginner, a pause after the paragraph (the turn comes into focus; the gloss arrives under its chunk)",
+    "png": "live-14-pause.png"
+  },
+  {
+    "name": "live-15-hold-word",
+    "title": "Live: holding 过期 opens its line with how it sounds and what it means",
+    "png": "live-15-hold-word.png"
+  },
+  {
+    "name": "live-17-intermediate",
+    "title": "Live: intermediate learner at the same pause",
+    "png": "live-17-intermediate.png"
+  },
+  {
+    "name": "live-18-back-and-forth",
+    "title": "Live: a quick back-and-forth of short turns",
+    "png": "live-18-back-and-forth.png"
+  },
+  {
+    "name": "live-19-short",
+    "title": "Live: a short conversation (it fits, so no edge is soft)",
+    "png": "live-19-short.png"
+  },
+  {
+    "name": "live-20-returned",
+    "title": "Live: just after returning to live (the next turn in focus, the rest receded)",
+    "png": "live-20-returned.png"
+  },
+  {
+    "name": "live-21-code-switch",
+    "title": "Live: English words inside Chinese (Costco, app) and a Chinese word inside the owner’s English (酱油)",
+    "png": "live-21-code-switch.png"
+  },
+  {
+    "name": "live-22-roommate-english-today",
+    "title": "Live, today: Lin answers in English; with no speaker recognition it is laid out like the owner’s English (inset, English first)",
+    "png": "live-22-roommate-english-today.png"
+  },
+  {
+    "name": "live-23-roommate-english-speakers",
+    "title": "Live, with speaker recognition: Lin’s English is Lin’s turn (her name, her side), English first because she said it",
+    "png": "live-23-roommate-english-speakers.png"
+  },
+  {
+    "name": "live-24-owner-chinese-today",
+    "title": "Live, today: the owner says a sentence in Chinese; with no speaker recognition it looks like a roommate’s turn",
+    "png": "live-24-owner-chinese-today.png"
+  },
+  {
+    "name": "live-25-owner-chinese-speakers",
+    "title": "Live, with speaker recognition: the owner’s Chinese on their inset, Chinese first, the English under it to check",
+    "png": "live-25-owner-chinese-speakers.png"
+  },
+  {
+    "name": "live-26-switch-mid-turn",
+    "title": "Live: Lin switches to English part-way through a turn, and the owner switches to Chinese part-way through theirs",
+    "png": "live-26-switch-mid-turn.png"
+  },
+  {
+    "name": "live-27-overlap",
+    "title": "Live: Lin and the owner talk at once; each keeps its own chunk, in the order they began, both in focus",
+    "png": "live-27-overlap.png"
+  },
+  {
+    "name": "live-28-background-audio",
+    "title": "Live: another app on this iPhone plays a drama; Ting pauses itself and says why",
+    "png": "live-28-background-audio.png"
+  },
+  {
+    "name": "live-29-ack-roommate",
+    "title": "Live: Lin’s 对对对 while the owner keeps talking: one quiet Chinese line at her edge, no new turn",
+    "png": "live-29-ack-roommate.png"
+  },
+  {
+    "name": "live-30-ack-grows",
+    "title": "Live: the owner’s “yeah,” turns into a real reply; the reply opens right under it and nothing above moves",
+    "png": "live-30-ack-grows.png"
+  },
+  {
+    "name": "live-31-short-answer",
+    "title": "Live: a one-word answer to a question is a real turn, never an acknowledgement",
+    "png": "live-31-short-answer.png"
+  },
+  {
+    "name": "live-32-view-toggles",
+    "title": "Live: the ⋯ menu with the quick view row on top (how it sounds on, word marks off, what was said on); the transcript behind already shows it",
+    "png": "live-32-view-toggles.png"
+  },
+  {
+    "name": "live-33-sound-on",
+    "title": "Live: how it sounds on: one quiet respelled line under each chunk’s Chinese, over a whole paragraph",
+    "png": "live-33-sound-on.png"
+  },
+  {
+    "name": "live-34-marks-off",
+    "title": "Live: word marks off: no spotlight colour, no dots, no gloss; holding and tapping still give everything",
+    "png": "live-34-marks-off.png"
+  },
+  {
+    "name": "live-35-said-off",
+    "title": "Live: what was said, off: only the translations (English for the owner, Chinese for the roommate); the learning layer goes with it",
+    "png": "live-35-said-off.png"
+  },
+  {
+    "name": "live-para-01-t4",
+    "title": "Live, a whole paragraph: Lin at 4 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-01-t4.png"
+  },
+  {
+    "name": "live-para-02-t8",
+    "title": "Live, a whole paragraph: Lin at 8 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-02-t8.png"
+  },
+  {
+    "name": "live-para-03-t12",
+    "title": "Live, a whole paragraph: Lin at 12 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-03-t12.png"
+  },
+  {
+    "name": "live-para-04-t16",
+    "title": "Live, a whole paragraph: Lin at 16 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-04-t16.png"
+  },
+  {
+    "name": "live-para-05-t20",
+    "title": "Live, a whole paragraph: Lin at 20 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-05-t20.png"
+  },
+  {
+    "name": "live-para-06-t24",
+    "title": "Live, a whole paragraph: Lin at 24 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-06-t24.png"
+  },
+  {
+    "name": "live-para-07-t28",
+    "title": "Live, a whole paragraph: Lin at 28 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-07-t28.png"
+  },
+  {
+    "name": "live-para-08-t32",
+    "title": "Live, a whole paragraph: Lin at 32 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-08-t32.png"
+  },
+  {
+    "name": "live-para-09-t36",
+    "title": "Live, a whole paragraph: Lin at 36 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-09-t36.png"
+  },
+  {
+    "name": "live-para-10-t40",
+    "title": "Live, a whole paragraph: Lin at 40 s (newest chunk being said, earlier chunks said, older ones dissolving at the top)",
+    "png": "live-para-10-t40.png"
+  },
+  {
+    "name": "live-para-11-pause",
+    "title": "Live, a whole paragraph: the pause after it (the whole turn in focus, the last spotlight’s gloss under its chunk)",
+    "png": "live-para-11-pause.png"
+  },
+  {
+    "name": "live-para-12-reading-back",
+    "title": "Live, a whole paragraph: the owner scrolled back to re-read while Lin keeps talking (everything at full ink; the count of new chunks on the way back)",
+    "png": "live-para-12-reading-back.png"
+  },
+  {
+    "name": "live-para-13-owner",
+    "title": "Live, a whole paragraph from the owner: English leads, the Chinese arrives under each chunk about 2 s later",
+    "png": "live-para-13-owner.png"
+  },
+  {
+    "name": "live-para-14-ack",
+    "title": "Live, a whole paragraph: the owner’s “oh no” and “seriously?” while Lin keeps talking, one quiet line between her chunks",
+    "png": "live-para-14-ack.png"
+  },
+  {
+    "name": "live-para-15-run-on",
+    "title": "Live: a 34-character sentence with no punctuation and no pause, cut by the two-line cap",
+    "png": "live-para-15-run-on.png"
+  },
+  {
+    "name": "live-para-16-clauses",
+    "title": "Live: one sentence of six short clauses, cut where the clause rule allows",
+    "png": "live-para-16-clauses.png"
+  },
+  {
+    "name": "live-para-17-numbers-names",
+    "title": "Live: numbers, a name and an airport code in the middle of a sentence",
+    "png": "live-para-17-numbers-names.png"
+  },
+  {
+    "name": "phrases-01-list",
+    "title": "Phrase bank",
+    "png": "phrases-01-list.png"
+  },
+  {
+    "name": "phrases-02-empty",
+    "title": "Phrase bank, empty",
+    "png": "phrases-02-empty.png"
+  },
+  {
+    "name": "search-01-recent",
+    "title": "Search: empty field, recent searches",
+    "png": "search-01-recent.png"
+  },
+  {
+    "name": "search-02-english",
+    "title": "Search: typing English",
+    "png": "search-02-english.png"
+  },
+  {
+    "name": "search-03-chinese",
+    "title": "Search: Chinese characters, keyboard down",
+    "png": "search-03-chinese.png"
+  },
+  {
+    "name": "search-04-sound",
+    "title": "Search: typing how it sounds",
+    "png": "search-04-sound.png"
+  },
+  {
+    "name": "search-05-sentence",
+    "title": "Search: a sentence, translated",
+    "png": "search-05-sentence.png"
+  },
+  {
+    "name": "search-06-no-result",
+    "title": "Search: no match",
+    "png": "search-06-no-result.png"
+  },
+  {
+    "name": "search-07-offline",
+    "title": "Search: offline, sentence needs a connection",
+    "png": "search-07-offline.png"
+  },
+  {
+    "name": "search-08-word-sheet",
+    "title": "Search: a result opened in the word sheet",
+    "png": "search-08-word-sheet.png"
+  },
+  {
+    "name": "search-09-phrase-saved",
+    "title": "Search: a translated sentence, saved",
+    "png": "search-09-phrase-saved.png"
+  },
+  {
+    "name": "settings-01-main",
+    "title": "Settings",
+    "png": "settings-01-main.png"
+  },
+  {
+    "name": "settings-02-key",
+    "title": "Settings: Gemini key, rejected",
+    "png": "settings-02-key.png"
+  },
+  {
+    "name": "settings-03-speakers",
+    "title": "Settings: speakers, renaming one",
+    "png": "settings-03-speakers.png"
+  },
+  {
+    "name": "settings-04-hsk",
+    "title": "Settings: words you know",
+    "png": "settings-04-hsk.png"
+  },
+  {
+    "name": "settings-05-data",
+    "title": "Settings: data and privacy, clips deleted",
+    "png": "settings-05-data.png"
+  },
+  {
+    "name": "settings-06-latency",
+    "title": "Settings: latency readout",
+    "png": "settings-06-latency.png"
+  },
+  {
+    "name": "settings-07-reading-aid",
+    "title": "Settings: reading aid",
+    "png": "settings-07-reading-aid.png"
+  },
+  {
+    "name": "settings-08-delete-confirm",
+    "title": "Settings: confirm deleting all conversations",
+    "png": "settings-08-delete-confirm.png"
+  },
+  {
+    "name": "sheet-01-word",
+    "title": "Word sheet from a tapped word",
+    "png": "sheet-01-word.png"
+  },
+  {
+    "name": "sheet-02-word-saved",
+    "title": "Word sheet, saved (mark behind turns to Practising)",
+    "png": "sheet-02-word-saved.png"
+  },
+  {
+    "name": "touch-01-hold-top",
+    "title": "Holding 牛奶 on the first holdable line near the top edge: the band opens under its English, which moves up into the edge; the peek is drawn over the edge",
+    "png": "touch-01-hold-top.png"
+  },
+  {
+    "name": "touch-02-hold-bottom",
+    "title": "Holding 喝完 in the newest chunk, just above the controls: the band opens between its English and its Chinese; nothing below moves",
+    "png": "touch-02-hold-bottom.png"
+  },
+  {
+    "name": "touch-03-hold-left",
+    "title": "Holding 如果 at the start of a line: the peek starts at the 20 pt edge",
+    "png": "touch-03-hold-left.png"
+  },
+  {
+    "name": "touch-04-hold-right",
+    "title": "Holding 晚上 near the right end of the line: the peek is pulled left to end at the right margin",
+    "png": "touch-04-hold-right.png"
+  },
+  {
+    "name": "touch-05-hold-owner",
+    "title": "Holding 一点 in the owner’s own turn (their Chinese lead line, 34 pt): the same band, sized for the larger line",
+    "png": "touch-05-hold-owner.png"
+  },
+  {
+    "name": "touch-06-press-word",
+    "title": "Tapping 过期: the pressed word takes the 2 pt underline under exactly its characters (no box)",
+    "png": "touch-06-press-word.png"
+  },
+  {
+    "name": "touch-07-press-english",
+    "title": "Tapping a chunk’s English: the pressed layer spans its lines, clear of the Chinese above",
+    "png": "touch-07-press-english.png"
+  },
+  {
+    "name": "touch-08-press-sound-pair",
+    "title": "Word sheet: pressing play slowly; a 44 circle centred on the glyph, 8 clear of the play button’s",
+    "png": "touch-08-press-sound-pair.png"
+  },
+  {
+    "name": "touch-09-press-menu-row",
+    "title": "Menu: pressing Phrases; the layer fills its row inside the menu’s 8 inset, radius 12",
+    "png": "touch-09-press-menu-row.png"
+  },
+  {
+    "name": "touch-10-press-grade",
+    "title": "Review: pressing Hard; the layer is a 56-tall capsule inside its own quarter of the bar, 8 clear of its neighbours",
+    "png": "touch-10-press-grade.png"
+  },
+  {
+    "name": "accent-a-marigold",
+    "title": "Spotlight in marigold #E9A23B, unchanged (rejected: 2.17:1 on white)",
+    "png": "options/accent-a-marigold.png"
+  },
+  {
+    "name": "accent-b-996103",
+    "title": "Spotlight #996103: marigold’s exact hue darkened to 5.2:1 (rejected: reads olive-brown)",
+    "png": "options/accent-b-996103.png"
+  },
+  {
+    "name": "accent-c-9d5d03",
+    "title": "Spotlight #9D5D03: the hue leans 7° toward orange at 5.3:1 (chosen)",
+    "png": "options/accent-c-9d5d03.png"
+  },
+  {
+    "name": "accent-d-a35a00",
+    "title": "Spotlight #A35A00: 12° toward orange (rejected: starts to read as a warning orange)",
+    "png": "options/accent-d-a35a00.png"
+  },
+  {
+    "name": "accent-spot-a-marigold",
+    "title": "The spotlight while Lin speaks, marigold (rejected)",
+    "png": "options/accent-spot-a-marigold.png"
+  },
+  {
+    "name": "accent-spot-b-996103",
+    "title": "The spotlight while Lin speaks, #996103 (rejected)",
+    "png": "options/accent-spot-b-996103.png"
+  },
+  {
+    "name": "accent-spot-c-9d5d03",
+    "title": "The spotlight while Lin speaks, #9D5D03 (chosen)",
+    "png": "options/accent-spot-c-9d5d03.png"
+  },
+  {
+    "name": "accent-spot-d-a35a00",
+    "title": "The spotlight while Lin speaks, #A35A00 (rejected)",
+    "png": "options/accent-spot-d-a35a00.png"
+  },
+  {
+    "name": "backdrop-a-veil",
+    "title": "Behind a sheet: the page colour at 60% over the page (chosen)",
+    "png": "options/backdrop-a-veil.png"
+  },
+  {
+    "name": "backdrop-b-black-60",
+    "title": "Behind a sheet: black at 60%, the dark scheme copied (rejected: grey fog)",
+    "png": "options/backdrop-b-black-60.png"
+  },
+  {
+    "name": "backdrop-c-black-20-white-sheet",
+    "title": "Behind a sheet: black at 20% and a white sheet, the stock iOS look (rejected: a grey veil, and a second rule for one job)",
+    "png": "options/backdrop-c-black-20-white-sheet.png"
+  },
+  {
+    "name": "material-a-ef-86",
+    "title": "Menu material: #EFEFEF at 86%, blur 6, edge black 8% (chosen)",
+    "png": "options/material-a-ef-86.png"
+  },
+  {
+    "name": "material-b-white-86",
+    "title": "Menu material: white at 86%, the placeholder in tokens.ts (rejected: on a white page the menu has no surface at all)",
+    "png": "options/material-b-white-86.png"
+  },
+  {
+    "name": "material-c-e2-86",
+    "title": "Menu material: #E2E2E2 at 86% (rejected: a grey slab)",
+    "png": "options/material-c-e2-86.png"
+  },
+  {
+    "name": "material-d-no-edge",
+    "title": "Menu material without the edge (rejected: where the menu lies over blank page its edge is lost)",
+    "png": "options/material-d-no-edge.png"
+  },
+  {
+    "name": "said-a-343434",
+    "title": "Ink ladder copied by contrast (#343434, #484848, #5C5C5C): the said tone reads as black on white (rejected)",
+    "png": "options/said-a-343434.png"
+  },
+  {
+    "name": "said-b-474747",
+    "title": "Ink ladder re-derived (#474747, #5A5A5A, #666666): the said tone recedes as it does on black (chosen)",
+    "png": "options/said-b-474747.png"
+  },
+  {
+    "name": "said-c-343434-back",
+    "title": "The back-and-forth with the contrast-copied ladder (rejected)",
+    "png": "options/said-c-343434-back.png"
+  },
+  {
+    "name": "said-d-474747-back",
+    "title": "The back-and-forth with the re-derived ladder (chosen)",
+    "png": "options/said-d-474747-back.png"
+  }
+]

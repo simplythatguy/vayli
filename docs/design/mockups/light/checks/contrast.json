@@ -1,0 +1,846 @@
+{
+ "dark": {
+  "pairs": [
+   {
+    "fg": "ink",
+    "bg": "page",
+    "fgHex": "#FFFFFF",
+    "bgHex": "#000000",
+    "ratio": 21,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "ink",
+    "bg": "raised",
+    "fgHex": "#FFFFFF",
+    "bgHex": "#1B1B1B",
+    "ratio": 17.22,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "ink",
+    "bg": "raisedHigh",
+    "fgHex": "#FFFFFF",
+    "bgHex": "#2A2A2A",
+    "ratio": 14.35,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkSecondary",
+    "bg": "page",
+    "fgHex": "#C6C6C6",
+    "bgHex": "#000000",
+    "ratio": 12.29,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkSecondary",
+    "bg": "raised",
+    "fgHex": "#C6C6C6",
+    "bgHex": "#1B1B1B",
+    "ratio": 10.08,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkSecondary",
+    "bg": "raisedHigh",
+    "fgHex": "#C6C6C6",
+    "bgHex": "#2A2A2A",
+    "ratio": 8.4,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkTranslation",
+    "bg": "page",
+    "fgHex": "#ABABAB",
+    "bgHex": "#000000",
+    "ratio": 9.14,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkTranslation",
+    "bg": "raised",
+    "fgHex": "#ABABAB",
+    "bgHex": "#1B1B1B",
+    "ratio": 7.5,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkTranslation",
+    "bg": "raisedHigh",
+    "fgHex": "#ABABAB",
+    "bgHex": "#2A2A2A",
+    "ratio": 6.25,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkTertiary",
+    "bg": "page",
+    "fgHex": "#919191",
+    "bgHex": "#000000",
+    "ratio": 6.66,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkTertiary",
+    "bg": "raised",
+    "fgHex": "#919191",
+    "bgHex": "#1B1B1B",
+    "ratio": 5.47,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkTertiary",
+    "bg": "raisedHigh",
+    "fgHex": "#919191",
+    "bgHex": "#2A2A2A",
+    "ratio": 4.55,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkQuiet",
+    "bg": "page",
+    "fgHex": "#777777",
+    "bgHex": "#000000",
+    "ratio": 4.69,
+    "need": 4.5,
+    "pass": true,
+    "use": "text: the lowest text tone"
+   },
+   {
+    "fg": "inkQuiet",
+    "bg": "raised",
+    "fgHex": "#777777",
+    "bgHex": "#1B1B1B",
+    "ratio": 3.85,
+    "need": 3,
+    "pass": true,
+    "use": "text at 17 pt or more, and graphics"
+   },
+   {
+    "fg": "inkDisabled",
+    "bg": "page",
+    "fgHex": "#616161",
+    "bgHex": "#000000",
+    "ratio": 3.39,
+    "need": 0,
+    "pass": true,
+    "use": "disabled (exempt)"
+   },
+   {
+    "fg": "outline",
+    "bg": "page",
+    "fgHex": "#777777",
+    "bgHex": "#000000",
+    "ratio": 4.69,
+    "need": 3,
+    "pass": true,
+    "use": "control edge"
+   },
+   {
+    "fg": "outline",
+    "bg": "raised",
+    "fgHex": "#777777",
+    "bgHex": "#1B1B1B",
+    "ratio": 3.85,
+    "need": 3,
+    "pass": true,
+    "use": "control edge on a sheet (Saved)"
+   },
+   {
+    "fg": "track",
+    "bg": "page",
+    "fgHex": "#353535",
+    "bgHex": "#000000",
+    "ratio": 1.71,
+    "need": 0,
+    "pass": true,
+    "use": "decorative; the stop dot carries the end"
+   },
+   {
+    "fg": "onPrimary",
+    "bg": "primary",
+    "fgHex": "#000000",
+    "bgHex": "#FFFFFF",
+    "ratio": 21,
+    "need": 4.5,
+    "pass": true,
+    "use": "pill label, badge digit, meter"
+   },
+   {
+    "fg": "primary",
+    "bg": "page",
+    "fgHex": "#FFFFFF",
+    "bgHex": "#000000",
+    "ratio": 21,
+    "need": 3,
+    "pass": true,
+    "use": "pill against the page"
+   },
+   {
+    "fg": "accent",
+    "bg": "page",
+    "fgHex": "#E9A23B",
+    "bgHex": "#000000",
+    "ratio": 9.7,
+    "need": 4.5,
+    "pass": true,
+    "use": "spotlight word, peek respelling"
+   },
+   {
+    "fg": "error",
+    "bg": "page",
+    "fgHex": "#FF6B5E",
+    "bgHex": "#000000",
+    "ratio": 7.52,
+    "need": 4.5,
+    "pass": true,
+    "use": "error text and icon"
+   },
+   {
+    "fg": "error",
+    "bg": "raised",
+    "fgHex": "#FF6B5E",
+    "bgHex": "#1B1B1B",
+    "ratio": 6.17,
+    "need": 4.5,
+    "pass": true,
+    "use": "error on a solid sheet"
+   },
+   {
+    "fg": "onPrimary",
+    "bg": "error",
+    "fgHex": "#000000",
+    "bgHex": "#FF6B5E",
+    "ratio": 7.52,
+    "need": 4.5,
+    "pass": true,
+    "use": "Delete pill label"
+   },
+   {
+    "fg": "ink",
+    "bg": "inkSecondary",
+    "fgHex": "#FFFFFF",
+    "bgHex": "#C6C6C6",
+    "ratio": 1.71,
+    "need": 0,
+    "pass": true,
+    "use": "focus step, lead line: being said against said"
+   },
+   {
+    "fg": "inkSecondary",
+    "bg": "inkTranslation",
+    "fgHex": "#C6C6C6",
+    "bgHex": "#ABABAB",
+    "ratio": 1.34,
+    "need": 0,
+    "pass": true,
+    "use": "focus step, secondary line"
+   },
+   {
+    "fg": "accent",
+    "bg": "inkSecondary",
+    "fgHex": "#E9A23B",
+    "bgHex": "#C6C6C6",
+    "ratio": 1.27,
+    "need": 0,
+    "pass": true,
+    "use": "spotlight against its line (hue and weight carry it)"
+   },
+   {
+    "fg": "accent, greyscale",
+    "bg": "inkSecondary, greyscale",
+    "fgHex": "#AAAAAA",
+    "bgHex": "#C6C6C6",
+    "ratio": 1.36,
+    "need": 0,
+    "pass": true,
+    "use": "greyscale: spotlight against its line; weight and the gloss are the other cues"
+   },
+   {
+    "fg": "ink under the scrim",
+    "bg": "page",
+    "fgHex": "#666666",
+    "bgHex": "#000000",
+    "ratio": 3.66,
+    "need": 0,
+    "pass": true,
+    "use": "what transcript text behind a sheet becomes"
+   }
+  ],
+  "material": {
+   "surface": {
+    "tint": "#1B1B1B",
+    "alpha": 0.86,
+    "blur": 6,
+    "behind": {
+     "page": "#000000",
+     "densestText": "#C3C3C3",
+     "solidInk": "#FFFFFF"
+    },
+    "backdrop": {
+     "page": "#171717",
+     "densestText": "#333333",
+     "solidInk": "#3B3B3B"
+    },
+    "text": {
+     "ink": {
+      "page": 17.93,
+      "densestText": 12.63,
+      "solidInk": 11.2
+     },
+     "inkSecondary": {
+      "page": 10.5,
+      "densestText": 7.4,
+      "solidInk": 6.56
+     },
+     "inkTertiary": {
+      "page": 5.69,
+      "densestText": 4.01,
+      "solidInk": 3.55
+     },
+     "inkQuiet": {
+      "page": 4,
+      "densestText": 2.82,
+      "solidInk": 2.5
+     },
+     "error": {
+      "page": 6.42,
+      "densestText": 4.52,
+      "solidInk": 4.01
+     }
+    }
+   },
+   "sheet": {
+    "tint": "#1B1B1B",
+    "alpha": 0.9,
+    "blur": 6,
+    "behind": {
+     "page": "#000000",
+     "densestTextUnderScrim": "#4E4E4E",
+     "solidInkUnderScrim": "#666666"
+    },
+    "backdrop": {
+     "page": "#181818",
+     "densestTextUnderScrim": "#202020",
+     "solidInkUnderScrim": "#232323"
+    },
+    "text": {
+     "ink": {
+      "page": 17.76,
+      "densestTextUnderScrim": 16.29,
+      "solidInkUnderScrim": 15.72
+     },
+     "inkSecondary": {
+      "page": 10.4,
+      "densestTextUnderScrim": 9.54,
+      "solidInkUnderScrim": 9.2
+     },
+     "inkTertiary": {
+      "page": 5.63,
+      "densestTextUnderScrim": 5.17,
+      "solidInkUnderScrim": 4.99
+     },
+     "inkQuiet": {
+      "page": 3.97,
+      "densestTextUnderScrim": 3.64,
+      "solidInkUnderScrim": 3.51
+     },
+     "error": {
+      "page": 6.36,
+      "densestTextUnderScrim": 5.83,
+      "solidInkUnderScrim": 5.63
+     }
+    }
+   },
+   "control": {
+    "tint": "#2A2A2A",
+    "alpha": 0.78,
+    "blur": 6,
+    "behind": {
+     "page": "#000000",
+     "densestText": "#C3C3C3",
+     "solidInk": "#FFFFFF"
+    },
+    "backdrop": {
+     "page": "#212121",
+     "densestText": "#4C4C4C",
+     "solidInk": "#595959"
+    },
+    "text": {
+     "ink": {
+      "page": 16.1,
+      "densestText": 8.59,
+      "solidInk": 7
+     },
+     "inkSecondary": {
+      "page": 9.43,
+      "densestText": 5.03,
+      "solidInk": 4.1
+     },
+     "inkTertiary": {
+      "page": 5.11,
+      "densestText": 2.72,
+      "solidInk": 2.22
+     },
+     "inkQuiet": {
+      "page": 3.6,
+      "densestText": 1.92,
+      "solidInk": 1.56
+     },
+     "error": {
+      "page": 5.76,
+      "densestText": 3.07,
+      "solidInk": 2.51
+     }
+    }
+   }
+  }
+ },
+ "light": {
+  "pairs": [
+   {
+    "fg": "ink",
+    "bg": "page",
+    "fgHex": "#000000",
+    "bgHex": "#FFFFFF",
+    "ratio": 21,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "ink",
+    "bg": "raised",
+    "fgHex": "#000000",
+    "bgHex": "#EFEFEF",
+    "ratio": 18.26,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "ink",
+    "bg": "raisedHigh",
+    "fgHex": "#000000",
+    "bgHex": "#E9E9E9",
+    "ratio": 17.3,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkSecondary",
+    "bg": "page",
+    "fgHex": "#474747",
+    "bgHex": "#FFFFFF",
+    "ratio": 9.29,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkSecondary",
+    "bg": "raised",
+    "fgHex": "#474747",
+    "bgHex": "#EFEFEF",
+    "ratio": 8.08,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkSecondary",
+    "bg": "raisedHigh",
+    "fgHex": "#474747",
+    "bgHex": "#E9E9E9",
+    "ratio": 7.65,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkTranslation",
+    "bg": "page",
+    "fgHex": "#5A5A5A",
+    "bgHex": "#FFFFFF",
+    "ratio": 6.9,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkTranslation",
+    "bg": "raised",
+    "fgHex": "#5A5A5A",
+    "bgHex": "#EFEFEF",
+    "ratio": 6,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkTranslation",
+    "bg": "raisedHigh",
+    "fgHex": "#5A5A5A",
+    "bgHex": "#E9E9E9",
+    "ratio": 5.68,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkTertiary",
+    "bg": "page",
+    "fgHex": "#666666",
+    "bgHex": "#FFFFFF",
+    "ratio": 5.74,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkTertiary",
+    "bg": "raised",
+    "fgHex": "#666666",
+    "bgHex": "#EFEFEF",
+    "ratio": 4.99,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkTertiary",
+    "bg": "raisedHigh",
+    "fgHex": "#666666",
+    "bgHex": "#E9E9E9",
+    "ratio": 4.73,
+    "need": 4.5,
+    "pass": true,
+    "use": "text"
+   },
+   {
+    "fg": "inkQuiet",
+    "bg": "page",
+    "fgHex": "#737373",
+    "bgHex": "#FFFFFF",
+    "ratio": 4.74,
+    "need": 4.5,
+    "pass": true,
+    "use": "text: the lowest text tone"
+   },
+   {
+    "fg": "inkQuiet",
+    "bg": "raised",
+    "fgHex": "#737373",
+    "bgHex": "#EFEFEF",
+    "ratio": 4.12,
+    "need": 3,
+    "pass": true,
+    "use": "text at 17 pt or more, and graphics"
+   },
+   {
+    "fg": "inkDisabled",
+    "bg": "page",
+    "fgHex": "#8B8B8B",
+    "bgHex": "#FFFFFF",
+    "ratio": 3.41,
+    "need": 0,
+    "pass": true,
+    "use": "disabled (exempt)"
+   },
+   {
+    "fg": "outline",
+    "bg": "page",
+    "fgHex": "#737373",
+    "bgHex": "#FFFFFF",
+    "ratio": 4.74,
+    "need": 3,
+    "pass": true,
+    "use": "control edge"
+   },
+   {
+    "fg": "outline",
+    "bg": "raised",
+    "fgHex": "#737373",
+    "bgHex": "#EFEFEF",
+    "ratio": 4.12,
+    "need": 3,
+    "pass": true,
+    "use": "control edge on a sheet (Saved)"
+   },
+   {
+    "fg": "track",
+    "bg": "page",
+    "fgHex": "#D6D6D6",
+    "bgHex": "#FFFFFF",
+    "ratio": 1.45,
+    "need": 0,
+    "pass": true,
+    "use": "decorative; the stop dot carries the end"
+   },
+   {
+    "fg": "onPrimary",
+    "bg": "primary",
+    "fgHex": "#FFFFFF",
+    "bgHex": "#000000",
+    "ratio": 21,
+    "need": 4.5,
+    "pass": true,
+    "use": "pill label, badge digit, meter"
+   },
+   {
+    "fg": "primary",
+    "bg": "page",
+    "fgHex": "#000000",
+    "bgHex": "#FFFFFF",
+    "ratio": 21,
+    "need": 3,
+    "pass": true,
+    "use": "pill against the page"
+   },
+   {
+    "fg": "accent",
+    "bg": "page",
+    "fgHex": "#9D5D03",
+    "bgHex": "#FFFFFF",
+    "ratio": 5.25,
+    "need": 4.5,
+    "pass": true,
+    "use": "spotlight word, peek respelling"
+   },
+   {
+    "fg": "error",
+    "bg": "page",
+    "fgHex": "#C5372F",
+    "bgHex": "#FFFFFF",
+    "ratio": 5.3,
+    "need": 4.5,
+    "pass": true,
+    "use": "error text and icon"
+   },
+   {
+    "fg": "error",
+    "bg": "raised",
+    "fgHex": "#C5372F",
+    "bgHex": "#EFEFEF",
+    "ratio": 4.61,
+    "need": 4.5,
+    "pass": true,
+    "use": "error on a solid sheet"
+   },
+   {
+    "fg": "onPrimary",
+    "bg": "error",
+    "fgHex": "#FFFFFF",
+    "bgHex": "#C5372F",
+    "ratio": 5.3,
+    "need": 4.5,
+    "pass": true,
+    "use": "Delete pill label"
+   },
+   {
+    "fg": "ink",
+    "bg": "inkSecondary",
+    "fgHex": "#000000",
+    "bgHex": "#474747",
+    "ratio": 2.26,
+    "need": 0,
+    "pass": true,
+    "use": "focus step, lead line: being said against said"
+   },
+   {
+    "fg": "inkSecondary",
+    "bg": "inkTranslation",
+    "fgHex": "#474747",
+    "bgHex": "#5A5A5A",
+    "ratio": 1.35,
+    "need": 0,
+    "pass": true,
+    "use": "focus step, secondary line"
+   },
+   {
+    "fg": "accent",
+    "bg": "inkSecondary",
+    "fgHex": "#9D5D03",
+    "bgHex": "#474747",
+    "ratio": 1.77,
+    "need": 0,
+    "pass": true,
+    "use": "spotlight against its line (hue and weight carry it)"
+   },
+   {
+    "fg": "accent, greyscale",
+    "bg": "inkSecondary, greyscale",
+    "fgHex": "#646464",
+    "bgHex": "#474747",
+    "ratio": 1.57,
+    "need": 0,
+    "pass": true,
+    "use": "greyscale: spotlight against its line; weight and the gloss are the other cues"
+   },
+   {
+    "fg": "ink under the scrim",
+    "bg": "page",
+    "fgHex": "#999999",
+    "bgHex": "#FFFFFF",
+    "ratio": 2.85,
+    "need": 0,
+    "pass": true,
+    "use": "what transcript text behind a sheet becomes"
+   }
+  ],
+  "material": {
+   "surface": {
+    "tint": "#EFEFEF",
+    "alpha": 0.86,
+    "blur": 6,
+    "behind": {
+     "page": "#FFFFFF",
+     "densestText": "#444444",
+     "solidInk": "#000000"
+    },
+    "backdrop": {
+     "page": "#F1F1F1",
+     "densestText": "#D7D7D7",
+     "solidInk": "#CECECE"
+    },
+    "text": {
+     "ink": {
+      "page": 18.59,
+      "densestText": 14.59,
+      "solidInk": 13.34
+     },
+     "inkSecondary": {
+      "page": 8.23,
+      "densestText": 6.46,
+      "solidInk": 5.9
+     },
+     "inkTertiary": {
+      "page": 5.08,
+      "densestText": 3.99,
+      "solidInk": 3.65
+     },
+     "inkQuiet": {
+      "page": 4.2,
+      "densestText": 3.29,
+      "solidInk": 3.01
+     },
+     "error": {
+      "page": 4.69,
+      "densestText": 3.68,
+      "solidInk": 3.37
+     }
+    }
+   },
+   "sheet": {
+    "tint": "#EFEFEF",
+    "alpha": 0.9,
+    "blur": 6,
+    "behind": {
+     "page": "#FFFFFF",
+     "densestTextUnderScrim": "#B4B4B4",
+     "solidInkUnderScrim": "#999999"
+    },
+    "backdrop": {
+     "page": "#F1F1F1",
+     "densestTextUnderScrim": "#E9E9E9",
+     "solidInkUnderScrim": "#E6E6E6"
+    },
+    "text": {
+     "ink": {
+      "page": 18.59,
+      "densestTextUnderScrim": 17.3,
+      "solidInkUnderScrim": 16.83
+     },
+     "inkSecondary": {
+      "page": 8.23,
+      "densestTextUnderScrim": 7.65,
+      "solidInkUnderScrim": 7.44
+     },
+     "inkTertiary": {
+      "page": 5.08,
+      "densestTextUnderScrim": 4.73,
+      "solidInkUnderScrim": 4.6
+     },
+     "inkQuiet": {
+      "page": 4.2,
+      "densestTextUnderScrim": 3.91,
+      "solidInkUnderScrim": 3.8
+     },
+     "error": {
+      "page": 4.69,
+      "densestTextUnderScrim": 4.37,
+      "solidInkUnderScrim": 4.25
+     }
+    }
+   },
+   "control": {
+    "tint": "#E9E9E9",
+    "alpha": 0.78,
+    "blur": 6,
+    "behind": {
+     "page": "#FFFFFF",
+     "densestText": "#444444",
+     "solidInk": "#000000"
+    },
+    "backdrop": {
+     "page": "#EEEEEE",
+     "densestText": "#C5C5C5",
+     "solidInk": "#B6B6B6"
+    },
+    "text": {
+     "ink": {
+      "page": 18.1,
+      "densestText": 12.17,
+      "solidInk": 10.36
+     },
+     "inkSecondary": {
+      "page": 8.01,
+      "densestText": 5.38,
+      "solidInk": 4.58
+     },
+     "inkTertiary": {
+      "page": 4.95,
+      "densestText": 3.33,
+      "solidInk": 2.83
+     },
+     "inkQuiet": {
+      "page": 4.09,
+      "densestText": 2.75,
+      "solidInk": 2.34
+     },
+     "error": {
+      "page": 4.57,
+      "densestText": 3.07,
+      "solidInk": 2.61
+     }
+    }
+   }
+  }
+ }
+}

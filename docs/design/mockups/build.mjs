@@ -9,8 +9,91 @@ import { createRequire } from 'node:module'
 import { theme } from '../../../src/theme/tokens.ts'
 import { respellSyllable, MANDARIN_SYLLABLES } from '../../../src/core/respell.ts'
 
-const { color, zh, readingAid: aid, en, space, radius, size, dottedUnderline } = theme
+const { zh, readingAid: aid, en, space, radius, size } = theme
 const here = dirname(fileURLToPath(import.meta.url))
+// The appearance (docs/design/light-appearance.md). Ting follows the phone: dark is the black scheme in tokens.ts; light
+// is a white page with every role re-derived for it. `--scheme=light` renders every chosen mockup into light/ and writes
+// nothing else, so the dark files are never touched. tokens.ts does not carry the light values yet (another worker owns
+// it); they are pinned here, in tokens.ts's packed 0xRRGGBBAA form, until it does.
+const SCHEME = process.argv.find((a) => a.startsWith('--scheme='))?.slice('--scheme='.length) ?? 'dark'
+if (!['dark', 'light'].includes(SCHEME)) throw new Error(`unknown scheme: ${SCHEME}`)
+const LIGHT = SCHEME === 'light'
+const LIGHT_COLOR = {
+  page: 0xffffffff,
+  raised: 0xefefefff, // = the light surface and sheet material's tint, so the solid fallback is the tint
+  raisedHigh: 0xe9e9e9ff, // = the light control material's tint
+  scrim: 0xffffff99, // the page's own colour at 60%: content recedes toward the page, no grey fog
+  ink: 0x000000ff,
+  inkSecondary: 0x474747ff,
+  inkTranslation: 0x5a5a5aff,
+  inkTertiary: 0x666666ff,
+  inkQuiet: 0x737373ff,
+  inkDisabled: 0x8b8b8bff,
+  outline: 0x737373ff,
+  track: 0xd6d6d6ff,
+  onPrimary: 0xffffffff,
+  primary: 0x000000ff,
+  accent: 0x9d5d03ff,
+  error: 0xc5372fff,
+  pressedOnPage: 0x0000001a,
+  pressedOnPrimary: 0xffffff1a,
+}
+// Option pages (light/options/) override single roles with CSS variables to compare candidates side by side.
+const color = LIGHT ? { ...theme.color, ...LIGHT_COLOR } : theme.color
+// Ting's material (owner, 2026-12-07: "give buttons and menus like a transparent + blur effect but not too strong, very
+// subtle"; docs/design/light-appearance.md section 6). Surfaces (sheet, menu, snackbar) and floating controls (the bar's
+// and header's icon buttons, "Latest") are a tint over a blur of what is behind them; the primary pill stays solid.
+// Light renders always use it; `--material` renders a few dark screens with it into light/material-dark/ (the dark
+// mockups themselves stay byte-for-byte as they are). No saturation boost: the app is neutral, and a boosted spotlight
+// passing under a menu would be the loudest thing on screen.
+const MATERIAL = LIGHT || process.argv.includes('--material')
+// Dark comes from tokens.ts (`material.dark`, the kit's values); light is pinned here until tokens.ts carries it. The light
+// tints are the light `raised` and `raisedHigh`, as the dark tints are the dark ones, so the solid fallback is the tint.
+// Light draws the edge on every material shape (on white, a pale panel over blank page has no other edge); dark on
+// controls only, as the kit has it.
+const LIGHT_MATERIAL = {
+  surface: { tint: 0xefefefff, alpha: 0.86, blur: 6 },
+  sheet: { tint: 0xefefefff, alpha: 0.9, blur: 6 },
+  control: { tint: 0xe9e9e9ff, alpha: 0.78, blur: 6 },
+  primary: { tint: 0x000000ff, alpha: 1, blur: 0 },
+  edge: { color: 0x00000014, width: 0.5 },
+}
+const DARK_MATERIAL = theme.material?.dark ?? {
+  surface: { tint: 0x1b1b1bff, alpha: 0.86, blur: 6 },
+  sheet: { tint: 0x1b1b1bff, alpha: 0.9, blur: 6 },
+  control: { tint: 0x2a2a2aff, alpha: 0.78, blur: 6 },
+  primary: { tint: 0xffffffff, alpha: 1, blur: 0 },
+  edge: { color: 0xffffff14, width: 0.5 },
+}
+const tintCss = (m) => { const h = m.tint.toString(16).padStart(8, '0'); return `rgba(${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)},${m.alpha})` }
+const edgeCss = (n) => tintCss({ tint: n, alpha: +((n & 0xff) / 255).toFixed(3) })
+const MAT_BY = Object.fromEntries(Object.entries({ dark: DARK_MATERIAL, light: LIGHT_MATERIAL }).map(([k, m]) => [k, {
+  tokens: m, surface: tintCss(m.surface), sheet: tintCss(m.sheet), control: tintCss(m.control),
+  edgeSurfaces: k === 'light' ? edgeCss(m.edge.color) : 'rgba(0,0,0,0)', edgeControls: edgeCss(m.edge.color), edgeWidth: m.edge.width,
+}]))
+const MAT = MAT_BY[SCHEME]
+const MATERIAL_CSS = !MATERIAL ? '' : `
+.screen{--matSurface:${MAT.surface};--matSheet:${MAT.sheet};--matControl:${MAT.control};--matEdgeS:${MAT.edgeSurfaces};--matEdgeC:${MAT.edgeControls}}
+.menu,.snack{background:var(--matSurface)} .sheet{background:var(--matSheet)}
+.mat::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 0 ${MAT.edgeWidth}px var(--matEdgeS)} .sheet.mat::after{box-shadow:inset 0 ${MAT.edgeWidth}px 0 var(--matEdgeS)}
+.bar .ib.mat::after,.header .ib.mat::after,.mat-ctl.mat::after{box-shadow:inset 0 0 0 ${MAT.edgeWidth}px var(--matEdgeC)}
+.bar .ib,.header .ib,.mat-ctl{background:var(--matControl);border-radius:999px}
+.bar .ib.pressed,.header .ib.pressed{background:linear-gradient(var(--pressedOnPage),var(--pressedOnPage)),var(--matControl)}
+.mat-ctl{padding:0 18px 0 14px}`
+const LATEST_CLASS = MATERIAL ? ' mat-ctl' : ''
+// Headless WebKit does not paint backdrop-filter, so the render draws the material the way the GPU composes it: for each
+// surface, a copy of everything beneath it (the page and the layers under its own), blurred, clipped to its shape, under
+// the tint. The blur is a Gaussian with the given standard deviation in pt, as CSS filter:blur defines it.
+const MATERIAL_SCRIPT = !MATERIAL ? '' : `<script>addEventListener('load',()=>{const sc=document.querySelector('.screen'),kids=[...sc.children],z=(e)=>{const v=parseInt(getComputedStyle(e).zIndex);return isNaN(v)?0:v};
+const mats=[...sc.querySelectorAll('.sheet,.menu,.snack,.bar .ib,.header .ib,.mat-ctl')];const sr=sc.getBoundingClientRect();
+const jobs=mats.map((m)=>{let top=m;while(top.parentElement!==sc)top=top.parentElement;const zt=z(top),r=m.getBoundingClientRect(),cs=getComputedStyle(m);
+const clone=sc.cloneNode(true);[...clone.children].forEach((c,i)=>{const o=kids[i];if(!o||z(o)>=zt||o.matches('.status,.home,script'))c.remove()});
+return {m,r,clone,tint:cs.backgroundImage!=='none'?cs.backgroundImage+','+cs.backgroundColor:cs.backgroundColor,blur:m.matches('.sheet')?${MAT.tokens.sheet.blur}:m.matches('.menu,.snack')?${MAT.tokens.surface.blur}:${MAT.tokens.control.blur}}});
+for(const {m,r,clone,tint,blur} of jobs){if(getComputedStyle(m).position==='static')m.style.position='relative';m.style.background='none';m.style.isolation='isolate';m.classList.add('mat');
+const bg=document.createElement('div');bg.style.cssText='position:absolute;inset:0;z-index:-1;overflow:hidden;border-radius:inherit;pointer-events:none';
+clone.style.cssText='position:absolute;margin:0;left:'+(sr.left-r.left)+'px;top:'+(sr.top-r.top)+'px;filter:blur('+blur+'px)';
+const t=document.createElement('div');t.style.cssText='position:absolute;inset:0;background:'+tint;bg.append(clone,t);m.prepend(bg)}})</script>`
+const dottedUnderline = LIGHT ? { ...theme.dottedUnderline, color: color.ink } : theme.dottedUnderline
 const css = (n) => {
   const h = n.toString(16).padStart(8, '0')
   const a = parseInt(h.slice(6), 16) / 255
@@ -134,7 +217,7 @@ svg.i{display:block;flex:none}
 .mid{position:absolute;left:${M}px;right:${M}px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
 .blk{display:flex;flex-direction:column;align-items:center;width:100%}
 .field.mid-f{justify-content:center}
-.caret{display:inline-block;width:2px;height:22px;background:var(--ink);vertical-align:-5px;margin-left:1px}
+.caret{display:inline-block;width:2px;height:22px;background:var(--ink);vertical-align:-5px;margin-left:1px}${MATERIAL_CSS}
 `
 
 // ---------- icons: real SF Symbols ----------
@@ -147,15 +230,18 @@ const sfData = (name) => 'data:image/png;base64,' + sfFile(name).toString('base6
 const pngSize = (buf) => [buf.readUInt32BE(16), buf.readUInt32BE(20)]
 const SF_POINT = 96
 const icon = (name, px = size.icon) => {
-  if (EARBUDS[name]) return `<img class="i sf" alt="" src="${sfData(EARBUDS[name])}" style="height:${px}px;width:auto">`
+  // Light: the hierarchical symbol tinted with black ink (black body, grey detail), as UIKit draws it on a white page.
+  if (EARBUDS[name]) return `<img class="i sf" alt="" src="${sfData(EARBUDS[name])}" style="height:${px}px;width:auto${LIGHT ? ';filter:invert(1)' : ''}">`
   const [w, h] = pngSize(sfFile(name)).map((v) => (v * px) / SF_POINT)
   return `<span class="i sym" style="width:${w.toFixed(1)}px;height:${h.toFixed(1)}px;-webkit-mask:url(${sfData(name)}) center/contain no-repeat"></span>`
 }
 
-const statusBar = () =>
+// The status bar's content follows the appearance: white glyphs on black, black glyphs on white.
+const statusBar = () => LIGHT ? statusBarDark().replaceAll('#fff', '#000') : statusBarDark()
+const statusBarDark = () =>
   `<div class="status"><span>9:41</span><span class="r"><svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1" fill="#fff"/><rect x="5" y="5.5" width="3" height="6.5" rx="1" fill="#fff"/><rect x="10" y="3" width="3" height="9" rx="1" fill="#fff"/><rect x="15" y="0" width="3" height="12" rx="1" fill="#fff"/></svg><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0zM3.4 6.8a6.5 6.5 0 0 1 9.2 0L11.2 8.2a4.5 4.5 0 0 0-6.4 0zM1 4.4a9.9 9.9 0 0 1 14 0l-1.4 1.4a7.9 7.9 0 0 0-11.2 0z" fill="#fff"/></svg><svg width="27" height="13" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" stroke="#fff" stroke-opacity=".4" fill="none"/><rect x="2" y="2" width="17" height="9" rx="2" fill="#fff"/><rect x="24.5" y="4.5" width="1.6" height="4" rx=".8" fill="#fff" fill-opacity=".4"/></svg></span></div>`
 const screen = (inner, title) =>
-  `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=390"><title>${title}</title><style>${styles}</style></head><body><div class="screen">${statusBar()}${inner}<div class="home"></div></div></body></html>`
+  `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=390"><title>${title}</title><style>${styles}</style></head><body><div class="screen">${statusBar()}${inner}<div class="home"></div></div>${MATERIAL_SCRIPT}</body></html>`
 
 // ---------- transcript ----------
 const w = (h, p, s = 'known', punct = '') => ({ h, p, s, punct })
@@ -556,7 +642,9 @@ const edge = (side, band) => {
     const mask = `linear-gradient(${dir},#000 0%,#000 ${a}%,transparent ${b}%)`
     return `<i style="-webkit-backdrop-filter:blur(${blur}px);backdrop-filter:blur(${blur}px);-webkit-mask-image:${mask};mask-image:${mask}"></i>`
   }).join('')
-  const fade = `linear-gradient(${dir},${SMOOTH.map(([t, a]) => `rgba(0,0,0,${a.toFixed(3)}) ${t * 100}%`).join(',')})`
+  // Content fades into the page colour: black in dark, white in light.
+  const pageRgb = LIGHT ? '255,255,255' : '0,0,0'
+  const fade = `linear-gradient(${dir},${SMOOTH.map(([t, a]) => `rgba(${pageRgb},${a.toFixed(3)}) ${t * 100}%`).join(',')})`
   return `<div class="edge ${side}" style="height:${band}px">${layers}<b style="background:${fade}"></b></div>`
 }
 const softStyle = `<style>
@@ -625,7 +713,7 @@ const SPEAKING_MILK = [CONVO.milk, { upto: 23, partialFrom: 20, en: { 2: ['If no
 const CALM_SPEAKING = (o = {}) => calmFeed([...LONG, SPEAKING_MILK], { ...LIVE, focus: 'chunk', ...o })
 const SCROLLED = (o = {}) => calmFeed([[CONVO.dinner, { gloss: true }], [CONVO.yes], [CONVO.pork, { gloss: true, anchor: 0 }], [CONVO.you], [CONVO.milk, { gloss: true }], [NEXT, { upto: 4, partialFrom: 3, en: { 0: ['This weekend', 'let’s'] } }]], { ...LIVE, focus: 'all', ...o })
 const RETURNED = (o = {}) => calmFeed([...LONG.slice(2), [CONVO.milk, { gloss: true }], [NEXT, { upto: 6, partialFrom: 4, en: { 0: ['This weekend let’s', 'clean'] } }]], { ...LIVE, focus: 'chunk', ...o })
-const LATEST = `<div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px;display:flex;justify-content:center;z-index:6"><span class="tbtn en-button">${icon('arrow.down', 18, 2)}Latest</span></div>`
+const LATEST = `<div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px;display:flex;justify-content:center;z-index:6"><span class="tbtn en-button${LATEST_CLASS}">${icon('arrow.down', 18, 2)}Latest</span></div>`
 
 // The reply suggestion: the lightbulb and the sound pair share one row; the Chinese is plain and quieter than the transcript;
 // how to say it is one respelled line under it (no per-word ruby, so the characters keep even spacing); then the English.
@@ -744,9 +832,10 @@ const resultRow = ({ zh, py, meaning, literal, meta, state = 'plain' }) => `<div
 
 // ---------- Search ----------
 // The iOS keyboard, drawn as a neutral stand-in (system chrome, not Ting's): 336 tall with the predictive bar.
-const KB = { height: 336, bg: '#2B2B2B', key: '#575757', mod: '#3A3A3A' }
+// The keyboard follows the appearance (Ting never forces it): the dark system keyboard on black, the light one on white.
+const KB = LIGHT ? { height: 336, bg: '#D1D4DA', key: '#FFFFFF', mod: '#ABB0BA', label: '#000' } : { height: 336, bg: '#2B2B2B', key: '#575757', mod: '#3A3A3A', label: '#fff' }
 const keyboard = () => {
-  const key = (label, w = 32, bg = KB.key) => `<span style="width:${w}px;height:42px;border-radius:5px;background:${bg};display:flex;align-items:center;justify-content:center;font:400 22px/1 -apple-system;color:#fff">${label}</span>`
+  const key = (label, w = 32, bg = KB.key) => `<span style="width:${w}px;height:42px;border-radius:5px;background:${bg};display:flex;align-items:center;justify-content:center;font:400 22px/1 -apple-system;color:${KB.label}">${label}</span>`
   const row = (keys, pad = 3) => `<div style="display:flex;justify-content:center;gap:6px;padding:0 ${pad}px;margin-top:11px">${keys}</div>`
   return `<div style="position:absolute;left:0;right:0;bottom:0;height:${KB.height}px;background:${KB.bg};z-index:8">
   <div style="height:44px"></div>
@@ -977,10 +1066,10 @@ const turnOf = (who, str, en, o = {}) => {
   if (starts.length !== en.length) throw new Error(`${str}: ${starts.length} chunks, ${en.length} English lines`)
   return { who, name: o.name, time: o.time, free: o.free, acks: o.acks, spot: o.spot ? { beg: o.spot, mid: o.spot } : undefined, words, ch: starts.map((k, i) => [k, en[i], o.lead?.[i]]) }
 }
-const LATEST_NEW = (n) => `<div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px;display:flex;justify-content:center;z-index:6"><span class="tbtn en-button">${icon('arrow.down', 18, 2)}${n ? `<span class="tab">${n} new</span>` : 'Latest'}</span></div>`
+const LATEST_NEW = (n) => `<div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px;display:flex;justify-content:center;z-index:6"><span class="tbtn en-button${LATEST_CLASS}">${icon('arrow.down', 18, 2)}${n ? `<span class="tab">${n} new</span>` : 'Latest'}</span></div>`
 // A fingertip, drawn to scale for the touch mockups (about 10.6 mm, 64 pt, wide at the contact): the contact point is the
 // centre of the element `target` selects. Outline only, so the screen under it stays readable.
-const finger = (target, angle = -16) => `<script>addEventListener('load',()=>{const fg=document.querySelector('[data-finger]'),tg=document.querySelector(fg.dataset.finger);if(!tg)throw new Error('no finger target');const r=tg.getBoundingClientRect();fg.style.left=(r.left+r.width/2-32)+'px';fg.style.top=(r.top+r.height/2-26)+'px'})</script><i data-finger="${target}" style="position:absolute;z-index:40;width:64px;height:360px;pointer-events:none;transform-origin:32px 26px;transform:rotate(${angle}deg)"><svg width="64" height="360" viewBox="0 0 64 360"><path d="M0 34A32 32 0 0 1 64 34V360H0Z" fill="rgba(255,255,255,0.14)" stroke="rgba(255,255,255,0.55)" stroke-width="1.5"/><circle cx="32" cy="26" r="2" fill="rgba(255,255,255,0.8)"/></svg></i>`
+const finger = (target, angle = -16) => `<script>addEventListener('load',()=>{const fg=document.querySelector('[data-finger]'),tg=document.querySelector(fg.dataset.finger);if(!tg)throw new Error('no finger target');const r=tg.getBoundingClientRect();fg.style.left=(r.left+r.width/2-32)+'px';fg.style.top=(r.top+r.height/2-26)+'px'})</script><i data-finger="${target}" style="position:absolute;z-index:40;width:64px;height:360px;pointer-events:none;transform-origin:32px 26px;transform:rotate(${angle}deg)"><svg width="64" height="360" viewBox="0 0 64 360"><path d="M0 34A32 32 0 0 1 64 34V360H0Z" fill="rgba(255,255,255,0.14)" stroke="rgba(255,255,255,0.55)" stroke-width="1.5"/><circle cx="32" cy="26" r="2" fill="rgba(255,255,255,0.8)"/></svg></i>`.replace(/255,255,255,0\.(14|55|8)\)/g, (m, a) => (LIGHT ? `0,0,0,0.${a === '14' ? '07' : a === '55' ? '45' : '7'})` : m))
 
 // ---------- mixed-language conversations (calm-transcript.md section 11) ----------
 // Each case on household lines. Turns are laid out by language today (the engine knows which language was spoken, not who
@@ -1123,8 +1212,10 @@ S['live-31-short-answer'] = ['Live: a one-word answer to a question is a real tu
 // Owner, 2026-12-07: "also to make ui simpler we can have toggle buttons to hide or show things such as transliteration,
 // color highlighting, etc". Three icon toggles in one row at the top of the ⋯ menu: how it sounds, word marks, English.
 // On: the glyph in ink with a 2 pt bar under it. Off: the glyph in inkQuiet, no bar. No labels.
+// On the material the lowest glyph tone is inkTertiary: inkQuiet measured 2.74:1 over the densest blurred dark text.
+const QV_OFF = MATERIAL ? 'inkTertiary' : 'inkQuiet'
 const VIEW_ICONS = [['sound', 'abc'], ['marks', 'highlighter'], ['said', 'quote.bubble']]
-const viewRow = (v) => `<div style="height:56px;display:flex;align-items:center;justify-content:space-around;padding:0 4px">${VIEW_ICONS.map(([k, n]) => `<div class="ib" style="width:64px;height:48px;flex-direction:column;gap:6px;color:var(--${v[k] ? 'ink' : 'inkQuiet'})"><span style="height:24px;display:flex;align-items:center">${icon(n, 22)}</span><i style="display:block;width:16px;height:2px;border-radius:1px;background:${v[k] ? 'var(--ink)' : 'transparent'}"></i></div>`).join('')}</div>`
+const viewRow = (v) => `<div style="height:56px;display:flex;align-items:center;justify-content:space-around;padding:0 4px">${VIEW_ICONS.map(([k, n]) => `<div class="ib" style="width:64px;height:48px;flex-direction:column;gap:6px;color:var(--${v[k] ? 'ink' : QV_OFF})"><span style="height:24px;display:flex;align-items:center">${icon(n, 22)}</span><i style="display:block;width:16px;height:2px;border-radius:1px;background:${v[k] ? 'var(--ink)' : 'transparent'}"></i></div>`).join('')}</div>`
 const menuRows = (rows) => rows.map(([i, l]) => `<div class="row">${i.startsWith('airpod') ? `<span style="width:24px;display:flex;justify-content:center">${icon(i, 20)}</span>` : icon(i)}<span>${l}</span></div>`).join('')
 const LIVE_MENU_ROWS = [['airpod.right', 'AirPod and iPhone'], ['magnifyingglass', 'Search'], ['text.quote', 'Phrases'], ['clock', 'History'], ['gearshape', 'Settings']]
 const liveMenu = (v) => `<div class="menu en-body" style="right:${M}px;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px">${viewRow(v)}${menuRows(LIVE_MENU_ROWS)}</div>`
@@ -1163,6 +1254,34 @@ S['touch-09-press-menu-row'] = ['Menu: pressing Phrases; the layer fills its row
 S['touch-10-press-grade'] = ['Review: pressing Hard; the layer is a 56-tall capsule inside its own quarter of the bar, 8 clear of its neighbours',
   S['learn-04-listen-revealed'][1].replace('<div class="tbtn en-button" style="flex:1;justify-content:center;height:56px">Hard</div>', `<div class="tbtn en-button" data-touch style="flex:1;justify-content:center;height:56px;border-radius:28px;background:var(--pressedOnPage)">Hard</div>`) + finger('[data-touch]', -14)]
 
+// ---------- light appearance: the candidates compared (docs/design/light-appearance.md, section 2) ----------
+// Each option is a chosen screen with one or two roles overridden through CSS variables, so only that role differs.
+// Set on .screen, so content the page lifts out of the transcript (the peek) takes the override too.
+const withVars = (vars, body) => `<style>.screen{${Object.entries(vars).map(([k, v]) => `--${k}:${v};`).join('')}}</style>${body}`
+// The spotlight (live-03, in clear view) and the held word's peek (live-15) side by side in one frame per candidate.
+const ACCENT_BASE = S['live-15-hold-word'][1]
+const LIGHT_OPTIONS = () => ({
+  'backdrop-a-veil': ['Behind a sheet: the page colour at 60% over the page (chosen)', wordSheet(false)],
+  'backdrop-b-black-60': ['Behind a sheet: black at 60%, the dark scheme copied (rejected: grey fog)', withVars({ scrim: 'rgba(0,0,0,0.6)' }, wordSheet(false))],
+  'backdrop-c-black-20-white-sheet': ['Behind a sheet: black at 20% and a white sheet, the stock iOS look (rejected: a grey veil, and a second rule for one job)', withVars({ scrim: 'rgba(0,0,0,0.2)', matSheet: 'rgba(255,255,255,0.9)' }, wordSheet(false))],
+  'material-a-ef-86': ['Menu material: #EFEFEF at 86%, blur 6, edge black 8% (chosen)', S['live-11-menu-open'][1]],
+  'material-b-white-86': ['Menu material: white at 86%, the placeholder in tokens.ts (rejected: on a white page the menu has no surface at all)', withVars({ matSurface: 'rgba(255,255,255,0.86)' }, S['live-11-menu-open'][1])],
+  'material-c-e2-86': ['Menu material: #E2E2E2 at 86% (rejected: a grey slab)', withVars({ matSurface: 'rgba(226,226,226,0.86)' }, S['live-11-menu-open'][1])],
+  'material-d-no-edge': ['Menu material without the edge (rejected: where the menu lies over blank page its edge is lost)', withVars({ matEdgeS: 'rgba(0,0,0,0)', matEdgeC: 'rgba(0,0,0,0)' }, S['live-11-menu-open'][1])],
+  'accent-a-marigold': ['Spotlight in marigold #E9A23B, unchanged (rejected: 2.17:1 on white)', withVars({ accent: '#E9A23B' }, ACCENT_BASE)],
+  'accent-b-996103': ['Spotlight #996103: marigold’s exact hue darkened to 5.2:1 (rejected: reads olive-brown)', withVars({ accent: '#996103' }, ACCENT_BASE)],
+  'accent-c-9d5d03': ['Spotlight #9D5D03: the hue leans 7° toward orange at 5.3:1 (chosen)', ACCENT_BASE],
+  'accent-d-a35a00': ['Spotlight #A35A00: 12° toward orange (rejected: starts to read as a warning orange)', withVars({ accent: '#A35A00' }, ACCENT_BASE)],
+  'accent-spot-a-marigold': ['The spotlight while Lin speaks, marigold (rejected)', withVars({ accent: '#E9A23B' }, S['live-03-speaking'][1])],
+  'accent-spot-b-996103': ['The spotlight while Lin speaks, #996103 (rejected)', withVars({ accent: '#996103' }, S['live-03-speaking'][1])],
+  'accent-spot-c-9d5d03': ['The spotlight while Lin speaks, #9D5D03 (chosen)', S['live-03-speaking'][1]],
+  'accent-spot-d-a35a00': ['The spotlight while Lin speaks, #A35A00 (rejected)', withVars({ accent: '#A35A00' }, S['live-03-speaking'][1])],
+  'said-a-343434': ['Ink ladder copied by contrast (#343434, #484848, #5C5C5C): the said tone reads as black on white (rejected)', withVars({ inkSecondary: '#343434', inkTranslation: '#484848', inkTertiary: '#5C5C5C' }, S['live-03-speaking'][1])],
+  'said-b-474747': ['Ink ladder re-derived (#474747, #5A5A5A, #666666): the said tone recedes as it does on black (chosen)', S['live-03-speaking'][1]],
+  'said-c-343434-back': ['The back-and-forth with the contrast-copied ladder (rejected)', withVars({ inkSecondary: '#343434', inkTranslation: '#484848', inkTertiary: '#5C5C5C' }, S['live-18-back-and-forth'][1])],
+  'said-d-474747-back': ['The back-and-forth with the re-derived ladder (chosen)', S['live-18-back-and-forth'][1]],
+})
+
 // ---------- write + render ----------
 const out = (dir, set) => {
   mkdirSync(dir, { recursive: true })
@@ -1172,12 +1291,88 @@ const out = (dir, set) => {
     return { name, title, file, png: join(dir, `${name}.png`) }
   })
 }
-const pages = [...out(here, S), ...out(join(here, 'rejected'), R)]
-const fitPages = out(join(here, 'checks'), Object.fromEntries(Object.entries(FIT).map(([k, v]) => [k, [k, v]])))
-writeFileSync(join(here, 'index.json'), JSON.stringify(pages.map(({ name, title, png }) => ({ name, title, png: png.replace(here + '/', '') })), null, 2))
+// Light writes only into light/ (every chosen mockup, plus the compared options), so a light build cannot change a dark file.
+const LIGHT_DIR = join(here, 'light')
+// Dark with the material: only the screens that carry it, into light/material-dark/, for the pairs.
+const MATERIAL_DARK = ['live-11-menu-open', 'live-12-scrolled-back', 'live-14-pause', 'sheet-01-word', 'sheet-02-word-saved', 'search-08-word-sheet', 'history-05-view-toggles', 'settings-05-data', 'settings-08-delete-confirm', 'learn-01-queue']
+const DARK_MATERIAL_ONLY = MATERIAL && !LIGHT
+const pages = LIGHT ? [...out(LIGHT_DIR, S), ...out(join(LIGHT_DIR, 'options'), LIGHT_OPTIONS())]
+  : DARK_MATERIAL_ONLY ? out(join(LIGHT_DIR, 'material-dark'), Object.fromEntries(MATERIAL_DARK.map((k) => [k, S[k]])))
+  : [...out(here, S), ...out(join(here, 'rejected'), R)]
+const fitPages = LIGHT || DARK_MATERIAL_ONLY ? [] : out(join(here, 'checks'), Object.fromEntries(Object.entries(FIT).map(([k, v]) => [k, [k, v]])))
+const indexDir = LIGHT ? LIGHT_DIR : here
+if (!DARK_MATERIAL_ONLY) writeFileSync(join(indexDir, 'index.json'), JSON.stringify(pages.map(({ name, title, png }) => ({ name, title, png: png.replace(indexDir + '/', '') })), null, 2))
 
-const pwDir = process.argv[2]
-if (pwDir) {
+// The contrast table for both appearances (light-appearance.md section 8), computed from the values above, never estimated:
+// WCAG 2 ratios; greyscale as CSS grayscale(1) renders it; and the material's worst case, measured from a render of the
+// densest real content (the owner's 34/46 semibold Chinese, wall to wall, in ink) blurred as the material blurs it.
+const hexOf = (n) => '#' + n.toString(16).padStart(8, '0').slice(0, 6).toUpperCase()
+const rgbOf = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+const lumOf = (h) => rgbOf(h).map((c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }).reduce((a, c, i) => a + c * [0.2126, 0.7152, 0.0722][i], 0)
+const ratio = (a, b) => { const [x, y] = [lumOf(a), lumOf(b)].sort((p, q) => q - p); return +((x + 0.05) / (y + 0.05)).toFixed(2) }
+const mix = (fg, a, bg) => '#' + rgbOf(fg).map((v, i) => Math.round(v * a + rgbOf(bg)[i] * (1 - a)).toString(16).padStart(2, '0')).join('').toUpperCase()
+const greyOf = (h) => { const [r, g, b] = rgbOf(h), v = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b).toString(16).padStart(2, '0'); return ('#' + v + v + v).toUpperCase() }
+const writeContrast = async (browser) => {
+  const schemes = { dark: Object.fromEntries(Object.entries(theme.color).map(([k, v]) => [k, hexOf(v)])), light: Object.fromEntries(Object.entries({ ...theme.color, ...LIGHT_COLOR }).map(([k, v]) => [k, hexOf(v)])) }
+  const PAIRS = [
+    ...['ink', 'inkSecondary', 'inkTranslation', 'inkTertiary'].flatMap((t) => ['page', 'raised', 'raisedHigh'].map((s) => [t, s, 4.5, 'text'])),
+    ['inkQuiet', 'page', 4.5, 'text: the lowest text tone'], ['inkQuiet', 'raised', 3, 'text at 17 pt or more, and graphics'], ['inkDisabled', 'page', 0, 'disabled (exempt)'],
+    ['outline', 'page', 3, 'control edge'], ['outline', 'raised', 3, 'control edge on a sheet (Saved)'], ['track', 'page', 0, 'decorative; the stop dot carries the end'],
+    ['onPrimary', 'primary', 4.5, 'pill label, badge digit, meter'], ['primary', 'page', 3, 'pill against the page'],
+    ['accent', 'page', 4.5, 'spotlight word, peek respelling'], ['error', 'page', 4.5, 'error text and icon'], ['error', 'raised', 4.5, 'error on a solid sheet'], ['onPrimary', 'error', 4.5, 'Delete pill label'],
+    ['ink', 'inkSecondary', 0, 'focus step, lead line: being said against said'], ['inkSecondary', 'inkTranslation', 0, 'focus step, secondary line'], ['accent', 'inkSecondary', 0, 'spotlight against its line (hue and weight carry it)'],
+  ]
+  const page = await browser.newPage({ viewport: { width: 390, height: 400 } })
+  const densest = async (P, sigma, veil) => {
+    await page.setContent(`<body style="margin:0;background:${P.page}"><div style="filter:blur(${sigma}px);font:600 34px/46px -apple-system,'PingFang SC';color:${P.ink};padding:0 20px;width:350px;word-break:break-all">${'冰箱里的牛奶是谁的快过期了如果没人要我明天就扔了你要是喝的话今天晚上喝完吧'.repeat(2)}</div>${veil ? `<div style="position:absolute;inset:0;background:${veil}"></div>` : ''}</body>`)
+    const shot = await page.screenshot({ clip: { x: 60, y: 80, width: 270, height: 240 } })
+    const [lo, hi] = await page.evaluate(async (src) => { const img = new Image(); img.src = src; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data; let lo = 255, hi = 0; for (let i = 0; i < d.length; i += 4) { lo = Math.min(lo, d[i]); hi = Math.max(hi, d[i]) } return [lo, hi] }, 'data:image/png;base64,' + shot.toString('base64'))
+    const v = (P.page === '#000000' ? hi : lo).toString(16).padStart(2, '0').toUpperCase()
+    return '#' + v + v + v
+  }
+  const out = {}
+  for (const [name, P] of Object.entries(schemes)) {
+    const pairs = PAIRS.map(([fg, bg, need, use]) => ({ fg, bg, fgHex: P[fg], bgHex: P[bg], ratio: ratio(P[fg], P[bg]), need, pass: ratio(P[fg], P[bg]) >= need, use }))
+    pairs.push({ fg: 'accent, greyscale', bg: 'inkSecondary, greyscale', fgHex: greyOf(P.accent), bgHex: greyOf(P.inkSecondary), ratio: ratio(greyOf(P.accent), greyOf(P.inkSecondary)), need: 0, pass: true, use: 'greyscale: spotlight against its line; weight and the gloss are the other cues' })
+    const veilColour = mix(P.page, 0.6, P.ink)
+    pairs.push({ fg: 'ink under the scrim', bg: 'page', fgHex: veilColour, bgHex: P.page, ratio: ratio(veilColour, P.page), need: 0, pass: true, use: 'what transcript text behind a sheet becomes' })
+    const material = {}
+    for (const kind of ['surface', 'sheet', 'control']) {
+      const m = MAT_BY[name].tokens[kind], tint = hexOf(m.tint), a = m.alpha, sigma = m.blur
+      // A sheet always has the scrim between it and the page; the menu, snackbar and controls lie over the page itself.
+      const veil = kind === 'sheet' ? mix(P.page, 0.6, P.ink) : null
+      const behind = kind === 'sheet' ? { page: P.page, densestTextUnderScrim: await densest(P, sigma, name === 'dark' ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.6)'), solidInkUnderScrim: veil } : { page: P.page, densestText: await densest(P, sigma), solidInk: P.ink }
+      const backdrop = Object.fromEntries(Object.entries(behind).map(([k, v]) => [k, mix(tint, a, v)]))
+      material[kind] = { tint, alpha: a, blur: sigma, behind, backdrop, text: Object.fromEntries(['ink', 'inkSecondary', 'inkTertiary', 'inkQuiet', 'error'].map((t) => [t, Object.fromEntries(Object.entries(backdrop).map(([k, v]) => [k, ratio(P[t], v)]))])) }
+    }
+    out[name] = { pairs, material }
+  }
+  await page.close()
+  writeFileSync(join(LIGHT_DIR, 'checks', 'contrast.json'), JSON.stringify(out, null, 1))
+}
+
+const pwDir = process.argv.slice(2).find((a) => !a.startsWith('--'))
+if (pwDir && (LIGHT || DARK_MATERIAL_ONLY)) {
+  const require = createRequire(pathToFileURL(join(pwDir, 'x.js')))
+  const { webkit } = require('playwright')
+  const checks = join(LIGHT_DIR, 'checks')
+  mkdirSync(checks, { recursive: true })
+  const browser = await webkit.launch()
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+  for (const p of pages) {
+    await page.goto(pathToFileURL(p.file).href)
+    await page.screenshot({ path: p.png, clip: { x: 0, y: 0, width: 390, height: 844 } })
+    // The same greyscale and squint checks the dark set has, on the same screens.
+    if (['live-14-pause', 'live-18-back-and-forth', 'live-03-speaking', 'live-04-both-ears', 'live-para-08-t32', 'live-15-hold-word'].includes(p.name) && LIGHT && !p.file.includes('/options/')) {
+      await page.addStyleTag({ content: '.screen{filter:grayscale(1)}' })
+      await page.screenshot({ path: join(checks, `${p.name}-greyscale.png`), clip: { x: 0, y: 0, width: 390, height: 844 } })
+      await page.addStyleTag({ content: '.screen{filter:grayscale(1) blur(4px)}' })
+      await page.screenshot({ path: join(checks, `${p.name}-squint.png`), clip: { x: 0, y: 0, width: 390, height: 844 } })
+    }
+  }
+  if (LIGHT) await writeContrast(browser)
+  await browser.close()
+} else if (pwDir) {
   const require = createRequire(pathToFileURL(join(pwDir, 'x.js')))
   const { webkit } = require('playwright')
   mkdirSync(join(here, 'checks'), { recursive: true })
