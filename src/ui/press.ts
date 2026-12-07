@@ -1,5 +1,7 @@
-// Press feedback (DESIGN-SYSTEM.md section 9): two cues on every pressable control, scale to 0.96 and a
-// 10% state layer, applied directly to the native view so a press never re-renders React.
+// Press feedback (DESIGN-SYSTEM.md section 9, docs/MOTION.md "Press"): two cues on every pressable
+// control, a scale to 0.97 and a 10% state layer, applied directly to the native view so a press never
+// re-renders React. Both arrive in 90 ms and leave over 280 ms: the control answers the finger at once
+// and settles back without hurry. Under Reduce Motion the state layer still fades; the scale is dropped.
 //
 // Two recognizer setups, because NitroUI 0.4.0 recognizers never run simultaneously and a tap reports
 // no touch location:
@@ -7,19 +9,20 @@
 //   minimumPressDuration 0, the pattern from the NitroUI animation guide. Pressed on touch-down, the
 //   action runs on release, nothing on cancel. A long press (0.5 s) can run a second action.
 // - 'tap' (rows inside a scroll view): a TapGestureRecognizer, so a drag that starts on a row still
-//   scrolls. The pressed state flashes for the press duration when the tap lands.
+//   scrolls. The pressed state shows briefly when the tap lands.
 
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import {
+  AnimationCurve,
   GestureRecognizerState,
   LongPressGestureRecognizer,
   TapGestureRecognizer,
   type ViewSpec,
 } from 'nitro-ui-renderer'
-import { motion } from '../theme/tokens'
-import { transparent } from './color'
+import { press as pressToken } from '../theme/tokens'
+import { transparent, withAlpha } from './color'
 import { pressedFill } from './math'
-import { animateCurve } from './motion'
+import { isReducedMotion } from './settings'
 
 const LONG_PRESS_MS = 500
 
@@ -38,18 +41,31 @@ export interface PressOptions {
   readonly mode?: 'hold' | 'tap'
 }
 
-export function pressIn(view: ViewSpec, options: PressOptions): void {
-  view.setBackgroundColor(pressedFill(options.rest, options.lightFill === true))
-  if (options.scale !== false) {
-    animateCurve(view, motion.press, () => view.setScale(motion.pressScale, motion.pressScale, 1))
+/** The resting fill. "No fill" is the pressed colour at alpha 0, so the fade never passes through grey. */
+function restFill(options: PressOptions): number {
+  if (options.rest === undefined || options.rest === transparent) {
+    return withAlpha(pressedFill(options.rest, options.lightFill === true), 0)
   }
+  return options.rest
+}
+
+function settle(view: ViewSpec, duration: number, fill: number, scale: number | undefined): void {
+  view
+    .animate(duration, AnimationCurve.EaseOut, () => {
+      view.setBackgroundColor(fill)
+      if (scale !== undefined) view.setScale(scale, scale, 1)
+    })
+    .startAnimation()
+}
+
+export function pressIn(view: ViewSpec, options: PressOptions): void {
+  const scale = options.scale !== false && !isReducedMotion() ? pressToken.scale : undefined
+  settle(view, pressToken.in.duration, pressedFill(options.rest, options.lightFill === true), scale)
 }
 
 export function pressOut(view: ViewSpec, options: PressOptions): void {
-  view.setBackgroundColor(options.rest === undefined || options.rest === transparent ? undefined : options.rest)
-  if (options.scale !== false) {
-    animateCurve(view, motion.press, () => view.setScale(1, 1, 1))
-  }
+  const scale = options.scale !== false && !isReducedMotion() ? 1 : undefined
+  settle(view, pressToken.out.duration, restFill(options), scale)
 }
 
 /**
@@ -68,7 +84,7 @@ export function usePress(options: PressOptions): PressRecognizer[] {
         const o = latest.current
         if (o.disabled === true) return
         pressIn(view, o)
-        setTimeout(() => pressOut(view, latest.current), motion.press.duration * 1000)
+        setTimeout(() => pressOut(view, latest.current), pressToken.in.duration * 1000)
         o.onPress?.()
       }
       const long = new LongPressGestureRecognizer()
@@ -137,6 +153,6 @@ export function usePress(options: PressOptions): PressRecognizer[] {
 export function forcedPressStyle(options: PressOptions): { background: number; scale: number } {
   return {
     background: pressedFill(options.rest, options.lightFill === true),
-    scale: options.scale === false ? 1 : motion.pressScale,
+    scale: options.scale === false ? 1 : pressToken.scale,
   }
 }

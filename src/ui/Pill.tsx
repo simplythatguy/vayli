@@ -1,5 +1,7 @@
 // Primary pill (13.1), outlined toggle pill (13.2) and the destructive pill (14.8 delete sheet).
 // At most one per screen. It is the only white fill in the app.
+// Motion (docs/MOTION.md, "Saving"): the shape re-rounds and the fill lets go (critically damped), and
+// the label and icon refocus in place ("Save" → "✓ Saved"). Nothing pops.
 
 import { memo, useRef } from 'react'
 import { Text, View, type LayoutLength, type ViewRef } from 'nitro-ui-renderer'
@@ -7,6 +9,9 @@ import { color, en, motion, radius, size, space } from '../theme/tokens'
 import { a11yProps, type A11y } from './a11y'
 import { transparent } from './color'
 import { Icon, type IconName } from './Icon'
+import { stepIn } from './motion/animate'
+import { useChange } from './motion/hooks'
+import { MotionViewHost, type MotionView } from './motion/native'
 import { useMorph } from './morph'
 import { forcedPressStyle, usePress } from './press'
 import { Spinner } from './Spinner'
@@ -42,6 +47,11 @@ export const Pill = memo(function Pill(props: PillProps) {
   const cornerRadius = toggled ? radius.large : size.pill / 2
 
   useMorph(ref, { radius: cornerRadius, fill }, motion.fastSpatial, motion.fastEffects)
+  const content = useRef<MotionView | null>(null)
+  useChange(`${toggled ? 1 : 0}|${loading ? 1 : 0}|${label}`, () => {
+    // Refocus, no cross-fade: the label's width changes, and a cross-fade would double-expose it.
+    stepIn(content.current, 'stateChange')
+  })
 
   const press = { onPress, disabled: disabled || loading, rest: fill, lightFill: filled }
   const recognizers = usePress(press)
@@ -78,21 +88,27 @@ export const Pill = memo(function Pill(props: PillProps) {
         },
       )}
     >
-      {loading ? (
-        <Spinner color={ink} a11y={{ hidden: true }} />
-      ) : leading !== undefined ? (
-        <Icon name={leading} size={size.iconSmall} color={ink} />
-      ) : null}
-      <Text
-        fontSize={en.button.size}
-        lineHeight={en.button.lineHeight}
-        fontWeight={en.button.weight}
-        color={ink}
-        numberOfLines={1}
-        iosRenderer="core-text"
+      <MotionViewHost
+        ref={content}
+        layout={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.s8 }}
+        isUserInteractionEnabled={false}
       >
-        {label}
-      </Text>
+        {loading ? (
+          <Spinner color={ink} a11y={{ hidden: true }} />
+        ) : leading !== undefined ? (
+          <Icon name={leading} size={size.iconSmall} color={ink} />
+        ) : null}
+        <Text
+          fontSize={en.button.size}
+          lineHeight={en.button.lineHeight}
+          fontWeight={en.button.weight}
+          color={ink}
+          numberOfLines={1}
+          iosRenderer="core-text"
+        >
+          {label}
+        </Text>
+      </MotionViewHost>
     </View>
   )
 })

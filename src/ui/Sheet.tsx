@@ -1,21 +1,28 @@
 // Bottom sheet (13.8): full width, `raised`, top corners 28, a 32 × 4 handle centred in a 48 zone, content
 // inset 24, bottom padding = safe area + 16. Hugs its content up to 90% of the screen; put a ScrollView
-// inside for longer content. The page behind is covered with black at 60% (never grey).
-// Open: slide up with `defaultSpatial`, scrim in with `defaultEffects`. Close: swipe down past 25% of its
-// height or faster than 800 pt/s, tap the scrim, or tap the handle. Reduce Motion: fade instead of slide.
+// inside for longer content.
+//
+// Motion (docs/MOTION.md, "Word sheet"): the page behind recedes: it defocuses (blur 5) and dims (black
+// 40%) instead of sitting under a flat scrim, so the transcript is still there, further away. The panel
+// glides up without changing shape on a curve that settles with no overshoot, and its content comes into
+// focus a beat later. Leaving reverses it: the panel falls away and the page refocuses.
+// Close: swipe down past 25% of its height or faster than 800 pt/s, tap the page behind, or tap the
+// handle. Reduce Motion: the panel fades in place and the page dims without blur.
 
-import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import {
   GestureRecognizerState,
   PanGestureRecognizer,
   TapGestureRecognizer,
   View,
   useSafeAreaInsets,
-  type ViewRef,
 } from 'nitro-ui-renderer'
-import { color, motion, radius, size, space } from '../theme/tokens'
+import { choreo, color, radius, size, space } from '../theme/tokens'
 import { a11yProps } from './a11y'
-import { animateEffect, animateSpatial, exitMs } from './motion'
+import { frameOf, setLook, stepIn, stepTo } from './motion/animate'
+import { Depth } from './motion/Depth'
+import { usePresence } from './motion/hooks'
+import { MotionViewHost, type MotionView } from './motion/native'
 import { isReducedMotion } from './settings'
 
 const DISMISS_FRACTION = 0.25
@@ -35,7 +42,7 @@ export const SheetSurface = memo(function SheetSurface({ children, onHandlePress
   handleTap.onTap = () => onHandlePress?.()
   return (
     <View
-      layout={{ paddingHorizontal: size.sheetPadding, paddingBottom: bottomInset + space.s16 }}
+      layout={{ flexShrink: 1, paddingHorizontal: size.sheetPadding, paddingBottom: bottomInset + space.s16 }}
       style={{
         background: color.raised,
         cornerRadius: radius.extraLarge,
@@ -67,53 +74,37 @@ export interface SheetProps {
   readonly label?: string
 }
 
+const LEAVE_MS = Math.round(choreo.sheetLeave.duration * 1000)
+
 /** A modal sheet over the screen. Render it last inside a full-screen container. */
 export function Sheet({ visible, onClose, children, label }: SheetProps) {
-  const [mounted, setMounted] = useState(visible)
-  if (visible && !mounted) setMounted(true)
+  const mounted = usePresence(visible, LEAVE_MS)
   const insets = useSafeAreaInsets()
-  const scrim = useRef<ViewRef | null>(null)
-  const panel = useRef<ViewRef | null>(null)
+  const panel = useRef<MotionView | null>(null)
+  const content = useRef<MotionView | null>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
 
   useLayoutEffect(() => {
-    const s = scrim.current
     const p = panel.current
-    if (!mounted || s === null || p === null) return
+    if (!mounted) return
     const reduced = isReducedMotion()
-    const height = p.getFrame().height
+    const height = frameOf(p).height
     if (visible) {
-      s.opacity = 0
-      animateEffect(s, motion.defaultEffects, () => {
-        s.opacity = 1
-      })
       if (reduced) {
-        p.opacity = 0
-        animateEffect(p, motion.defaultEffects, () => {
-          p.opacity = 1
-        })
+        stepIn(p, { look: { opacity: 0 }, duration: 0.2, ease: 'settle' })
       } else {
-        p.setTranslation(0, height, 0)
-        animateSpatial(p, motion.defaultSpatial, () => p.setTranslation(0, 0, 0))
+        setLook(p, { translateY: height })
+        stepTo(p, {}, 'sheet')
+        stepIn(content.current, 'sheetContent')
       }
       return
     }
-    animateEffect(s, motion.defaultEffects, () => {
-      s.opacity = 0
-    })
-    if (reduced) {
-      animateEffect(p, motion.defaultEffects, () => {
-        p.opacity = 0
-      })
-    } else {
-      animateSpatial(p, motion.defaultSpatial, () => p.setTranslation(0, height, 0))
-    }
-    const id = setTimeout(() => setMounted(false), Math.max(exitMs(motion.defaultSpatial), exitMs(motion.defaultEffects)))
-    return () => clearTimeout(id)
+    if (reduced) stepTo(p, { opacity: 0 }, 'sheetLeave')
+    else stepTo(p, { translateY: height }, 'sheetLeave')
   }, [visible, mounted])
 
-  const scrimTap = useMemo(() => {
+  const behindTap = useMemo(() => {
     const tap = new TapGestureRecognizer()
     tap.onTap = () => closeRef.current()
     return tap
@@ -122,9 +113,10 @@ export function Sheet({ visible, onClose, children, label }: SheetProps) {
   const drag = useMemo(() => {
     const pan = new PanGestureRecognizer()
     pan.onPan = (recognizer, view) => {
+      const p = panel.current
       const ty = Math.max(0, recognizer.translation(view).y)
       if (recognizer.state === GestureRecognizerState.Changed) {
-        view.setTranslation(0, ty, 0)
+        setLook(p, { translateY: ty })
         return
       }
       if (recognizer.state !== GestureRecognizerState.Ended && recognizer.state !== GestureRecognizerState.Cancelled) return
@@ -133,7 +125,7 @@ export function Sheet({ visible, onClose, children, label }: SheetProps) {
       if (recognizer.state === GestureRecognizerState.Ended && (fast || ty > height * DISMISS_FRACTION)) {
         closeRef.current()
       } else {
-        animateSpatial(view, motion.defaultSpatial, () => view.setTranslation(0, 0, 0))
+        stepTo(p, {}, 'sheet')
       }
     }
     pan.gestureRecognizerShouldBegin = (recognizer, view) => {
@@ -146,22 +138,19 @@ export function Sheet({ visible, onClose, children, label }: SheetProps) {
   if (!mounted) return null
   return (
     <View layout={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'flex-end' }}>
+      <Depth deep={visible} step="depth" leaveStep="sheetLeave" gestureRecognizers={[behindTap]} />
       <View
-        ref={scrim}
-        gestureRecognizers={[scrimTap]}
-        layout={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
-        style={{ background: color.scrim }}
-        {...a11yProps({ hidden: true })}
-      />
-      <View
-        ref={panel}
         gestureRecognizers={[drag]}
         layout={{ maxHeight: `${size.sheetMaxHeightRatio * 100}%` }}
         {...a11yProps({ modal: true, label })}
       >
-        <SheetSurface onHandlePress={onClose} bottomInset={insets.bottom}>
-          {children}
-        </SheetSurface>
+        <MotionViewHost ref={panel} layout={{ flexShrink: 1 }}>
+          <SheetSurface onHandlePress={onClose} bottomInset={insets.bottom}>
+            <MotionViewHost ref={content} layout={{ flexShrink: 1 }}>
+              {children}
+            </MotionViewHost>
+          </SheetSurface>
+        </MotionViewHost>
       </View>
     </View>
   )

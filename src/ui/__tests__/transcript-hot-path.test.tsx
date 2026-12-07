@@ -4,7 +4,9 @@
 // modules are replaced with plain host types, since bun cannot load the native runtime.
 //
 // What it proves: when a word is appended, revised, finalised or changes state, no earlier word's native
-// views receive any update, and a word's box keeps its locked width after its aid hides.
+// views receive any update or any motion call, and a word's box keeps its locked width after its aid hides.
+// Motion (docs/MOTION.md): a word arriving in a live line carries the shared caption entrance; a saved
+// line's words carry none; finalising and state changes cross-fade that word only.
 
 import { beforeAll, describe, expect, mock, test } from 'bun:test'
 import { createRequire } from 'node:module'
@@ -56,7 +58,7 @@ interface Host {
 }
 
 const LOCKED_WIDTH = 123
-const log = { created: 0, updated: [] as Host[] }
+const log = { created: 0, updated: [] as Host[], motion: [] as { host: Host; call: string }[] }
 
 function makeRenderer() {
   // react-reconciler is the renderer's own dependency: resolve it from there (same React instance).
@@ -81,7 +83,7 @@ function makeRenderer() {
     noTimeout: -1,
     createInstance(type: string, props: Record<string, unknown>): Host {
       log.created++
-      return {
+      const host = {
         type,
         props,
         parent: null,
@@ -89,7 +91,14 @@ function makeRenderer() {
         updates: 0,
         // The width a native layout pass would report; Word locks to it.
         getFrame: () => ({ x: 0, y: 0, width: LOCKED_WIDTH, height: 65 }),
-      } as Host
+      } as Host & Record<string, unknown>
+      if (type === 'MotionView') {
+        // The native motion view's methods, recorded so the test sees every motion call and its target.
+        for (const call of ['setLook', 'animateLook', 'crossfade', 'setWave']) {
+          host[call] = () => log.motion.push({ host, call })
+        }
+      }
+      return host
     },
     createTextInstance() {
       throw new Error('text instances are never used')
@@ -206,7 +215,7 @@ function w(id: string, text: string, state: LineWord['state'], isPartial = false
 
 // ---- Tests ----------------------------------------------------------------------------------------
 
-let TranscriptLine: ComponentType<{ words: readonly LineWord[]; mode: 'soundItOut' | 'pinyin' | 'both' | 'none' }>
+let TranscriptLine: ComponentType<{ words: readonly LineWord[]; mode: 'soundItOut' | 'pinyin' | 'both' | 'none'; live?: boolean }>
 let createElement: typeof import('react').createElement
 
 beforeAll(async () => {
@@ -228,8 +237,8 @@ describe('caption hot path', () => {
     r.render(createElement(TranscriptLine, { words: [...FINAL.map((x) => ({ ...x })), w('6', '谁', 'practising', true)], mode: 'soundItOut' }))
 
     expect(log.updated.filter((h) => earlier.has(h)).length).toBe(0)
-    // One word: box, column, band, glyph wrapper, glyph Text.
-    expect(log.created).toBe(5)
+    // One word: box, motion body, column, band, glyph wrapper, glyph Text.
+    expect(log.created).toBe(6)
   })
 
   test('revising the partial tail touches only the tail word', () => {
@@ -266,7 +275,9 @@ describe('caption hot path', () => {
     expect(log.updated.filter((h) => others.has(h)).length).toBe(0)
     const box = wordBox(r.root, '冰箱')
     expect(box === target).toBe(true) // same native view, not remounted
-    expect((box.props.layout as { minWidth?: number }).minWidth).toBe(LOCKED_WIDTH)
+    // The lock sits on the glyph-and-aid column, so punctuation after the word keeps its place too.
+    const column = [...subtree(box)].find((h) => h.type === 'View' && (h.props.layout as { flexDirection?: string } | undefined)?.flexDirection === 'column')!
+    expect((column.props.layout as { minWidth?: number }).minWidth).toBe(LOCKED_WIDTH)
     expect(texts(box).some((t) => t.props.children === 'bing')).toBe(false) // aid hidden, width held
   })
 
@@ -287,5 +298,51 @@ describe('caption hot path', () => {
     r.render(createElement(TranscriptLine, { words: FINAL, mode: 'both' }))
     expect(log.updated.length).toBeGreaterThan(0)
     expect(texts(r.root).some((t) => t.props.children === 'bīngxiāng')).toBe(true)
+  })
+
+  test('a word arriving in a live line resolves in; earlier words get no motion call', () => {
+    const r = makeRenderer()
+    r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut', live: true }))
+    const earlier = new Set<Host>()
+    for (const g of ['冰箱', '里', '的', '牛奶', '是']) for (const h of subtree(wordBox(r.root, g))) earlier.add(h)
+
+    log.motion = []
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '谁', 'practising', true)], mode: 'soundItOut', live: true }))
+    const body = [...subtree(wordBox(r.root, '谁'))].find((h) => h.type === 'MotionView')!
+    const entrance = body.props.entrance as { from: { blur: number; opacity: number }; timing: { duration: number } }
+    expect(entrance.from.blur).toBe(4)
+    expect(entrance.from.opacity).toBe(0.2)
+    expect(entrance.timing.duration).toBe(0.2)
+    // Every arriving word shares one entrance object: no allocation per word.
+    const first = [...subtree(wordBox(r.root, '冰箱'))].find((h) => h.type === 'MotionView')!
+    expect(first.props.entrance === body.props.entrance).toBe(true)
+    expect(log.motion.filter((m) => earlier.has(m.host)).length).toBe(0)
+  })
+
+  test('words of a saved line simply are there: no entrance', () => {
+    const r = makeRenderer()
+    r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut' }))
+    const bodies = [...subtree(r.root)].filter((h) => h.type === 'MotionView' && h.parent?.type === 'View')
+    expect(bodies.length).toBeGreaterThan(0)
+    expect(bodies.every((h) => h.props.entrance === undefined)).toBe(true)
+  })
+
+  test('finalising and changing state cross-fade that word only', () => {
+    const r = makeRenderer()
+    const partial = [...FINAL, w('6', '打扫', 'new', true, true)]
+    r.render(createElement(TranscriptLine, { words: partial, mode: 'soundItOut', live: true }))
+    const others = new Set<Host>()
+    for (const g of ['冰箱', '里', '的', '牛奶', '是']) for (const h of subtree(wordBox(r.root, g))) others.add(h)
+    const tail = subtree(wordBox(r.root, '打扫'))
+
+    log.motion = []
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', false, true)], mode: 'soundItOut', live: true }))
+    expect(log.motion.some((m) => m.call === 'crossfade' && tail.has(m.host))).toBe(true)
+    expect(log.motion.filter((m) => others.has(m.host)).length).toBe(0)
+
+    log.motion = []
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'known', false, true)], mode: 'soundItOut', live: true }))
+    expect(log.motion.some((m) => m.call === 'crossfade' && subtree(wordBox(r.root, '打扫')).has(m.host))).toBe(true)
+    expect(log.motion.filter((m) => others.has(m.host)).length).toBe(0)
   })
 })

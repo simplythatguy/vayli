@@ -6,7 +6,13 @@
 //   layout effect, so a level change re-renders only this component, not the bars.
 // - `subscribeLevels`: the engine pushes levels straight to the bars with no React render at all. Prefer
 //   this at display rate.
-// Bars rise on the next frame and fall over 120 ms (`meterRelease`); with Reduce Motion they jump.
+// Bars rise on the next frame and fall over 160 ms (`meterRelease`); with Reduce Motion they jump.
+//
+// Motion (docs/MOTION.md, "Listen control"): one object that changes state, never a swap of controls.
+// The five dots are always the same five views: still while listening in silence, carrying a wave of
+// light while connecting or reconnecting, rising with the real input level while someone speaks. Paused
+// re-rounds to 20 and lets go of its fill (critically damped, no bounce). The content refocuses on each
+// state change: the new label resolves out of a soft blur.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { AnimationCurve, Text, View, type ViewRef, type ViewSpec } from 'nitro-ui-renderer'
@@ -15,10 +21,12 @@ import { a11yProps } from './a11y'
 import { transparent } from './color'
 import { Icon, type IconName } from './Icon'
 import { meterBarFrame, meterHeights, meterWidth } from './math'
+import { setWave, stepIn } from './motion/animate'
+import { useChange } from './motion/hooks'
+import { MotionViewHost, type MotionView } from './motion/native'
 import { useMorph } from './morph'
 import { forcedPressStyle, usePress } from './press'
 import { isReducedMotion } from './settings'
-import { Spinner } from './Spinner'
 
 export type ListenState = 'listening' | 'paused' | 'connecting' | 'reconnecting' | 'action'
 
@@ -39,10 +47,20 @@ const PAUSED_RADIUS = 20
 
 const QUIET = meterHeights(undefined)
 
-/** Five bars that never re-render; `apply` moves them. */
-const Meter = memo(function Meter({ register }: { readonly register: (index: number, view: ViewSpec | null) => void }) {
+/** Five bars that never re-render; `apply` moves them. `waiting` runs the wave of light across them. */
+const Meter = memo(function Meter({
+  register,
+  waiting,
+}: {
+  readonly register: (index: number, view: ViewSpec | null) => void
+  readonly waiting: boolean
+}) {
+  const ref = useRef<MotionView | null>(null)
+  useLayoutEffect(() => {
+    setWave(ref.current, waiting)
+  }, [waiting])
   return (
-    <View layout={{ width: meterWidth(), height: size.meter.max }} isUserInteractionEnabled={false}>
+    <MotionViewHost ref={ref} layout={{ width: meterWidth(), height: size.meter.max }} isUserInteractionEnabled={false}>
       {QUIET.map((h, i) => {
         const f = meterBarFrame(i, h)
         return (
@@ -54,7 +72,7 @@ const Meter = memo(function Meter({ register }: { readonly register: (index: num
           />
         )
       })}
-    </View>
+    </MotionViewHost>
   )
 })
 
@@ -94,6 +112,15 @@ export const ListenControl = memo(function ListenControl(props: ListenControlPro
     if (!metering || subscribeLevels === undefined) return
     return subscribeLevels(apply)
   }, [apply, metering, subscribeLevels])
+
+  const waiting = state === 'connecting' || state === 'reconnecting'
+  const dotsShown = metering || waiting
+  const content = useRef<MotionView | null>(null)
+  useChange(state, () => {
+    // The label and icon change in this frame. The new content refocuses out of a soft blur; no cross-fade,
+    // because the row re-centres and a cross-fade would show the old label as a ghost over the new one.
+    stepIn(content.current, 'stateChange')
+  })
 
   const paused = state === 'paused'
   const fill = paused ? transparent : color.primary
@@ -143,25 +170,30 @@ export const ListenControl = memo(function ListenControl(props: ListenControlPro
         state: { checked: state === 'listening' ? true : state === 'paused' ? false : undefined, busy: state === 'connecting' || state === 'reconnecting' },
       })}
     >
-      {/* The meter stays mounted so its bar views keep their identity; out of flow and invisible when not listening. */}
-      <View layout={{ position: metering ? 'relative' : 'absolute' }} style={{ opacity: metering ? 1 : 0 }}>
-        <Meter register={register} />
-      </View>
-      {state === 'connecting' || state === 'reconnecting' ? <Spinner color={ink} a11y={{ hidden: true }} /> : null}
-      {state === 'paused' ? <Icon name="micOff" size={size.iconSmall} color={ink} /> : null}
-      {state === 'action' && actionIcon !== undefined ? <Icon name={actionIcon} size={size.iconSmall} color={ink} /> : null}
-      {label !== undefined ? (
-        <Text
-          fontSize={en.button.size}
-          lineHeight={en.button.lineHeight}
-          fontWeight={en.button.weight}
-          color={ink}
-          numberOfLines={1}
-          iosRenderer="core-text"
-        >
-          {label}
-        </Text>
-      ) : null}
+      <MotionViewHost
+        ref={content}
+        layout={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.s8 }}
+        isUserInteractionEnabled={false}
+      >
+        {/* The meter stays mounted so its bar views keep their identity; out of flow and invisible when hidden. */}
+        <View layout={{ position: dotsShown ? 'relative' : 'absolute' }} style={{ opacity: dotsShown ? 1 : 0 }}>
+          <Meter register={register} waiting={waiting} />
+        </View>
+        {state === 'paused' ? <Icon name="micOff" size={size.iconSmall} color={ink} /> : null}
+        {state === 'action' && actionIcon !== undefined ? <Icon name={actionIcon} size={size.iconSmall} color={ink} /> : null}
+        {label !== undefined ? (
+          <Text
+            fontSize={en.button.size}
+            lineHeight={en.button.lineHeight}
+            fontWeight={en.button.weight}
+            color={ink}
+            numberOfLines={1}
+            iosRenderer="core-text"
+          >
+            {label}
+          </Text>
+        ) : null}
+      </MotionViewHost>
     </View>
   )
 })

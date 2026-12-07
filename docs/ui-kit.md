@@ -32,16 +32,17 @@ import { Gallery } from '../ui/Gallery' // development screen, not in the barrel
 
 Every pressable takes `forcePressed` for the Gallery.
 
-**Motion (section 10).** All animation goes through `src/ui/motion.ts`:
+**Motion (`docs/MOTION.md`).** Ting's motion language and every choreography are specified there; never hand-roll a fade. The primitives (`src/ui/motion/`, exported from the barrel):
 
-- `animateSpatial(view, token, fn)`: moves, scales, re-rounds. Instant under Reduce Motion.
-- `animateEffect(view, token, fn)`: opacity and colour. Capped at `defaultEffects` under Reduce Motion.
-- `animateCurve(view, motion.press, fn)`: the press curve. Instant under Reduce Motion.
-- `useMorph(ref, { radius, fill }, shape, effect)`: React commits the final look; the hook puts the previous values back in the same layout pass and animates to the new ones. Used by the save pill, the listen control and the switch track.
+- `Reveal`: a container that comes into focus once, when it mounts (`step` from `choreo`, `order` for stagger, `play={false}` to just be there).
+- `stepIn`, `stepOut`, `stepTo`, `crossfade`, `setLook`, `setWave`: imperative motion on a `MotionView` ref, from layout effects or gesture callbacks. All respect Reduce Motion and do nothing on non-native hosts (unit tests).
+- `Depth`: the page behind a sheet or menu receding (blur and dim).
+- `WaveDots`: the waiting signal. `useCountUp`: numbers counting on a `Text` without re-rendering. `useChange`, `usePresence`.
+- `MotionViewHost` / `MotionBackdropHost` and `motionKit` (Reduce Motion, frame meter, slow-motion tool) from `Modules/MotionKit`.
 
-Transcript text never animates.
+All frames run natively (Core Animation on iOS). The older helpers stay for existing callers: `animateSpatial`, `animateEffect`, `animateCurve` (`src/ui/motion.ts`) and `useMorph`; their springs are now critically damped.
 
-**Reduce Motion.** One module-level setting in `src/ui/settings.ts`: `setReducedMotion(bool)`, `isReducedMotion()`, `subscribeReducedMotion(fn)`, `useReducedMotion()`. Motion helpers read it when they run. A native module calls `setReducedMotion` later (section 6 of this file).
+**Reduce Motion.** One module-level setting in `src/ui/settings.ts`: `setReducedMotion(bool)`, `isReducedMotion()`, `subscribeReducedMotion(fn)`, `useReducedMotion()`. `src/ui/motion/native.ts` reads the system value from `MotionKit` at startup and follows its change notification.
 
 **Haptics.** `haptic('selection' | 'success' | 'warning')` is a no-op until a native module calls `setHapticDriver(fn)`. The kit already calls it on: word long-press (selection), segment or switch change (selection), toggle icon buttons (selection). Screens call `success` and `warning` themselves (save, session end, connection lost).
 
@@ -146,15 +147,15 @@ const renderers: ListRenderers<{ turn: TranscriptLineData }> = {
 | Rule (design system) | How |
 |---|---|
 | Word marks (5) | `wordAppearance()` in `layout.ts`: New accent + aid; Heard accent; Practising white + dotted underline; Known white; partial `inkTertiary`, no marks |
-| Band reserved above every line (6) | Sound it out 25, Pinyin 18, Both 41, None 8 (`bandHeight()`); word box = band + glyph line (65 / 58 / 81 / 48) |
+| Band reserved above every line (6) | Sound it out 25, Pinyin 18, Both 41, None 8 (`readingAid.band`, pitch room included); word box = band + glyph line (65 / 58 / 81 / 48) |
 | Respellings shown as given, no accents (6, owner 2026-12-07) | `aidContent()` passes the string through; tone is a `PitchLine` above each syllable |
 | Pitch line (6) | Tone 1 flat at the top, 2 rising, 3 dip, 4 falling, neutral nothing; stroke 1.5 at 10 × 5, centred over its syllable, 2 above the letters. Pinyin mode: no pitch lines |
 | Aid wider than word (2, 13.7) | The aid is centred over the glyphs (`alignSelf: 'center'`); when wider, the column takes its width and the glyphs keep their start, so the extra falls after the word. `planWordBox()` states the rule; in `__DEV__` the word checks native frames against it and warns on a mismatch |
-| Sized once, never shrinks (principle 3) | A New word lays out its aid from the first frame, invisible while partial. After each layout the word reads its native width (`getFrame`) into a ref (`nextLock`) and renders with `minWidth` = that width while its text and mode are unchanged. When it turns Known the aid is removed and the width holds |
+| Sized once, never shrinks (principle 3) | A New word lays out its aid from the first frame, invisible while partial. After each layout the word reads its glyph-and-aid column's native width (`getFrame`) into a ref (`nextLock`) and renders the column with `minWidth` = that width while its text and mode are unchanged, so punctuation after the word holds its place too (found in the motion recordings: the lock used to be on the outer box and the full stop jumped). When it turns Known the aid is removed and the width holds |
 | Touch area (2) | Each word box is the full line-box height and carries half the 6 pt word gap as padding on both sides; the line row has `marginHorizontal: -3`. Boxes touch, wrapped lines touch, the whole line is covered |
 | Tap, long press (5) | Tap opens the sheet (every final word). Long press 0.5 s marks a learnable, not-yet-Known word known and plays the selection haptic. Partial words are not tappable |
 | Dotted underline (5) | 2 pt dots at a 5 pt pitch, centred under the glyphs only, in the bottom 2 pt of the glyph line |
-| No animation (9, 10) | None on the transcript path |
+| Motion (`docs/MOTION.md`) | A word mounting in a live turn resolves from blur 4 / 20% (legible at 34 ms) on its own `MotionView`; a revised partial refocuses; partial → final and state changes cross-fade that word's layer; the aid resolves and its pitch lines draw in; practising dots draw in. Nothing moves. Off for ended turns (`endedAt` set) unless `animateArrivals` |
 
 ### Hot path
 
@@ -169,11 +170,14 @@ NitroUI renders React on the main thread, and captions update several times a se
 
 **How it was verified** (`src/ui/__tests__/transcript-hot-path.test.tsx`): the real `TranscriptLine` and `Word` run under React's own reconciler (the renderer's `react-reconciler`, same React instance) with a host config that records every native view created and every `commitUpdate`, the two calls NitroUI's host config turns into native work. NitroUI's native modules are replaced by plain host types. The test asserts:
 
-1. Appending a partial word creates exactly one word's 5 views and sends **0** updates to the 5 earlier words.
+1. Appending a partial word creates exactly one word's 6 views (box, motion body, column, band, glyph wrapper, glyph) and sends **0** updates to the 5 earlier words.
 2. Revising the partial tail (打 → 打扫), then finalising it, sends **0** updates to earlier words.
 3. Changing one word from New to Known updates only that word; it is the same native view (not remounted), its aid is gone, and its `minWidth` equals the width the layout pass reported.
 4. Re-rendering with equal but new word objects sends **0** updates and creates **0** views.
 5. Changing the reading-aid mode re-lays out the line (the owner asked for that).
+6. A word arriving in a live line carries the caption entrance (blur 4, opacity 0.2, 0.2 s), the same object for every word, and earlier words receive **0** motion calls.
+7. Words of a saved line carry no entrance.
+8. Finalising and a state change cross-fade that word only.
 
 Mutation check: with `Word`'s comparator replaced by `() => false`, tests 1–3 fail with 26, 26 and 20 updates to earlier words. Restored, all pass. This proves React-level work, not frame time on a device: profile a Release build in Instruments (see the last section).
 
@@ -227,7 +231,7 @@ All take an optional `a11y` unless noted. Sizes are pt.
 | `actionLabel`, `actionIcon` | | `'action'` state: "Add your key" / key, "Allow microphone" / mic |
 | `onPress` | | |
 
-Paused morphs to an outline with radius 20 (`listenMorph`, the one bouncy motion). Bars rise at once and fall over 120 ms.
+Paused morphs to an outline with radius 20 (`listenMorph`, critically damped). Bars rise at once and fall over 160 ms. Connecting and reconnecting show the five dots carrying the waiting wave (no spinner); each state change refocuses the content (`docs/MOTION.md`, "Listen control").
 
 ```tsx
 <ListenControl state={engine.state} subscribeLevels={engine.onLevels} onPress={engine.toggle} />
@@ -294,7 +298,7 @@ Content taller than the sheet: wrap it in a `ScrollView` and keep the actions ro
 - `Progress`: `done`, `total`, `label`.
 - `Badge`: `count` (hidden at 0, "99+" above 99).
 - `HeaderRow`: `title`, `onBack`, `trailing: { icon, label, onPress }`, `insetTop`, `children` (replaces the title, e.g. the search field).
-- `Spinner`: `color`, `size` (20), `stroke` (2.5), `delayMs` (200).
+- `Spinner`: `color`, `size` (20), `stroke` (2.5), `delayMs` (200). Draws three dots carrying the waiting wave: nothing spins (`docs/MOTION.md`, "Waiting").
 
 ### Icon
 
@@ -381,7 +385,7 @@ export declare class SystemFeedback extends HybridObject {
 }
 ```
 
-Wire it once at startup: `setHapticDriver((k) => feedback.haptic(k))`, `setReducedMotion(feedback.isReduceMotionEnabled())`, and the listener calling `setReducedMotion`. No component changes.
+Wire it once at startup: `setHapticDriver((k) => feedback.haptic(k))`. Reduce Motion is already done: `Modules/MotionKit` reports it and `src/ui/motion/native.ts` wires it. No component changes.
 
 ---
 
@@ -397,7 +401,7 @@ Wire it once at startup: `setHapticDriver((k) => feedback.haptic(k))`, `setReduc
 | 13.12 Switch pressed state | Handle grows to 28 (the spec's cue); no separate 10% state layer | The spec's own pressed cue for the switch |
 | 13.13 focused field | Focus is inferred from the first selection change and cleared when the keyboard hides; `focused` prop overrides | `TextInput` has no focus or blur events in 0.4.0 |
 | 13.13 `en.body` `ink` text, `inkQuiet` placeholder | Text and placeholder use the system label colours | `TextInput` has no colour, font or placeholder-colour props. Run the app in dark appearance (`Appearance.setColorScheme('dark')` in `App.tsx`) so text is white; the placeholder is then the system's tertiary label, close to but not exactly `inkQuiet`. Font size is UIKit's default 17, which equals `en.body` |
-| 13.18 spinner "rotating once per 0.8 s" | Three linear 120° animations per turn, chained by a timer | A native rotation to 360° is a no-op (same angle) |
+| 13.18 spinner "rotating once per 0.8 s" | Three dots carrying a wave of light | The motion language forbids spinning (`docs/MOTION.md`) |
 | 14.2 English partial tail in `inkQuiet` mid-line | One `Text` per English word in a wrapping row | `Text` takes one colour. Line breaks fall between words as before; letter spacing is unchanged |
 | 13.8 sheet drag | The pan is attached to the whole panel and begins only for a downward drag | A sheet whose content scrolls should keep the scroll view's own pan; check on device |
 | Section 2 / 13.7 Han rendering | System font (PingFang SC) via `Text` with no font set | As specified; flagged in section 16.2 |
@@ -409,7 +413,7 @@ Wire it once at startup: `setHapticDriver((k) => feedback.haptic(k))`, `setReduc
 
 `src/theme/tokens.ts` is read-only for this unit. These are missing or stale; the kit holds interim values in one place each:
 
-1. **Reading-aid band is stale.** Section 6 now says Sound it out 25, Both 41 (pitch line room). `tokens.readingAid.band` still says 18 / 34. The kit computes `band = tokens.band + 7` for respelling modes in `bandHeight()` (`src/ui/transcript/layout.ts`). When tokens are updated to 25 / 41, remove the `+ PITCH_ROOM` there in the same change, or the band doubles.
+1. ~~Reading-aid band is stale.~~ Fixed: `tokens.readingAid.band` is 25 / 18 / 41 / 8 and `bandHeight()` no longer adds `PITCH_ROOM`. `docs/design/mockups/build.mjs` still adds its own +7 to the token band (line 34) and must drop it, or the mockups' band doubles.
 2. **Pitch line sizes** (10 × 5, stroke 1.5, 2 above; 16 × 8) are not in tokens: `pitchLine` in `layout.ts`. The large stroke (2) and gap (3) are the kit's choice; section 6 gives only the size.
 3. **List-row chevron.** Section 13.10 uses a chevron; `tokens.icon` has no `chevron.right`. Interim `forward: 'chevron.right'` in `src/ui/Icon.tsx` (`missingFromTokens`).
 4. Component measurements from section 13 that have no token (menu row padding 12 / gap 14, back inset 6, back glyph 22, error icon 18, progress count width 56, chevron 16, lightbulb 15, pill border 1.5, paused listen radius 20) live as named constants at the top of each component file.
@@ -421,7 +425,8 @@ Wire it once at startup: `setHapticDriver((k) => feedback.haptic(k))`, `setReduc
 **Run:**
 
 - `bun run typecheck`: no errors in `src/ui`. (The command currently exits non-zero because of in-progress `src/core` files owned by another worker.)
-- `bun test src/ui`: 47 tests, 3 files: transcript layout and state mapping, control math, and the hot-path renderer test above. (`package.json`'s `test` script covers only `src/core`; scripts are not this unit's to change.)
+- `bun test src/ui`: 58 tests, 4 files: transcript layout and state mapping, control math, the hot-path renderer test above, and the motion rules (`motion-timing.test.ts`: no curve overshoots, every spring critically damped, caption legible within 50 ms with no movement, nothing scales from further than 3%, the Reduce Motion form of every step, counting never passes its value).
+- Motion on the simulator: mount `MotionLab` (`registerApp(MotionLab)` from `./ui/MotionLab`); `docs/MOTION.md` section 5 has the measurements and `docs/design/motion/` the recordings. (`package.json`'s `test` script covers only `src/core`; scripts are not this unit's to change.)
 
 **Not run:** nothing was rendered. `bun run nitro-ui test` exists but runs tests inside the app on a simulator or emulator (`--platform ios|android`, with a native build); the simulator and native build belong to another worker during this unit. The Gallery has never been on a screen.
 

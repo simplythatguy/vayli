@@ -6,7 +6,7 @@ import type { AidSyllable, LineVariant, LineWord, WordMark } from './types'
 
 // ---------------------------------------------------------------------------------------------
 // Pitch lines (tone shown as a drawn stroke above each respelled syllable, section 6).
-// tokens.ts does not carry these yet; they live here until it does (reported to the coordinator).
+// tokens.ts does not carry their geometry yet; it lives here (reported to the coordinator).
 
 export const pitchLine = {
   ruby: { width: 10, height: 5, stroke: 1.5, gap: 2 },
@@ -14,7 +14,7 @@ export const pitchLine = {
 } as const
 export type PitchSize = keyof typeof pitchLine
 
-/** Extra band height a pitch line needs above the ruby: 5 high + 2 above the letters. */
+/** Band height a pitch line takes above the ruby (5 high + 2 above the letters); included in `readingAid.band`. */
 export const PITCH_ROOM = pitchLine.ruby.height + pitchLine.ruby.gap
 
 /** One straight stroke of a pitch line, as an absolutely positioned, rotated, rounded View. */
@@ -96,9 +96,9 @@ export function showsRespelling(mode: ReadingAid): boolean {
   return mode === 'soundItOut' || mode === 'both'
 }
 
-/** Band height by mode: tokens' ruby band plus room for the pitch line when respellings show. */
+/** Band height by mode. The token already includes the pitch line's room in the respelling modes. */
 export function bandHeight(mode: ReadingAid): number {
-  return readingAid.band[mode] + (showsRespelling(mode) ? PITCH_ROOM : 0)
+  return readingAid.band[mode]
 }
 
 export function lineMetrics(mode: ReadingAid, variant: LineVariant = 'live'): LineMetrics {

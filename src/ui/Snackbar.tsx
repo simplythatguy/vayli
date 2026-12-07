@@ -1,16 +1,16 @@
 // Snackbar (13.14): `raisedHigh`, radius 16, min height 48 (68 for two lines), padding 16 / 8. Message
 // `en.secondary` `inkSecondary`; one text action in `ink`. With an action it stays until acted on or
 // replaced; without one it leaves after 6 s. Announced politely. Never for errors that stop translation.
-// Place it 20 from the sides and 8 above the bottom bar. Enters with `defaultSpatial` (rise + fade).
+// Place it 20 from the sides and 8 above the bottom bar. It comes into focus where it sits (`choreo.snackbar`):
+// no rise, no slide. A new message re-runs the arrival.
 
 import { memo, useEffect, useLayoutEffect, useRef } from 'react'
-import { Text, View, type ViewRef } from 'nitro-ui-renderer'
+import { Text } from 'nitro-ui-renderer'
 import { color, en, motion, radius, size, space } from '../theme/tokens'
 import { a11yProps } from './a11y'
-import { animateEffect, animateSpatial } from './motion'
+import { stepIn } from './motion/animate'
+import { MotionViewHost, type MotionView } from './motion/native'
 import { TextButton } from './TextButton'
-
-const RISE = 16
 
 export interface SnackbarProps {
   readonly message: string
@@ -23,19 +23,13 @@ export interface SnackbarProps {
 }
 
 export const Snackbar = memo(function Snackbar({ message, actionLabel, onAction, onTimeout, static: still = false }: SnackbarProps) {
-  const ref = useRef<ViewRef | null>(null)
+  const ref = useRef<MotionView | null>(null)
   const timeoutRef = useRef(onTimeout)
   timeoutRef.current = onTimeout
 
   useLayoutEffect(() => {
-    const v = ref.current
-    if (v === null || still) return
-    v.opacity = 0
-    v.setTranslation(0, RISE, 0)
-    animateSpatial(v, motion.defaultSpatial, () => v.setTranslation(0, 0, 0))
-    animateEffect(v, motion.defaultEffects, () => {
-      v.opacity = 1
-    })
+    if (still) return
+    stepIn(ref.current, 'snackbar')
   }, [message, still])
 
   const hasAction = actionLabel !== undefined
@@ -46,7 +40,7 @@ export const Snackbar = memo(function Snackbar({ message, actionLabel, onAction,
   }, [message, hasAction, still])
 
   return (
-    <View
+    <MotionViewHost
       ref={ref}
       layout={{
         minHeight: size.snackbar.minHeight,
@@ -69,6 +63,6 @@ export const Snackbar = memo(function Snackbar({ message, actionLabel, onAction,
         {message}
       </Text>
       {hasAction ? <TextButton label={actionLabel} onPress={onAction} /> : null}
-    </View>
+    </MotionViewHost>
   )
 })

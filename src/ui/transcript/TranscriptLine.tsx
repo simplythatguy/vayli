@@ -21,6 +21,11 @@ export interface TranscriptLineProps {
   readonly onWordPress?: (word: LineWord) => void
   /** Live variant: long press marks a learnable word known (a selection haptic plays). */
   readonly onWordLongPress?: (word: LineWord) => void
+  /**
+   * The line is being spoken now: words that mount resolve into focus (docs/MOTION.md, "Live caption").
+   * Off for scrolled-back and saved lines, which simply are there. Read by each word when it mounts.
+   */
+  readonly live?: boolean
 }
 
 function wordsEqual(a: readonly LineWord[], b: readonly LineWord[]): boolean {
@@ -32,6 +37,7 @@ function wordsEqual(a: readonly LineWord[], b: readonly LineWord[]): boolean {
 
 function propsEqual(a: TranscriptLineProps, b: TranscriptLineProps): boolean {
   // A new callback identity re-renders the line (cheap: its words bail out, their events object is stable).
+  // `live` is not compared: it only matters to words mounting, and a turn ending must not re-render.
   return (
     wordsEqual(a.words, b.words) &&
     a.mode === b.mode &&
@@ -75,6 +81,7 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
           metrics={metrics}
           events={events}
           highlighted={word.id === highlightId}
+          arrive={props.live === true}
         />
       ))}
     </View>

@@ -5,7 +5,10 @@
 //   partial) and then locked: it never shrinks while its line is on screen, so a state change moves nothing;
 // - the lock is read from the native frame in a layout effect and kept in a ref (no extra render);
 // - gesture recognizers are created once, the first time the word becomes tappable;
-// - no animation, ever (principle 9).
+// - motion (docs/MOTION.md) runs natively on the word's own MotionView and never moves the box:
+//   a word arriving in a live turn resolves from a soft blur (legible in about 40 ms), a revised partial
+//   word refocuses, partial grey settles to its final ink, and a state change cross-fades in place.
+//   Words already on screen are never touched by a later word.
 
 import { memo, useLayoutEffect, useMemo, useRef } from 'react'
 import {
@@ -19,6 +22,11 @@ import {
 import { color, dottedUnderline, type ReadingAid } from '../../theme/tokens'
 import { a11yProps } from '../a11y'
 import { haptic } from '../haptics'
+import { crossfade, stepIn } from '../motion/animate'
+import { useChange } from '../motion/hooks'
+import { MotionViewHost, type MotionView } from '../motion/native'
+import { entranceOf } from '../motion/timing'
+import { isReducedMotion } from '../settings'
 import {
   aidContent,
   dotOffsets,
@@ -47,14 +55,22 @@ export interface WordProps {
   readonly metrics: LineMetrics
   readonly events: WordEvents
   readonly highlighted: boolean
+  /** The word is arriving in a live turn: it resolves into focus when it mounts. Read once, at mount. */
+  readonly arrive?: boolean
 }
 
 const STATE_NAMES = { new: 'new word', heard: 'heard before', practising: 'practising', known: 'known' } as const
 
-/** Dotted underline (section 5): 2 pt dots at a 5 pt pitch under the glyphs only. Never re-renders. */
-const DottedUnderline = memo(function DottedUnderline({ width }: { readonly width: number }) {
+/**
+ * Dotted underline (section 5): 2 pt dots at a 5 pt pitch under the glyphs only. Never re-renders.
+ * When the word turns Practising while on screen, the dots draw in left to right (`drawIn`).
+ */
+const DottedUnderline = memo(function DottedUnderline({ width, drawIn }: { readonly width: number; readonly drawIn: boolean }) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const entrance = useMemo(() => (drawIn ? entranceOf('underline', 0, 0, isReducedMotion()) : undefined), [])
   return (
-    <View
+    <MotionViewHost
+      entrance={entrance}
       layout={{ position: 'absolute', left: 0, bottom: 0, width, height: dottedUnderline.dot }}
       isUserInteractionEnabled={false}
     >
@@ -65,7 +81,7 @@ const DottedUnderline = memo(function DottedUnderline({ width }: { readonly widt
           style={{ background: dottedUnderline.color, cornerRadius: dottedUnderline.dot / 2 }}
         />
       ))}
-    </View>
+    </MotionViewHost>
   )
 })
 
@@ -105,9 +121,14 @@ function propsEqual(a: WordProps, b: WordProps): boolean {
   )
 }
 
-export const Word = memo(function Word({ word, mode, variant, metrics, events, highlighted }: WordProps) {
+export const Word = memo(function Word({ word, mode, variant, metrics, events, highlighted, arrive = false }: WordProps) {
   const latest = useRef(word)
   latest.current = word
+  const body = useRef<MotionView | null>(null)
+  const rendered = useRef(false)
+  // Fixed at mount: a word arriving in a live turn resolves from a soft blur. Shared object, no allocation.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const arrival = useMemo(() => (arrive && variant === 'live' ? entranceOf('caption', 0, 0, isReducedMotion()) : undefined), [])
 
   const content = useMemo(() => aidContent(word.aid, mode), [word.aid, mode])
   const hasAid = content.syllables !== null || content.pinyin !== null
@@ -119,23 +140,41 @@ export const Word = memo(function Word({ word, mode, variant, metrics, events, h
   const key = lockKey(word, mode, variant)
   const lock = useRef<WidthLock | undefined>(undefined)
   const box = useRef<ViewRef | null>(null)
+  // The glyph-and-aid column carries the lock, so punctuation after the word holds its place too.
+  const column = useRef<ViewRef | null>(null)
   const glyphBox = useRef<ViewRef | null>(null)
   const aidBox = useRef<ViewRef | null>(null)
   const eventsRef = useRef(events)
   eventsRef.current = events
   const minWidth = lockedMinWidth(lock.current, key)
 
+  // Motion on change, never on the first render. Each acts on this word's own view only.
+  const wasPartial = useRef(word.isPartial)
+  useChange(word.text, () => {
+    if (word.isPartial) stepIn(body.current, 'revise') // the recogniser rewrote the tail: refocus
+  })
+  useChange(`${look.ink}|${look.reservesAid ? 1 : 0}|${look.underline}`, () => {
+    // Partial grey settling to its final ink, or a state change (new → heard → practising → known).
+    crossfade(body.current, wasPartial.current ? 'final' : 'mark')
+  })
+  useLayoutEffect(() => {
+    wasPartial.current = word.isPartial
+    rendered.current = true
+  })
+
   useLayoutEffect(() => {
     // Only a word sized for an aid can shrink later (when the aid hides), so only it needs a lock.
-    if (!look.reservesAid || box.current === null) return
-    lock.current = nextLock(lock.current, key, box.current.getFrame().width)
+    if (!look.reservesAid || column.current === null) return
+    lock.current = nextLock(lock.current, key, column.current.getFrame().width)
     if (__DEV__ && glyphBox.current !== null && aidBox.current !== null) {
       // Check on device that native layout follows the aid-wider-than-word rule (section 2).
-      const glyph = glyphBox.current.getFrame()
-      const aid = aidBox.current.getFrame()
+      // Compare in window coordinates: the aid sits inside its band, the glyphs inside their own wrapper.
+      const glyph = glyphBox.current.getFrameInWindow()
+      const aid = aidBox.current.getFrameInWindow()
       const plan = planWordBox(glyph.width, aid.width)
-      if (Math.abs(aid.x - plan.aidX) > 0.5 || Math.abs(glyph.x - plan.glyphX) > 0.5) {
-        console.warn(`[ui] word box off plan for "${word.text}": aid x ${aid.x} vs ${plan.aidX}, glyph x ${glyph.x}`)
+      const aidX = aid.x - glyph.x
+      if (Math.abs(aidX - (plan.aidX - plan.glyphX)) > 0.5) {
+        console.warn(`[ui] word box off plan for "${word.text}": aid x ${aidX} vs ${plan.aidX - plan.glyphX}`)
       }
     }
   })
@@ -170,7 +209,6 @@ export const Word = memo(function Word({ word, mode, variant, metrics, events, h
         alignItems: 'flex-start',
         paddingHorizontal: metrics.hitPad,
         height: metrics.box,
-        minWidth,
       }}
       {...a11yProps(
         word.isPartial
@@ -178,11 +216,18 @@ export const Word = memo(function Word({ word, mode, variant, metrics, events, h
           : { label: `${word.text}${pinyinSpoken}${spokenState}`, role: look.tappable ? 'button' : 'text' },
       )}
     >
-      <View layout={{ flexDirection: 'column', alignItems: 'flex-start' }}>
+      <MotionViewHost ref={body} entrance={arrival} layout={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+      <View ref={column} layout={{ flexDirection: 'column', alignItems: 'flex-start', minWidth }}>
         <View layout={{ height: metrics.band, justifyContent: 'flex-end', alignSelf: 'center' }}>
           {look.reservesAid ? (
             <View ref={aidBox}>
-              <AidStack content={content} ink={look.aidInk} secondInk={look.aidSecondInk} visible={look.aidVisible} />
+              <AidStack
+                content={content}
+                ink={look.aidInk}
+                secondInk={look.aidSecondInk}
+                visible={look.aidVisible}
+                animate={variant === 'live'}
+              />
             </View>
           ) : null}
         </View>
@@ -197,7 +242,7 @@ export const Word = memo(function Word({ word, mode, variant, metrics, events, h
           >
             {word.text}
           </Text>
-          {look.underline === 'dotted' ? <DottedUnderline width={underlineWidth} /> : null}
+          {look.underline === 'dotted' ? <DottedUnderline width={underlineWidth} drawIn={rendered.current} /> : null}
           {look.underline === 'solid' ? (
             <View
               layout={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: SOLID_UNDERLINE }}
@@ -220,6 +265,7 @@ export const Word = memo(function Word({ word, mode, variant, metrics, events, h
           </Text>
         </View>
       ) : null}
+      </MotionViewHost>
     </View>
   )
 }, propsEqual)

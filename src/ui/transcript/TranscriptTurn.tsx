@@ -23,6 +23,12 @@ export interface TranscriptTurnProps {
   readonly onWordLongPress?: (word: LineWord, line: TranscriptLineData) => void
   /** Space after the turn. Defaults to the 28 pt turn gap; pass 0 for the last turn. */
   readonly spacing?: number
+  /**
+   * Words and English arriving in this turn resolve into focus as they mount. Defaults to true while the
+   * turn is still being spoken (`line.endedAt` unset), so lines scrolled back into view or opened from
+   * History never replay. Pass false to switch it off, true to force it.
+   */
+  readonly animateArrivals?: boolean
 }
 
 /** True when two snapshots of a turn draw the same thing. Cheap: identity first, then fields. */
@@ -60,7 +66,8 @@ function SpeakerName({ name }: { readonly name: string }) {
 }
 
 export const TranscriptTurn = memo(
-  function TranscriptTurn({ line, mode, onWordPress, onWordLongPress, spacing = size.turnGap }: TranscriptTurnProps) {
+  function TranscriptTurn({ line, mode, onWordPress, onWordLongPress, spacing = size.turnGap, animateArrivals }: TranscriptTurnProps) {
+    const live = animateArrivals ?? line.endedAt === undefined
     const press = useMemo(
       () => (onWordPress === undefined ? undefined : (word: LineWord) => onWordPress(word, line)),
       [onWordPress, line],
@@ -70,11 +77,11 @@ export const TranscriptTurn = memo(
       [onWordLongPress, line],
     )
     const chinese = (
-      <TranscriptLine words={line.words} mode={mode} onWordPress={press} onWordLongPress={longPress} />
+      <TranscriptLine words={line.words} mode={mode} onWordPress={press} onWordLongPress={longPress} live={live} />
     )
     const english =
       line.english.length > 0 || (line.englishPartial ?? '').length > 0 ? (
-        <EnglishLine text={line.english} partial={line.englishPartial} />
+        <EnglishLine text={line.english} partial={line.englishPartial} live={live} />
       ) : null
     const gap = <View layout={{ height: size.translationGap }} />
 

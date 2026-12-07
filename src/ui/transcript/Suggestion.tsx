@@ -1,12 +1,13 @@
 // Reply suggestion (14.4): a lightbulb alone marks it (no label text; owner, 2026-12-06), then the Chinese
 // at `zh.suggestion` in `inkSecondary` with a quiet reading aid over every word, the English in
 // `en.secondary` `inkTertiary`, and a trailing play button. Quieter than every transcript line.
+// It arrives on its own after a silence, so it comes into focus slowly (`choreo.suggestion`).
 
 import { memo } from 'react'
 import { View } from 'nitro-ui-renderer'
 import { color, en, space, type ReadingAid } from '../../theme/tokens'
-import { a11yProps } from '../a11y'
 import { Icon } from '../Icon'
+import { Reveal } from '../motion/Reveal'
 import { IconButton } from '../IconButton'
 import { EnglishLine } from './EnglishLine'
 import { TranscriptLine } from './TranscriptLine'
@@ -26,7 +27,7 @@ export const Suggestion = memo(function Suggestion({ words, english, mode, onPla
   // The owner is about to say it, so a reading aid always shows; "None" falls back to sound-it-out here.
   const aidMode: ReadingAid = mode === 'none' ? 'soundItOut' : mode
   return (
-    <View layout={{ flexDirection: 'row', alignItems: 'center' }} {...a11yProps({ label: 'Suggested reply' })}>
+    <Reveal step="suggestion" layout={{ flexDirection: 'row', alignItems: 'center' }} a11y={{ label: 'Suggested reply' }}>
       <View layout={{ flex: 1 }}>
         <View layout={{ marginBottom: space.s4 }}>
           <Icon name="suggestion" size={LIGHTBULB} color={color.inkTertiary} />
@@ -35,6 +36,6 @@ export const Suggestion = memo(function Suggestion({ words, english, mode, onPla
         <EnglishLine text={english} ink={color.inkTertiary} type={en.secondary} />
       </View>
       <IconButton icon="play" label="Play suggested reply" color={color.inkSecondary} onPress={onPlay} />
-    </View>
+    </Reveal>
   )
 })

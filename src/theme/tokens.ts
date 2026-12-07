@@ -109,8 +109,11 @@ export const readingAid = {
   inlineSecond: t(15, 20), // quiet pinyin beside it in the word sheet
   syllable: t(17, 22), // over each syllable on a speaking card
   row: t(15, 20), // beside the Chinese in a phrase row
-  /** Band reserved above every Chinese transcript line, by mode. Keeps every word box at least 48 tall. */
-  band: { soundItOut: 18, pinyin: 18, both: 34, none: 8 },
+  /**
+   * Band reserved above every Chinese transcript line, by mode. Keeps every word box at least 48 tall.
+   * Respelling modes include the pitch line above the letters (5 high + 2 gap): Sound it out 25, Both 41.
+   */
+  band: { soundItOut: 25, pinyin: 18, both: 41, none: 8 },
   /** Syllables inside one word are joined with this. */
   joiner: '-',
 } as const
@@ -195,21 +198,126 @@ export const size = {
 } as const
 
 /**
- * Motion. NitroUI animates with view.animateSpring(duration, dampingRatio, fn) or view.animate(duration, curve, fn).
- * Values are M3 springs (androidx Expressive/StandardMotionTokens) mapped to M3's own published durations.
- * Ting uses the Standard scheme. Expressive fast spatial is kept for the listen control only.
+ * Motion. docs/MOTION.md is the spec: principles, every choreography and its Reduce Motion form.
+ *
+ * Ting's motion is optical: light resolving out of black. Things arrive by coming into focus (blur and
+ * opacity together), recede by defocusing, and change state by cross-fading in place. Nothing bounces,
+ * overshoots, pops from nothing, slides in from the side or spins. Every curve below settles without
+ * overshoot. Durations are seconds; blur radii and distances are points.
+ */
+
+/** Cubic Bézier curves [x1, y1, x2, y2]. None overshoots. */
+export const ease = {
+  /** Light resolving: about 70% of the change in the first fifth, then a long soft tail. Arrivals. */
+  resolve: [0.16, 1, 0.3, 1],
+  /** A surface gliding into place: sheets, cards, the menu. */
+  glide: [0.32, 0.72, 0, 1],
+  /** A change in place: ink, fill, shape, a press. */
+  settle: [0.2, 0, 0, 1],
+  /** Leaving: gathers speed and is gone. Exits only. */
+  depart: [0.4, 0, 1, 1],
+  /** Time itself: playback progress. */
+  linear: [0, 0, 1, 1],
+} as const
+export type EaseName = keyof typeof ease
+
+/** A look a motion view can start from or end at. Omitted fields are at rest. */
+export interface LookToken {
+  readonly opacity?: number
+  readonly blur?: number
+  readonly translateX?: number
+  readonly translateY?: number
+  readonly scale?: number
+  /** 0–1 soft wipe left to right. */
+  readonly reveal?: number
+}
+
+/** One choreographed step: where it starts (or ends), how long, which curve, and the gap between siblings. */
+export interface StepToken {
+  readonly look: LookToken
+  readonly duration: number
+  readonly ease: EaseName
+  readonly delay?: number
+  /** Added per item when several arrive together. */
+  readonly stagger?: number
+}
+
+const step = (look: LookToken, duration: number, curve: EaseName, delay = 0, stagger = 0): StepToken => ({
+  look,
+  duration,
+  ease: curve,
+  delay,
+  stagger,
+})
+
+/**
+ * Choreography. `look` is the start for arrivals and the end for departures (`leave`, `recede`).
+ * Caption text is legible by about 40 ms (blur under 1.5 and opacity over 0.75 on the `resolve` curve).
+ */
+export const choreo = {
+  // Live transcript
+  caption: step({ opacity: 0.2, blur: 4 }, 0.2, 'resolve'), // each Chinese word as it arrives
+  translation: step({ opacity: 0.2, blur: 3 }, 0.2, 'resolve'), // each English word as it arrives
+  revise: step({ blur: 2.5, opacity: 0.6 }, 0.16, 'resolve'), // a partial word the recogniser rewrote
+  final: step({}, 0.2, 'settle'), // partial grey settling to its final ink (cross-fade)
+  mark: step({}, 0.36, 'settle'), // a word's state changing: new, heard, practising, known (cross-fade)
+  aid: step({ opacity: 0, blur: 3 }, 0.28, 'resolve', 0.06), // the reading aid over a new word
+  aidLeave: step({ opacity: 0, blur: 3 }, 0.3, 'settle'), // the aid fading off when the word is no longer new
+  pitch: step({ reveal: 0 }, 0.3, 'settle', 0.1, 0.07), // each pitch line drawing in the direction of time
+  suggestion: step({ opacity: 0, blur: 8 }, 0.6, 'resolve'), // the reply suggestion, arriving after silence
+  underline: step({ reveal: 0 }, 0.42, 'settle'), // the practising dots drawing under the word
+  // Surfaces
+  sheet: step({}, 0.44, 'glide'), // the sheet rising
+  sheetLeave: step({}, 0.3, 'depart'), // the sheet falling away
+  depth: step({ blur: 5, opacity: 0.4 }, 0.44, 'glide'), // what is behind a sheet: blur 5, black 40%
+  menuDepth: step({ blur: 4, opacity: 0.25 }, 0.3, 'glide'), // what is behind the menu
+  sheetContent: step({ opacity: 0, blur: 8 }, 0.4, 'resolve', 0.1, 0.035), // the sheet's content coming into focus
+  menu: step({ opacity: 0, blur: 8, scale: 0.97 }, 0.3, 'resolve'), // the menu resolving out of its corner
+  menuItem: step({ opacity: 0, blur: 6 }, 0.26, 'resolve', 0.04, 0.03),
+  menuLeave: step({ opacity: 0, blur: 6, scale: 0.98 }, 0.18, 'depart'),
+  snackbar: step({ opacity: 0, blur: 6 }, 0.32, 'resolve'),
+  // Screens and statements
+  message: step({ opacity: 0, blur: 12, scale: 1.02 }, 0.56, 'resolve', 0, 0.08), // a centred statement arriving
+  leave: step({ opacity: 0, blur: 10 }, 0.22, 'depart'), // a statement or card leaving
+  screenContent: step({ opacity: 0, blur: 8 }, 0.42, 'resolve', 0.12, 0.04), // a pushed screen's content
+  row: step({ opacity: 0, blur: 6 }, 0.3, 'resolve', 0, 0.025), // search results, list rows arriving
+  // Learn
+  answer: step({ opacity: 0, blur: 10 }, 0.5, 'resolve', 0, 0.035), // a review card's answer coming into focus
+  recede: step({ opacity: 0, blur: 14, scale: 0.97 }, 0.32, 'depart'), // the card that was answered
+  advance: step({ opacity: 0, blur: 14, scale: 1.03 }, 0.48, 'resolve', 0.1), // the next card
+  trace: step({ reveal: 0 }, 0.5, 'settle', 0, 0.09), // the owner's tone trace per syllable
+  count: step({}, 0.9, 'resolve'), // numbers counting up on the session end
+  wordInOrder: step({ opacity: 0, blur: 10 }, 0.5, 'resolve', 0.25, 0.07), // words on the session end
+  // Controls
+  stateChange: step({ opacity: 0.35, blur: 6 }, 0.3, 'resolve'), // the listen control's content changing state
+} as const
+export type ChoreoName = keyof typeof choreo
+
+/** Press feedback (two cues: scale and a 10% state layer). Quick in, unhurried out. */
+export const press = {
+  scale: 0.97,
+  in: { duration: 0.09, ease: 'settle' as EaseName },
+  out: { duration: 0.28, ease: 'settle' as EaseName },
+} as const
+
+/** The waiting wave: light travelling across dots while Ting connects or checks. Never a spinner. */
+export const wave = { period: 1.4, low: 0.3 } as const
+
+/**
+ * Earlier motion tokens, kept so existing callers compile. Springs are critically damped (ratio 1):
+ * no overshoot anywhere. NitroUI takes `view.animateSpring(duration, dampingRatio, fn)`.
  */
 export const motion = {
-  pressScale: 0.96,
-  press: { duration: 0.15, curve: 'easeOut' }, // scale to 0.96 and back
-  listenMorph: { duration: 0.35, dampingRatio: 0.6 }, // expressive fast spatial, k 800
-  fastSpatial: { duration: 0.35, dampingRatio: 0.9 }, // standard fast spatial, k 1400: switches, small moves
-  defaultSpatial: { duration: 0.5, dampingRatio: 0.9 }, // standard default spatial, k 700: sheets, menus
-  slowSpatial: { duration: 0.75, dampingRatio: 0.9 }, // standard slow spatial, k 300: full-screen
-  fastEffects: { duration: 0.15, dampingRatio: 1 }, // k 3800: colour, opacity on small things
-  defaultEffects: { duration: 0.2, dampingRatio: 1 }, // k 1600: scrim, cross-fades
-  slowEffects: { duration: 0.3, dampingRatio: 1 }, // k 800: full-screen fades
-  meterRelease: 0.12, // level meter falls over 120 ms, rises on the next frame
+  pressScale: press.scale,
+  press: { duration: press.in.duration, curve: 'easeOut' }, // scale to 0.97 and back
+  listenMorph: { duration: 0.42, dampingRatio: 1 }, // the listen control's radius and fill: no bounce
+  fastSpatial: { duration: 0.35, dampingRatio: 1 }, // switches, small moves
+  defaultSpatial: { duration: 0.5, dampingRatio: 1 }, // sheets, menus
+  slowSpatial: { duration: 0.75, dampingRatio: 1 }, // full-screen
+  fastEffects: { duration: 0.15, dampingRatio: 1 }, // colour, opacity on small things
+  defaultEffects: { duration: 0.2, dampingRatio: 1 }, // cross-fades
+  slowEffects: { duration: 0.3, dampingRatio: 1 }, // full-screen fades
+  meterRelease: 0.16, // level meter falls over 160 ms, rises on the next frame
   snackbarAutoDismiss: 6, // seconds, only when it has no action
 } as const
 
@@ -254,5 +362,5 @@ export const icon = {
   paste: 'doc.on.clipboard',
 } as const
 
-export const theme = { ref, color, wordMark, dottedUnderline, zh, readingAid, en, space, radius, size, motion, haptic, icon } as const
+export const theme = { ref, color, wordMark, dottedUnderline, zh, readingAid, en, space, radius, size, motion, ease, choreo, press, wave, haptic, icon } as const
 export type Theme = typeof theme

@@ -36,3 +36,31 @@ export { RespelledSyllables, type RespelledSyllablesProps } from './transcript/R
 export { aidContent, bandHeight, lineMetrics, pitchLine, wordAppearance } from './transcript/layout'
 
 // The Gallery is a development screen: import it from './Gallery' so the app bundle never carries it.
+
+// Motion primitives (docs/MOTION.md). The MotionLab is a development screen: import it from './MotionLab'.
+export {
+  Reveal,
+  Depth,
+  WaveDots,
+  stepIn,
+  stepOut,
+  stepTo,
+  crossfade,
+  useChange,
+  useMounted,
+  usePresence,
+  useCountUp,
+  entranceOf,
+  timeToLegible,
+  motionKit,
+  MotionViewHost,
+  MotionBackdropHost,
+  type RevealProps,
+  type DepthProps,
+  type WaveDotsProps,
+  type StepOptions,
+  type StepRef,
+  type MotionView,
+  type MotionBackdrop,
+  type FrameStats,
+} from './motion/index'

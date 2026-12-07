@@ -1,0 +1,22 @@
+{
+  "environment": "bare",
+  "cxxNamespace": [
+    "app",
+    "motionkit"
+  ],
+  "apple": {
+    "moduleName": "MotionKit"
+  },
+  "android": {
+    "namespace": [
+      "app",
+      "motionkit"
+    ],
+    "cxxLibName": "MotionKit"
+  },
+  "ignorePaths": [
+    "**/node_modules",
+    "**/.build",
+    "**/.swiftpm"
+  ]
+}

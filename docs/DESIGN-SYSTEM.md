@@ -270,35 +270,15 @@ Every state has two cues. On black a 10% white layer is only 1.21:1, so it is ne
 
 ## 10. Motion
 
-The springs are M3's, checked against androidx `ExpressiveMotionTokens` and `StandardMotionTokens`. Durations are M3's own spring-to-curve conversions (reference page `motion-overview/specs`). NitroUI takes `animateSpring(duration, dampingRatio, fn)`.
+The full spec is `docs/MOTION.md`: principles, tokens, every choreography with its timings, the Reduce Motion form of each, and the native technique. This section is its summary and replaces the earlier spring table (owner, 2026-12-07: "a lot of things should be animated such as text appearing … No slop basic fades … pops … powerpoints … prestigious and modern and futuristic").
 
-| Token | Spring (k / ζ) | NitroUI call | Use |
-|---|---|---|---|
-| `press` | n/a | `animate(0.15, EaseOut)` scale 0.96 and back | Every pressable thing |
-| `listenMorph` | expressive fast spatial 800 / 0.6 | `animateSpring(0.35, 0.6)` | The listen control's radius and width changes. The one bouncy motion |
-| `fastSpatial` | standard 1400 / 0.9 | `animateSpring(0.35, 0.9)` | Switch handle, segmented check, menu open |
-| `defaultSpatial` | standard 700 / 0.9 | `animateSpring(0.5, 0.9)` | Sheet open and close, snackbar in |
-| `slowSpatial` | standard 300 / 0.9 | `animateSpring(0.75, 0.9)` | Not used yet (full-screen moves use the native push) |
-| `fastEffects` | 3800 / 1.0 | `animateSpring(0.15, 1)` | Icon cross-fade, ear label brightening |
-| `defaultEffects` | 1600 / 1.0 | `animateSpring(0.2, 1)` | Scrim in and out, menu fade out |
-| `slowEffects` | 800 / 1.0 | `animateSpring(0.3, 1)` | First-run screen changes |
-| `meterRelease` | n/a | per frame | Level bars rise on the next frame and fall over 120 ms |
-
-**Never animates:**
-- transcript text arriving
-- partial text becoming final (the colour changes in one frame)
-- a word's state changing
-- auto-scroll
-- tab or screen changes beyond the native push
-
-Transcript scrolling: the feed grows downward. When the next line would pass the bottom edge, the view scrolls up by exactly one line box at once (58 pt for Chinese), and only at line wraps. If the owner scrolls back, following stops and a "Latest" control appears above the bar until tapped.
-
-**Transitions:**
-- Push and back use the iOS stack transition.
-- The sheet slides up from the bottom without changing shape, and the scrim fades in (iOS enter pattern, ST).
-- Menus scale from 0.96 and fade in from the ⋯ button, then fade out.
-
-**Reduce Motion:** every spatial spring becomes `defaultEffects` as an opacity cross-fade. No scale on press (the state layer stays). The meter shows its level as a static height per frame with no release easing.
+- **Language.** Light resolving out of black. Things arrive by coming into focus (blur and opacity together), leave by defocusing, and change state by cross-fading in place. What is behind a sheet or menu recedes by defocus and dim, not under a flat scrim. Never: bounce, overshoot, a scale-up from nothing, wiggle, confetti, side-sliding list items, spinning, a plain fade on its own.
+- **Tokens** (`src/theme/tokens.ts`): curves `ease.resolve`, `glide`, `settle`, `depart`, `linear` (none overshoots); choreography steps in `choreo`; `press` (0.97 and the 10% layer, 90 ms in, 280 ms out); `wave` (the waiting signal that replaces every spinner). The older `motion` springs remain for callers, all critically damped; `listenMorph` no longer bounces.
+- **Text arriving now animates, without costing latency** (this replaces principle 9's "no entrance animation"). Each live word resolves from blur 4 at 20% opacity over 200 ms and is legible at 34 ms. Words already on screen never move, and the arriving word itself has no movement or scale. Partial text settles to its final ink with a 200 ms cross-fade; a state change cross-fades over 360 ms; the reading aid comes into focus and its pitch lines draw left to right; the practising dots draw in. Only a turn still being spoken animates; scrolled-back and saved lines simply are there.
+- **Screens.** Platform push for Settings; `SharedElement` zoom (iOS 18+, Android) where one thing continues into the next screen (History row → conversation, Learn); each pushed screen's content comes into focus as it lands. Review cards recede into blur and the next one comes forward out of blur instead of sliding sideways (replaces 14.5's horizontal move).
+- **Transcript scrolling** is unchanged: the feed scrolls up by exactly one line box at line wraps, at once; scrolling back stops following and shows "Latest".
+- **Technique.** Every frame runs natively (Core Animation on iOS, view animators on Android) through `Modules/MotionKit`; React renders once per change.
+- **Reduce Motion.** Blur, movement, scale and wipes are dropped. Live text appears whole on its first frame; everything else becomes an opacity or colour change of at most 200 ms. The system setting is read by `MotionKit` and wired into the kit at startup.
 
 ---
 
