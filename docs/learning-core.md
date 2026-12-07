@@ -89,6 +89,7 @@ The call deletes the lines from durable storage and writes the deletion at once 
 | Heard counts | Recomputed: each word loses one hearing per deleted line it was in, and its first and last heard times come from the lines that remain. A word heard only in deleted lines goes back to `new`, and its record is deleted when it has no other history. Live lines and `onWordStateChange` see the change. |
 | Phrase bank counts | A phrase heard only in deleted lines is deleted, with its Gemini meaning unless it is saved. A phrase still heard elsewhere keeps the remaining count. |
 | Marked known, practising, review cards, saved phrases | Kept. They are the owner's own choices, made separately from the lines. |
+| Spotlight history (`c/s/<word>`), chunks, Gemini meanings | The deleted lines' entries are removed; the chunks and meanings were stored on the lines themselves. |
 
 Why recompute instead of keeping the counts: the counts exist only because of the lines. If they stayed, a deleted conversation would still decide what is `heard`, and the words of a private conversation would stay in storage as heard words. The owner's own choices (known, saved) are not evidence from the lines, so they stay. Cost: deleting can return a word from `heard` to `new`.
 
@@ -102,7 +103,7 @@ Storage: `createMmkvStorage` implements `compact()` with MMKV's `trim()`. MMKV a
 type WordState = 'new' | 'heard' | 'practising' | 'known'
 type ReadingAid = 'respelling' | 'pinyin' | 'both' | 'none' // DEFAULT_READING_AID = 'respelling'
 
-interface LineSnapshot { text: string; words: readonly WordView[]; version: number }
+interface LineSnapshot { text: string; words: readonly WordView[]; chunks: readonly Chunk[]; englishWaiting: string; version: number }
 
 interface WordView {
   text: string
@@ -119,6 +120,9 @@ interface WordView {
   numbered: string                    // "ni3 hao3"
   gloss: string                       // short English for the reading used: "hello"
   entryId: number                     // dictionary id, -1 when not a dictionary word
+  spotlight: boolean                  // the turn's spotlight word (see Calm transcript)
+  dots: boolean                       // practising, and first appearance in the conversation
+  chunk: number                       // index into the line's chunks
 }
 ```
 
@@ -158,8 +162,9 @@ interface WordView {
 | `suggestRepliesOffline(lines)` | `Reply[]` (1–3) | Synchronous. |
 | `suggestReplies(lines)` | `Promise<Reply[]>` (1–3) | Adds Gemini suggestions when a key is set; never rejects. |
 | `flush()` | | Writes pending changes now. |
+| `spotlight(turn)`, `explainSpotlight(turn)`, `turnGloss(id)`, `wordInLine(line, start)`, `understanding()`, `viewConversation(lines)`, `refineLines(ids?)` | | See [Calm transcript](#calm-transcript). |
 
-`Utterance = { id, time, speaker, language: 'zh' | 'en', text, translation, words: { word, start, end }[], audioPath? }`. `speaker` is the stable id from the live module ("S1"); display names live with the live module.
+`Utterance = { id, time, speaker, language: 'zh' | 'en', text, translation, words: { word, start, end }[], audioPath?, spotlight?, chunks?, meanings? }` (the last three: see [Calm transcript](#calm-transcript)). `speaker` is the stable id from the live module ("S1"); display names live with the live module.
 
 `ReviewCard = { id, kind: 'word' | 'phrase', direction: 'listen' | 'speak', text, due, stage: 'new' | 'learning' | 'review' | 'relearning', stability, difficulty, reps, lapses, lastReview, createdAt }`. `listen`: hear the Chinese, recall the meaning. `speak`: see the English, say the Chinese. Show the prompt with `learning.view(card.text)` and `learning.phraseMeaning(card.text)` / `learning.describeWord(card.text)`.
 
@@ -450,9 +455,169 @@ hng hung
 - Meanings keep the literal and the real meaning apart: 你好 → literal "you good", meaning "hello". Offline, the literal meaning is word by word (character by character for a one-word phrase) from CC-CEDICT, and the meaning is the dictionary sense when the phrase is one dictionary word, otherwise the literal meaning. `enrichPhrases` asks Gemini (`DEFAULT_GEMINI_TEXT_MODEL = 'gemini-flash-latest'`, `generateContent` over `fetch`, JSON schema response, 8 s timeout) for literal, meaning, a usage note and 1–3 typical replies, and stores them. With no key, no network, an HTTP error, bad JSON or a timeout, it returns dictionary meanings instead.
 - Replies: replies stored for phrases found in the last Chinese line from someone else (longest phrase first), then built-in household exchanges (谢谢 → 不客气, 你吃了吗 → 吃了 / 还没, …), then 好的 / 我听不懂 / 请再说一遍 when nothing matches. `suggestReplies` asks Gemini for the remaining slots when a key is set. Pinyin and respelling of every reply are computed offline.
 
+## Calm transcript
+
+The learning core's half of `docs/design/calm-transcript.md`: the turn's one spotlight word and its gloss, the dots on a practising word's first appearance, the reading stage, everything the hold band needs in one call, and the chunks a long turn is shown in with the English under each. Code: `calm.ts` (pure rules), `conversation.ts` (memory), `sense.ts` (meaning in a sentence), `chunks.ts` (chunks and English), `refine.ts` (Gemini), wired in `core.ts` and `live.ts`.
+
+### The Live screen's use
+
+```ts
+// One LiveLine per turn. Pass the turn id so marks are right from the first word.
+const line = learning.createLiveLine(turn.id)
+
+// Every engine transcript event for the turn:
+if (event.role === chineseRole) line.update(event.text, { final: event.isFinal })   // roommate: source; owner: translation
+else line.updateEnglish(event.text, { final: event.isFinal })                         // roommate: translation; owner: source
+// At each sentence end of a roommate turn (cheap; does nothing once chosen):
+learning.spotlight({ id: turn.id, speaker: 'S1', text: chinese, line })
+// When the engine reports a pause inside a turn (optional):
+line.pause()
+// When the Chinese is final: log it. The spotlight, the chunks and their English are stored with the line.
+learning.finalizeUtterance({ id: turn.id, time, speaker, language, text, translation, line })
+
+// Drawing: the snapshot holds everything.
+const { words, chunks } = line.getSnapshot()
+for (const chunk of chunks) {
+  // words with word.chunk === chunk.index, then chunk.english (+ chunk.englishPartial, drawn as partial).
+  // chunk.joined: no English of its own; it shares the English of the chunk before it.
+}
+// word.spotlight → accent; word.dots → dotted underline; everything else plain.
+
+// At the pause after a roommate turn (1.5 s of silence): the gloss line.
+const gloss = learning.turnGloss(turn.id) // { word, readings, respelling, meaning, chunk } | null
+
+// Holding a word, and on every slide to the next one:
+const peek = learning.wordInLine({ id: turn.id, text: chinese, words }, word.start)
+// { state, readings, respelling, pinyin, meaning, saved, heard: { count, last } }
+
+// English or Chinese first: read once when a conversation starts.
+const { stage } = learning.understanding() // 'beginner' | 'reading'
+
+// After the conversation, in the background (never awaited by a screen):
+void learning.refineLines()
+```
+
+History draws a conversation with `learning.viewConversation(utterances)`: per line `{ id, words, chunks }` with the same `spotlight`, `dots` and `chunk` fields, the chunks' stored English, and the gloss meaning as it appeared (`utterance.spotlight.meaning`).
+
+### Calls
+
+| Call | Returns | Notes |
+| --- | --- | --- |
+| `createLiveLine(id?)` | `LiveLine` | `id` is the turn id (optional; the line is named when logged otherwise). |
+| `line.update(text, { final? })` | `LineSnapshot` | As before; `final` closes the last chunk. Per-update cost unchanged (below). |
+| `line.updateEnglish(text, { final? })` | `LineSnapshot` | The turn's English stream, placed under the chunks. Re-uses every `WordView`; only chunk objects change. |
+| `line.pause()` | `LineSnapshot` | Closes the chunk still arriving if it has 4 or more characters. |
+| `line.settled` | `boolean` | Chinese and English both final. The core then stores the chunks' English with the logged line. |
+| `spotlight({ id, speaker, text, final?, line? })` | `Spotlight \| null` | `{ word, start, end, chunk, reason }`. Considers complete sentences only until `final`. Once chosen for an id it never changes, also after restarts and after the owner learns the word. Sets `spotlight` on the line's word. The owner's turns never have one. |
+| `explainSpotlight(turn)` | `SpotlightDecision` | The same decision with each rejected word and why (`name`, `number`, `filler`, `known`, `practising`, `too-long`, `rare`, `resting`), or `none: 'spacing'`. Chooses nothing. For tuning. |
+| `turnGloss(id)` | `Gloss \| null` | For a logged roommate turn with a spotlight: `{ word, start, end, chunk, pinyin, respelling, readings, meaning, meaningSource }`. The meaning is fixed the first time it is read with a translation. |
+| `wordInLine({ id?, text, translation?, words? }, start)` | `WordInLine \| undefined` | The word containing offset `start`: `state`, `learnable`, `particle`, `readings` (per syllable: pinyin, respelling, tone), `pinyin`, `respelling`, `meaning` and `meaningSource` in this sentence, `saved`, `heard: { count, last: { utteranceId, time, speaker } \| null }` (the latest other line). Pass `words` from the live snapshot so offsets match. |
+| `understanding()` | `Understanding` | `{ share, words, stage, since }`, below. |
+| `viewConversation(utterances)` | `LineView[]` | History's lines with marks and chunks. Pass a conversation or a day, oldest first. |
+| `refineLines(ids?)` | `Promise<number>` | Gemini, after the turn: each word's meaning in its sentence and the English per chunk, stored with the line (`meanings`, `chunks`). Default: lines logged since the last call. Batches of 6 lines per request. Never rejects; without a key it sends nothing. |
+
+Pure functions and constants for tests and tuning: `decideSpotlight(tokens, facts, chunkOf?)`, `spotlightCooldownMs(times)`, `nextReadingStage(stage, share, words)`, `sameConversation(previous, next)`, `splitConversations(utterances)`, `completeSentencesEnd(text)`, `meaningInSentence(dictionary, tokens, index, translation)`, `Chunker`, `EnglishAligner`, `chunkFinal`, `alignFinal`, `chunkIndexAt`, `CHUNK_RULES`, and the `SPOTLIGHT_*`, `READING_*`, `UNDERSTANDING_*`, `CONVERSATION_GAP_MS` constants.
+
+Stored with each logged line (`Utterance`): `spotlight` (the pick with its `reason`, its `chunk`, and the gloss `meaning` once shown; `null` when the roommate turn has none; absent on the owner's lines and older lines), `chunks` (`{ start, end, english, joined }[]`), `meanings` (Gemini's, keyed by word start). `log.update(id, patch)` accepts these fields. `log.lastByWord(word, exceptId?)` reads one index entry from its end.
+
+### What a conversation is
+
+A run of utterances on one local day with no gap over 10 minutes (`CONVERSATION_GAP_MS`) between consecutive starts. `sameConversation` and `splitConversations` are the one statement of this rule; History's `CONVERSATION_GAP_MS` in `src/screens/history/model.ts` has the same value and should import it from the core. The current conversation is rebuilt from today's log after a restart or a deletion.
+
+### The spotlight rule
+
+For a roommate turn, at most one word:
+
+1. **Candidates**: learnable words (never particles, numbers or Latin), and not a name (proper noun or surname-first entry), a numeral or numeral + classifier, or a filler (嗯 呃 那个 就是 …). State `new` or `heard` (never known or practising). 1–3 characters. Common (dictionary cost ≤ 11.25, about the 5,000 most common words) or at the owner's HSK level + 2 (`hskLevel` option, default 0), unless it has been heard at home before (a household word is always eligible). Not resting.
+2. **Rank**: content words before grammar words (pronouns, 是 在 有, adverbs, prepositions, conjunctions, position words: the English beside them already says them); then heard at home most (capped at 5 lines); then most common; then shortest; then earliest in the turn.
+3. **Resting** (never the same word again and again): after its 1st, 2nd, 3rd and later spotlights a word rests 1, 3, 7 and 14 days. So it is never repeated within a conversation or a day.
+4. **Spacing**: in a conversation, 3 roommate turns pass with no spotlight after each one (at most one in four roommate turns).
+5. **When**: at the first sentence end of the turn; if nothing qualifies, at the next; at the latest when the turn is final. Then fixed.
+
+Deterministic for the same history and time. A decision costs a median 11–22 µs for a 34-character turn (Bun; p99 29 µs at load average 3, up to 0.5 ms at load average 15), once per finished turn.
+
+Measured on four hand-written 30-turn household conversations (15 roommate turns each, `fixtures/household-conversations.ts`):
+
+| Learner | Spotlights per conversation | Words |
+| --- | --- | --- |
+| Beginner, first conversation ever | 4, 4, 4, 4 | 回来 做 买 不错 · 安排 放 派 行 · 钱 转 换 找 · 吃饭 便宜 字幕 分钟 |
+| Intermediate (HSK 1–3 known, after a week of household history) | 4 | 回来 五花肉 还有 热水器 |
+
+So a 30-turn conversation shows about 4 accented words, and a screen (two or three roommate turns) shows at most one. The count is set by the spacing, not the learner: an intermediate learner still gets four, but they are household words (五花肉, 热水器) instead of beginner words. "Often none" happens on short exchanges and at intermediate level when the remaining words are rare; it does not happen in a long beginner conversation.
+
+### Meaning in this sentence
+
+`meaningInSentence` (used by `wordInLine`, `turnGloss`): one line, at most 28 characters.
+
+1. Particles by position: 了 "(completed action)" inside a clause, "(change: now)" at its end; 的, 吗, 呢, 吧, 着, 过, 得, 地 …
+2. Context rules for about 40 common words with several uses (要 想 会 还 就 点 打 开 好 多 对 给 在 怎么 才 都 把 别 再 看 用 菜 回 没 跟 叫 …): the translation's words and the neighbouring words choose ("I want to" → 要 "to want"; "going to" → "will; going to"; 打 + 电话 → "to make (a call)").
+3. Otherwise the sense of the reading used here whose words appear in the translation (with simple stemming: "made" matches "to make").
+4. Otherwise the dictionary's first usable sense (skipping bound, literary, surname, variant and classifier senses), or two short synonyms when they fit.
+
+Hand-checked set (`fixtures/meanings.ts`, 163 word-in-sentence cases):
+
+| Set | With the turn's translation | Without | Dictionary's first gloss |
+| --- | --- | --- | --- |
+| Dev (rules written against it) | 59/59 | 52/59 | 29/59 |
+| Test (written before the rules, same author) | 62/62 | 55/62 | 39/62 |
+| Blind (written after the rules, measured once, untuned) | 40/42 (95%) | 37/42 | 26/42 |
+
+The blind set is the honest figure. Its two misses: 再 in 等一下我们再吃 ("then", given "again") and 开 in 水开了 ("to boil", given "to open"). With Gemini: not measured (no key on this machine); `GEMINI_API_KEY=… bun test src/core/__tests__/sense.test.ts` runs the same 163 cases through `refineLines` and prints the score.
+
+### Chunks
+
+A turn is shown as short chunks, each with its English under it. `Chunker` splits the Chinese as it arrives. `CHUNK_RULES` holds every threshold. The punctuated part matches the rule in the design's mockup builder (`docs/design/mockups/build.mjs`, `chunkStarts`); the prose section for chunks (calm-transcript section 10) had not been written when this was finished, so the no-punctuation fallback below is still provisional:
+
+- A sentence-final mark (。？！；…?!;) closes a chunk once it has 4 or more characters (so 嗯。好的，我知道了。 stays one chunk).
+- Once a chunk has 8 characters, the next comma-class mark (，、：,:) closes it.
+- Past 18 characters with no mark, it closes at a settled word boundary (never inside a word, never in the last 4 still-revising characters), preferring a boundary before a clause opener (因为 所以 但是 然后 如果, a pronoun …) or after a final particle (了 吧 吗 呢).
+- `line.pause()` closes it at a pause; `final` closes the last one.
+- A closed chunk never changes its range or re-breaks. Its id is `c<index>`, stable for the turn. Only the open chunk at the end changes. The one exception: if the engine deletes text that was already in a closed chunk (the new text is shorter than the chunk's end), that chunk reopens. The engine's transcripts grow by appending, so this has not been seen.
+
+`EnglishAligner` places the English stream under the chunks in order. When a chunk is closed and the next one exists, the English up to the first acceptable break goes under it, and the rest goes on to the next chunk:
+
+- **Breaks**: a sentence end (after a chunk that ended a sentence), or a comma, semicolon or a conjunction/pronoun that matches the next chunk's first word (因为 → "because", 我 → "I") after a clause chunk; after a length or pause chunk, a plain word break as a last resort.
+- **Acceptable** means the English so far is 0.5–1.8 times the expected length (4.0 English characters per Chinese character, the median over the 163 hand-checked lines).
+- **Counts differ**: if the English for a chunk runs past 1.8× with no break (the translator joined two Chinese sentences into one English sentence), the next chunk is marked `joined` and shares that English; at the end, chunks left without English are joined to the one before. The translator splitting one Chinese sentence into two English sentences is not detected: the second English sentence goes under the next chunk (a known miss).
+- **Never moves**: English shown under a closed chunk is never taken back; English that has arrived ahead of its chunk waits in `snapshot.englishWaiting` (the owner's own English is ahead of its Chinese) instead of showing under the wrong chunk.
+- The stored line keeps the chunks with their English. `refineLines` asks Gemini for the English per chunk and stores it only when it keeps every English word in order. The Live screen keeps what it showed; History shows the stored split.
+
+Hand-checked set (`fixtures/chunk-paragraphs.ts`: 12 punctuated paragraphs and 4 without punctuation, written as clause pairs), streamed as the engine does (Chinese in 3-character batches; English lagging for a roommate, leading for the owner). A chunk group is right when its English holds every clause whose Chinese is inside it and none from outside:
+
+| | Chunk groups right | Turns entirely right | English moved under a closed chunk | Chunk re-broken |
+| --- | --- | --- | --- | --- |
+| Punctuated, English lagging (roommate) | 40/42 | 11/12 | 0 | 0 |
+| Punctuated, English leading (owner) | 40/42 | 11/12 | 0 | 0 |
+| No punctuation, English lagging | 7/9 | 3/4 | 0 | 0 |
+| No punctuation, English leading | 7/9 | 3/4 | 0 | 0 |
+
+The misses: the translator splitting one sentence in two (above), and a turn with no punctuation whose length break falls in the middle of an English clause.
+
+### How much the owner understands
+
+`understanding().share`: of the running learnable words in roommates' speech (owner lines excluded) over the last 14 days (`UNDERSTANDING_WINDOW_DAYS`), the share whose current state is known or practising. Every occurrence counts, so common words weigh as much as they are heard.
+
+`stage`: `'beginner'` (English leads) or `'reading'` (Chinese leads). It enters `reading` at 80% (`READING_ENTER_SHARE`) and leaves below 70% (`READING_LEAVE_SHARE`); it never changes on fewer than 300 running words (`UNDERSTANDING_MIN_WORDS`); and once read during a conversation it stays fixed until that conversation ends. It is stored (`c/stage`), so a restart does not flip it. A full recount over 529 words took 0.25–0.3 ms; the result is cached until a line is logged or a word changes state. Read it when a conversation starts or at a pause, not per frame.
+
+### First appearance
+
+`WordView.dots` is true for a practising word on its first appearance in the conversation (its first occurrence in the first line that showed it), and stays true on that line. Later lines and later occurrences are false. The owner's lines count by their Chinese (what was shown when the English was logged, and all of it once final).
+
+### Measured numbers (calm transcript)
+
+Bun 1.4.3 on the Apple M5 Pro, load average 4 unless noted. Hermes not measured for these calls.
+
+| What | Result |
+| --- | --- |
+| Per caption update, existing benchmark, before → after (committed core run from a copy, interleaved, same load) | median 4.0–4.2 → 3.4–3.6 µs; tail revision 6.7–7.1 → 5.5–5.9 µs. No regression (the difference is within the setup's variation) |
+| Chinese update + English update with chunks, alignment and dots (new benchmark) | median 4.9–5.5 µs, p99 18–37 µs |
+| `wordInLine` sliding along a 20-character line | median 0.6–0.8 µs, p99 7–16 µs |
+| Spotlight decision, 34-character turn | median 11–22 µs |
+| `understanding()` full recount, 529 words / cached | 245–303 µs / 2.5 µs |
+
 ## Storage layout
 
-One `KeyValueStorage` (`getString`, `set`, `remove`, `keys(prefix)`, optional `compact()`), implemented by `createMmkvStorage(mmkv)` and `createMemoryStorage()`, wrapped by `WriteBehindStorage`. Keys: `k/w/<word>` word record (`kh` says whether `known` came from HSK seeding); `l/u/<id>` utterance; `l/d/<day>`, `l/s/<speaker>`, `l/w/<word>` newline-separated utterance ids; `s/c/<cardId>` review card; `s/d/<day>` review counts; `p/c/<phrase>` phrase counts; `p/m/<phrase>` Gemini meaning; `p/s/<phrase>` saved, value = time saved (`"1"` from older builds).
+One `KeyValueStorage` (`getString`, `set`, `remove`, `keys(prefix)`, optional `compact()`), implemented by `createMmkvStorage(mmkv)` and `createMemoryStorage()`, wrapped by `WriteBehindStorage`. Keys: `k/w/<word>` word record (`kh` says whether `known` came from HSK seeding); `l/u/<id>` utterance; `l/d/<day>`, `l/s/<speaker>`, `l/w/<word>` newline-separated utterance ids; `s/c/<cardId>` review card; `s/d/<day>` review counts; `p/c/<phrase>` phrase counts; `p/m/<phrase>` Gemini meaning; `p/s/<phrase>` saved, value = time saved (`"1"` from older builds); `c/s/<word>` the utterances the word was a spotlight of, one `<id> <time>` per line; `c/stage` the reading stage and the conversation it was decided for.
 
 ## Dictionary asset
 

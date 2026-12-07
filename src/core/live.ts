@@ -155,7 +155,14 @@ export class LiveLine {
     if (text === this.english && final === this.englishFinal) return this.snapshot
     this.english = text
     this.englishFinal = final
-    this.rebuild(this.snapshot.text)
+    // Words do not depend on the English: only the chunks' English changes.
+    const ranges = this.chunker.ranges()
+    this.aligner.update(this.snapshot.text, ranges, this.english, this.englishFinal, this.final)
+    const chunks = this.buildChunks(ranges)
+    const englishWaiting = this.aligner.englishWaiting
+    const same = chunks.length === this.snapshot.chunks.length && chunks.every((chunk, i) => chunk === this.snapshot.chunks[i]) && englishWaiting === this.snapshot.englishWaiting
+    if (!same) this.publish({ ...this.snapshot, chunks, englishWaiting, version: this.snapshot.version + 1 })
+    else this.notifySettled()
     return this.snapshot
   }
 
@@ -203,7 +210,6 @@ export class LiveLine {
   }
 
   private rebuild(text: string): void {
-    const wasSettled = this.snapshot.version > 0 && this.settledBefore
     const annotated = annotate(this.analyzer.dictionary, this.tokens)
     const ranges = this.chunker.ranges()
     this.aligner.update(text, ranges, this.english, this.englishFinal, this.final)
@@ -228,33 +234,44 @@ export class LiveLine {
       const previous = old[i]
       words[i] = previous !== undefined && sameView(previous, token, state, spotlight, dots, chunk) ? previous : { ...token, state, spotlight, dots, chunk }
     }
-    this.snapshot = { text, words, chunks, englishWaiting: this.aligner.englishWaiting, version: this.snapshot.version + 1 }
+    this.publish({ text, words, chunks, englishWaiting: this.aligner.englishWaiting, version: this.snapshot.version + 1 })
+  }
+
+  private publish(snapshot: LineSnapshot): void {
+    this.snapshot = snapshot
     for (const listener of this.listeners) listener()
-    this.settledBefore = this.settled
-    if (this.settled && !wasSettled) for (const listener of [...this.settledListeners]) listener()
+    this.notifySettled()
   }
 
   private settledBefore = false
 
+  private notifySettled(): void {
+    if (this.settled && !this.settledBefore) {
+      this.settledBefore = true
+      for (const listener of [...this.settledListeners]) listener()
+    }
+  }
+
   private buildChunks(ranges: readonly ChunkRange[]): Chunk[] {
-    const aligned = this.aligner.chunks(ranges.length)
+    const aligner = this.aligner
     const old = this.snapshot.chunks
     return ranges.map((range, index) => {
-      const a = aligned[index]!
-      const closed = range.endsWith !== 'open'
+      const english = aligner.englishOf(index)
+      const englishPartial = aligner.partialOf(index)
+      const joined = aligner.joinedOf(index)
       const previous = old[index]
       if (
         previous !== undefined &&
         previous.start === range.start &&
         previous.end === range.end &&
         previous.endsWith === range.endsWith &&
-        previous.english === a.english &&
-        previous.englishPartial === a.englishPartial &&
-        previous.joined === a.joined
+        previous.english === english &&
+        previous.englishPartial === englishPartial &&
+        previous.joined === joined
       ) {
         return previous
       }
-      return { id: `c${index}`, index, start: range.start, end: range.end, closed, endsWith: range.endsWith, english: a.english, englishPartial: a.englishPartial, joined: a.joined }
+      return { id: `c${index}`, index, start: range.start, end: range.end, closed: range.endsWith !== 'open', endsWith: range.endsWith, english, englishPartial, joined }
     })
   }
 }

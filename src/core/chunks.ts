@@ -13,14 +13,14 @@ import type { Token } from './segment'
 export const CHUNK_RULES = {
   /** A chunk closes at a sentence-final mark only once it has this many characters (so 嗯。好的… stays together). */
   minChars: 4,
-  /** Past this many characters, the next comma-class mark closes the chunk. */
-  commaAfter: 14,
+  /** Once a chunk has this many characters, the next comma-class mark closes it (the design's CLAUSE_MIN). */
+  commaAfter: 8,
   /** Past this many characters with no mark, the chunk closes at the last settled word boundary. */
   maxChars: 18,
-  /** Sentence-final marks. */
-  sentenceEnd: '。？！?!…',
+  /** Marks that end a chunk like a sentence (semicolons too, as in the design's mockup builder). */
+  sentenceEnd: '。？！；?!;…',
   /** Clause marks. */
-  clauseEnd: '，、；：,;',
+  clauseEnd: '，、：,:',
   /** English characters per Chinese character in household speech (median 4.0 over 163 hand-checked lines). */
   englishPerChar: 4.0,
   /** A punctuation or conjunction break in the English is accepted between these multiples of the expected length. */
@@ -51,12 +51,18 @@ const isSentenceMark = (text: string, i: number) => {
   return ch === '.' && !(/\d/.test(text.charAt(i - 1)) && /\d/.test(text.charAt(i + 1)))
 }
 const isClauseMark = (ch: string) => CHUNK_RULES.clauseEnd.includes(ch)
-/** Characters that count towards a chunk's length: not punctuation, not space. */
-const counts = (ch: string) => !/[\s\p{P}]/u.test(ch)
+const NOT_COUNTED = /[\s\p{P}]/u
+/** Characters that count towards a chunk's length: not punctuation, not space. Han characters take the fast path. */
+function counts(text: string, i: number): boolean {
+  const code = text.charCodeAt(i)
+  if (code >= 0x4e00 && code <= 0x9fff) return true
+  if ((code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a)) return true
+  return !NOT_COUNTED.test(text.charAt(i))
+}
 
 function countChars(text: string, from: number, to: number): number {
   let n = 0
-  for (let i = from; i < to; i++) if (counts(text.charAt(i))) n++
+  for (let i = from; i < to; i++) if (counts(text, i)) n++
   return n
 }
 
@@ -103,7 +109,7 @@ export class Chunker {
         }
         continue
       }
-      if (counts(ch)) count++
+      if (counts(text, i)) count++
       i++
       if (count > CHUNK_RULES.maxChars) {
         const limit = final ? text.length : stableEnd
@@ -242,6 +248,12 @@ export class EnglishAligner {
    * the next chunk). `english` is the whole translation so far.
    */
   update(chinese: string, ranges: readonly ChunkRange[], english: string, englishFinal: boolean, chineseFinal: boolean): void {
+    if (english.length === 0 && this.consumed === 0) {
+      // Nothing to place yet (the usual state while the Chinese streams ahead of its translation).
+      this.partial = ''
+      this.waiting = ''
+      return
+    }
     let rest = english.length > this.consumed ? english.slice(this.consumed) : ''
     for (;;) {
       if (this.tail >= ranges.length) break
@@ -296,10 +308,23 @@ export class EnglishAligner {
   /** English per chunk, aligned with `ranges` from the last `update`. */
   chunks(count: number): AlignedChunk[] {
     const out: AlignedChunk[] = []
-    for (let k = 0; k < count; k++) {
-      out.push({ english: this.english[k] ?? '', englishPartial: k === this.head ? this.partial : '', joined: this.joined[k] === true })
-    }
+    for (let k = 0; k < count; k++) out.push({ english: this.englishOf(k), englishPartial: this.partialOf(k), joined: this.joinedOf(k) })
     return out
+  }
+
+  /** English settled under chunk `k`. */
+  englishOf(k: number): string {
+    return this.english[k] ?? ''
+  }
+
+  /** English still arriving under chunk `k`. */
+  partialOf(k: number): string {
+    return k === this.head ? this.partial : ''
+  }
+
+  /** Chunk `k` shares the English of the chunk before it. */
+  joinedOf(k: number): boolean {
+    return this.joined[k] === true
   }
 
   /** Translation that arrived ahead of the Chinese chunk it belongs to (the owner's own English, usually). */

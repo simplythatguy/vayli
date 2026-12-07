@@ -11,10 +11,12 @@ const words = (text: string) => text.split(/\s+/).filter((word) => word.length >
 describe('chunk rule', () => {
   test('sentence ends close a chunk once it has a few characters', () => {
     expect(pieces('嗯。好的，我知道了。你呢？')).toEqual(['嗯。好的，我知道了。', '你呢？'])
-    expect(pieces('我做了红烧肉，做多了，你要不要吃一点？米饭在电饭锅里。')).toEqual(['我做了红烧肉，做多了，你要不要吃一点？', '米饭在电饭锅里。'])
+    expect(pieces('你吃了吗？好。我们走吧。')).toEqual(['你吃了吗？', '好。我们走吧。'])
+    expect(pieces('冰箱坏了；你别用。')).toEqual(['冰箱坏了；', '你别用。'])
   })
 
   test(`a comma closes a chunk past ${CHUNK_RULES.commaAfter} characters`, () => {
+    expect(pieces('我做了红烧肉，做多了，你要不要吃一点？')).toEqual(['我做了红烧肉，做多了，', '你要不要吃一点？'])
     expect(pieces('星期六早上我要打扫厨房和客厅，因为地板真的有点脏了。')).toEqual(['星期六早上我要打扫厨房和客厅，', '因为地板真的有点脏了。'])
   })
 

@@ -65,4 +65,27 @@ describe('hot path cost', () => {
     expect(median(fullLine)).toBeLessThan(1)
     expect(p99).toBeLessThan(1)
   })
+
+  test('per update with the English streaming alongside and practising words (chunks, alignment, dots)', () => {
+    const { core } = createTestCore()
+    core.seedFromHsk()
+    core.practise('超市')
+    core.practise('饺子')
+    const english = "Tonight at seven thirty let's go to the supermarket together to buy groceries, then come home and make dumplings together, OK?"
+    const perUpdate: number[] = []
+    for (let round = 0; round < 60; round++) {
+      const line = core.createLiveLine()
+      for (let end = 1; end <= SENTENCE.length; end++) {
+        const start = nowMs()
+        line.update(SENTENCE.slice(0, end))
+        line.updateEnglish(english.slice(0, Math.max(0, Math.round((english.length * (end - 4)) / SENTENCE.length))))
+        if (round >= 10) perUpdate.push(nowMs() - start)
+      }
+      line.dispose()
+    }
+    const sorted = perUpdate.slice().sort((a, b) => a - b)
+    const p99 = sorted[Math.floor(sorted.length * 0.99)]!
+    report(`caption update + English update with chunks and dots (≤30 chars): median ${(median(perUpdate) * 1000).toFixed(1)} µs, p99 ${(p99 * 1000).toFixed(1)} µs`)
+    expect(p99).toBeLessThan(1)
+  })
 })

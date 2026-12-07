@@ -61,7 +61,7 @@ describe('meaning in this sentence', () => {
   })
 
   test('with Gemini (runs only when GEMINI_API_KEY is set)', async () => {
-    const key = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GEMINI_API_KEY
+    const key = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GEMINI_API_KEY
     if (key === undefined || key.length === 0) {
       report('meaning in sentence, Gemini: not run (no GEMINI_API_KEY in the environment)')
       return
