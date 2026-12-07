@@ -26,6 +26,17 @@ export interface Utterance {
   readonly audioPath?: string
 }
 
+/** What `remove` and `clear` deleted. */
+export interface RemovedLines {
+  /** Ids of the deleted utterances, oldest first. */
+  readonly ids: readonly string[]
+  /** Audio clips of the deleted utterances. The log no longer links them; the native side must delete the files. */
+  readonly clipPaths: readonly string[]
+}
+
+/** Called with the deleted utterances after they are gone from the log, so derived data can follow. */
+export type RemovedListener = (removed: readonly Utterance[]) => void
+
 const U = 'l/u/'
 const DAY = 'l/d/'
 const SPEAKER = 'l/s/'
@@ -38,9 +49,11 @@ const WORD = 'l/w/'
 export class ConversationLog {
   private readonly storage: KeyValueStorage
   private readonly cache = new Map<string, Utterance>()
+  private readonly onRemoved: RemovedListener | undefined
 
-  constructor(storage: KeyValueStorage) {
+  constructor(storage: KeyValueStorage, onRemoved?: RemovedListener) {
     this.storage = storage
+    this.onRemoved = onRemoved
   }
 
   has(id: string): boolean {
@@ -76,6 +89,56 @@ export class ConversationLog {
     return next
   }
 
+  /**
+   * Deletes utterances from storage with their day, speaker and word index
+   * entries. Unknown ids are ignored. Inside a learning core this also takes
+   * back the heard counts and phrase counts the lines gave, and compacts storage.
+   */
+  remove(ids: Iterable<string>): RemovedLines {
+    const removed: Utterance[] = []
+    for (const id of new Set(ids)) {
+      const utterance = this.get(id)
+      if (utterance !== undefined) removed.push(utterance)
+    }
+    removed.sort((a, b) => a.time - b.time)
+    if (removed.length === 0) return { ids: [], clipPaths: [] }
+    const gone = new Set(removed.map((utterance) => utterance.id))
+    const indexKeys = new Set<string>()
+    for (const utterance of removed) {
+      indexKeys.add(DAY + dayKey(utterance.time))
+      indexKeys.add(SPEAKER + utterance.speaker)
+      for (const item of utterance.words) indexKeys.add(WORD + item.word)
+      this.storage.remove(U + utterance.id)
+      this.cache.delete(utterance.id)
+    }
+    for (const key of indexKeys) {
+      const left = this.ids(key).filter((id) => !gone.has(id))
+      if (left.length === 0) this.storage.remove(key)
+      else this.storage.set(key, left.join('\n'))
+    }
+    this.onRemoved?.(removed)
+    return {
+      ids: removed.map((utterance) => utterance.id),
+      clipPaths: removed.flatMap((utterance) => (utterance.audioPath === undefined || utterance.audioPath.length === 0 ? [] : [utterance.audioPath])),
+    }
+  }
+
+  /** Deletes every utterance, or those that started before `before` (epoch ms). See `remove`. */
+  clear(options: { before?: number } = {}): RemovedLines {
+    const before = options.before
+    const ids = this.storage
+      .keys(U)
+      .map((key) => key.slice(U.length))
+      .filter((id) => before === undefined || (this.get(id)?.time ?? Infinity) < before)
+    const result = this.remove(ids)
+    if (before === undefined) {
+      // Nothing is left to index: drop any index entry a crash left behind.
+      for (const prefix of [DAY, SPEAKER, WORD]) for (const key of this.storage.keys(prefix)) this.storage.remove(key)
+      this.cache.clear()
+    }
+    return result
+  }
+
   /** Utterances on a local calendar day ("YYYY-MM-DD" or a timestamp), oldest first. */
   byDay(day: string | number): Utterance[] {
     return this.resolve(DAY + (typeof day === 'number' ? dayKey(day) : day))
@@ -88,6 +151,11 @@ export class ConversationLog {
   /** Every utterance in which the word was heard ("every sentence where I heard 饺子"). */
   byWord(word: string): Utterance[] {
     return this.resolve(WORD + word)
+  }
+
+  /** Every word that has at least one logged utterance. Scans storage keys. */
+  words(): string[] {
+    return this.storage.keys(WORD).map((key) => key.slice(WORD.length))
   }
 
   /** Days that have utterances, newest first. */

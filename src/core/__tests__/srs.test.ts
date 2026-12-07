@@ -92,3 +92,28 @@ describe('FSRS review scheduling', () => {
     expect(second.core.getState('冰箱')).toBe('practising')
   })
 })
+
+describe('nextReview', () => {
+  test('null with an empty deck', () => {
+    const { core } = createTestCore()
+    expect(core.nextReview()).toBeNull()
+  })
+
+  test('the next time anything comes due, and how many cards are due that day', () => {
+    const { core, clock } = createTestCore()
+    for (const word of ['饺子', '冰箱', '牛奶']) core.practise(word)
+    for (const card of core.dueCards()) core.review(card.id, card.text === '牛奶' ? 3 : 4)
+    expect(core.dueCards()).toEqual([])
+    const next = core.nextReview()!
+    expect(next.at).toBeGreaterThan(clock.now)
+    clock.now = next.at - 1
+    expect(core.dueCards()).toEqual([])
+    clock.now = next.at
+    expect(core.dueCards().length).toBeGreaterThan(0)
+    // "count" is every card due from then until that local day ends.
+    const midnight = new Date(next.at)
+    midnight.setHours(24, 0, 0, 0)
+    clock.now = midnight.getTime() - 1
+    expect(core.dueCards().length).toBe(next.count)
+  })
+})

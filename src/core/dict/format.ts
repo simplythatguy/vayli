@@ -33,6 +33,37 @@ export interface DictionaryData {
   readonly unknownCost: number
   /** Human-readable source and licence line. */
   readonly notice: string
+  /** Search indexes built with the dictionary, so search needs no warm-up. */
+  readonly search: PackedSearch
+}
+
+/**
+ * Search indexes in plain ASCII strings, read in place (no decode step at
+ * load). Numbers are fixed-width base 64.
+ *
+ * Sound: every reading of every entry as a run of syllables, grouped by first
+ * syllable. `syllables` names the syllables (ids are positions; respellings are
+ * derived at run time). `soundStart` holds 4 chars per syllable id (+1): where
+ * its group starts in `sound`. A record in `sound` is entry id (3 chars),
+ * reading index (1), syllable count n (1), then n x (syllable id x 6 + tone) (2 each).
+ *
+ * Meaning: English tokens of the senses, sorted, in `tokens` (each followed by
+ * a newline), with `tokenStart` (4 chars per token, +1). `postingStart` (4 chars
+ * per token, +1) points into `postings`, 3 chars per entry id, ascending.
+ *
+ * `prior`: one char per entry id, the search prior (`decodePrior` in
+ * search-data.ts): HSK boost minus an obscurity penalty.
+ */
+export interface PackedSearch {
+  readonly syllables: string
+  readonly soundStart: string
+  readonly sound: string
+  readonly soundReadings: number
+  readonly tokens: string
+  readonly tokenStart: string
+  readonly postingStart: string
+  readonly postings: string
+  readonly prior: string
 }
 
 export const COST_CHAR_BASE = 35
@@ -48,7 +79,8 @@ export const SENSE_SEPARATOR = '/'
 export const ESCAPE_CHAR = '^'
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+_'
-const B64_VALUE = (() => {
+/** Base-64 character code → value (-1 for other characters). Exported for hot loops that decode inline. */
+export const B64_VALUE: Int16Array = (() => {
   const table = new Int16Array(128).fill(-1)
   for (let i = 0; i < B64.length; i++) table[B64.charCodeAt(i)] = i
   return table
@@ -71,6 +103,19 @@ export function decodeOffset(offsets: string, id: number): number {
     (B64_VALUE[offsets.charCodeAt(p + 2)]! << 6) |
     B64_VALUE[offsets.charCodeAt(p + 3)]!
   )
+}
+
+export function encodeFixed(value: number, width: number): string {
+  let out = ''
+  for (let shift = (width - 1) * 6; shift >= 0; shift -= 6) out += B64.charAt(Math.floor(value / 2 ** shift) & 63)
+  return out
+}
+
+/** Reads a fixed-width base-64 number at `pos`. */
+export function decodeFixed(text: string, pos: number, width: number): number {
+  let value = 0
+  for (let k = 0; k < width; k++) value = value * 64 + B64_VALUE[text.charCodeAt(pos + k)]!
+  return value
 }
 
 export function escapeNonAscii(text: string): string {

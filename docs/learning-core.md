@@ -70,7 +70,31 @@ const stop = learning.onWordStateChange((changes) => {
 })
 ```
 
-Long-press handlers call `learning.markKnown(word)` / `learning.unmarkKnown(word)`; "save" calls `learning.practise(word)` / `learning.stopPractising(word)`.
+Long-press handlers call `learning.markKnown(word)` / `learning.unmarkKnown(word)`; "save" calls `learning.practise(word)` / `learning.stopPractising(word)`. `learning.isSaved(text)` says whether a word or phrase is in the review deck, whatever its state.
+
+## Delete conversation lines
+
+History's Delete really erases. It never only hides.
+
+```ts
+const { ids, clipPaths } = learning.log.remove(['u-17', 'u-18']) // or learning.log.clear() / learning.log.clear({ before: time })
+for (const path of clipPaths) await clipFiles.delete(path) // the native side deletes the audio files
+```
+
+The call deletes the lines from durable storage and writes the deletion at once (no write-behind tick), then asks the store to compact. It also removes everything that came only from those lines, and returns the clip paths.
+
+| What | After deleting |
+| --- | --- |
+| The lines (Chinese, translation, clip link) and their day, speaker and word index entries | Deleted. |
+| Heard counts | Recomputed: each word loses one hearing per deleted line it was in, and its first and last heard times come from the lines that remain. A word heard only in deleted lines goes back to `new`, and its record is deleted when it has no other history. Live lines and `onWordStateChange` see the change. |
+| Phrase bank counts | A phrase heard only in deleted lines is deleted, with its Gemini meaning unless it is saved. A phrase still heard elsewhere keeps the remaining count. |
+| Marked known, practising, review cards, saved phrases | Kept. They are the owner's own choices, made separately from the lines. |
+
+Why recompute instead of keeping the counts: the counts exist only because of the lines. If they stayed, a deleted conversation would still decide what is `heard`, and the words of a private conversation would stay in storage as heard words. The owner's own choices (known, saved) are not evidence from the lines, so they stay. Cost: deleting can return a word from `heard` to `new`.
+
+Proof: `src/core/__tests__/delete.test.ts` deletes every line and then scans every key and value of the raw store for each line's text, translation, clip path, phrases and words: none is left.
+
+Storage: `createMmkvStorage` implements `compact()` with MMKV's `trim()`. MMKV appends writes to its file, so a removed value can stay in the file until it is rewritten; `trim()` rewrites it, but only when the file is larger than its expected size. Whether a small store leaves removed bytes in unused file space has not been checked on a device.
 
 ## Types the UI uses
 
@@ -108,18 +132,27 @@ interface WordView {
 | `finalizeUtterance({ id, time, speaker, language, text, translation?, audioPath?, line? })` | `Utterance \| undefined` | Logs the utterance and counts its learnable words once. Returns `undefined` if the id was already logged (no double counting, also across restarts). Only this call changes counts: partial text never counts. |
 | `view(text)` / `split(text)` | `WordView[]` / `AnnotatedToken[]` | One-shot analysis. |
 | `getState(word)` | `WordState` | A Map lookup after the first call for a word. |
-| `describeWord(word)` | `WordDetails` | Every reading (pinyin, respelling, senses), gloss, HSK level, times heard. |
+| `describeWord(word)` | `WordDetails` | Every reading (pinyin, respelling, senses), gloss, HSK level, times heard, `knownSource`. |
 | `markKnown(word)` / `unmarkKnown(word)` | | Unmarking returns the word to the state its history gives. |
 | `practise(word)` / `stopPractising(word)` | | Adds/removes the word's two review cards. |
-| `seedFromHsk({ levels = [1, 2], as = 'known' })` | number seeded | Skips particles and words with history; safe to call again. |
+| `isSaved(text)` | `boolean` | True when the text has word or phrase review cards, or is a saved phrase, whatever its state (a saved word that became `known` is still saved). Search uses it for `saved`. |
+| `seedFromHsk({ levels = [1, 2], as = 'known' })` | number seeded | Skips particles and words with history; safe to call again. Records the source `'hsk'`. |
+| `unseedFromHsk({ levels })` | number changed | Settings lowered the HSK level: words seeded at those levels lose their seeded `known` or `heard`; words the owner marked keep `known`; hearing and review history stay. |
 | `onWordStateChange(fn)` | unsubscribe | `fn(changes: { word, from, to }[])`. |
 | `log.get(id)`, `log.byDay('2026-12-07' \| timestamp)`, `log.bySpeaker(id)`, `log.byWord('饺子')`, `log.days()` | `Utterance[]` | Oldest first. `log.days()` newest first. |
+| `log.words()` | `string[]` | Every word with at least one logged line. |
 | `log.update(id, { translation?, audioPath? })` | `Utterance \| undefined` | For a translation or clip that arrives after the text. |
+| `log.remove(ids)` / `log.clear({ before? })` | `RemovedLines` `{ ids, clipPaths }` | Deletes lines for good. See [Delete conversation lines](#delete-conversation-lines). |
+| `heardWordsBySound(pinyin)` | `string[]` | Heard words whose pinyin is the query, ignoring tones, spaces and case (`jiaozi`, `jiǎo zi`, `jiao3 zi5` → 饺子; ü as `v` or `u:`), most heard first. For History's search by word: then `log.byWord(word)`. A map of the logged words, built on first use and dropped when lines are added or deleted. |
 | `dueCards({ limit?, newLimit = 20 })` | `ReviewCard[]` | Due reviews (most overdue first), then new cards. |
 | `review(cardId, rating)` | `ReviewCard` | Rating 1 again, 2 hard, 3 good, 4 easy. |
+| `nextReview()` | `{ at, count } \| null` | The earliest due time after now, and how many cards are due from then until that local day ends ("Next review on Tuesday, 9 cards"). Counts cards: a new word has two. null when nothing is scheduled later. |
 | `summary()` | `LearningSummary` | Due now / today, new cards, reviewed today, again today, retention today, total cards, word counts per state, new words heard today, utterances today. |
 | `topPhrases(limit = 20)` | `PhraseEntry[]` | Ranked; saved phrases left out. |
-| `savePhrase(text)` / `unsavePhrase(text)` | | Adds/removes the phrase's two review cards. |
+| `savePhrase(text, meaning?)` / `unsavePhrase(text)` | | Adds/removes the phrase's two review cards and its saved flag. Pass `meaning` (`{ literal, meaning, usage?, replies? }`) when the caller already has it, such as a search translation: it is stored as the phrase's meaning and no Gemini request is needed. |
+| `isPhraseSaved(text)` | `boolean` | Saved in the phrase bank (or has phrase cards). Durable. |
+| `savedPhrases()` | `PhraseEntry[]` | Saved phrases, most recently saved first. Durable. |
+| `deletePhrase(text)` | | Forgets a phrase: counts, meaning, saved flag and review cards. The lines it was heard in stay. It comes back only if it is heard again. |
 | `phraseMeaning(text)` | `PhraseMeaning` | `{ literal, meaning, usage, replies, source }`. |
 | `enrichPhrases(texts)` | `Promise<PhraseMeaning[]>` | Gemini batch after a conversation; never rejects. |
 | `suggestRepliesOffline(lines)` | `Reply[]` (1–3) | Synchronous. |
@@ -143,6 +176,8 @@ interface WordView {
 | `practising` | Saved to the review deck. |
 | `known` | Marked known (long-press or HSK seed), or practising with a listening-card stability of 21 days or more (`KNOWN_STABILITY_DAYS`): FSRS expects 90% recall after three weeks. A lapse that drops stability below 21 days returns it to `practising`. |
 
+`describeWord(word).knownSource` (also `WordRecord.knownSource`) says why a word is `known`: `'owner'` (long-press; also when the owner long-presses a seeded word), `'hsk'` (seeded), `'review'` (the scheduler), or `null`. Records written before this field existed count as `'hsk'` when they have no hearing and no review cards, otherwise `'owner'`.
+
 A word counts once per utterance however often it repeats. Particles, punctuation, numbers, Latin words and English utterances are never counted or coloured.
 
 ### Word splitting
@@ -158,6 +193,7 @@ Chinese has no spaces. The splitter picks the most probable split (forward Viter
 - Multi-reading characters take the reading of the word they are in (银行 háng, 睡觉 jiào, 长大 zhǎng, 还是 hái). On their own they are resolved from neighbours: 得 děi after a pronoun or 就/还/也/都 and before a verb, else de; 长 zhǎng before 得/大/高 or in "…长了", else cháng; 还 huán before 给/钱 or a pronoun, else hái; 觉 jiào after 睡/一/个; 只 zhī after a number or 这/那; 干 gān after 很/太… or in "noun 干了", else gàn; 地 dì before 了/上/下/里 or after 扫/拖/在…, else de; 过 guo (particle) after a verb, else guò; 着 zháo in 睡着了-type phrases, else zhe; 了 le; 都 dōu.
 - Tone changes, applied to both pinyin and respelling: 不 → bú before a fourth tone, bu in A-不-A questions (好不好); 一 → yí before a fourth tone (and before 个), yì before other tones, yī when counting, in ordinals and at the end, yi in 看一看; third tone → second before another third tone inside a word, and across words after a one-syllable word (你好 ní hǎo, 我很好 wǒ hén hǎo, 只有我 zhí yǒu wǒ). Punctuation separates clauses.
 - `citation` keeps the dictionary tones for anyone who wants them.
+- A character on its own (not inside a longer word) takes the dictionary's first reading. The build orders readings by kind (ordinary first, then literary-only, surname-only, variant-only, proper noun), then by how often the compounds that use each reading are heard, and only then by how many senses CC-CEDICT lists. Sense count used to come first, which gave 雨 the literary yù. A list of defaults in `tools/dict/build.ts` covers characters whose standalone reading differs from their compounds' (脏 zāng, not the zàng of 心脏) and context words (了 le, 长 cháng); the build fails if a default names no CC-CEDICT reading (two did: 率 `lv4`, 实在 `shi2 zai5`).
 
 ### Reading aids: the respelling scheme
 
@@ -416,18 +452,37 @@ hng hung
 
 ## Storage layout
 
-One `KeyValueStorage` (`getString`, `set`, `remove`, `keys(prefix)`), implemented by `createMmkvStorage(mmkv)` and `createMemoryStorage()`, wrapped by `WriteBehindStorage`. Keys: `k/w/<word>` word record; `l/u/<id>` utterance; `l/d/<day>`, `l/s/<speaker>`, `l/w/<word>` newline-separated utterance ids; `s/c/<cardId>` review card; `s/d/<day>` review counts; `p/c/<phrase>` phrase counts; `p/m/<phrase>` Gemini meaning; `p/s/<phrase>` saved flag.
+One `KeyValueStorage` (`getString`, `set`, `remove`, `keys(prefix)`, optional `compact()`), implemented by `createMmkvStorage(mmkv)` and `createMemoryStorage()`, wrapped by `WriteBehindStorage`. Keys: `k/w/<word>` word record (`kh` says whether `known` came from HSK seeding); `l/u/<id>` utterance; `l/d/<day>`, `l/s/<speaker>`, `l/w/<word>` newline-separated utterance ids; `s/c/<cardId>` review card; `s/d/<day>` review counts; `p/c/<phrase>` phrase counts; `p/m/<phrase>` Gemini meaning; `p/s/<phrase>` saved, value = time saved (`"1"` from older builds).
 
 ## Dictionary asset
 
-`src/assets/dict/zh-dictionary.data.ts` (generated; licence in `src/assets/dict/NOTICE.md`) holds 116,179 simplified headwords in a few strings: words grouped by length and sorted (fixed-stride binary search, no index to build at load), one ASCII cost and one metadata character per word, base-64 offsets, and an ASCII payload of numbered pinyin and English senses. Tone-mark pinyin and respellings are derived from the numbered pinyin when a word is shown. Rebuild with:
+`src/assets/dict/zh-dictionary.data.ts` (generated; licence in `src/assets/dict/NOTICE.md`) holds 116,179 simplified headwords in a few strings: words grouped by length and sorted (fixed-stride binary search, no index to build at load), one ASCII cost and one metadata character per word, base-64 offsets, and an ASCII payload of numbered pinyin and English senses. Tone-mark pinyin and respellings are derived from the numbered pinyin when a word is shown. It also carries search's indexes (`search`, see [search-and-speech.md](search-and-speech.md#measured-numbers)): 11.13 MB in all, 3.9 MB of it the search indexes. Rebuild with:
 
 ```sh
-bash tools/dict/fetch.sh /tmp/ting-dict-sources
-bun tools/dict/build.ts /tmp/ting-dict-sources
+bash tools/dict/fetch.sh <sources-dir>
+bun tools/dict/build.ts <sources-dir>
 ```
 
-Word costs come from OpenSubtitles 2018 counts (conversation), then jieba counts + 2 (written text), and a dictionary phrase always costs 1.5 less than its own best split so set phrases (不客气) stay whole.
+Word costs come from OpenSubtitles 2018 counts (conversation), then jieba counts + 2 (written text), and a dictionary phrase always costs 1.5 less than its own best split so set phrases (不客气) stay whole. A single character's subtitle count is dropped when jieba counts it 10 times or fewer and it is in under 1% as many heard compounds: the corpus contains Big5 subtitles decoded as GBK (是 comes out as 琌; 笵 "bamboo mold" was counted 4,209 times, more than 饭) and Cantonese-only characters (佢 嘅 冇 咗). 3,571 characters lose their count this way.
+
+### Reading audit
+
+```sh
+bun tools/dict/audit-readings.ts <sources-dir> <Unihan_Readings.txt> <large_pinyin.txt>
+```
+
+It compares the first reading of the 2,000 most heard characters with Unicode Unihan `kMandarin` (https://www.unicode.org/Public/UCD/latest/ucd/Unihan.zip) and of the 5,000 most heard words with mozillazg/phrase-pinyin-data `large_pinyin.txt` (MIT). Tones must agree unless one side is neutral; the references' written tone changes of 一 and 不 and their erhua "er" count as agreeing. Run on 2026-12-07, before → after the fix:
+
+| | Before | After |
+| --- | --- | --- |
+| Characters whose default is another of their readings | 56 | 32, every one checked by hand and kept on purpose (listed below) |
+| Characters whose readings all differ from the reference | 12 | 12 (proper-noun readings, Cantonese characters, CC-CEDICT differences) |
+| Words whose default is another of their readings | 7 | 4, kept |
+| Words whose readings all differ | 12 | 12 (CC-CEDICT lacks the reading) |
+
+Fixed (wrong before): 雨 yǔ, 南 nán, 衣 yī, 卡 kǎ, 吓 xià, 症 zhèng, 趟 tàng, 壳 ké, 娩 miǎn, 钉 dīng, 供 gōng, 喷 pēn, 溜 liū, 菲 fēi, 杆 gān, 搂 lǒu, 逮 dǎi, 荷 hé, 涨 zhǎng, 扛 káng, 率 lǜ, 咯 lo, 诶 éi, 咋 zǎ, 蛤 há, 哗 huā, 喔 ō, 哩 li, 贾 Jiǎ, 冯 Féng, 凹 āo, 膏 gāo, 淋 lín, 笼 lóng, 仆 pú, 镐 gǎo, 芯 xīn, 姥 lǎo, 桔 jú, 槛 kǎn, 琢 zhuó; words 疏散 shūsàn, 当天 dàngtiān, 当晚 dàngwǎn; 穿着 now splits as 穿 着 (chuān zhe), not chuānzhuó "attire". 88 entries changed default reading in all; the full list was reviewed against the old asset.
+
+Kept on purpose (the reference gives the other reading): 咯 lo (the particle; Unihan gives gē), 长 cháng, 教 jiāo, 尽 jìn, 剥 bāo, 弹 tán, 仔 zǎi, 划 huá, 哦 ò, 唉 ài (context defaults chosen for speech), 挨, 挣, 缝, 晃, 曲, 咳, 拧, 泊, 耙, 爪, 呛, 勒, 靡, 坻, 町, 欸, 耶 (both readings common, or the reference's reading is the literary one), 柏 bǎi and 冠 guān, 子 zǐ, 喽 lou, 脏 zāng, 幢 zhuàng, 哄 hǒng, 忒 tēi, 藉 jiè, 咽 yàn, 刨 páo, 轧 yà (pinned, because a compound's reading would otherwise win). Words: 大夫 dàifu (doctor, as said), 看好, 背着, 正当 (both readings in use). Data differences listed but not changed: 那些 nèixiē, 照片 zhàopiān, 怎么着 zěnmezhe, 落下 làxia, 夹克 jiákè (spoken variants CC-CEDICT does not list).
 
 ## Measured numbers
 
@@ -435,9 +490,9 @@ Apple M5 Pro, macOS 27.0, Bun 1.4.3 and Hermes built from the exact revision Nit
 
 | What | Result |
 | --- | --- |
-| Asset on disk | 7.24 MB source (3.17 MB gzipped), 7.07 MB as Hermes bytecode for the whole check bundle |
+| Asset on disk | 11.13 MB source with the search indexes (7.24 MB before them), 10.97 MB as Hermes bytecode for the search check bundle (7.12 MB before) |
 | Load (Hermes bytecode) | Dictionary usable 8–10 ms after script start (18–27 ms with the Mac under load average 33); first split builds the per-length lookup index in 2–6 ms |
-| Memory (Hermes) | JS heap 1.8 MB allocated after load and first split, 3.3 MB after the full check; process peak RSS 29.9 MB vs 9.3 MB for an empty script |
+| Memory (Hermes) | JS heap 1.8 MB allocated after load and first split, 3.3 MB after the full check; process peak RSS 29.9 MB vs 9.3 MB for an empty script. With the search indexes in the asset (2026-12-07): 36.4 MB peak RSS for the core alone, against 28.5 MB for the asset without them, measured the same way in the same session |
 | Memory (Bun) | JS heap +4.9 MB; RSS +26–30 MB (includes Bun transpiling the 7 MB source) |
 | Split + annotate a 30-character sentence | Hermes 66–69 µs (214–322 µs under load average 33); Bun median 5.4 µs (13.6 µs under load) |
 | Per caption update (incremental split, state, pinyin, respelling, gloss for every word of a ≤30-character line) | Hermes 19 µs mean (78–132 µs under load average 33); Bun median 3.8 µs, p99 13 µs (13.1 µs, p99 93 µs under load) |

@@ -13,6 +13,13 @@ export type WordState = 'new' | 'heard' | 'practising' | 'known'
 /** A word becomes `heard` after this many separate utterances. */
 export const HEARD_AFTER_UTTERANCES = 3
 
+/**
+ * Why a word is `known`: the owner marked it (long-press), HSK seeding marked
+ * it, or the review scheduler expects it to be remembered. null when not known
+ * by any of these.
+ */
+export type KnownSource = 'owner' | 'hsk' | 'review' | null
+
 export interface WordRecord {
   readonly word: string
   /** Separate final utterances the word was heard in. */
@@ -27,6 +34,7 @@ export interface WordRecord {
   readonly seededHeard: boolean
   /** The review scheduler's stability for the listening card is 21 days or more. */
   readonly scheduledKnown: boolean
+  readonly knownSource: KnownSource
 }
 
 export interface WordStateChange {
@@ -45,6 +53,8 @@ interface StoredRecord {
   k: 0 | 1
   sh: 0 | 1
   r: 0 | 1
+  /** `k` came from HSK seeding (1) or the owner (0). Absent in records from builds before 2026-12-07. */
+  kh?: 0 | 1
 }
 
 const PREFIX = 'k/w/'
@@ -58,6 +68,17 @@ export function stateOf(record: Pick<WordRecord, 'heardCount' | 'practising' | '
   return 'new'
 }
 
+const isEmpty = (stored: StoredRecord) => stored.h === 0 && stored.p === 0 && stored.k === 0 && stored.sh === 0 && stored.r === 0
+
+function knownSourceOf(stored: StoredRecord): KnownSource {
+  if (stored.k === 1) {
+    // Older records did not say; a known word with no hearing and no review was seeded.
+    if (stored.kh === undefined) return stored.h === 0 && stored.p === 0 ? 'hsk' : 'owner'
+    return stored.kh === 1 ? 'hsk' : 'owner'
+  }
+  return stored.p === 1 && stored.r === 1 ? 'review' : null
+}
+
 function toRecord(word: string, stored: StoredRecord): WordRecord {
   return {
     word,
@@ -68,6 +89,7 @@ function toRecord(word: string, stored: StoredRecord): WordRecord {
     markedKnown: stored.k === 1,
     seededHeard: stored.sh === 1,
     scheduledKnown: stored.r === 1,
+    knownSource: knownSourceOf(stored),
   }
 }
 
@@ -114,12 +136,12 @@ export class Knowledge {
   }
 
   markKnown(word: string): void {
-    this.mutate([word], (stored) => ({ ...stored, k: 1 }))
+    this.mutate([word], (stored) => ({ ...stored, k: 1, kh: 0 }))
   }
 
   /** Undoes `markKnown` (and a seeded "known"). The word returns to the state its history gives. */
   unmarkKnown(word: string): void {
-    this.mutate([word], (stored) => ({ ...stored, k: 0 }))
+    this.mutate([word], (stored) => ({ ...stored, k: 0, kh: 0 }))
   }
 
   setPractising(word: string, practising: boolean): void {
@@ -143,8 +165,51 @@ export class Knowledge {
       const word = dictionary.wordOf(id)
       if (this.load(word) === null) words.push(word)
     }
-    this.mutate(words, (stored) => (as === 'known' ? { ...stored, k: 1 } : { ...stored, sh: 1 }))
+    this.mutate(words, (stored) => (as === 'known' ? { ...stored, k: 1, kh: 1 } : { ...stored, sh: 1 }))
     return words.length
+  }
+
+  /**
+   * Undoes `seedFromHsk` for the given levels (the owner lowered their level):
+   * words seeded as known or heard lose that, words the owner marked known
+   * keep it, and hearing and review history stay. Returns how many words changed.
+   */
+  unseedFromHsk(dictionary: Dictionary, options: { levels: readonly number[] }): number {
+    const words: string[] = []
+    for (const id of dictionary.idsWithHsk(options.levels)) {
+      const word = dictionary.wordOf(id)
+      const stored = this.load(word)
+      if (stored === null) continue
+      if (stored.sh === 1 || knownSourceOf(stored) === 'hsk') words.push(word)
+    }
+    this.mutate(
+      words,
+      (stored) => (knownSourceOf(stored) === 'hsk' ? { ...stored, k: 0, kh: 0, sh: 0 } : { ...stored, sh: 0 }),
+      true,
+    )
+    return words.length
+  }
+
+  /**
+   * Takes back hearings that came from deleted utterances. `counts` holds how
+   * many deleted utterances each word was in; `remaining` gives the times of
+   * the utterances still logged with the word. A record left with no history
+   * at all (never marked, saved or seeded) is deleted from storage.
+   */
+  forgetHeard(counts: ReadonlyMap<string, number>, remaining: (word: string) => readonly number[]): void {
+    this.mutate(
+      counts.keys(),
+      (stored, word) => {
+        const times = remaining(word)
+        return {
+          ...stored,
+          h: Math.max(0, stored.h - (counts.get(word) ?? 0)),
+          f: times.length === 0 ? null : Math.min(...times),
+          l: times.length === 0 ? null : Math.max(...times),
+        }
+      },
+      true,
+    )
   }
 
   /** Every stored record. Scans storage; for summaries, not for the caption path. */
@@ -171,14 +236,20 @@ export class Knowledge {
     return stored
   }
 
-  private mutate(words: Iterable<string>, change: (stored: StoredRecord) => StoredRecord): void {
+  /** Applies `change` to each word's record. With `dropEmpty`, a record left with no history is deleted. */
+  private mutate(words: Iterable<string>, change: (stored: StoredRecord, word: string) => StoredRecord, dropEmpty = false): void {
     const changes: WordStateChange[] = []
     for (const word of words) {
       const before = this.load(word)
       const from = this.getState(word)
-      const next = change(before ?? EMPTY)
-      this.cache.set(word, next)
-      this.storage.set(PREFIX + word, JSON.stringify(next))
+      const next = change(before ?? EMPTY, word)
+      if (dropEmpty && isEmpty(next)) {
+        this.cache.set(word, null)
+        this.storage.remove(PREFIX + word)
+      } else {
+        this.cache.set(word, next)
+        this.storage.set(PREFIX + word, JSON.stringify(next))
+      }
       const to = stateOf(toRecord(word, next))
       this.states.set(word, to)
       if (from !== to) changes.push({ word, from, to })

@@ -2,13 +2,14 @@ import { Analyzer } from './analyzer'
 import type { AnnotatedToken } from './annotate'
 import type { Dictionary } from './dict/dictionary'
 import type { GeminiOptions } from './gemini'
-import { Knowledge, type WordState, type WordStateListener } from './knowledge'
+import { Knowledge, type KnownSource, type WordState, type WordStateListener } from './knowledge'
 import { LiveLine, type LineSnapshot, type WordView } from './live'
 import { ConversationLog, type Language, type Utterance } from './log'
-import { PhraseBank, type PhraseEntry, type PhraseMeaning, type Reply } from './phrases'
+import { PhraseBank, type KnownPhraseMeaning, type PhraseEntry, type PhraseMeaning, type Reply } from './phrases'
 import { suggestReplies, suggestRepliesOffline, type ConversationLine } from './replies'
-import { KNOWN_STABILITY_DAYS, ReviewScheduler, type DailySummary, type ReviewCard, type ReviewRating, type ReviewSchedulerOptions } from './srs'
+import { KNOWN_STABILITY_DAYS, ReviewScheduler, type DailySummary, type NextReview, type ReviewCard, type ReviewRating, type ReviewSchedulerOptions } from './srs'
 import { WriteBehindStorage, type KeyValueStorage, type Scheduler } from './storage'
+import { plainLetters } from './search'
 import { dayKey } from './time'
 
 export interface LearningCoreOptions {
@@ -45,6 +46,8 @@ export interface WordDetails {
   readonly hsk: number
   readonly heardCount: number
   readonly inDictionary: boolean
+  /** Why it is known: 'owner' (marked), 'hsk' (seeded), 'review' (the scheduler), or null. */
+  readonly knownSource: KnownSource
 }
 
 export interface LearningSummary extends DailySummary {
@@ -74,17 +77,44 @@ export interface LearningCore {
   stopPractising(word: string): void
   /** Seeds HSK words (default levels 1–2, as known). Idempotent. Returns how many words were seeded. */
   seedFromHsk(options?: { levels?: readonly number[]; as?: 'known' | 'heard' }): number
+  /**
+   * Undoes seeding for HSK levels the owner no longer wants (Settings lowered
+   * their level): only seeded words lose their state; words the owner marked
+   * known keep it. Returns how many words changed.
+   */
+  unseedFromHsk(options: { levels: readonly number[] }): number
   onWordStateChange(listener: WordStateListener): () => void
 
   readonly log: ConversationLog
+  /**
+   * Words heard in the logged lines whose pinyin is the query, ignoring tones,
+   * spaces and case ("jiaozi", "jiǎo zi", "jiao3 zi5" → 饺子; ü as v or u:).
+   * Most heard first. For History's search by word: list the lines with `log.byWord`.
+   */
+  heardWordsBySound(pinyin: string): string[]
 
   dueCards(options?: { limit?: number; newLimit?: number }): ReviewCard[]
   review(cardId: string, rating: ReviewRating): ReviewCard
+  /** When the next card comes due after now, and how many cards are due that day (a new word has two). null with nothing scheduled. */
+  nextReview(): NextReview | null
   summary(): LearningSummary
 
   topPhrases(limit?: number): PhraseEntry[]
-  savePhrase(text: string): void
+  /**
+   * Saves a phrase to the phrase bank and the review deck. Pass `meaning` when
+   * the caller already has it (a search translation): it is stored, and no
+   * Gemini request is needed.
+   */
+  savePhrase(text: string, meaning?: KnownPhraseMeaning): void
   unsavePhrase(text: string): void
+  /** True when the phrase is saved in the phrase bank (or has phrase review cards). Durable. */
+  isPhraseSaved(text: string): boolean
+  /** Saved phrases, most recently saved first. Durable. */
+  savedPhrases(): PhraseEntry[]
+  /** Forgets a phrase: its counts, meaning, saved flag and review cards. The logged lines stay. */
+  deletePhrase(text: string): void
+  /** True when the text has word or phrase review cards, or is a saved phrase, whatever its knowledge state. */
+  isSaved(text: string): boolean
   phraseMeaning(text: string): PhraseMeaning
   /** Asks Gemini about phrases (after a conversation); falls back to dictionary meanings. */
   enrichPhrases(texts: readonly string[]): Promise<PhraseMeaning[]>
@@ -100,7 +130,17 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
   const storage = new WriteBehindStorage(options.storage, options.writeScheduler)
   const analyzer = new Analyzer(options.dictionary)
   const knowledge = new Knowledge(storage)
-  const log = new ConversationLog(storage)
+  const log: ConversationLog = new ConversationLog(storage, (removed) => {
+    // Deleted lines take back what they gave: heard counts and phrase counts.
+    const spoken = removed.filter((utterance) => utterance.language === 'zh')
+    const counts = new Map<string, number>()
+    for (const utterance of spoken) for (const word of new Set(utterance.words.map((item) => item.word))) counts.set(word, (counts.get(word) ?? 0) + 1)
+    knowledge.forgetHeard(counts, (word) => log.byWord(word).map((utterance) => utterance.time))
+    phrases.forgetUtterances(spoken, (id) => log.get(id)?.time)
+    heardBySound = null
+    // Deleting is the owner's privacy action: write it now and compact, never wait for the next tick.
+    storage.compact()
+  })
   const srs = new ReviewScheduler(storage, options.srs)
   const phrases = new PhraseBank(storage, analyzer, knowledge)
   const lines = new Set<LiveLine>()
@@ -110,6 +150,32 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
     const changed = new Set(changes.map((change) => change.word))
     for (const line of lines) line.refreshStates(changed)
   })
+
+  /** Toneless pinyin → heard words. Built on first use, kept current as lines arrive, rebuilt after a deletion. */
+  let heardBySound: Map<string, Set<string>> | null = null
+  const tonelessKey = (pinyin: string) => plainLetters(pinyin.replace(/u:/gi, 'v'))
+  const indexBySound = (index: Map<string, Set<string>>, word: string) => {
+    const id = options.dictionary.idOf(word)
+    if (id < 0) return
+    for (const reading of options.dictionary.numberedReadings(id)) {
+      const key = tonelessKey(reading)
+      const words = index.get(key)
+      if (words === undefined) index.set(key, new Set([word]))
+      else words.add(word)
+    }
+  }
+  const heardWordsBySound = (pinyin: string): string[] => {
+    const key = tonelessKey(pinyin)
+    if (key.length === 0) return []
+    if (heardBySound === null) {
+      heardBySound = new Map()
+      for (const word of log.words()) indexBySound(heardBySound, word)
+    }
+    const heardCount = (word: string) => knowledge.getRecord(word)?.heardCount ?? 0
+    return Array.from(heardBySound.get(key) ?? []).sort((a, b) => heardCount(b) - heardCount(a))
+  }
+
+  const isPhraseSaved = (text: string) => phrases.isSaved(text) || srs.cardsFor('phrase', text).length > 0
 
   const withStates = (tokens: readonly AnnotatedToken[]): WordView[] =>
     tokens.map((token) => ({ ...token, state: token.learnable ? knowledge.getState(token.text) : null }))
@@ -142,6 +208,7 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
         ...(input.audioPath === undefined ? {} : { audioPath: input.audioPath }),
       }
       log.add(utterance)
+      if (heardBySound !== null) for (const token of learnable) indexBySound(heardBySound, token.text)
       if (input.language === 'zh') {
         phrases.recordUtterance(input.id, input.time, tokens)
         knowledge.recordHeard(
@@ -163,6 +230,7 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
         hsk: entry?.hsk ?? 0,
         heardCount: knowledge.getRecord(word)?.heardCount ?? 0,
         inDictionary: entry !== undefined,
+        knownSource: knowledge.getRecord(word)?.knownSource ?? null,
       }
     },
     markKnown: (word) => knowledge.markKnown(word),
@@ -176,9 +244,11 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
       knowledge.setPractising(word, false)
     },
     seedFromHsk: (seed) => knowledge.seedFromHsk(options.dictionary, seed),
+    unseedFromHsk: (unseed) => knowledge.unseedFromHsk(options.dictionary, unseed),
     onWordStateChange: (listener) => knowledge.subscribe(listener),
 
     log,
+    heardWordsBySound,
 
     dueCards: (due) => srs.due(now(), due),
     review: (id, rating) => {
@@ -186,6 +256,7 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
       if (card.kind === 'word' && card.direction === 'listen') knowledge.setScheduledKnown(card.text, card.stability >= KNOWN_STABILITY_DAYS)
       return card
     },
+    nextReview: () => srs.next(now()),
     summary: () => {
       const time = now()
       const today = dayKey(time)
@@ -199,14 +270,22 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
     },
 
     topPhrases: (limit) => phrases.top(limit),
-    savePhrase: (text) => {
-      phrases.setSaved(text, true)
+    savePhrase: (text, meaning) => {
+      phrases.setSaved(text, true, now())
+      if (meaning !== undefined) phrases.storeMeaning(text, meaning)
       srs.add('phrase', text, now())
     },
     unsavePhrase: (text) => {
       phrases.setSaved(text, false)
       srs.remove('phrase', text)
     },
+    isPhraseSaved,
+    savedPhrases: () => phrases.saved(),
+    deletePhrase: (text) => {
+      phrases.delete(text)
+      srs.remove('phrase', text)
+    },
+    isSaved: (text) => srs.cardsFor('word', text).length > 0 || isPhraseSaved(text),
     phraseMeaning: (text) => phrases.meaning(text),
     enrichPhrases: (texts) => phrases.enrich(texts, gemini()),
     suggestRepliesOffline: (conversation) => suggestRepliesOffline(conversation, phrases, analyzer),

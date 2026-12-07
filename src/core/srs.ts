@@ -44,6 +44,13 @@ export interface DailySummary {
   readonly totalCards: number
 }
 
+export interface NextReview {
+  /** Epoch ms when the next card comes due. */
+  readonly at: number
+  /** Cards due from `at` until the end of that local day. */
+  readonly count: number
+}
+
 /** Stability at which a word counts as known: about three weeks. */
 export const KNOWN_STABILITY_DAYS = 21
 
@@ -222,6 +229,20 @@ export class ReviewScheduler {
     seen.sort((a, b) => a.due - b.due)
     fresh.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))
     return [...seen, ...fresh.slice(0, newLimit)].slice(0, limit)
+  }
+
+  /**
+   * The earliest due time after `now`, and how many cards come due from then
+   * until that local day ends. null when no card is due later.
+   */
+  next(now: number): NextReview | null {
+    let at = Infinity
+    for (const stored of this.all().values()) if (stored.due > now && stored.due < at) at = stored.due
+    if (at === Infinity) return null
+    const midnight = endOfDay(at)
+    let count = 0
+    for (const stored of this.all().values()) if (stored.due >= at && stored.due < midnight) count++
+    return { at, count }
   }
 
   summary(now: number): DailySummary {

@@ -11,6 +11,7 @@ import {
   escapeNonAscii,
   type DictionaryData,
 } from './format'
+import { packSearch, type SearchSourceEntry } from './search-pack'
 
 /** One headword as the build script (or a test) describes it. */
 export interface SourceEntry {
@@ -62,6 +63,7 @@ export function packDictionary(entries: readonly SourceEntry[], options: PackOpt
   let offsets = ''
   let data = ''
   let id = 0
+  const searchEntries: SearchSourceEntry[] = []
   for (let length = 1; length < byLength.length; length++) {
     const bucket = (byLength[length] ?? []).slice().sort((a, b) => (a.word < b.word ? -1 : a.word > b.word ? 1 : 0))
     base[length] = id
@@ -72,6 +74,12 @@ export function packDictionary(entries: readonly SourceEntry[], options: PackOpt
       const flags = (entry.particle ? META_FLAG_PARTICLE : 0) | (entry.properOnly ? META_FLAG_PROPER_ONLY : 0)
       meta += String.fromCharCode(META_CHAR_BASE + Math.max(0, Math.min(7, entry.hsk ?? 0)) + 8 * flags)
       offsets += encodeOffset(data.length)
+      searchEntries.push({
+        word: entry.word,
+        readings: entry.readings.map((reading) => ({ pinyin: sanitize(reading.pinyin), senses: reading.senses.map(sanitize).filter((sense) => sense.length > 0) })),
+        hsk: Math.max(0, Math.min(7, entry.hsk ?? 0)),
+        properOnly: entry.properOnly === true,
+      })
       data += entry.readings
         .map(
           (reading) =>
@@ -97,5 +105,6 @@ export function packDictionary(entries: readonly SourceEntry[], options: PackOpt
     costStep,
     unknownCost,
     notice: options.notice ?? '',
+    search: packSearch(searchEntries),
   }
 }

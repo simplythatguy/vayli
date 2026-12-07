@@ -3,10 +3,7 @@ import { createMemoryStorage, type FetchLike, type LearningCore } from '../index
 import { RECENT_LIMIT, createSearch, plainLetters, type Search, type SearchLearning } from '../search'
 import { createTestCore, nowMs, report } from './helpers'
 
-/**
- * `isSaved` is the one call LearningCore lacks; this mirrors the proposed core
- * method (review cards exist for the word, or the phrase bank's saved flag).
- */
+/** Reads "saved" from raw storage, independently of the core's own `isSaved`. */
 function withSaved(core: LearningCore, storage: ReturnType<typeof createMemoryStorage>): SearchLearning {
   return {
     ...core,
@@ -272,14 +269,15 @@ describe('search speed', () => {
     expect(p99).toBeLessThan(5)
   })
 
-  test('warmUp builds the indexes in slices', async () => {
+  test('the indexes ship with the dictionary: warmUp has nothing to build', async () => {
     const { search } = setup()
     let slices = 0
     await search.warmUp(async () => {
       slices++
     }, 4)
-    expect(search.stats().soundBuildMs).not.toBeNull()
-    expect(search.stats().meaningBuildMs).not.toBeNull()
-    expect(slices).toBeGreaterThan(1)
+    expect(slices).toBe(0)
+    expect(search.stats().soundBuildMs).toBe(0)
+    expect(search.stats().meaningBuildMs).toBe(0)
+    expect(search.stats().soundReadings).toBeGreaterThan(100_000)
   })
 })

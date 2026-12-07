@@ -52,22 +52,29 @@ const CHAR_DEFAULTS: Record<string, string> = {
   奇: 'qi2', 正: 'zheng4', 参: 'can1', 塞: 'sai1', 弄: 'nong4', 熟: 'shu2', 吐: 'tu3', 过: 'guo4', 喂: 'wei4',
   咱: 'zan2', 什: 'shen2', 夫: 'fu1', 家: 'jia1', 上: 'shang4', 下: 'xia4', 拉: 'la1',
   兴: 'xing4', 恶: 'e4', 扇: 'shan4', 挑: 'tiao1', 露: 'lu4', 剥: 'bao1', 削: 'xiao1', 藏: 'cang2', 尽: 'jin4',
-  划: 'hua2', 华: 'hua2', 仔: 'zai3', 模: 'mo2', 角: 'jiao3', 率: 'lv4', 识: 'shi2', 圈: 'quan1', 漂: 'piao4',
+  划: 'hua2', 华: 'hua2', 仔: 'zai3', 模: 'mo2', 角: 'jiao3', 率: 'lu:4', 识: 'shi2', 圈: 'quan1', 漂: 'piao4',
   折: 'zhe2', 称: 'cheng1',
+  // From tools/dict/audit-readings.ts (2026-12-07): compounds and sense counts pick a reading that is rare on its own.
+  与: 'yu3', 喔: 'o1', 混: 'hun4', 诶: 'ei2', 咋: 'za3', 贾: 'Jia3', 蛤: 'ha2', 载: 'zai4', 哩: 'li5', 钻: 'zuan1',
+  冯: 'Feng2', 哗: 'hua1', 扒: 'ba1', 逮: 'dai3', 扛: 'kang2',
+  // A compound reading swamps the reading the character has on its own (心脏 zàng, 桌子 zi, 冠军 guàn, 柏林 Bó).
+  子: 'zi3', 喽: 'lou5', 咯: 'lo5', 脏: 'zang1', 哄: 'hong3', 冠: 'guan1', 幢: 'zhuang4', 柏: 'bai3', 忒: 'tei1',
+  藉: 'jie4', 咽: 'yan4', 刨: 'pao2', 轧: 'ya4',
 }
 
 // Default reading of a whole word whose CC-CEDICT readings tie.
 const WORD_DEFAULTS: Record<string, string> = {
   东西: 'dong1 xi5', 地道: 'di4 dao5', 大夫: 'dai4 fu5', 不是: 'bu4 shi4', 人家: 'ren2 jia5', 多少: 'duo1 shao5',
   地方: 'di4 fang5', 大意: 'da4 yi5', 兄弟: 'xiong1 di4', 好吃: 'hao3 chi1', 不得了: 'bu4 de2 liao3', 得了: 'de2 le5',
-  对头: 'dui4 tou5', 实在: 'shi2 zai5', 运气: 'yun4 qi5', 生意: 'sheng1 yi5', 买卖: 'mai3 mai5', 下来: 'xia4 lai5',
-  起来: 'qi3 lai5', 出来: 'chu1 lai5', 过来: 'guo4 lai5', 回来: 'hui2 lai5', 上来: 'shang4 lai5', 进来: 'jin4 lai5',
+  对头: 'dui4 tou5', 运气: 'yun4 qi5', 生意: 'sheng1 yi5', 买卖: 'mai3 mai5', 下来: 'xia4 lai5',
+  起来: 'qi3 lai5', 出来: 'chu1 lai2', 过来: 'guo4 lai5', 回来: 'hui2 lai5',
   地下: 'di4 xia4', 精神: 'jing1 shen2', 便宜: 'pian2 yi5', 还是: 'hai2 shi5', 要是: 'yao4 shi5', 得到: 'de2 dao4',
   觉得: 'jue2 de5', 长大: 'zhang3 da4', 好好: 'hao3 hao3', 只是: 'zhi3 shi4', 一会儿: 'yi1 hui4 r5', 干净: 'gan1 jing4',
   干活: 'gan4 huo2', 干嘛: 'gan4 ma2', 为了: 'wei4 le5', 因为: 'yin1 wei4', 认为: 'ren4 wei2', 一下: 'yi1 xia4',
-  一点: 'yi1 dian3', 了解: 'liao3 jie3', 着急: 'zhao2 ji2', 睡着: 'shui4 zhao2', 看着: 'kan4 zhe5', 差不多: 'cha4 bu5 duo1',
+  一点: 'yi1 dian3', 了解: 'liao3 jie3', 着急: 'zhao2 ji2', 睡着: 'shui4 zhao2', 差不多: 'cha4 bu5 duo1',
   教室: 'jiao4 shi4', 头发: 'tou2 fa5', 爱好: 'ai4 hao4', 重新: 'chong2 xin1', 应该: 'ying1 gai1', 空调: 'kong1 tiao2',
-  有空: 'you3 kong4', 银行: 'yin2 hang2', 不行: 'bu4 xing2', 还行: 'hai2 xing2', 音乐: 'yin1 yue4', 快乐: 'kuai4 le4',
+  有空: 'you3 kong4', 银行: 'yin2 hang2', 不行: 'bu4 xing2', 音乐: 'yin1 yue4', 快乐: 'kuai4 le4',
+  疏散: 'shu1 san4', 当天: 'dang4 tian1', 当晚: 'dang4 wan3',
 }
 
 // First sense to show for a reading when CC-CEDICT's order leads with a rare meaning.
@@ -85,12 +92,15 @@ const SENSE_OVERRIDES: Record<string, string> = {
   '种 zhong4': 'to plant; to grow',
   '要 yao4': 'to want; will; need to',
   '好 hao3': 'good; well; OK',
+  // Moves an existing sense first: in speech 先生 is "Mr.; sir; husband", and 好热 is "so hot".
+  '先生 xian1 sheng5': 'gentleman; sir; mister (Mr.)',
+  '热 re4': 'hot (of weather)',
 }
 
 // Dictionary entries whose idiomatic sense is far rarer in speech than the
 // two words they are made of (我去 "WTF" vs 我 去 "I go"; 坏了 "shoot!" vs 坏 了
 // "broke"). Splitting them is the safer default.
-const PREFER_SPLIT = new Set('我去 家的 坏了 完了 水下 到家 个人 好多 放进 没了 到了 想睡 得很'.split(' '))
+const PREFER_SPLIT = new Set('我去 家的 坏了 完了 水下 到家 个人 好多 放进 没了 到了 想睡 得很 穿着'.split(' '))
 const PREFER_SPLIT_PENALTY = 3
 
 // Function words that are never coloured or counted.
@@ -154,6 +164,24 @@ for (const line of lines(join(sourcesDir, 'jieba_dict.txt'))) {
   jiebaTotal += count
 }
 
+// Single-character subtitle counts nothing else backs up are not speech. The corpus holds Big5
+// subtitles decoded as GBK (是 comes out as 琌; 笵 "bamboo mold" is counted 4,209 times, more
+// than 饭) and Cantonese-only characters (佢 嘅 冇 咗). Such a count is dropped when written
+// text (jieba) barely knows the character and it is in almost no heard compound.
+const UNBACKED_MAX_JIEBA = 10
+const UNBACKED_MAX_COMPOUND_SHARE = 0.01
+const compoundCounts = new Map<string, number>()
+for (const [word, count] of subtitleCounts) {
+  if (word.length < 2) continue
+  for (const char of new Set(word)) compoundCounts.set(char, (compoundCounts.get(char) ?? 0) + count)
+}
+const unbacked = new Set<string>()
+for (const [word, count] of subtitleCounts) {
+  if (word.length !== 1) continue
+  if ((jiebaCounts.get(word) ?? 0) <= UNBACKED_MAX_JIEBA && (compoundCounts.get(word) ?? 0) < UNBACKED_MAX_COMPOUND_SHARE * count) unbacked.add(word)
+}
+for (const word of unbacked) subtitleCounts.delete(word)
+
 const hskLevel = new Map<string, number>()
 for (let level = 1; level <= 6; level++) {
   const list = JSON.parse(readFileSync(join(sourcesDir, `hsk_old_${level}.json`), 'utf8')) as { s: string }[]
@@ -201,14 +229,30 @@ function cleanSenses(senses: readonly string[], maxSenses: number, maxChars: num
 const isProper = (pinyin: string) => /^[A-Z]/.test(pinyin)
 const isSurnameOnly = (senses: readonly string[]) => senses.every((sense) => /^surname /.test(sense))
 
+/**
+ * Every sense is literary, archaic or old: a reading people do not say. ("Bound
+ * form" is not counted: CC-CEDICT marks every sense of 术 shù that way, which
+ * says 术 is not a word on its own, not that the reading is rare.)
+ */
+const isMinorOnly = (senses: readonly string[]) =>
+  senses.filter((sense) => !/^CL:/.test(sense)).every((sense) => /^\((literary|archaic|old|classical)\)/.test(sense) || /^(old|archaic) /.test(sense))
+
+/**
+ * What kind of reading it is: ordinary readings first, then literary-only,
+ * surname-only, variant-only and proper-noun readings. How common a reading is
+ * decides between readings of the same kind (see `orderReadings`), never the
+ * number of senses CC-CEDICT happens to list: 雨 yù "(literary) to rain; to
+ * fall; to precipitate; to wet" has more senses than 雨 yǔ "rain".
+ */
 function readingScore(reading: RawReading): number {
   let score = 0
   if (!isProper(reading.pinyin)) score += 100
   if (isVariantOnly(reading.senses)) score -= 60
   if (isSurnameOnly(reading.senses)) score -= 40
-  score += Math.min(10, reading.senses.filter((sense) => !/^CL:/.test(sense)).length)
+  if (isMinorOnly(reading.senses)) score -= 20
   return score
 }
+const senseCount = (reading: RawReading) => reading.senses.filter((sense) => !/^CL:/.test(sense)).length
 
 // Character readings weighted by how often the compounds that use them are heard.
 const charReadingWeight = new Map<string, number>()
@@ -224,6 +268,16 @@ for (const [word, readings] of cedict) {
   }
 }
 
+/** Default readings that name no reading of their word would silently do nothing: fail the build instead. */
+const deadDefaults: string[] = []
+for (const [table, defaults] of [['CHAR_DEFAULTS', CHAR_DEFAULTS], ['WORD_DEFAULTS', WORD_DEFAULTS]] as const) {
+  for (const [word, pinyin] of Object.entries(defaults)) {
+    const readings = cedict.get(word) ?? []
+    if (!readings.some((reading) => reading.pinyin === pinyin)) deadDefaults.push(`${table}: ${word} "${pinyin}" is not one of [${readings.map((reading) => reading.pinyin).join(' | ')}]`)
+  }
+}
+if (deadDefaults.length > 0) throw new Error('Default readings that match no CC-CEDICT reading:\n' + deadDefaults.join('\n'))
+
 function orderReadings(word: string, readings: RawReading[]): RawReading[] {
   const preferred = word.length === 1 ? CHAR_DEFAULTS[word] : WORD_DEFAULTS[word]
   return readings.slice().sort((a, b) => {
@@ -234,11 +288,14 @@ function orderReadings(word: string, readings: RawReading[]): RawReading[] {
     const score = readingScore(b) - readingScore(a)
     if (score !== 0) return score
     if (word.length === 1) {
+      // How often the compounds that use each reading are heard.
       const weight =
         (charReadingWeight.get(word + ' ' + b.pinyin.toLowerCase()) ?? 0) -
         (charReadingWeight.get(word + ' ' + a.pinyin.toLowerCase()) ?? 0)
       if (weight !== 0) return weight
     }
+    const senses = Math.min(10, senseCount(b)) - Math.min(10, senseCount(a))
+    if (senses !== 0) return senses
     return a.order - b.order
   })
 }
@@ -323,6 +380,7 @@ console.log(
       droppedProper,
       maxWordLength: data.words.length - 1,
       bytes: statSync(outFile).size,
+      unbackedSubtitleCounts: unbacked.size,
       wordsChars: data.words.reduce((sum, packed) => sum + packed.length, 0),
       dataChars: data.data.length,
       subtitleTotal,

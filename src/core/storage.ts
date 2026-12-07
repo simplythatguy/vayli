@@ -9,6 +9,12 @@ export interface KeyValueStorage {
   remove(key: string): void
   /** Keys that start with `prefix`. */
   keys(prefix: string): string[]
+  /**
+   * Optional: rewrites the store so removed values no longer sit in its file
+   * (MMKV appends, so a removed value stays on disk until it compacts).
+   * Called after conversation lines are deleted.
+   */
+  compact?(): void
 }
 
 export function createMemoryStorage(initial?: Iterable<readonly [string, string]>): KeyValueStorage & { readonly map: Map<string, string> } {
@@ -32,6 +38,8 @@ export interface MmkvLike {
   getString(key: string): string | undefined
   remove(key: string): boolean
   getAllKeys(): string[]
+  /** Reclaims the space of removed values (nitro-mmkv `trim`). */
+  trim?(): void
 }
 
 /**
@@ -49,6 +57,7 @@ export function createMmkvStorage(mmkv: MmkvLike): KeyValueStorage {
       mmkv.remove(key)
     },
     keys: (prefix) => mmkv.getAllKeys().filter((key) => key.startsWith(prefix)),
+    compact: () => mmkv.trim?.(),
   }
 }
 
@@ -123,6 +132,12 @@ export class WriteBehindStorage implements KeyValueStorage {
       if (value === null) this.inner.remove(key)
       else this.inner.set(key, value)
     }
+  }
+
+  /** Writes pending changes, then asks the inner store to drop removed values from its file. */
+  compact(): void {
+    this.flush()
+    this.inner.compact?.()
   }
 
   private request(): void {

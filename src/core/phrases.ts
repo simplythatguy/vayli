@@ -26,6 +26,14 @@ export interface PhraseMeaning {
   readonly source: 'gemini' | 'dictionary'
 }
 
+/** Meanings a caller already has (from a Gemini translation), stored with a saved phrase. */
+export interface KnownPhraseMeaning {
+  readonly literal: string
+  readonly meaning: string
+  readonly usage?: string
+  readonly replies?: readonly Reply[]
+}
+
 export interface PhraseEntry {
   readonly text: string
   readonly pinyin: string
@@ -127,6 +135,34 @@ export class PhraseBank {
     }
   }
 
+  /**
+   * Takes back the counts that deleted utterances gave. A phrase heard only in
+   * deleted utterances is removed, with its Gemini meaning unless it is saved.
+   * `timeOf` gives the time of an utterance that is still logged.
+   */
+  forgetUtterances(removed: readonly { readonly id: string; readonly text: string }[], timeOf: (id: string) => number | undefined): void {
+    const fromRemoved = removed.map((utterance) => ({ id: utterance.id, phrases: new Set(phraseCandidates(this.analyzer.split(utterance.text))) }))
+    for (const [text, stored] of Array.from(this.all())) {
+      let taken = 0
+      for (const utterance of fromRemoved) if (utterance.phrases.has(text) || stored.u.includes(utterance.id)) taken++
+      if (taken === 0) continue
+      const gone = new Set(fromRemoved.map((utterance) => utterance.id))
+      const u = stored.u.filter((id) => !gone.has(id))
+      const n = stored.n - taken
+      if (n <= 0) {
+        this.all().delete(text)
+        this.storage.remove(COUNT + text)
+        if (!this.isSaved(text)) this.storage.remove(MEANING + text)
+        continue
+      }
+      const times = u.map(timeOf).filter((time): time is number => time !== undefined)
+      const l = times.length === 0 ? stored.l : Math.max(...times)
+      const next: StoredPhrase = { n, f: Math.min(stored.f, l), l, u }
+      this.all().set(text, next)
+      this.storage.set(COUNT + text, JSON.stringify(next))
+    }
+  }
+
   get(text: string): PhraseEntry | undefined {
     const stored = this.all().get(text)
     return stored === undefined ? undefined : this.entry(text, stored)
@@ -144,16 +180,41 @@ export class PhraseBank {
     return entries.slice(0, limit)
   }
 
+  /** Saved phrases, most recently saved first. */
   saved(): PhraseEntry[] {
     return this.storage
       .keys(SAVED)
       .map((key) => key.slice(SAVED.length))
-      .map((text) => this.get(text) ?? this.entry(text, { n: 0, f: 0, l: 0, u: [] }))
+      .map((text) => ({ text, at: Number(this.storage.getString(SAVED + text)) || 0 }))
+      .sort((a, b) => b.at - a.at || (a.text < b.text ? -1 : 1))
+      .map(({ text }) => this.get(text) ?? this.entry(text, { n: 0, f: 0, l: 0, u: [] }))
   }
 
-  setSaved(text: string, saved: boolean): void {
-    if (saved) this.storage.set(SAVED + text, '1')
-    else this.storage.remove(SAVED + text)
+  /** The stored value is the time it was saved (older builds stored "1"). */
+  setSaved(text: string, saved: boolean, time = 1): void {
+    if (saved) {
+      if (this.storage.getString(SAVED + text) === undefined) this.storage.set(SAVED + text, String(time))
+    } else this.storage.remove(SAVED + text)
+  }
+
+  /** Forgets a phrase entirely: its counts, its stored meaning and its saved flag. */
+  delete(text: string): void {
+    this.all().delete(text)
+    this.storage.remove(COUNT + text)
+    this.storage.remove(MEANING + text)
+    this.storage.remove(SAVED + text)
+  }
+
+  storeMeaning(text: string, known: KnownPhraseMeaning): PhraseMeaning {
+    const meaning: PhraseMeaning = {
+      literal: known.literal,
+      meaning: known.meaning,
+      usage: known.usage ?? '',
+      replies: known.replies ?? [],
+      source: 'gemini',
+    }
+    this.storage.set(MEANING + text, JSON.stringify(meaning))
+    return meaning
   }
 
   isSaved(text: string): boolean {

@@ -8,12 +8,14 @@
 import type { SyllableReading } from './annotate'
 import type { LearningCore } from './core'
 import { shortGloss, type Dictionary } from './dict/dictionary'
-import { PINYIN_SEPARATOR, READING_SEPARATOR, SENSE_SEPARATOR, decodeOffset, unescapeNonAscii } from './dict/format'
+import { B64_VALUE, PINYIN_SEPARATOR, READING_SEPARATOR, SENSE_SEPARATOR, decodeFixed, decodeOffset, unescapeNonAscii, type PackedSearch } from './dict/format'
+import { ENTRY_WIDTH, OBSCURE, OFFSET_WIDTH, TONES, decodePrior } from './dict/search-data'
 import { generateJson, type FetchLike, type GeminiOptions } from './gemini'
 import type { WordState } from './knowledge'
 import type { WordView } from './live'
 import { markSyllable, parseNumbered, type Tone } from './pinyin'
-import { MANDARIN_SYLLABLES, respellSyllable } from './respell'
+import { respellSyllable } from './respell'
+import type { KnownPhraseMeaning } from './phrases'
 import type { KeyValueStorage } from './storage'
 
 // ---------------------------------------------------------------------------
@@ -102,14 +104,11 @@ export interface RecentSearch {
   readonly time: number
 }
 
-/** What search needs from the learning core. `isSaved` is the one call `LearningCore` does not have yet. */
+/** What search needs from the learning core. A `LearningCore` is one. */
 export type SearchLearning = Pick<
   LearningCore,
-  'dictionary' | 'view' | 'getState' | 'describeWord' | 'practise' | 'stopPractising' | 'savePhrase' | 'unsavePhrase' | 'phraseMeaning' | 'enrichPhrases' | 'log'
-> & {
-  /** True when the word or phrase has review cards. */
-  isSaved(text: string): boolean
-}
+  'dictionary' | 'view' | 'getState' | 'describeWord' | 'practise' | 'stopPractising' | 'savePhrase' | 'unsavePhrase' | 'phraseMeaning' | 'enrichPhrases' | 'log' | 'isSaved'
+>
 
 export interface SearchOptions {
   readonly learning: SearchLearning
@@ -121,11 +120,11 @@ export interface SearchOptions {
 }
 
 export interface IndexStats {
-  /** ms spent building the sound (pinyin/respelling) index, or null before it is built. */
+  /** Always 0: the indexes ship in the dictionary asset. Kept so existing callers compile. */
   readonly soundBuildMs: number | null
-  /** ms spent building the English meaning index, or null before it is built. */
+  /** Always 0, as `soundBuildMs`. */
   readonly meaningBuildMs: number | null
-  /** Bytes held by the typed arrays of both indexes (strings not counted). */
+  /** Bytes of typed arrays: the per-query score table and the sound groups decoded so far (the packed strings not counted). */
   readonly typedArrayBytes: number
   readonly meaningTokens: number
   readonly soundReadings: number
@@ -134,15 +133,16 @@ export interface IndexStats {
 export interface Search {
   /** Ranked results for one keystroke's worth of input. Synchronous; never touches the network. */
   search(query: string, options?: { limit?: number }): SearchResponse
-  /**
-   * Builds the indexes in slices of about `sliceMs` between `yieldTo` calls, so
-   * the first query does not pay for them. Call when the app is idle.
-   */
+  /** Resolves at once: the indexes ship in the dictionary asset. Kept so existing callers compile. */
   warmUp(yieldTo?: () => Promise<void>, sliceMs?: number): Promise<void>
   /** English → natural spoken Mandarin, or Mandarin → English, via Gemini. Never rejects. */
   translate(text: string): Promise<TranslateResult>
-  /** Saves a word (review deck) or phrase (phrase bank + review deck). */
-  save(text: string): void
+  /**
+   * Saves a word (review deck) or phrase (phrase bank + review deck). Pass the
+   * meanings of a translated phrase (`translate`'s literal, meaning, usage) so
+   * they are stored as they are, with no second Gemini request.
+   */
+  save(text: string, meaning?: KnownPhraseMeaning): void
   unsave(text: string): void
   isSaved(text: string): boolean
   /** Recent searches, newest first. */
@@ -163,6 +163,21 @@ const RECENT_KEY = 'q/recent'
 const DEFAULT_LIMIT = 30
 /** Candidates scored in full after the cheap first pass. */
 const REFINE = 40
+/** A meaning match at least this good answers the query whole ("to eat" for "eat"). */
+const EXACT_MEANING = 34
+/** Sound match quality for exactly the typed syllables. */
+const SOUND_EXACT = 38
+/** The last typed syllable is only the start of one. */
+const STILL_TYPING = 6
+/** Per syllable the word has beyond those typed (about e^-1 in frequency terms). */
+const EXTRA_SYLLABLE = 1
+const EXTRA_SYLLABLE_AFTER_TONE = 6
+/** Per sense before the matched one: a word's frequency mostly belongs to its first sense. */
+const LATER_SENSE = 3
+/** Toneless sound matches step back when the query is an English word some gloss answers exactly. */
+const ENGLISH_FIRST = 10
+/** English words skipped when a sentence is looked up word by word. */
+const SENTENCE_GLUE = new Set(['a', 'an', 'the', 'is', 'are', 'am', 'was', 'be', 'to', 'of', 'it', 'do', 'does', 'i', 'you', 'my', 'your', 'and', 'or', 'in', 'on', 'at', 'for', 'me', 'we', 'us', 'please'])
 /** Meaning-match candidates kept (lowest frequency cost first) before scoring. */
 const MEANING_CANDIDATES = 400
 /** Longest typed syllable (zhuang, shuang). Respellings can be longer. */
@@ -198,17 +213,6 @@ const SYNONYMS: Readonly<Record<string, string>> = {
 
 const STOP_WORDS = new Set(['to', 'a', 'an', 'the', 'of', 'be', 'is', 'are', 'in', 'on', 'at', 'for', 'and', 'or', 'it', 'sb', 'sth', 'one'])
 
-/** Sense text that marks an entry the owner is unlikely to want. */
-const OBSCURE: readonly [RegExp, number][] = [
-  [/\bvariant of\b/i, 14],
-  [/\bold variant\b/i, 14],
-  [/\(archaic\)|\barchaic\b/i, 12],
-  [/\bsurname\b/i, 12],
-  [/\bused in\b/i, 10],
-  [/\(literary\)|\(classical\)|\(old\)|\(dialect\)|\(cantonese\)|\(tw\)|\(bound form\)/i, 8],
-  [/\babbr\. for\b/i, 6],
-  [/\berhua variant\b/i, 8],
-]
 
 // ---------------------------------------------------------------------------
 // Text helpers
@@ -279,6 +283,9 @@ function normalGloss(text: string): string {
     .replace(/^(to|a|an|the) /, '')
 }
 
+/** Words separated by spaces, as the owner typed them. */
+const spacedWords = (text: string) => text.trim().split(/\s+/).filter((word) => word.length > 0)
+
 function englishTokens(text: string): string[] {
   return text
     .toLowerCase()
@@ -297,22 +304,8 @@ function payloadOf(dictionary: Dictionary, id: number): string {
 /** Frequency score: higher is more common. Cost is -ln p, about 3 (的) to 24 (never seen). */
 const commonness = (dictionary: Dictionary, id: number) => 24 - dictionary.cost(id)
 
-function hskBoost(dictionary: Dictionary, id: number): number {
-  const level = dictionary.hsk(id)
-  return level === 0 ? 0 : 2 + (6 - level) * 0.5
-}
-
-/** Penalty for archaic, variant, surname and proper-noun-only entries, from the default reading's senses. */
-function obscurity(dictionary: Dictionary, id: number): number {
-  if ((((dictionary.data.meta.charCodeAt(id) - 48) >> 3) & 2) !== 0) return 15 // proper noun only
-  const payload = payloadOf(dictionary, id)
-  const end = payload.indexOf(READING_SEPARATOR)
-  const first = payload.slice(payload.indexOf(PINYIN_SEPARATOR) + 1, end < 0 ? payload.length : end)
-  const firstSense = first.split(SENSE_SEPARATOR)[0] ?? ''
-  let penalty = 0
-  for (const [pattern, weight] of OBSCURE) if (pattern.test(firstSense)) penalty = Math.max(penalty, weight)
-  return penalty
-}
+/** Commonness plus the packed search prior (HSK level, minus obscurity for variants, archaic words, surnames and names). */
+const standing = (dictionary: Dictionary, id: number) => commonness(dictionary, id) + decodePrior(dictionary.data.search.prior, id)
 
 // ---------------------------------------------------------------------------
 // Sound index: every reading of every entry as a sequence of syllable ids.
@@ -320,21 +313,7 @@ function obscurity(dictionary: Dictionary, id: number): number {
 /** Syllables the owner can type. Interjections and erhua are left out of query parsing. */
 const NOT_TYPED = new Set(['m', 'n', 'ng', 'hm', 'hng', 'r', 'ê'])
 
-/** Numeric key of a toneless syllable: letters a–z = 1–26, ü/v = 27, ê = 28. Unique for ≤ 6 letters. */
-function syllableKey(text: string): number {
-  let key = 0
-  for (let i = 0; i < text.length; i++) {
-    const ch = text.charAt(i)
-    const code = ch === 'ü' || ch === 'v' ? 27 : ch === 'ê' ? 28 : ch.charCodeAt(0) - 96
-    key = key * 29 + code
-  }
-  return key
-}
-
 interface SyllableTable {
-  readonly names: readonly string[]
-  readonly byKey: ReadonlyMap<number, number>
-  readonly erhua: number
   /** Typed spellings → syllable ids, for query parsing. */
   readonly pinyin: ReadonlyMap<string, readonly number[]>
   readonly pinyinPrefix: ReadonlyMap<string, readonly number[]>
@@ -350,16 +329,14 @@ function addTo(map: Map<string, number[]>, key: string, id: number): void {
   else if (!list.includes(id)) list.push(id)
 }
 
-function buildSyllables(): SyllableTable {
-  const names = MANDARIN_SYLLABLES.slice()
-  const byKey = new Map<number, number>()
+/** Typed spellings of the packed syllables. Respellings come from `respell.ts` now, so a new scheme needs no rebuild. */
+function buildSyllables(names: readonly string[]): SyllableTable {
   const pinyin = new Map<string, number[]>()
   const pinyinPrefix = new Map<string, number[]>()
   const respelling = new Map<string, number[]>()
   const respellingPrefix = new Map<string, number[]>()
   const looseMap = new Map<string, number[]>()
   names.forEach((name, id) => {
-    byKey.set(syllableKey(name), id)
     if (NOT_TYPED.has(name)) return
     const typed = name.replace(/ü/g, 'v')
     const spellings = [typed]
@@ -374,175 +351,106 @@ function buildSyllables(): SyllableTable {
     for (let n = 1; n < respelled.length; n++) addTo(respellingPrefix, respelled.slice(0, n), id)
     addTo(looseMap, loose(respelled), id)
   })
-  return { names, byKey, erhua: byKey.get(syllableKey('r')) ?? -1, pinyin, pinyinPrefix, respelling, respellingPrefix, loose: looseMap }
+  return { pinyin, pinyinPrefix, respelling, respellingPrefix, loose: looseMap }
 }
 
+/** The readings that start with one syllable, decoded from the packed string on first use. */
+interface SoundGroup {
+  readonly entry: Int32Array
+  readonly reading: Uint8Array
+  readonly length: Uint8Array
+  /** Start of each reading's syllable codes in `codes`. */
+  readonly at: Int32Array
+  /** Syllable id × TONES + tone. */
+  readonly codes: Uint16Array
+}
+
+/**
+ * Every reading of every entry as syllables, from the packed dictionary. A
+ * first-syllable group is decoded into typed arrays the first time a query
+ * touches it and kept: nothing is built at launch, and typing a word letter by
+ * letter reuses the same few groups (Hermes reads typed arrays far faster than
+ * it calls charCodeAt).
+ */
 class SoundIndex {
   readonly syllables: SyllableTable
-  /** Concatenated syllable ids of every indexed reading. */
-  private syl = new Uint16Array(1 << 19)
-  private tone = new Uint8Array(1 << 19)
-  private sylCount = 0
-  /** Per reading: start into `syl`, syllable count, entry id, reading index within the entry. */
-  private readStart = new Int32Array(1 << 18)
-  private readLength = new Uint8Array(1 << 18)
-  private readEntry = new Int32Array(1 << 18)
-  private readIndex = new Uint8Array(1 << 18)
-  readCount = 0
-  /** First syllable → readings (CSR). */
-  private firstStart = new Int32Array(0)
-  private firstList = new Int32Array(0)
-  private cursor = 0
-  done = false
-  buildMs = 0
+  readonly readCount: number
+  private readonly sound: string
+  private readonly start: string
+  private readonly groups: (SoundGroup | undefined)[] = []
+  decodedBytes = 0
 
-  constructor(private readonly dictionary: Dictionary) {
-    this.syllables = buildSyllables()
+  constructor(dictionary: Dictionary) {
+    const packed = dictionary.data.search
+    this.syllables = buildSyllables(packed.syllables.split(' '))
+    this.sound = packed.sound
+    this.start = packed.soundStart
+    this.readCount = packed.soundReadings
   }
 
-  get bytes(): number {
-    return (
-      this.syl.byteLength + this.tone.byteLength + this.readStart.byteLength + this.readLength.byteLength +
-      this.readEntry.byteLength + this.readIndex.byteLength + this.firstStart.byteLength + this.firstList.byteLength
-    )
-  }
-
-  /** Indexes entries until `deadline` (performance-style ms); returns true when finished. */
-  step(deadline: number, clock: () => number): boolean {
-    if (this.done) return true
-    const start = clock()
-    const { data, offsets } = this.dictionary.data
-    const size = this.dictionary.size
-    const byKey = this.syllables.byKey
-    const erhua = this.syllables.erhua
-    while (this.cursor < size) {
-      const id = this.cursor++
-      // Work on the entry's own slice: indexOf on the 5.6 MB payload string is unbounded and slow in Hermes.
-      const payload = data.slice(decodeOffset(offsets, id), decodeOffset(offsets, id + 1))
-      const end = payload.length
-      let pos = 0
-      let readingIndex = 0
-      while (pos < end) {
-        // One reading: "<numbered pinyin>~<senses>".
-        this.ensure(16)
-        const first = this.sylCount
-        let valid = true
-        let key = 0
-        let tone = 0
-        let letters = 0
-        for (;;) {
-          const c = pos < end ? payload.charCodeAt(pos) : 126
-          if (c === 32 || c === 126) {
-            if (letters > 0) {
-              const syllable = byKey.get(key)
-              if (syllable === undefined || letters > 6) valid = false
-              else if (!(syllable === erhua && this.sylCount > first)) {
-                this.syl[this.sylCount] = syllable
-                this.tone[this.sylCount++] = tone
-              }
-            }
-            key = 0
-            tone = 0
-            letters = 0
-            if (c === 126) break
-          } else if (c >= 49 && c <= 53) tone = c - 48
-          else if (c === 58) key += 6 // "u:" → ü: u (21) becomes 27 in the last digit
-          else if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90)) {
-            key = key * 29 + ((c | 32) === 118 ? 27 : (c | 32) - 96)
-            letters++
-          }
-          pos++
-        }
-        const length = this.sylCount - first
-        if (valid && length > 0 && length < 256) {
-          this.ensureReadings()
-          const r = this.readCount++
-          this.readStart[r] = first
-          this.readLength[r] = length
-          this.readEntry[r] = id
-          this.readIndex[r] = Math.min(readingIndex, 255)
-        } else this.sylCount = first
-        const next = payload.indexOf(READING_SEPARATOR, pos)
-        pos = next < 0 ? end : next + 1
-        readingIndex++
-      }
-      if ((id & 1023) === 0 && clock() >= deadline) {
-        this.buildMs += clock() - start
-        return false
-      }
+  private group(first: number): SoundGroup {
+    const cached = this.groups[first]
+    if (cached !== undefined) return cached
+    const sound = this.sound
+    const V = B64_VALUE
+    const begin = decodeFixed(this.start, first * OFFSET_WIDTH, OFFSET_WIDTH)
+    const end = decodeFixed(this.start, (first + 1) * OFFSET_WIDTH, OFFSET_WIDTH)
+    // Record: entry (3), reading index (1), syllable count (1), syllables (2 each).
+    let count = 0
+    let syllableCount = 0
+    for (let pos = begin; pos < end; ) {
+      const length = V[sound.charCodeAt(pos + 4)]!
+      count++
+      syllableCount += length
+      pos += 5 + length * 2
     }
-    this.finish()
-    this.buildMs += clock() - start
-    this.done = true
-    return true
-  }
-
-  private ensure(extra: number): void {
-    if (this.sylCount + extra <= this.syl.length) return
-    const syl = new Uint16Array(this.syl.length * 2)
-    syl.set(this.syl)
-    this.syl = syl
-    const tone = new Uint8Array(this.tone.length * 2)
-    tone.set(this.tone)
-    this.tone = tone
-  }
-
-  private ensureReadings(): void {
-    if (this.readCount < this.readStart.length) return
-    const grow = <T extends Int32Array | Uint8Array>(array: T, make: (n: number) => T): T => {
-      const next = make(array.length * 2)
-      next.set(array)
-      return next
+    const group: SoundGroup = {
+      entry: new Int32Array(count),
+      reading: new Uint8Array(count),
+      length: new Uint8Array(count),
+      at: new Int32Array(count),
+      codes: new Uint16Array(syllableCount),
     }
-    this.readStart = grow(this.readStart, (n) => new Int32Array(n))
-    this.readLength = grow(this.readLength, (n) => new Uint8Array(n))
-    this.readEntry = grow(this.readEntry, (n) => new Int32Array(n))
-    this.readIndex = grow(this.readIndex, (n) => new Uint8Array(n))
-  }
-
-  private finish(): void {
-    // Trim to size and build the first-syllable lists.
-    this.syl = this.syl.slice(0, this.sylCount)
-    this.tone = this.tone.slice(0, this.sylCount)
-    this.readStart = this.readStart.slice(0, this.readCount)
-    this.readLength = this.readLength.slice(0, this.readCount)
-    this.readEntry = this.readEntry.slice(0, this.readCount)
-    this.readIndex = this.readIndex.slice(0, this.readCount)
-    const count = this.syllables.names.length
-    const starts = new Int32Array(count + 1)
-    for (let r = 0; r < this.readCount; r++) starts[this.syl[this.readStart[r]!]! + 1]!++
-    for (let s = 0; s < count; s++) starts[s + 1]! += starts[s]!
-    const fill = starts.slice(0, count)
-    const list = new Int32Array(this.readCount)
-    for (let r = 0; r < this.readCount; r++) list[fill[this.syl[this.readStart[r]!]!]!++] = r
-    this.firstStart = starts
-    this.firstList = list
+    let r = 0
+    let c = 0
+    for (let pos = begin; pos < end; r++) {
+      group.entry[r] = (V[sound.charCodeAt(pos)]! * 64 + V[sound.charCodeAt(pos + 1)]!) * 64 + V[sound.charCodeAt(pos + 2)]!
+      group.reading[r] = V[sound.charCodeAt(pos + 3)]!
+      const length = V[sound.charCodeAt(pos + 4)]!
+      group.length[r] = length
+      group.at[r] = c
+      for (let k = 0; k < length; k++) group.codes[c++] = V[sound.charCodeAt(pos + 5 + k * 2)]! * 64 + V[sound.charCodeAt(pos + 6 + k * 2)]!
+      pos += 5 + length * 2
+    }
+    this.decodedBytes += count * 13 + syllableCount * 2
+    this.groups[first] = group
+    return group
   }
 
   /** Readings whose syllables start with the parsed query. Calls `hit` once per matching reading. */
   match(segments: readonly Segment[], hit: (entry: number, readingIndex: number, extraSyllables: number, toneScore: number) => void): void {
-    const firstIds = segments[0]!.ids
-    for (const first of firstIds) {
-      for (let k = this.firstStart[first]!; k < this.firstStart[first + 1]!; k++) {
-        const r = this.firstList[k]!
-        const length = this.readLength[r]!
-        if (length < segments.length) continue
-        const start = this.readStart[r]!
+    const wanted = segments.length
+    for (const first of segments[0]!.ids) {
+      const { entry, reading, length, at, codes } = this.group(first)
+      for (let r = 0; r < entry.length; r++) {
+        const size = length[r]!
+        if (size < wanted) continue
+        const base = at[r]!
         let ok = true
         let toneScore = 0
-        for (let j = 0; j < segments.length; j++) {
+        for (let j = 0; j < wanted; j++) {
           const segment = segments[j]!
-          const syllable = this.syl[start + j]!
-          if (j > 0 && !segment.ids.includes(syllable)) {
+          const code = codes[base + j]!
+          if (j > 0 && !segment.ids.includes((code / TONES) | 0)) {
             ok = false
             break
           }
           if (segment.tone !== 0) {
-            const actual = this.tone[start + j]!
+            const actual = code % TONES
             toneScore += actual === segment.tone || (segment.tone === 5 && actual === 0) ? 2 : -6
           }
         }
-        if (ok) hit(this.readEntry[r]!, this.readIndex[r]!, length - segments.length, toneScore)
+        if (ok) hit(entry[r]!, reading[r]!, size - wanted, toneScore)
       }
     }
   }
@@ -641,169 +549,81 @@ function parseSound(query: string, table: SyllableTable, keep = 6): Parse[] {
 // ---------------------------------------------------------------------------
 // Meaning index: English gloss token → entry ids.
 
+/** English gloss token → entry ids, read in place from the packed dictionary. */
 class MeaningIndex {
-  /** Distinct lowercase tokens, in first-seen order. */
-  private vocab: string[] = []
-  private readonly ids = new Map<string, number>()
-  /** The same tokens in code-unit order, for prefix lookups. */
-  private sortedVocab: string[] = []
-  private lastEntry: Int32Array = new Int32Array(1 << 16)
-  /** Growing (token, entry) pairs, deduplicated per entry. */
-  private pairToken = new Int32Array(1 << 19)
-  private pairEntry = new Int32Array(1 << 19)
-  private pairCount = 0
-  private postingStart = new Int32Array(0)
-  private postings = new Int32Array(0)
-  private fill = new Int32Array(0)
-  private cursor = 0
-  private phase = 0
-  private phaseCursor = 0
-  done = false
-  buildMs = 0
+  readonly tokenCount: number
+  private readonly packed: PackedSearch
 
-  constructor(private readonly dictionary: Dictionary) {}
-
-  get tokenCount(): number {
-    return this.vocab.length
+  constructor(dictionary: Dictionary) {
+    this.packed = dictionary.data.search
+    this.tokenCount = this.packed.tokenStart.length / OFFSET_WIDTH - 1
   }
 
-  get bytes(): number {
-    return this.postingStart.byteLength + this.postings.byteLength + this.pairToken.byteLength + this.pairEntry.byteLength + this.lastEntry.byteLength
+  /** Token positions already looked up: a query is typed a letter at a time, so the same prefixes repeat. */
+  private readonly bounds = new Map<string, number>()
+
+  private offset(index: number): number {
+    const start = this.packed.tokenStart
+    const V = B64_VALUE
+    const p = index * 4
+    return ((V[start.charCodeAt(p)]! * 64 + V[start.charCodeAt(p + 1)]!) * 64 + V[start.charCodeAt(p + 2)]!) * 64 + V[start.charCodeAt(p + 3)]!
   }
 
-  step(deadline: number, clock: () => number): boolean {
-    if (this.done) return true
-    const started = clock()
-    const { data, offsets } = this.dictionary.data
-    const size = this.dictionary.size
-    // Tokenising with the regex engine keeps the per-character loop in native code (Hermes interprets JS loops).
-    const word = /[a-z0-9]+/g
-    while (this.cursor < size) {
-      const id = this.cursor++
-      const payload = data.slice(decodeOffset(offsets, id), decodeOffset(offsets, id + 1)).toLowerCase()
-      let pos = 0
-      while (pos < payload.length) {
-        const senses = payload.indexOf(PINYIN_SEPARATOR, pos) + 1
-        let next = payload.indexOf(READING_SEPARATOR, senses)
-        if (next < 0) next = payload.length
-        const tokens = payload.slice(senses, next).match(word)
-        if (tokens !== null) for (const token of tokens) this.add(token, id)
-        pos = next + 1
-      }
-      if ((id & 511) === 0 && clock() >= deadline) {
-        this.buildMs += clock() - started
-        return false
-      }
-    }
-    const finished = this.finish(deadline, clock)
-    this.buildMs += clock() - started
-    this.done = finished
-    return finished
+  private token(index: number): string {
+    return this.packed.tokens.slice(this.offset(index), this.offset(index + 1) - 1)
   }
 
-  private add(text: string, entry: number): void {
-    let token = this.ids.get(text)
-    if (token === undefined) {
-      token = this.vocab.length
-      this.vocab.push(text)
-      this.ids.set(text, token)
-      if (token >= this.lastEntry.length) {
-        const next = new Int32Array(this.lastEntry.length * 2)
-        next.set(this.lastEntry)
-        this.lastEntry = next
-      }
-      this.lastEntry[token] = -1
+  /** Index of the first token ≥ `text` in sort order. */
+  private lowerBound(text: string): number {
+    const known = this.bounds.get(text)
+    if (known !== undefined) return known
+    let lo = 0
+    let hi = this.tokenCount
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (this.token(mid) < text) lo = mid + 1
+      else hi = mid
     }
-    if (this.lastEntry[token] === entry) return
-    this.lastEntry[token] = entry
-    if (this.pairCount === this.pairToken.length) {
-      const tokens = new Int32Array(this.pairToken.length * 2)
-      tokens.set(this.pairToken)
-      this.pairToken = tokens
-      const entries = new Int32Array(this.pairEntry.length * 2)
-      entries.set(this.pairEntry)
-      this.pairEntry = entries
-    }
-    this.pairToken[this.pairCount] = token
-    this.pairEntry[this.pairCount++] = entry
+    if (this.bounds.size > 2048) this.bounds.clear()
+    this.bounds.set(text, lo)
+    return lo
   }
 
-  /** Turns the (token, entry) pairs into per-token posting lists, in resumable phases. Returns true when done. */
-  private finish(deadline: number, clock: () => number): boolean {
-    const tokens = this.vocab.length
-    const chunk = 1 << 14
-    if (this.phase === 0) {
-      this.postingStart = new Int32Array(tokens + 1)
-      this.phase = 1
-      this.phaseCursor = 0
-    }
-    if (this.phase === 1) {
-      const starts = this.postingStart
-      while (this.phaseCursor < this.pairCount) {
-        const stop = Math.min(this.pairCount, this.phaseCursor + chunk)
-        for (let p = this.phaseCursor; p < stop; p++) starts[this.pairToken[p]! + 1]!++
-        this.phaseCursor = stop
-        if (clock() >= deadline) return false
-      }
-      for (let t = 0; t < tokens; t++) starts[t + 1]! += starts[t]!
-      this.fill = starts.slice(0, tokens)
-      this.postings = new Int32Array(this.pairCount)
-      this.phase = 2
-      this.phaseCursor = 0
-    }
-    if (this.phase === 2) {
-      // Pairs were added in entry order, so each token's list comes out sorted.
-      const fill = this.fill
-      while (this.phaseCursor < this.pairCount) {
-        const stop = Math.min(this.pairCount, this.phaseCursor + chunk)
-        for (let p = this.phaseCursor; p < stop; p++) this.postings[fill[this.pairToken[p]!]!++] = this.pairEntry[p]!
-        this.phaseCursor = stop
-        if (clock() >= deadline) return false
-      }
-      this.phase = 3
-      return clock() < deadline && this.finish(deadline, clock)
-    }
-    // The default sort compares strings natively; a comparator function costs ~50 ms more in Hermes.
-    this.sortedVocab = this.vocab.slice().sort()
-    this.pairToken = new Int32Array(0)
-    this.pairEntry = new Int32Array(0)
-    this.lastEntry = new Int32Array(0)
-    this.fill = new Int32Array(0)
-    return true
+  private posting(index: number, into: number[]): void {
+    const { postings, postingStart } = this.packed
+    const V = B64_VALUE
+    const from = decodeFixed(postingStart, index * OFFSET_WIDTH, OFFSET_WIDTH) * ENTRY_WIDTH
+    const to = decodeFixed(postingStart, (index + 1) * OFFSET_WIDTH, OFFSET_WIDTH) * ENTRY_WIDTH
+    for (let p = from; p < to; p += 3) into.push((V[postings.charCodeAt(p)]! * 64 + V[postings.charCodeAt(p + 1)]!) * 64 + V[postings.charCodeAt(p + 2)]!)
   }
 
   /** Sorted entry ids whose senses contain the token. */
   entries(token: string): Int32Array {
-    const index = this.ids.get(token) ?? -1
-    return index < 0 ? new Int32Array(0) : this.postings.subarray(this.postingStart[index]!, this.postingStart[index + 1]!)
+    const index = this.lowerBound(token)
+    if (index >= this.tokenCount || this.token(index) !== token) return new Int32Array(0)
+    const out: number[] = []
+    this.posting(index, out)
+    return Int32Array.from(out)
   }
 
   /** Sorted entry ids whose senses contain a token starting with `prefix` (at most `maxTokens` tokens, shortest first). */
   entriesWithPrefix(prefix: string, maxTokens = 48): Int32Array {
-    let lo = 0
-    let hi = this.sortedVocab.length
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1
-      if (this.sortedVocab[mid]! < prefix) lo = mid + 1
-      else hi = mid
-    }
-    const tokens: number[] = []
-    for (let k = lo; k < this.sortedVocab.length; k++) {
-      const text = this.sortedVocab[k]!
+    const matches: { index: number; length: number }[] = []
+    for (let k = this.lowerBound(prefix); k < this.tokenCount; k++) {
+      const text = this.token(k)
       if (!text.startsWith(prefix)) break
-      tokens.push(this.ids.get(text)!)
+      matches.push({ index: k, length: text.length })
     }
-    if (tokens.length > maxTokens) {
-      tokens.sort((a, b) => this.vocab[a]!.length - this.vocab[b]!.length)
-      tokens.length = maxTokens
+    if (matches.length > maxTokens) {
+      matches.sort((a, b) => a.length - b.length)
+      matches.length = maxTokens
     }
-    const seen = new Set<number>()
-    for (const token of tokens) {
-      for (let p = this.postingStart[token]!; p < this.postingStart[token + 1]!; p++) seen.add(this.postings[p]!)
-    }
-    return Int32Array.from(seen).sort()
+    const ids: number[] = []
+    for (const match of matches) this.posting(match.index, ids)
+    return Int32Array.from(new Set(ids)).sort()
   }
 }
+
 
 function intersect(a: Int32Array, b: Int32Array): Int32Array {
   const out: number[] = []
@@ -872,7 +692,7 @@ function meaningMatch(dictionary: Dictionary, id: number, query: string, tokens:
         quality = Math.max(quality, q)
       }
       if (quality === 0) continue
-      quality -= ri * 3 + si * 1.5
+      quality -= ri * 3 + si * LATER_SENSE
       for (const [pattern, weight] of OBSCURE) if (pattern.test(raw)) quality -= weight
       best = Math.max(best, quality)
     }
@@ -1019,14 +839,6 @@ class Ranker {
   }
 }
 
-declare function setTimeout(callback: () => void, ms: number): unknown
-
-const defaultClock = (): number => {
-  const perf = (globalThis as { performance?: { now(): number } }).performance
-  return perf !== undefined ? perf.now() : Date.now()
-}
-
-const yieldToTimer = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 /** Strips punctuation and spaces for comparing Chinese text: "冰箱？" → "冰箱". */
 export function compactChinese(text: string): string {
@@ -1042,12 +854,6 @@ export function createSearch(options: SearchOptions): Search {
   const heardCache = new Map<string, { heardCount: number; heard: HeardAt | null }>()
   const translations = new Map<string, Promise<TranslateResult>>()
 
-  /** Latin queries need both indexes; Chinese queries use the packed headwords directly. */
-  const ready = () => {
-    if (!sound.done) sound.step(Infinity, defaultClock)
-    if (!meaning.done) meaning.step(Infinity, defaultClock)
-  }
-
   const homeBoost = (word: string): number => {
     const state = learning.getState(word)
     if (state !== 'new') return 6
@@ -1062,6 +868,7 @@ export function createSearch(options: SearchOptions): Search {
     const tokens = englishTokens(trimmed)
     const partialLast = /[a-z0-9]$/i.test(query) && tokens.length > 0
     let answered = false
+    let englishAnswered = false
     // English meanings.
     if (tokens.length > 0) {
       const typed = tokens.join(' ')
@@ -1090,8 +897,8 @@ export function createSearch(options: SearchOptions): Search {
         for (const id of pool) {
           const quality = meaningMatch(dictionary, id, normalQuery, q.tokens, q.partial, probe)
           if (quality <= 0) continue
-          if (quality >= 34) answered = true
-          into.add(id, quality + commonness(dictionary, id) + hskBoost(dictionary, id), 'meaning', -1)
+          if (quality >= EXACT_MEANING) englishAnswered = true
+          into.add(id, quality + standing(dictionary, id), 'meaning', -1)
         }
       }
     }
@@ -1101,16 +908,43 @@ export function createSearch(options: SearchOptions): Search {
       const segments = parse.segments
       const typedPinyin = segments.every((segment) => segment.how === 'pinyin')
       const partial = segments[segments.length - 1]!.partial
+      const toned = segments.some((segment) => segment.tone !== 0)
+      // A tone typed on the last syllable ("lu:4") says the owner meant that syllable to end the word.
+      const extraCost = segments[segments.length - 1]!.tone !== 0 ? EXTRA_SYLLABLE_AFTER_TONE : EXTRA_SYLLABLE
       sound.match(segments, (id, readingIndex, extra, toneScore) => {
-        let quality = extra === 0 ? (partial ? 24 : 38) : Math.max(6, (partial ? 16 : 20) - 2 * extra)
+        // Frequency decides between the typed syllables and longer words that start with them:
+        // "sheeyeh" is 谢谢 before 写, because 谢谢 is said more often.
+        let quality = SOUND_EXACT - (partial ? STILL_TYPING : 0) - extraCost * extra
         quality -= (parse.cost - segments.length) * 4 // respelling and forgiving spellings rank a little lower
         quality += toneScore - readingIndex * 8
         if (!typedPinyin && segments.some((segment) => segment.how === 'loose')) quality -= 4
+        // A real English word that a gloss answers exactly ("fan", "he") means the English first.
+        if (englishAnswered && !toned) quality -= ENGLISH_FIRST
         if (extra === 0 && !partial) answered = true
-        into.add(id, quality + commonness(dictionary, id) + hskBoost(dictionary, id), 'sound', readingIndex)
+        into.add(id, quality + standing(dictionary, id), 'sound', readingIndex)
       })
     }
-    return answered
+    return answered || englishAnswered
+  }
+
+  /**
+   * An English sentence the dictionary cannot answer whole: the best word for
+   * each content word, in sentence order ("where is the charger" → 哪里, 充电器).
+   */
+  const sentenceWords = (query: string, scratch: Ranker): Candidate[] => {
+    const out: Candidate[] = []
+    const seen = new Set<number>()
+    const words = englishTokens(query).filter((word) => word.length > 1 && !SENTENCE_GLUE.has(word))
+    words.forEach((word, index) => {
+      scratch.reset()
+      searchLatin(word + ' ', scratch) // trailing space: the word is complete, not a prefix
+      const best = scratch.top(1)[0]
+      scratch.reset()
+      if (best === undefined || seen.has(best.id) || !hasHan(dictionary.wordOf(best.id))) return
+      seen.add(best.id)
+      out.push({ id: best.id, score: 150 - index, match: 'in-sentence', reading: best.reading })
+    })
+    return out
   }
 
   const searchChinese = (query: string, into: Ranker): { sentence: string | null } => {
@@ -1119,15 +953,15 @@ export function createSearch(options: SearchOptions): Search {
     const exact = dictionary.idOf(text)
     if (exact >= 0) {
       into.add(exact, 200, 'word', -1)
-      for (const id of wordsStartingWith(dictionary, text, 400)) into.add(id, 30 + commonness(dictionary, id) + hskBoost(dictionary, id) - (wordLength(dictionary, id) - text.length), 'starts-with', -1)
-      for (const id of wordsContaining(dictionary, text, 400)) into.add(id, 20 + commonness(dictionary, id) + hskBoost(dictionary, id) - (wordLength(dictionary, id) - text.length), 'contains', -1)
+      for (const id of wordsStartingWith(dictionary, text, 400)) into.add(id, 30 + standing(dictionary, id) - (wordLength(dictionary, id) - text.length), 'starts-with', -1)
+      for (const id of wordsContaining(dictionary, text, 400)) into.add(id, 20 + standing(dictionary, id) - (wordLength(dictionary, id) - text.length), 'contains', -1)
       return { sentence: null }
     }
     // Not one dictionary word: a phrase or sentence. Its words, in order.
     const words = learning.view(query).filter((token) => token.kind === 'word' || token.kind === 'unknown')
     if (words.length <= 1) {
-      for (const id of wordsStartingWith(dictionary, text, 400)) into.add(id, 30 + commonness(dictionary, id) + hskBoost(dictionary, id) - (wordLength(dictionary, id) - text.length), 'starts-with', -1)
-      if (into.size === 0) for (const id of wordsContaining(dictionary, text, 400)) into.add(id, 20 + commonness(dictionary, id), 'contains', -1)
+      for (const id of wordsStartingWith(dictionary, text, 400)) into.add(id, 30 + standing(dictionary, id) - (wordLength(dictionary, id) - text.length), 'starts-with', -1)
+      if (into.size === 0) for (const id of wordsContaining(dictionary, text, 400)) into.add(id, 20 + standing(dictionary, id), 'contains', -1)
       if (words.length === 0 || into.size > 0) return { sentence: null }
     }
     words.forEach((word, index) => {
@@ -1240,10 +1074,11 @@ export function createSearch(options: SearchOptions): Search {
   }
   const sameQuery = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
-  const save = (text: string) => {
+  const save = (text: string, meaning?: KnownPhraseMeaning) => {
     const trimmed = text.trim()
     const id = dictionary.idOf(trimmed)
     if (id >= 0 && !dictionary.isParticle(id)) learning.practise(trimmed)
+    else if (meaning !== undefined) learning.savePhrase(trimmed, meaning)
     else {
       learning.savePhrase(trimmed)
       // Stores Gemini's literal and real meaning, usage and replies in the phrase bank; offline it changes nothing.
@@ -1266,20 +1101,24 @@ export function createSearch(options: SearchOptions): Search {
         offerTranslation = sentence !== null || candidates.size === 0
       } else {
         mode = 'latin'
-        ready()
         const answered = searchLatin(query, candidates)
         // Three or more English words read as a sentence even when a dictionary gloss matches part of it.
-        offerTranslation = !answered || query.trim().split(/\s+/).length >= 3
+        offerTranslation = !answered || spacedWords(query).length >= 3
       }
-      // Cheap scores first; then penalties and home boosts for the best few.
-      const ranked = candidates.top(Math.max(REFINE, limit + 10)).filter((candidate) => hasHan(dictionary.wordOf(candidate.id))) // drops "3Q", "AA"
+      // Cheap scores first; then home boosts for the best few.
+      let ranked = candidates.top(Math.max(REFINE, limit + 10)).filter((candidate) => hasHan(dictionary.wordOf(candidate.id))) // drops "3Q", "AA"
       candidates.reset()
       for (const candidate of ranked) {
         if (candidate.match === 'word' || candidate.match === 'in-sentence') continue
-        candidate.score -= obscurity(dictionary, candidate.id)
         candidate.score += homeBoost(dictionary.wordOf(candidate.id))
       }
       ranked.sort((a, b) => b.score - a.score || dictionary.cost(a.id) - dictionary.cost(b.id))
+      // An English sentence: the words it is made of come first, then whatever matched it whole.
+      if (mode === 'latin' && offerTranslation && spacedWords(query).length >= 2 && /^[a-z\s'?!.,]+$/i.test(query)) {
+        const words = sentenceWords(query, candidates)
+        const inSentence = new Set(words.map((word) => word.id))
+        ranked = [...words, ...ranked.filter((candidate) => !inSentence.has(candidate.id))]
+      }
       const results: SearchResult[] = []
       if (sentence !== null) results.push(phraseResult(sentence))
       for (const candidate of ranked) {
@@ -1289,16 +1128,8 @@ export function createSearch(options: SearchOptions): Search {
       return { query, mode, results, offerTranslation }
     },
 
-    async warmUp(yieldTo = yieldToTimer, sliceMs = 8) {
-      while (!sound.done) {
-        sound.step(defaultClock() + sliceMs, defaultClock)
-        if (!sound.done) await yieldTo()
-      }
-      while (!meaning.done) {
-        meaning.step(defaultClock() + sliceMs, defaultClock)
-        if (!meaning.done) await yieldTo()
-      }
-    },
+    // The indexes ship inside the dictionary asset; there is nothing left to build.
+    warmUp: () => Promise.resolve(),
 
     translate(text) {
       const source = text.trim()
@@ -1338,9 +1169,9 @@ export function createSearch(options: SearchOptions): Search {
     clearRecent: () => writeRecent([]),
 
     stats: () => ({
-      soundBuildMs: sound.done ? sound.buildMs : null,
-      meaningBuildMs: meaning.done ? meaning.buildMs : null,
-      typedArrayBytes: sound.bytes + meaning.bytes + ranker.bytes,
+      soundBuildMs: 0,
+      meaningBuildMs: 0,
+      typedArrayBytes: ranker.bytes + sound.decodedBytes,
       meaningTokens: meaning.tokenCount,
       soundReadings: sound.readCount,
     }),

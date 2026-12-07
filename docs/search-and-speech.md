@@ -11,7 +11,7 @@ import { createSearch } from './core/search'
 import { createSpeech } from './core/speech'
 
 export const search = createSearch({
-  learning: { ...learning, isSaved: (text) => learning.isSaved(text) }, // see "What the learning core still needs"
+  learning, // the LearningCore itself
   storage: createMmkvStorage(new MMKV({ id: 'ting-search' })), // recent searches only (keys start with q/)
   gemini: { apiKey: () => settings.geminiKey },
 })
@@ -22,10 +22,9 @@ export const speech = createSpeech({
   learning,
   gemini: { apiKey: () => settings.geminiKey },
 })
-
-// When the app is idle after launch: builds the English and sound indexes in ~8 ms slices.
-void search.warmUp()
 ```
+
+The English and sound indexes ship inside the dictionary asset, so the first query needs no warm-up. `search.warmUp()` still exists and resolves at once.
 
 ## Search
 
@@ -38,20 +37,23 @@ const { mode, results, offerTranslation } = search.search(text) // synchronous, 
 | Owner types | Read as | Example |
 | --- | --- | --- |
 | English | Meanings from CC-CEDICT. The last word matches as a prefix while typing. A few everyday words also search the formal word CC-CEDICT uses (fridge → refrigerator, tv → television, bathroom → toilet). | `eat` → 吃 |
+| An English sentence | When no gloss answers it whole: the best word for each word of the sentence, in order, skipping glue words (a, the, is, to, I, you, my, …). Match kind `in-sentence`, and `offerTranslation` is true. | `where is the charger` → 哪里, 充电器 |
 | Chinese characters | The exact word first, then longer words that start with it, then words that contain it. A sentence that is not one dictionary word becomes one `phrase` result followed by its words in order. | `冰` → 冰, 冰箱 … |
 | Pinyin | With or without tones (`bingxiang`, `bing1 xiang1`, `bīngxiāng`), any case. `v`, `u:` and `ü` are all ü. Typed tones push matching tones up. | `bing4 xiang4` → 病象 first |
-| Sound-it-out spelling | Whatever `respell.ts` produces now: each syllable's respelling is read from `respellSyllable`, so a new scheme needs no change here. Hyphens, spaces, capitals and accents are ignored. Doubled letters and an "h" that only lengthens a vowel are forgiven at a lower rank. | `sheeyeh-sheeyeh` → 谢谢 |
+| Sound-it-out spelling | Whatever `respell.ts` produces now: each syllable's respelling is read from `respellSyllable`, so a new scheme needs no change here. Hyphens, spaces, capitals and accents are ignored. Doubled letters and an "h" that only lengthens a vowel are forgiven at a lower rank. | `sheeyeh` → 谢谢 |
 
-Latin input is tried as English and as sound at once, and the two lists merge by score: `fan` gives 翻 (fān) and 扇子 ("fan") side by side.
+Latin input is tried as English and as sound at once, and the two lists merge by score. Pinyin and sound-it-out match whole words, also while typing: words that start with the typed syllables compete with the typed syllables by frequency (`sheeyeh` → 谢谢 before 写, `bingsh` → 冰箱).
 
-**Ranking.** Score = how well it matched + how common the word is + HSK level + heard at home − obscurity.
+**Ranking.** Score = how well it matched + how common the word is + the packed prior (HSK level − obscurity) + heard at home. Frequency terms are −ln p, so one point is a factor of e.
 
-- How well it matched: an exact meaning ("to eat" for `eat`) or the exact syllables outrank a meaning that only starts with or contains the words, or a syllable still being typed. A later sense, a later reading, or a qualified gloss ("hello (when answering the phone)") ranks a little lower.
-- How common: the dictionary's frequency cost (−ln p from conversational subtitles), the same number the word splitter uses.
+- How well it matched, English: an exact meaning ("to eat" for `eat`) outranks a meaning that starts with or contains the words. Each sense before the matched one costs 3 (a word's frequency mostly belongs to its first sense: `teacher` → 老师 before 先生), a later reading 3, a qualified gloss ("hello (when answering the phone)") 4.
+- How well it matched, sound: exactly the typed syllables 38; a word one syllable longer 1 less per extra syllable, so frequency decides (`sheeyeh` → 谢谢, `shi` → 是); 6 less after a typed tone (`lu:4` → 绿, not 律师); 6 less while the last syllable is still being typed; respelling and forgiving spellings a little less; a typed tone +2 when it agrees, −6 when not.
+- English first: when the query is an English word a gloss answers exactly (`fan`, `he`, `man`), toneless sound matches lose 10, so `fan` lists 扇, 扇子, 爱好者, 球迷, 粉丝 and the other "fan" words before 饭, and 翻 drops out of the first twelve.
+- How common: the dictionary's frequency cost (−ln p from conversational subtitles), the same number the word splitter uses. Characters whose subtitle counts are encoding damage no longer look common (see [learning-core.md](learning-core.md#dictionary-asset)): 笵 "bamboo mold" was ranked like 犯.
+- Packed prior, one character per entry in the asset: HSK boost (HSK 1 +4.5 … HSK 6 +2) minus obscurity (first sense a variant, archaic, a surname, literary or dialect, "used in", an abbreviation, an erhua variant: −6 to −14; proper noun only: −15). A character the HSK list leaves out takes the level of the HSK words it forms (饭 from 米饭, 说 from 说话); without it 翻 (HSK 5) outranked 饭. Entries without a Chinese character ("3Q") are dropped.
 - Heard at home: +6 for a word whose state is heard, practising or known. +4 for a word heard at least once.
-- Obscurity: entries whose first sense is a variant, archaic, a surname, literary or dialect, "used in", an abbreviation, an erhua variant, or a proper noun only, sink by 6 to 15 points. Entries without a Chinese character ("3Q") are dropped.
 
-`offerTranslation` is true when no word answers the query whole (no exact meaning, exact syllables or exact Chinese word), when the owner typed a Chinese sentence, or when the owner typed three or more English words. Show a translate row then; it calls `search.translate(text)`.
+`offerTranslation` is true when no word answers the query whole (no exact meaning, exact syllables or exact Chinese word), when the owner typed a Chinese sentence, or when the owner typed three or more English words. Show a translate row then; it calls `search.translate(text)`. An English sentence's word-by-word results come first in `results`, so the screen needs no lookup of its own.
 
 ### Each result
 
@@ -88,7 +90,7 @@ English goes to natural spoken Mandarin; Chinese keeps the typed text and gets E
 
 ### Saving and recent searches
 
-- `search.save(text)`: a dictionary word goes into the review deck (`learning.practise`). Anything else goes into the phrase bank and the review deck (`learning.savePhrase`), and `learning.enrichPhrases([text])` stores Gemini's meanings and replies for it (offline, it changes nothing). `search.unsave(text)` and `search.isSaved(text)` mirror it. There is no store of its own.
+- `search.save(text, meaning?)`: a dictionary word goes into the review deck (`learning.practise`). Anything else goes into the phrase bank and the review deck (`learning.savePhrase`). Saving a translated phrase, pass what `translate` returned: `search.save(phrase.chinese, { literal: phrase.literal, meaning: phrase.meaning, usage: phrase.usage })` stores those meanings with no second Gemini request. Without `meaning`, `learning.enrichPhrases([text])` asks Gemini for them (offline, it changes nothing). `search.unsave(text)` and `search.isSaved(text)` (the core's `isSaved`) mirror it. There is no store of its own.
 - `search.remember(query)` when the owner submits or opens a result. `search.recent()` lists the last 20 (`RECENT_LIMIT`), newest first, without duplicates (case and surrounding spaces ignored). `search.forget(query)` deletes one; `search.clearRecent()` deletes all. Stored as one key, `q/recent`.
 
 ## Speech
@@ -155,72 +157,68 @@ GEMINI_API_KEY=… bun tools/speech-probe/check.ts <out-dir>
 
 ## Measured numbers
 
-Apple M5 Pro, macOS 27.0, Bun 1.4.3, and Hermes built from NitroUI 0.4.0's revision running `hermesc -O` bytecode (the same setup as [learning-core.md](learning-core.md#measured-numbers)). In Hermes the clock is `Date.now()`, so per-query times are averages over batches of 40 runs. Load average was 2.7–17 during the Hermes runs. Not measured on an iPhone yet.
+### Index build and memory (2026-12-07)
 
-| What | Bun | Hermes |
+The indexes are built by `tools/dict/build.ts` (`src/core/dict/search-pack.ts`) and shipped in the dictionary asset as ASCII strings, read in place like the rest of the dictionary. Search builds nothing at launch. A sound group (the readings that start with one syllable) is decoded into typed arrays the first time a query touches it and kept, because Hermes reads typed arrays much faster than it calls `charCodeAt`; reading the strings directly made sound queries twice as slow in Hermes.
+
+Measured with the same Hermes harness the earlier numbers used (`hermesc -O` bytecode, Hermes from NitroUI 0.4.0's revision; the script loads the core, seeds HSK 1–2, runs `warmUp()` in 8 ms slices, 25 queries in batches of 40, then 800 keystrokes), before and after, alternated three times in one session. The Mac was under load average 37–83 during the run, so times are slower than in calmer runs; compare columns, not with older numbers.
+
+| What | Before (build on device) | After (shipped in the asset) |
 | --- | --- | --- |
-| Chinese query, cold (no index needed) | 0.73 ms | 3 ms |
-| Index build: sound (118,622 readings) + English (51,577 tokens) | 9 + 72 ms | 106 + 216 ms |
-| `warmUp()` in 8 ms slices | | 322 ms over 37 slices; longest slice 24 ms |
-| Memory | 6.4 MB typed arrays, including a 1.4 MB per-query score table | JS heap 0.9 → 4.5 MB after the build, 7.6 MB after 1,800 queries. Peak RSS 70 MB, against 28.5 MB for the learning core alone in the same harness: most of the difference is short-lived payload copies made during the build. |
-| Per keystroke (12 queries typed letter by letter, 1,660 keystrokes) | median 0.07 ms, p99 1.18 ms, max 2.99 ms | mean 1.55 ms (5 queries typed letter by letter, 800 keystrokes) |
-| Slowest single query | `shi` 0.59 ms | `shi` 3.38 ms |
+| Index build / `warmUp()` | 1,793–2,254 ms in 121–133 slices, longest slice 138–145 ms (322 ms at load 2.7–17 on 2026-12-06) | 0 ms |
+| Peak RSS, core + search | 53.6, 63.6, 59.9 MB | 52.2, 47.9, 48.4 MB |
+| Peak RSS, core alone (same harness) | 28.5 MB | 36.4 MB: the asset is 3.9 MB bigger and its strings are loaded with it |
+| Search above the core | 25–35 MB | 12–16 MB |
+| JS heap after the build / at end | 4.5 / 7.5 MB | 1.3 / 7.1 MB |
+| Per keystroke (5 queries typed letter by letter, 800 keystrokes) | 8.60, 8.76, 2.37 ms mean | 8.65, 8.51, 3.09 ms mean |
+| Bytecode, search check bundle | 7.12 MB | 10.97 MB |
 
-A Latin query before `warmUp()` finishes builds the rest of the indexes synchronously, which takes up to about 320 ms in Hermes. Call `warmUp()` after launch.
+Asset: 11.13 MB source (7.24 MB before). The search part: sound 1.19 M chars (118,620 readings), English tokens 0.39 M chars (46,305 tokens), postings 1.77 M chars (589,307 entry ids), prior 0.12 M chars.
 
-`bun test src/core/__tests__/search.test.ts` prints the Bun line. The Hermes harness is a scratch script, not checked in; it bundles `src/core/search.ts` the way `tools/dict/hermes-check.sh` does.
+In Bun (`bun test src/core/__tests__/search.test.ts` prints the line), with the Mac at load average 12–50: first Latin query 2–5 ms, per keystroke median 0.16–0.34 ms, p99 1.0–1.8 ms over 1,660 keystrokes. One run at load average 33 had a p99 of 20 ms and failed that test's 5 ms limit; the code before this change did the same at the start of the session (19.4 ms).
 
-## 25 real queries
+## Real queries
 
-Top three results, in order. "Translate row" marks `offerTranslation`. Bun is the median of 50 runs and Hermes the median of 5 batches of 40, both warm.
+Top three results, in order. "Translate row" marks `offerTranslation`. Bun is the median of 50 warm runs, measured at load average 66, so the times are high.
 
-| # | Kind | Query | 1 | 2 | 3 | Bun | Hermes | Translate row |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | English | `eat` | 吃 chī “to eat” | 吃饭 chīfàn “to have a meal” | 食 shí “to eat” | 0.42 ms | 1.15 ms |  |
-| 2 | English | `to eat` | 吃 chī “to eat” | 吃饭 chīfàn “to have a meal” | 食 shí “to eat” | 0.25 ms | 1.05 ms |  |
-| 3 | English | `fridge` | 冰箱 bīngxiāng “refrigerator” | 电冰箱 diànbīngxiāng “refrigerator” | 雪柜 xuěguì “icebox” | 0.01 ms | 0.05 ms |  |
-| 4 | English | `how much` | 多少 duōshao “how much?” | 几 jǐ “how many” | 若干 ruògān “a certain number or amount” | 0.03 ms | 0.15 ms |  |
-| 5 | English | `hello` | 你好 níhǎo “hello” | 喂 wèi “hey” | 哈罗 hāluó “hello” | 0.03 ms | 0.15 ms |  |
-| 6 | English | `thank you` | 谢谢 xièxie “to thank” | 领教 lǐngjiào “much obliged” | 三克油 sānkèyóu “thank you” | 0.05 ms | 0.23 ms |  |
-| 7 | English | `water` | 水 shuǐ “water” | 浇 jiāo “to pour liquid” | 浇灌 jiāoguàn “to water” | 0.55 ms | 2.00 ms |  |
-| 8 | English | `sleep` | 睡觉 shuìjiào “to go to bed” | 睡 shuì “to sleep” | 睡眠 shuìmián “sleep” | 0.16 ms | 0.82 ms |  |
-| 9 | English | `tired` | 累 lèi “tired” | 疲倦 píjuàn “to tire” | 疲惫 píbèi “beaten” | 0.07 ms | 0.38 ms |  |
-| 10 | English | `fan` | 翻 fān “to turn over” | 扇子 shànzi “fan” | 扇 shàn “fan” | 0.34 ms | 1.70 ms |  |
-| 11 | Chinese | `冰箱` | 冰箱 bīngxiāng “refrigerator” | 电冰箱 diànbīngxiāng “refrigerator” | — | 0.02 ms | 0.13 ms |  |
-| 12 | Chinese | `冰` | 冰 bīng “ice” | 冰箱 bīngxiāng “refrigerator” | 冰雹 bīngbáo “hail” | 0.06 ms | 0.47 ms |  |
-| 13 | Chinese | `谢谢` | 谢谢 xièxie “to thank” | — | — | 0.01 ms | 0.10 ms |  |
-| 14 | Chinese | `我想吃饺子` | 我想吃饺子 wó xiǎng chī jiǎozi “I think eat dumpling” | 我 wǒ “I” | 想 xiǎng “to think” | 0.02 ms | 0.07 ms | yes |
-| 15 | Pinyin | `bingxiang` | 冰箱 bīngxiāng “refrigerator” | 病象 bìngxiàng “symptom” | 兵饷 bīngxiǎng “pay and provisions for soldiers” | 0.02 ms | 0.13 ms |  |
-| 16 | Pinyin | `bing1 xiang1` | 冰箱 bīngxiāng “refrigerator” | 兵饷 bīngxiǎng “pay and provisions for soldiers” | 病象 bìngxiàng “symptom” | 0.02 ms | 0.13 ms |  |
-| 17 | Pinyin | `bīngxiāng` | 冰箱 bīngxiāng “refrigerator” | 兵饷 bīngxiǎng “pay and provisions for soldiers” | 病象 bìngxiàng “symptom” | 0.02 ms | 0.15 ms |  |
-| 18 | Pinyin | `nihao` | 你好 níhǎo “hello” | — | — | 0.01 ms | 0.05 ms |  |
-| 19 | Pinyin | `shi` | 是 shì “to be” | 使 shǐ “to make” | 事 shì “matter” | 0.66 ms | 3.38 ms |  |
-| 20 | Pinyin | `lv` | 绿 lǜ “green” | 驴 lǘ “donkey” | 旅 lǚ “trip” | 0.04 ms | 0.30 ms |  |
-| 21 | Sound-it-out | `sheeyeh-sheeyeh` | 谢谢 xièxie “to thank” | 泄泻 xièxiè “to have diarrhea” | — | 0.03 ms | 0.13 ms |  |
-| 22 | Sound-it-out | `jeeyow zuh` | 饺子 jiǎozi “dumpling” | 轿子 jiàozi “sedan chair” | 教子 jiàozǐ “to educate one's children” | 0.04 ms | 0.25 ms |  |
-| 23 | Sound-it-out | `shway jeeyow` | 睡觉 shuìjiào “to go to bed” | 水饺 shuíjiǎo “boiled dumpling” | 水饺儿 shuíjiǎor “erhua variant of 水饺” | 0.01 ms | 0.10 ms |  |
-| 24 | Sound-it-out | `nee how` | 你好 níhǎo “hello” | — | — | 0.01 ms | 0.05 ms |  |
-| 25 | Phrase | `can you pass the salt` | — | — | — | 0.01 ms | 0.05 ms | yes |
+| # | Kind | Query | 1 | 2 | 3 | Bun | Translate row |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | English | `eat` | 吃 chī “to eat” | 食 shí “to eat” | 吃饭 chīfàn “to have a meal” | 0.81 ms |  |
+| 2 | English | `to eat` | 吃 chī “to eat” | 食 shí “to eat” | 吃饭 chīfàn “to have a meal” | 0.68 ms |  |
+| 3 | English | `fridge` | 冰箱 bīngxiāng “refrigerator” | 电冰箱 diànbīngxiāng “refrigerator” | 雪柜 xuěguì “icebox” | 0.02 ms |  |
+| 4 | English | `how much` | 多少 duōshao “how much?” | 几 jǐ “how many” | 若干 ruògān “a certain number or amount” | 0.08 ms |  |
+| 5 | English | `hello` | 你好 níhǎo “hello” | 喂 wèi “hey” | 哈罗 hāluó “hello” | 0.08 ms |  |
+| 6 | English | `thank you` | 谢谢 xièxie “to thank” | 领教 lǐngjiào “much obliged” | 三克油 sānkèyóu “thank you” | 0.16 ms |  |
+| 7 | English | `water` | 水 shuǐ “water” | 浇灌 jiāoguàn “to water” | 溍 jìn “water” | 1.44 ms |  |
+| 8 | English | `sleep` | 睡 shuì “to sleep” | 睡觉 shuìjiào “to go to bed” | 觉 jué “to feel” | 0.54 ms |  |
+| 9 | English | `tired` | 累 lèi “tired” | 倦 juàn “tired” | 疲倦 píjuàn “to tire” | 0.20 ms |  |
+| 10 | English | `fan` | 扇 shàn “fan” | 扇子 shànzi “fan” | 爱好者 àihàozhě “lover ” | 1.18 ms |  |
+| 11 | English | `teacher` | 老师 lǎoshī “teacher” | 先生 xiānsheng “gentleman” | 师 shī “teacher” | 0.31 ms |  |
+| 12 | Chinese | `冰箱` | 冰箱 bīngxiāng “refrigerator” | 电冰箱 diànbīngxiāng “refrigerator” | — | 0.04 ms |  |
+| 13 | Chinese | `冰` | 冰 bīng “ice” | 冰箱 bīngxiāng “refrigerator” | 冰雹 bīngbáo “hail” | 0.18 ms |  |
+| 14 | Chinese | `谢谢` | 谢谢 xièxie “to thank” | — | — | 0.03 ms |  |
+| 15 | Chinese | `我想吃饺子` | 我想吃饺子 wó xiǎng chī jiǎozi “I think eat dumpling” | 我 wǒ “I” | 想 xiǎng “to think” | 0.04 ms | yes |
+| 16 | Pinyin | `bingxiang` | 冰箱 bīngxiāng “refrigerator” | 病象 bìngxiàng “symptom” | 兵饷 bīngxiǎng “pay and provisions for soldiers” | 0.03 ms |  |
+| 17 | Pinyin | `bingsh` | 冰箱 bīngxiāng “refrigerator” | 冰山 bīngshān “iceberg” | 冰雪 bīngxuě “ice and snow” | 0.16 ms | yes |
+| 18 | Pinyin | `bing1 xiang1` | 冰箱 bīngxiāng “refrigerator” | 兵饷 bīngxiǎng “pay and provisions for soldiers” | 病象 bìngxiàng “symptom” | 0.03 ms |  |
+| 19 | Pinyin | `bīngxiāng` | 冰箱 bīngxiāng “refrigerator” | 兵饷 bīngxiǎng “pay and provisions for soldiers” | 病象 bìngxiàng “symptom” | 0.06 ms |  |
+| 20 | Pinyin | `nihao` | 你好 níhǎo “hello” | — | — | 0.02 ms |  |
+| 21 | Pinyin | `shi` | 是 shì “to be” | 事 shì “matter” | 时 shí “o'clock” | 1.87 ms |  |
+| 22 | Pinyin | `lv` | 律师 lǜshī “lawyer” | 旅游 lǚyóu “trip” | 绿 lǜ “green” | 0.13 ms |  |
+| 23 | Sound-it-out | `sheeyeh` | 谢谢 xièxie “to thank” | 写 xiě “to write” | 些 xiē “classifier indicating a small amount or…” | 0.14 ms |  |
+| 24 | Sound-it-out | `sheeyeh-sheeyeh` | 谢谢 xièxie “to thank” | 泄泻 xièxiè “to have diarrhea” | — | 0.04 ms |  |
+| 25 | Sound-it-out | `jeeyow zuh` | 饺子 jiǎozi “dumpling” | 轿子 jiàozi “sedan chair” | 教子 jiàozǐ “to educate one's children” | 0.07 ms |  |
+| 26 | Sound-it-out | `shway jeeyow` | 睡觉 shuìjiào “to go to bed” | 水饺 shuíjiǎo “boiled dumpling” | 水饺儿 shuíjiǎor “erhua variant of 水饺” | 0.03 ms |  |
+| 27 | Sound-it-out | `nee how` | 你好 níhǎo “hello” | — | — | 0.01 ms |  |
+| 28 | Sentence | `where is the charger` | 哪里 nálǐ “where?” | 充电器 chōngdiànqì “battery charger” | — | 0.41 ms | yes |
+| 29 | Sentence | `can you pass the salt` | 会 huì “can” | 经过 jīngguò “to pass” | 盐 yán “salt” | 1.84 ms | yes |
 
 Known weak spots:
-- `fan`: English "fan" and pinyin fān compete, so 翻 "to turn over" comes before 扇子. 饭 (fàn) is 10th, after 笵 "bamboo mold". The dictionary's frequency cost for 笵 is as low as for 犯, which looks like a source-count error.
-- `thank you`: the 3rd result, 三克油, is a jokey loanword that CC-CEDICT glosses exactly "thank you".
+- `fan`: English comes first, so 饭 (fàn, which CC-CEDICT also glosses "(loanword) fan") is ninth, after eight words that mean "fan", and before every match by sound alone. Typed as `fan4` it is first.
+- `water`: the third result is 溍 jìn, a rare character jieba knows whose only CC-CEDICT sense is "water".
+- `lv`: 律师 and 旅游 come before 绿, because a word longer than the typed syllables competes by frequency. `lu:4` or `lv4` gives 绿.
+- `thank you`: 三克油, a jokey loanword CC-CEDICT glosses exactly "thank you", is still in the top results.
 - Pinyin results show tone changes in context (水饺 shuíjiǎo), the same as the live caption.
-
-## What the learning core still needs
-
-`LearningCore` has no "is this saved" call, so `SearchLearning` asks for one. Proposed addition to `src/core/core.ts`:
-
-```ts
-// interface LearningCore
-/** True when the word or phrase has review cards. */
-isSaved(text: string): boolean
-
-// createLearningCore
-isSaved: (text) => srs.cardsFor('word', text).length > 0 || srs.cardsFor('phrase', text).length > 0,
-```
-
-Until then, an adapter can treat a word as saved while its state is `practising`. That misses a word that is still in the deck but that the scheduler already calls `known`.
 
 ## Not verified on a device
 

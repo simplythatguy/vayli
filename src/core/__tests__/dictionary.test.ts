@@ -105,3 +105,24 @@ describe('bundled CC-CEDICT dictionary', () => {
     expect(numberedToMarked('er4')).toBe('èr')
   })
 })
+
+describe('default reading of a character on its own', () => {
+  // Found by tools/dict/audit-readings.ts against Unihan kMandarin (2026-12-07): the build used to
+  // prefer the reading with the most CC-CEDICT senses, so 雨 came out as the literary yù.
+  const SPOKEN: [string, string][] = [
+    ['雨', 'yǔ'], ['南', 'nán'], ['衣', 'yī'], ['卡', 'kǎ'], ['吓', 'xià'], ['症', 'zhèng'], ['趟', 'tàng'],
+    ['与', 'yǔ'], ['壳', 'ké'], ['咋', 'zǎ'], ['涨', 'zhǎng'], ['扛', 'káng'], ['溜', 'liū'], ['喷', 'pēn'],
+    ['脏', 'zāng'], ['幢', 'zhuàng'], ['子', 'zǐ'], ['率', 'lǜ'], ['混', 'hùn'], ['钻', 'zuān'], ['荷', 'hé'],
+  ]
+  test('common characters read as they are said on their own', () => {
+    const wrong = SPOKEN.filter(([char, pinyin]) => loadDictionary().lookup(char)?.readings[0]?.marked !== pinyin)
+    expect(wrong).toEqual([])
+  })
+
+  test('words keep their own reading of the character', () => {
+    const d = loadDictionary()
+    expect(d.lookup('下雨')?.readings[0]?.marked).toBe('xià yǔ')
+    expect(d.lookup('心脏')?.readings[0]?.marked).toBe('xīn zàng')
+    expect(d.lookup('当天')?.readings[0]?.marked).toBe('dàng tiān')
+  })
+})
