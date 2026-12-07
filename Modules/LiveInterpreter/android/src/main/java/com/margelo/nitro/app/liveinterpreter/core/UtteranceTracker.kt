@@ -24,13 +24,18 @@ class UtteranceTracker(private val runId: String) {
     open.endSample = sample
   }
 
+  /** The id of the utterance the latest source piece went to. */
+  var lastSourceUtteranceId = ""
+    private set
+
   fun source(raw: String, language: String, sessionTarget: String, atMs: Double): TranscriptUpdate? {
     val text = TranscriptCleaner.clean(raw)
     if (text.isBlank()) return null
     val open = utterances.filter { !it.isSourceFinal }
     val target = open.lastOrNull { it.speechStartMs <= atMs - SOURCE_LAG_MS } ?: open.lastOrNull() ?: synthetic(atMs)
+    lastSourceUtteranceId = target.id
     val shownBefore = target.source
-    target.sourceBySession[sessionTarget] = (target.sourceBySession[sessionTarget] ?: "") + text
+    target.piecesBySession.getOrPut(sessionTarget) { ArrayList() }.add(Pair(text, atMs))
     if (language.isNotEmpty()) target.languageBySession[sessionTarget] = language
     ScriptFamily.of(target.source).languageFamily?.let { family ->
       target.language = target.sourceLanguage.ifEmpty { family }
@@ -125,6 +130,7 @@ class UtteranceTracker(private val runId: String) {
       if (isSource) utterance.sourceSession else utterance.translationSession,
       if (isSource) utterance.sourceLanguage else utterance.translationLanguage,
       text, isFinal, atMs, utterance.speechStartMs,
+      if (isSource) utterance.segments else emptyList(),
     )
   }
 

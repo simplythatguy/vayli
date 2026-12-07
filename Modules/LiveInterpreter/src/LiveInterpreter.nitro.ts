@@ -6,6 +6,7 @@ import type { ListenerSubscription } from './types/ListenerSubscription'
 import type { LiveConfig } from './types/LiveConfig'
 import type { LiveState } from './types/LiveState'
 import type { OutputMode } from './types/OutputMode'
+import type { ReactionEvent } from './types/ReactionEvent'
 import type { StateEvent } from './types/StateEvent'
 import type { TranscriptEvent } from './types/TranscriptEvent'
 import type { UtteranceTiming } from './types/UtteranceTiming'
@@ -77,4 +78,6 @@ export declare class LiveInterpreter extends HybridObject {
   addOnLevelListener(listener: (event: LevelEvent) => void): ListenerSubscription
   addOnTimingListener(listener: (event: UtteranceTiming) => void): ListenerSubscription
   addOnRouteListener(listener: (event: AudioRouteInfo) => void): ListenerSubscription
+  /** Short runs said by the side not holding the turn, with their signals and what happened to their voice. */
+  addOnReactionListener(listener: (event: ReactionEvent) => void): ListenerSubscription
 }

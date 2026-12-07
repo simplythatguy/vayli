@@ -7,4 +7,5 @@ internal class EngineEvents {
   val level = ListenerSet<LevelEvent>()
   val timing = ListenerSet<UtteranceTiming>()
   val route = ListenerSet<AudioRouteInfo>()
+  val reaction = ListenerSet<ReactionEvent>()
 }

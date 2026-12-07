@@ -49,13 +49,17 @@ final class UtteranceTracker {
     open.endSample = sample
   }
 
+  /// The id of the utterance the latest source piece went to.
+  private(set) var lastSourceUtteranceId = ""
+
   func source(text raw: String, language: String, sessionTarget: String, atMs: Double) -> TranscriptUpdate? {
     let text = TranscriptCleaner.clean(raw)
     guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
     let open = utterances.filter { !$0.isSourceFinal }
     let target = open.last(where: { $0.speechStartMs <= atMs - Self.sourceLagMs }) ?? open.last ?? synthetic(atMs: atMs)
+    lastSourceUtteranceId = target.id
     let shownBefore = target.source
-    target.sourceBySession[sessionTarget, default: ""] += text
+    target.piecesBySession[sessionTarget, default: []].append((text, atMs))
     if !language.isEmpty { target.languageBySession[sessionTarget] = language }
     if let family = ScriptFamily.of(target.source).languageFamily {
       target.language = target.sourceLanguage.isEmpty ? family : target.sourceLanguage
@@ -159,6 +163,7 @@ final class UtteranceTracker {
       utteranceId: utterance.id, role: role,
       sessionTarget: role == .source ? utterance.sourceSession : utterance.translationSession,
       language: role == .source ? utterance.sourceLanguage : utterance.translationLanguage,
-      text: text, isFinal: isFinal, atMs: atMs, speechStartMs: utterance.speechStartMs)
+      text: text, isFinal: isFinal, atMs: atMs, speechStartMs: utterance.speechStartMs,
+      segments: role == .source ? utterance.segments : [])
   }
 }

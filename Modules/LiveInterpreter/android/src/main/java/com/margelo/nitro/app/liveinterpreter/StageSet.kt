@@ -4,6 +4,14 @@ import com.margelo.nitro.app.liveinterpreter.core.LatencyStats
 import com.margelo.nitro.app.liveinterpreter.core.TimingRecord
 import com.margelo.nitro.app.liveinterpreter.core.VoiceStats
 
+/** Engine counters beyond the voices' own (EngineCounters.swift; Android has no switching tier). */
+internal data class EngineCounters(
+  val reactionDroppedMs: Double = 0.0,
+  val repeatDroppedMs: Double = 0.0,
+  val platformGatedMs: Double = 0.0,
+  val pausedMs: Double = 0.0,
+)
+
 /** The four rolling latency stages behind `LatencySummary`. */
 internal class StageSet {
   private val capture = LatencyStats()
@@ -18,14 +26,14 @@ internal class StageSet {
     lag.add(record.firstTranslationPlayedMs - record.speechStartMs)
   }
 
-  fun summary(playback: VoiceStats, schedulerLateMaxMs: Double): LatencySummary {
+  fun summary(playback: VoiceStats, schedulerLateMaxMs: Double, counters: EngineCounters): LatencySummary {
     fun stage(stats: LatencyStats) = StageStats(stats.percentile(50.0), stats.percentile(95.0))
     val minutes = playback.playedMs / 60_000
     val health = PlaybackStats(
       minutes, playback.underruns.toDouble(), if (minutes > 0) playback.underruns / minutes else 0.0,
       playback.jitterUnderruns.toDouble(), playback.gapMsTotal, playback.lateChunks.toDouble(),
       playback.droppedSilentChunks.toDouble(), playback.stretchedChunks.toDouble(), playback.cushionMs, schedulerLateMaxMs,
-      0.0, 0.0, 0.0,
+      0.0, 0.0, 0.0, counters.reactionDroppedMs, counters.repeatDroppedMs, counters.platformGatedMs, counters.pausedMs,
     )
     return LatencySummary(lag.values.size.toDouble(), stage(capture), stage(model), stage(playout), stage(lag), health)
   }

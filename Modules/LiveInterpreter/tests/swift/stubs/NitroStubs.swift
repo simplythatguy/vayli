@@ -39,8 +39,8 @@ public enum LiveLanguage {
   public init?(fromString string: String) { switch string { case "en": self = .en; case "zh-Hans": self = .zhHans; default: return nil } }
   public var stringValue: String { self == .en ? "en" : "zh-Hans" }
 }
-public enum LiveState { case idle, connecting, listening, reconnecting, error }
-public enum LiveIssue { case none, nokey, microphonepermission, network, keyrejected, audioroute, audiodevice, server }
+public enum LiveState { case idle, connecting, listening, reconnecting, error, paused }
+public enum LiveIssue { case none, nokey, microphonepermission, network, keyrejected, audioroute, audiodevice, server, otheraudio }
 public enum TranscriptRole { case source, translation }
 public enum AudioOutputKind { case airpods, bluetooth, wiredheadphones, speaker, receiver, other, none }
 public enum RouteWarning {
@@ -50,9 +50,15 @@ public enum RouteWarning {
 public struct LiveConfig {
   public let apiKey: String; public let ownerEar: Ear; public let ownerLanguage: LiveLanguage; public let otherLanguage: LiveLanguage
   public let ownerGain: Double; public let otherGain: Double; public let outputMode: OutputMode; public let enableClipSaving: Bool; public let chunkMs: Double
+  public let reaction: ReactionConfig?
 }
+public struct ReactionConfig { public let maxSpeechMs: Double; public let maxZh: Double; public let maxEn: Double; public let gapMs: Double; public let resumeMs: Double; public let silenceMs: Double; public let holdVoice: Bool; public let dropRepeats: Bool }
+public struct TranscriptSegment { public init(text: String, language: String, units: Double, startMs: Double, endMs: Double) {} }
+public enum ReactionDecision { case pending, reaction, turn, embedded }
+public enum ReactionVoice { case none, held, dropped, released }
+public struct ReactionEvent { public init(reactionId: String, utteranceId: String, language: String, text: String, holderLanguage: String, startMs: Double, endMs: Double, speechMs: Double, units: Double, isShort: Bool, overlapsHolder: Bool, holderResumed: Bool, afterQuestion: Bool, decision: ReactionDecision, voice: ReactionVoice, heldMs: Double, timestampMs: Double) {} }
 public struct StateEvent { public init(state: LiveState, issue: LiveIssue, detail: String, timestampMs: Double) {} }
-public struct TranscriptEvent { public init(utteranceId: String, role: TranscriptRole, session: LiveLanguage, language: String, text: String, isFinal: Bool, timestampMs: Double, speechStartMs: Double) {} }
+public struct TranscriptEvent { public init(utteranceId: String, role: TranscriptRole, session: LiveLanguage, language: String, text: String, isFinal: Bool, timestampMs: Double, speechStartMs: Double, segments: [TranscriptSegment]?) {} }
 public struct LevelEvent { public init(inputLevel: Double, isSpeechDetected: Bool, isOwnerEarPlaying: Bool, isOtherEarPlaying: Bool, timestampMs: Double) {} }
 public struct UtteranceTiming { public init(utteranceId: String, sourceLanguage: String, speechStartMs: Double, firstAudioSentMs: Double, firstTranslationReceivedMs: Double, firstTranslationPlayedMs: Double, lagMs: Double) {} }
 public struct StageStats { public init(p50: Double, p95: Double) {} }
@@ -60,7 +66,7 @@ public struct LatencySummary { public init(samples: Double, capture: StageStats,
 public enum OutputMode { case splitears, bothears, earsandspeaker, speakerturns, auto }
 public enum BudsInEar { case none, one, two, unknown }
 public enum SpeakerTier { case simultaneous, switching, unavailable, off }
-public struct PlaybackStats { public init(minutes: Double, underruns: Double, underrunsPerMinute: Double, jitterUnderruns: Double, gapMsTotal: Double, lateChunks: Double, droppedSilentChunks: Double, stretchedChunks: Double, cushionMs: Double, schedulerLateMaxMs: Double, routeSwitches: Double?, routeSwitchMsMax: Double?, requeuedOnRestartMs: Double?) {} }
+public struct PlaybackStats { public init(minutes: Double, underruns: Double, underrunsPerMinute: Double, jitterUnderruns: Double, gapMsTotal: Double, lateChunks: Double, droppedSilentChunks: Double, stretchedChunks: Double, cushionMs: Double, schedulerLateMaxMs: Double, routeSwitches: Double?, routeSwitchMsMax: Double?, requeuedOnRestartMs: Double?, reactionDroppedMs: Double?, repeatDroppedMs: Double?, platformGatedMs: Double?, pausedMs: Double?) {} }
 public struct AudioRouteInfo {
   public let warning: RouteWarning; public let outputLatencyMs: Double
   public init(output: AudioOutputKind, outputName: String, isStereo: Bool, isMonoAudioEnabled: Bool, outputLatencyMs: Double, warning: RouteWarning, activeMode: OutputMode, isEchoCancelledInput: Bool, speakerTier: SpeakerTier?, speakerTierDetail: String?, routeSwitchMs: Double?, budsInEar: BudsInEar?, budsConfidence: Double?, requestedMode: OutputMode?, isModeGuess: Bool?, modeReason: String?, budSide: Ear?, isHeadMotionActive: Bool?) {

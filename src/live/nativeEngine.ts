@@ -15,6 +15,7 @@ export class NativeLiveEngine implements LiveEngine {
     this.native.addOnLevelListener((event) => emit({ type: 'level', event }))
     this.native.addOnTimingListener((event) => emit({ type: 'timing', event }))
     this.native.addOnRouteListener((event) => emit({ type: 'route', event }))
+    this.native.addOnReactionListener((event) => emit({ type: 'reaction', event }))
   }
 
   start(config: LiveConfig): Promise<void> {

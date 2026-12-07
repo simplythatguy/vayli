@@ -86,6 +86,19 @@ internal class TranslationVoice(private val name: String) {
     heldSpeechSinceMs = null
   }
 
+  /** Drops everything queued (stale after a pause); keeps the track and the hold state. */
+  fun discard() {
+    track?.let {
+      runCatching { it.pause() }
+      runCatching { it.flush() }
+      if (!isHeld) runCatching { it.play() }
+    }
+    playheadMs = 0.0
+    speechEndsMs = 0.0
+    heldSpeech = false
+    heldSpeechSinceMs = null
+  }
+
   fun isPlayingSpeech(nowMs: Double) = !isHeld && nowMs < speechEndsMs
 
   fun hasPendingSpeech(nowMs: Double) = if (isHeld) heldSpeech else nowMs < speechEndsMs

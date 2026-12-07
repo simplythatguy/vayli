@@ -99,4 +99,8 @@ final class HybridLiveInterpreter: HybridLiveInterpreterSpec {
   func addOnRouteListener(listener: any Callback<(AudioRouteInfo), Void>) throws -> ListenerSubscription {
     events.route.add(listener)
   }
+
+  func addOnReactionListener(listener: any Callback<(ReactionEvent), Void>) throws -> ListenerSubscription {
+    events.reaction.add(listener)
+  }
 }

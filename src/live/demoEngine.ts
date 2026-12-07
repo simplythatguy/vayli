@@ -126,12 +126,16 @@ export class DemoLiveEngine implements LiveEngine {
     this.speakingUntil = start + scaledSpeech
     const text = (pieces: string[], count: number) => pieces.slice(0, count).join('').trim()
     const transcript = (role: 'source' | 'translation', pieces: string[], count: number, isFinal: boolean) => {
+      const said = text(pieces, count)
+      const family = line.language === 'en' ? 'en' : 'zh'
+      const units = family === 'zh' ? [...said].filter((c) => /\p{Script=Han}/u.test(c)).length : said.split(/\s+/).filter(Boolean).length
       this.emit({
         type: 'transcript',
         event: {
-          utteranceId: id, role, isFinal, text: text(pieces, count), timestampMs: now(), speechStartMs: start,
+          utteranceId: id, role, isFinal, text: said, timestampMs: now(), speechStartMs: start,
           session: role === 'source' ? line.language : translationLanguage,
           language: role === 'source' ? line.language : translationLanguage,
+          ...(role === 'source' ? { segments: [{ text: said, language: family, units, startMs: start, endMs: now() }] } : {}),
         },
       })
     }

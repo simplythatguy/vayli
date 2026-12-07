@@ -20,6 +20,12 @@ struct EchoGate {
     if windows.count > 64 { windows.removeFirst(windows.count - 64) }
   }
 
+  /// The sound stopped early (the player reported its real end): nothing after `atMs` is audible.
+  mutating func close(atMs: Double) {
+    windows.removeAll { $0.start >= atMs }
+    if let last = windows.last, last.end > atMs { windows[windows.count - 1].end = atMs }
+  }
+
   /// Whether audio captured during `fromMs..<toMs` may contain the speaker's playback.
   func overlapsPlayback(fromMs: Double, toMs: Double) -> Bool {
     windows.contains { fromMs < $0.end + Self.tailMs && toMs > $0.start }

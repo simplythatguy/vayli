@@ -1,5 +1,6 @@
 import type { LiveLanguage } from './LiveLanguage'
 import type { TranscriptRole } from './TranscriptRole'
+import type { TranscriptSegment } from './TranscriptSegment'
 
 /**
  * Text for one utterance, sent each time it grows. `text` is the whole text so far, so the UI
@@ -19,4 +20,9 @@ export interface TranscriptEvent {
   timestampMs: number
   /** Monotonic milliseconds when the speaker started this utterance. */
   speechStartMs: number
+  /**
+   * Source events only: `text` split by the script actually spoken (a mixed sentence, a switch
+   * part-way, a reaction inside someone's speech). Absent on translations.
+   */
+  segments?: TranscriptSegment[]
 }

@@ -10,4 +10,8 @@ data class TranscriptUpdate(
   val isFinal: Boolean,
   val atMs: Double,
   val speechStartMs: Double,
-)
+  /** Source only: the text by script, with arrival times. */
+  val segments: List<Segment> = emptyList(),
+) {
+  data class Segment(val family: String, val text: String, val units: Int, val startMs: Double, val endMs: Double)
+}

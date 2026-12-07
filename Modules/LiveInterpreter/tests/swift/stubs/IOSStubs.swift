@@ -3,7 +3,10 @@ import Foundation
 final class AudioSessionController {
   struct Activation { let ports: [OutputPlan.Port]; let isDualRoute: Bool }
   var onRouteChange: (() -> Void)?
-  var onInterruptionEnded: (() -> Void)?
+  var onInterruptionBegan: (() -> Void)?
+  var onInterruptionEnded: ((_ shouldResume: Bool) -> Void)?
+  var onAppActive: (() -> Void)?
+  static var isOtherAudioPlaying: Bool { false }
   var onMediaServicesReset: (() -> Void)?
   var isMonoAudioEnabled = false
   init(queue: DispatchQueue) {}

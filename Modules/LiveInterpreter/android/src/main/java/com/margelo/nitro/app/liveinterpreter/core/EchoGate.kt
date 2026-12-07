@@ -17,6 +17,12 @@ class EchoGate {
     while (windows.size > 64) windows.removeAt(0)
   }
 
+  /** The sound stopped early: nothing after [atMs] is audible. */
+  fun close(atMs: Double) {
+    windows.removeAll { it[0] >= atMs }
+    windows.lastOrNull()?.let { if (it[1] > atMs) it[1] = atMs }
+  }
+
   fun overlapsPlayback(fromMs: Double, toMs: Double): Boolean =
     windows.any { fromMs < it[1] + TAIL_MS && toMs > it[0] }
 

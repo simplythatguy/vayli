@@ -10,6 +10,7 @@
  *   Bluetooth, phone speaker); `AudioRouteInfo.warning` says which.
  * - `audioDevice`: the microphone or audio output failed to start.
  * - `server`: the service closed the session for another reason.
+ * - `otherAudio`: another app is playing or recording (state `paused`), so Ting is not listening.
  */
 export type LiveIssue =
   | 'none'
@@ -20,3 +21,4 @@ export type LiveIssue =
   | 'audioRoute'
   | 'audioDevice'
   | 'server'
+  | 'otherAudio'

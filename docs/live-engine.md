@@ -9,8 +9,8 @@ JavaScript receives small events only.
 ```
 mic ─▶ 16 kHz PCM ─▶ 40 ms chunks ─┬─▶ session EN (target en)      ─▶ jitter buffer ─▶ owner ear
                                    └─▶ session ZH (target zh-Hans) ─▶ jitter buffer ─▶ other ear / loudspeaker
-            │                                │ transcripts
-            └─ voice activity ─▶ utterance tracker ─▶ events to JS (state, transcript, level, timing, route)
+            │                                │ transcripts      ▲ voice guard: hold / drop / play (4d)
+            └─ voice activity ─▶ utterance tracker ─▶ events to JS (state, transcript, level, timing, route, reaction)
 ```
 
 ## 1. The service, as used and as measured
@@ -148,6 +148,46 @@ The translation **finishes 2.6 s (p50) after the speaker stops**, including on 2
 
 On a phone with AirPods, add Bluetooth A2DP output latency, which AVAudioSession reports
 (`outputLatencyMs`, typically 150–250 ms).
+
+### Looking for savings again (ENGINE-2)
+
+The lag is speech start → its chunk sent (about 40 ms) + network and model (about 1.3 s) + the
+playback cushion (400 ms) + output latency. Only the first and third are Ting's.
+
+**The cushion.** `tools/live-probe/replay-policy.ts` was re-run over everything recorded so far:
+46 session streams, 24.5 minutes of Gemini audio, 30.7 late chunks a minute. "Cuts" are holes
+under 400 ms that interrupt a word (the stutter the owner heard); holes of 400 ms or more are the
+model pausing.
+
+| policy | cuts per min | holes ≥ 400 ms per min | added delay p50 / p95 |
+|---|---|---|---|
+| fixed 160 ms | 1.39 | 1.06 | 161 / 388 ms |
+| fixed 300 ms | 1.55 | 1.18 | 300 / 475 ms |
+| fixed 350 ms | 0.61 | 1.35 | 349 / 554 ms |
+| **fixed 400 ms (kept)** | **0.00** | 1.51 | **399 / 603 ms** |
+| adaptive 350 → 600 | 0.04 | 1.63 | 425 / 719 ms |
+| start 150, play at 0.9× while under 350 queued | 1.02 | 0.53 | 344 / 483 ms |
+| start 200, 0.9× under 400 | 0.90 | 0.53 | 393 / 531 ms |
+| start 250, 0.9× under 400 | 0.69 | 0.61 | 410 / 553 ms |
+| start 100, 0.85× under 400 | 0.98 | 0.33 | 411 / 552 ms |
+
+Starting lower and letting the queue build by playing slightly slow (pitch kept) brings the stutter
+back (0.7–1.0 cuts a minute) for at most 55 ms at the median, and it is no faster at the 95th
+percentile once the slow-down is counted. Every cushion under 400 ms cuts words. **The cushion stays
+at 400 ms**; the slow-down variant was not kept.
+
+**Chunk size.** The first sweep (20, 40, 100 ms) found no difference beyond the model's own spread
+(1.6–4 s). Going from 40 to 20 ms would send the first speech 20 ms sooner on average, which is
+below what that spread lets a measurement show; it was not changed.
+
+**Session setup and pre-warming.** Both sessions were ready 219–230 ms after the sockets opened in
+every run today (TLS open about 130 ms, `setupComplete` about 90 ms later). That is paid once per
+start, not per sentence, and audio already starts only after both are ready. Nothing to gain per
+utterance; not changed.
+
+**The new guard's cost.** `VoiceGuard` adds nothing to normal speech: it only holds the voice of a
+possible reaction, and a real short answer waits at most until it is decided (0 ms after a question;
+without one, 519 ms in the offline replay and 40 ms on the simulator; 4d).
 
 ## 3. Smooth playback (choppiness)
 
@@ -565,6 +605,236 @@ loses its high frequencies.
   - Needs: a device test of the dual-route inputs with AirPods 4, then per-channel capture in
     `AudioGraph` and a mixing rule. **Not built**; this is the one plausible improvement found.
 
+## 4c. Mixed languages (E1, E4)
+
+Measured on 2026-12-07 with `tools/live-probe/mixed-clips.ts` (macOS `say` voices: Tingting for
+Mandarin, Samantha and Reed for English, composed into one stream) and `tools/live-probe/timeline.ts`,
+which prints what each session returned over time. The clips and their part timings are in
+`clips/mix-*.json` and `clips/ack-*.json`.
+
+### What each session's input transcript holds
+
+Both sessions transcribe **all** of the speech, **each language in its own script**, in pieces of
+about one second that arrive within ~100 ms of each other. So nothing is lost by keeping one session's
+text per utterance: that text already holds both languages.
+
+| Said | Session EN's input | Session ZH's input |
+|---|---|---|
+| 明天去Costco，你要什么吗？ | `明天去` `Costco,你要` `什麼嗎?` (labelled zh-Hant) | `明天去` `Costco,你要` `什么吗?` |
+| Can you pass the 酱油, please? | ` Can you pass` ` the` `醬油, please?` | ` Can you pass` ` the` `酱油, please?` |
+| Amy说她明天早上七点的航班，从JFK起飞。 | `艾咪` `說他明天` `早上7點的` `航班,` `從` `JFK` `起飛。` | `艾米` `说他明天` … `JFK` `起飞。` |
+| I bought some 饺子 for dinner tonight. | ` I bought` ` some 餃子 for` ` dinner tonight.` | ` I bought` ` some. for` ` dinner tonight.` (**dropped 饺子**) |
+| 我刚下班， so tired, man. I just want to sleep. | `我` `剛下班,` ` so tired,` ` man. I just` ` want to sleep.` | the same in simplified |
+
+- Language labels on the pieces are unreliable (the ZH session labelled `酱油, please?` as `en`); the
+  **script** is the language. Digits follow the script next to them (`早上7点`, ` 100%,`).
+- The EN session writes Chinese in Traditional characters about half the time. Conversion to
+  Simplified belongs in `src/core` (CC-CEDICT); it is idempotent on Simplified text, so the core can
+  always apply it.
+- A name said in Chinese (Tingting saying "Amy") comes back in Chinese characters (艾米/艾咪), not Latin.
+
+### What the engine now exposes (E1)
+
+`TranscriptEvent.segments` (source events only): the shown text split into runs by script, each with
+`language` (`zh` or `en`), `units` (Han characters or words) and when its first and last words arrived
+(`startMs`, `endMs`). The segments joined equal `text`. Rules (`ScriptRuns.swift` / `.kt`): spaces and
+punctuation join the run before them; digits join an adjacent Han character, otherwise they are
+English. The per-utterance choice of session is unchanged; segments split the chosen text.
+
+### What the translation sessions do with mixed speech (E4)
+
+| Said | EN session (target en) | ZH session (target zh-Hans) |
+|---|---|---|
+| 明天去Costco，你要什么吗？ | translates: "Tomorrow I'm going to Costco, do you need anything?" | silent (correct) |
+| Can you pass the 酱油, please? | **voices the whole sentence in English** ("Can you pass the soy sauce, please?") | translates: 你能把酱油递给我吗？ |
+| Amy说她…从JFK起飞。 | translates, keeps "Amy" and "JFK" | silent |
+| I bought some 饺子 for dinner tonight. | **voices it in English** ("I bought some dumplings for dinner tonight.") | translates but **drops the Chinese word**: 我买了一些。今晚晚餐吃的。 |
+| 我刚下班， so tired, man… | translates the Chinese and **repeats the English** | **repeats the Chinese** and translates the English |
+
+So E4 is real: an English sentence with one Chinese word is spoken back to the owner in English, and
+a turn that switches language is partly read back to its speaker. The engine now drops this (the
+repeat filter in 4d): in the replay of this run, the English read-backs ("Can you pass the",
+"for dinner tonight.", "I just want to sleep.") and the Chinese read-back (我刚下班) were dropped
+(4.5 s and 0.25 s of audio), and every real translation played.
+
+### Two people at once
+
+`mix-overlap`: a Chinese sentence with an English question (Reed, −2 dB) over its middle. **Both
+sessions transcribed only the Chinese**; the English question was lost entirely. Overlapped speech
+is not recoverable from the transcripts. The ZH session also read part of the Chinese back
+(和水全…), which the repeat filter dropped.
+
+## 4d. Not talking over the speaker: reactions and read-backs (E5)
+
+Owner: "account for when the other person is just doing confirmations mid way through other persons
+speach such as yeah, defiently, hunder prcent, agreed" and "theres infinite so its impossible to
+account for all, app should be intelligent to just recognize any of them". There is no word list
+anywhere in the engine: everything below is behaviour.
+
+### What the model really does (probe, `ack-*` clips)
+
+| Case | What came back |
+|---|---|
+| "oh no" / "hundred percent" in a short pause inside a Chinese paragraph (`ack-zh-para`) | Transcribed (`了。Oh no,`, ` 100%,可是我`). **ZH did not translate them.** EN passed "Oh no," and "100%," through inside its English stream, so the owner hears his own words in his ear. |
+| "seriously?" said **over** the Chinese (−2 dB) | Not transcribed at all; nothing came back. |
+| 对对对 in a pause inside an English paragraph (`ack-en-para`) | Transcribed by ZH only (EN dropped it); EN stayed silent; ZH passed 对对对 through in its Chinese stream. 嗯嗯 was heard as "Oh, no." (synthetic voice). |
+| "yeah." / "no way." / "definitely." with 0.6–0.7 s pauses around them (`ack-zh-spaced`) | **Translated and voiced** by ZH (是的, 不可能, 当然) into the roommate's next sentence, 0.7–2.6 s after the reaction's text arrived. |
+| 没错。 the same way in English (`ack-en-spaced`) | **Voiced** by EN ("That's right.") into the owner's next sentence. |
+| After the first reaction, the rest of the turn | **The session that should stay silent starts reading the speaker back to them**: after "yeah." ZH said the roommate's next four Chinese sentences back from the phone's speaker (他说明天早上五点一定会来。…). The same in English after 没错 ("Could you let him in for me?"). |
+| "yeah, but I think we should call him again…" (grows) | ZH translated it (是的，但我认为…): a turn. |
+| "No." right after 你明天上午在家吗？ | EN read the question back plus "No."; ZH read the question back (你明天上午在家吗？) then 不在。 |
+
+So two things talk over the speaker: a reaction translated in a pause, and a session reading the
+speaker's own words back once the turn has mixed languages. The second is the larger by far (6.75 s of
+read-back against 0.5 s of reaction translation in `ack-zh-spaced`).
+
+### Signals (S1–S5) and the decision (`FloorTracker`)
+
+The phone has one microphone, so a reaction said over someone is inside the same voice-activity
+utterance. The unit is a **run**: consecutive input-transcript text in one script, per session (both
+sessions are tracked and merged, because either can miss a reaction). A run in the other script than
+the turn-holder's is classified; every time is when the text **arrived** (about 1 s after the words).
+
+| Signal | How | Default (`LiveConfig.reaction`) |
+|---|---|---|
+| S1 other side | the run's script differs from the turn-holder's | |
+| S2 short | `units` ≤ `maxEn` words / `maxZh` Han characters, and estimated speech (arrival span, or 300 ms a word / 220 ms a character) ≤ `maxSpeechMs` | 4, 4, 1200 ms |
+| S3 inside | it arrived ≤ `gapMs` after the turn-holder's last words | 2500 ms (measured: "hundred percent" said 150 ms after the sentence arrived 2.05 s after it) |
+| S4 holder goes on | the holder's next words arrive ≤ `resumeMs` after it | 1500 ms (pieces come about once a second) |
+| S5 not an answer | the holder's text before it does not end in ?/？ or a final 吗/呢 | |
+| clause end | the holder's text before it ends in punctuation; otherwise it is a word inside the speaker's own clause (`embedded`: Costco, JFK, 酱油, 饺子) | |
+| silence | the microphone has been silent `silenceMs` since the run's words ended (arrival − 900 ms), and voice activity was not frozen by the speaker | 700 ms |
+
+Decision: not short, not inside, or after a question → `turn`; mid-clause → `embedded`; holder went on
+→ `reaction`; holder did not go on (next words late, `resumeMs` passed, or silence) → `turn`; else
+`pending`. `reaction` and `turn` are final; `embedded` can still become a turn if the run grows.
+
+### What the engine does with the voice (`VoiceGuard`)
+
+- **Hold:** voiced translated audio of the voice that would translate a `pending` run (target language =
+  the holder's) is kept in memory instead of played, unless that voice was already speaking (the end of
+  an earlier translation is never cut). `reaction` → the held audio is dropped. `turn` or `embedded` →
+  it is played at once, through the same jitter buffer. Never held longer than 3.5 s.
+- **Late reaction:** a reaction can be decided before its translation arrives (the speaker went on
+  quickly). The next burst (≤ 1.5 s) from that voice within 4 s, while the holder's language still holds
+  the turn, is that translation and is dropped.
+- **Read-back (`RepeatFilter`):** a session's output text that copies the input text of the last 4 s in
+  its own target script (≥ 2 units) marks that voice as reading back; its audio is dropped while that
+  language holds the turn, or at any time when the copy is ≥ 5 units. Any output piece that is not a copy
+  ends it. Output text arrives 0.1–0.7 s before its audio, so the newest piece describes the audio
+  arriving. The 4 s window comes from the measurement: copies arrived 0.4–3.3 s after the input they
+  copy, and a phrase reused from 4.4 s earlier (我们应该, a real translation in `ack-turns`) was not a copy.
+- `ReactionEvent` (one per run, re-sent on change) carries every signal, the decision, what happened to
+  the voice (`none`, `held`, `dropped`, `released`) and how long it waited. `PlaybackStats` adds
+  `reactionDroppedMs` and `repeatDroppedMs`.
+
+### Measured offline on the recorded sessions
+
+`Modules/LiveInterpreter/tests/swift/replay` feeds a probe run's real transcripts and audio arrivals
+through the same Swift core, with voice activity from the clip's known timings. Every dropped chunk was
+checked against the output text it belonged to.
+
+| Clip | Reactions | Voice | Read-back dropped | Real short turns |
+|---|---|---|---|---|
+| `ack-zh-spaced` | yeah., No way., Definitely. → reaction | 是的 held 514 ms then dropped; 不可能 held 679 ms then dropped; 当然 dropped late (1.0 s) | 6.75 s (all copies of the roommate's Chinese) | "Sure, I will be home all morning." after a question → turn, 0 ms added |
+| `ack-en-spaced` | 没错。 → reaction | "That's right." held 278 ms then dropped | 1.5 s ("Could you let him in for me?") | 可以，我明天上午都在家 after a question → turn, 0 ms added |
+| `ack-zh-para` | Oh no, / 100%, → reaction | nothing was voiced to hold | 0 | — |
+| `ack-en-para` | 對對對 → reaction | nothing was voiced to hold | 0 | — |
+| `ack-turns` | — | — | 0.75 s (你明天上午 read back) | "yeah, but…" → turn (grew); "No." / 不在 / 好啊 after questions → turn, 0 ms added |
+| `ack-short` | — | — | 2.0 s EN ("What time?" read back), 2.25 s ZH (几点？, 好的。) | "What time?" → turn by silence before its audio arrived, 0 ms; "Okay, sure." → held, released after **519 ms** |
+| `mix-words` | Costco, 酱油, JFK, 饺子 → embedded | — | 4.5 s EN, 0.25 s ZH (E4 read-backs) | all real translations played |
+
+**Added delay for a real short answer:** 0 ms when it follows a question (S5) or when the silence after
+it is seen before its translation arrives; otherwise it waits until the silence rule decides, 519 ms in
+the one case measured. Reactions decided as reactions never play.
+
+### Measured on the simulator (the real engine, `Reactions.ios.harness.ts`)
+
+`startFromFile` with the same clips, `splitEars`, 2026-12-07 (each run is a new set of live
+sessions, so the model's output differs a little from the recorded run above).
+
+| Clip | Run | Reactions → voice | `reactionDroppedMs` | `repeatDroppedMs` | Real short turns |
+|---|---|---|---|---|---|
+| `ack-zh-spaced` | guard on | Yeah → dropped; No way. → held 218 ms, dropped; Definitely. → dropped | 2000 | 0 (no read-back in this run) | "Sure, I will be home all morning." (after a question) → turn, not held |
+| `ack-zh-spaced` | control (`GUARD_OFF=1`) | all three decided `reaction`, voice `none`: 是的, 绝不可能, 当然 all played | 0 | 0 | same |
+| `ack-en-spaced` | guard on | 沒錯 → dropped | 1000 | 750 | 可以，我明天上午都在家 (after a question) → turn, not held |
+| `ack-short` | guard on | — | 0 | 0 | "What time?" → turn, not held; "Okay, sure." → **held 40 ms, released**; 好的 → turn, not held |
+
+Plain conversation (`CLIP=long`, the 80 s clip of §2, two runs): no reaction or read-back dropped
+anything (0 ms and 0 ms), lag p50 / p95 2341 / 3350 ms and 1587 / 3078 ms, underruns 0.34 and 0 a
+minute. That is within the model's spread of the earlier runs (1966–2130 / 2690–2817 ms).
+
+**For the core:** the guard only drops audio. Translation **text** still contains what the model
+read back (for example `我明天要去机场接我妈妈。几点？` in the Chinese stream of `ack-short`); the
+engine does not edit transcripts.
+
+**Not caught:** a reaction said over the speaker is not transcribed at all (nothing to decide, and
+nothing came back in these runs); a misheard reaction in the holder's own script (嗯嗯 → "Oh, no.");
+read-backs that paraphrase (你能帮我开一下门吗？ for 你能不能帮我开一下门？) or mishear (早上五点); EN passing the
+owner's own "Oh no," through inside a running Chinese→English translation (cutting it would cut the
+translation around it).
+
+## 4e. Words Ting plays aloud (Platform's speech player)
+
+The Platform module posts `TingPlatformPlayback` (iOS `NotificationCenter`; Android
+`PlaybackNotice.add`) with `active`, `startMs`, `endMs` and `audibleToMicrophone` (docs/platform.md).
+The engine listens for the whole listening run:
+
+- `active: true` and audible to the microphone: the window `startMs − 100 ms … endMs` (plus the echo
+  gate's 300 ms tail) is added to a gate of its own. Every microphone chunk that overlaps it is sent to
+  **both** sessions as silence, and voice activity is frozen, so the word is never transcribed,
+  translated or logged.
+- `active: false`: the window is closed at the real `endMs` (a stopped or replaced sound).
+- Through earbuds (`audibleToMicrophone: false`) nothing is gated: the microphone cannot hear it.
+- Cost: whatever someone says in the room while the word plays is not translated, the same trade as
+  the engine's own echo gate.
+- `PlaybackStats.platformGatedMs` counts the gated microphone time.
+
+**Measured** (`OwnPlayback.ios.harness.ts`, `CLIP=platform-echo`, simulator, 2026-12-07): the replayed
+microphone holds a Chinese phrase (3.35 s) and an English one (2.13 s), and the Platform player plays
+the same two files in `shared` mode at those moments. With the gate: **0 transcript events** of any
+kind, `platformGatedMs` 6160. Control (`TingDisableEchoGate`): both came back as speech and were
+translated (你好，今天晚上我们一起做饭吧。 → "Hello, tonight we're cooking together."; "Hey, did you finish the
+groceries?" → 嘿，你买完菜了吗？). On a phone the microphone hears the real loudspeaker; the simulator
+cannot show that acoustic path, only that the announced window silences the sessions.
+
+The engine also posts `TingLiveSessionActive` (`userInfo["active"]: Bool`) when it starts and stops
+using the audio session (also on a pause for another app), so the player can choose `shared` or `own`
+without asking JavaScript. The Platform module does not listen to it yet; `src/platform` still asks
+`liveActive()`.
+
+## 4f. Another app's audio (E3)
+
+`LiveState` gains `paused` and `LiveIssue` gains `otherAudio`. The rules are in `AudioPause.swift` /
+`.kt`, unit-tested in `tests/swift`.
+
+| Event (iOS) | Engine |
+|---|---|
+| `AVAudioSession.interruptionNotification` began (a call, a video, music that does not mix) | state `paused`, issue `otherAudio`, detail "Another app took the audio". Both voices drop what is queued (stale by the time listening resumes); the audio engine pauses; the translation sessions stay open. `TingLiveSessionActive` false |
+| interruption ended with `.shouldResume`, and nothing else is playing | re-activate the session, rebuild the route and graph, `listening` |
+| ended without `.shouldResume` | stay paused |
+| `isOtherAudioPlaying` true while listening (an app that mixes with Ting, sampled every 0.5 s) | pause the same way: the microphone would hear it and it would be translated as conversation |
+| the other sound has been quiet 1.5 s | resume |
+| the app becomes active (the owner opens Ting) and nothing else plays | resume |
+| re-activation refused (the other app still holds the audio) | stay paused; try again on the next event |
+
+While paused, microphone audio is not sent. Paused time is in `PlaybackStats.pausedMs`.
+
+**Android:** Ting now requests audio focus (`AUDIOFOCUS_GAIN`) when listening starts.
+`AUDIOFOCUS_LOSS` / `LOSS_TRANSIENT` pause; `AUDIOFOCUS_GAIN` resumes; after a permanent loss, it
+resumes once `isMusicActive` has been false for 1.5 s. Ducking is ignored. Android does not tell
+which app plays mixed audio, so the mixing case is not detected there.
+
+**Verified:** the rules, in `tests/swift` (14 checks). **Not verified on the simulator:**
+`Interruption.ios.harness.ts` runs the engine for 70 s while a driver plays a clip in Safari; the
+driver could not run, because agent-device refused the simulator (`DEVICE_IN_USE`, another thread's
+session, which this unit must not close). The run itself showed no interruption, as expected without
+the driver. A call, a video and music on the owner's phone are the real test.
+
+**What the screen shows:** state `paused` with issue `otherAudio` is the design's "Paused while another
+app plays sound" (calm-transcript 11.9); `src/app/liveStatus.ts` (not this unit's) currently shows
+it as listening and must map it.
+
 ## 5. Native module API (`app-liveinterpreter`)
 
 Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/types/`.
@@ -572,7 +842,7 @@ Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/
 | member | what it does |
 |---|---|
 | `new LiveInterpreter()` | creates the engine |
-| `state: LiveState` | `idle`, `connecting`, `listening`, `reconnecting` or `error` |
+| `state: LiveState` | `idle`, `connecting`, `listening`, `reconnecting`, `error` or `paused` (another app has the audio, 4f) |
 | `start(config)` | opens both sessions, then the mic. Resolves when listening or in error; runtime failures arrive as state events |
 | `startFromFile(path, config)` | the same pipeline fed from a 16-bit WAV in real time (the testing input) |
 | `stop()` | stops audio and closes both sessions |
@@ -583,14 +853,30 @@ Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/
 | `getLatencySummary()` | p50/p95 per stage (capture, model, playout, lag) over the last 50 utterances, plus `playback` health |
 | `getRoute()` | output kind and name, stereo, Mono Audio, output latency, warning, active mode, echo-cancelled input, `speakerTier`, `speakerTierDetail`, `routeSwitchMs`, `budsInEar`, `budsConfidence`, `requestedMode`, `isModeGuess`, `modeReason`, `budSide`, `isHeadMotionActive` |
 | `addOnStateListener` | `{state, issue, detail, timestampMs}`. `issue` is `none`, `noKey`, `microphonePermission`, `network`, `keyRejected`, `audioRoute`, `audioDevice` or `server` |
-| `addOnTranscriptListener` | `{utteranceId, role: source/translation, session, language, text (full text so far), isFinal, timestampMs, speechStartMs}` |
+| `addOnTranscriptListener` | `{utteranceId, role: source/translation, session, language, text (full text so far), isFinal, timestampMs, speechStartMs, segments?}`; `segments` on source events: the text by script (4c) |
 | `addOnLevelListener` | about 15 Hz: `{inputLevel, isSpeechDetected, isOwnerEarPlaying, isOtherEarPlaying}` |
 | `addOnTimingListener` | per translated utterance: speech start, first chunk sent, first translation received, first translation heard, `lagMs` |
 | `addOnRouteListener` | `AudioRouteInfo` on start, on route changes and on fallbacks |
+| `addOnReactionListener` | `ReactionEvent` per short run said by the side not holding the turn: S1–S5 signals, decision (`pending`, `reaction`, `turn`, `embedded`), voice (`none`, `held`, `dropped`, `released`), `heldMs` (4d) |
 
 `LiveConfig`: `apiKey`, `ownerEar` (used by `splitEars`), `ownerLanguage` (`en`), `otherLanguage` (`zh-Hans`), `ownerGain`,
-`otherGain`, `outputMode`, `enableClipSaving`, `chunkMs`. The API key is passed in from JS, used
+`otherGain`, `outputMode`, `enableClipSaving`, `chunkMs`, and optional `reaction` (`ReactionConfig`:
+the thresholds of 4d plus `holdVoice` and `dropRepeats`). The API key is passed in from JS, used
 only in the socket URL, and never logged.
+
+**Added by ENGINE-2 (all additive; screens coded against the old shapes still type-check):**
+
+| where | addition |
+|---|---|
+| `LiveState` | `paused` |
+| `LiveIssue` | `otherAudio` |
+| `TranscriptEvent` | `segments?: TranscriptSegment[]` |
+| new types | `TranscriptSegment {text, language, units, startMs, endMs}`, `ReactionEvent`, `ReactionDecision`, `ReactionVoice`, `ReactionConfig` |
+| `LiveConfig` | `reaction?: ReactionConfig` |
+| `PlaybackStats` | `reactionDroppedMs?`, `repeatDroppedMs?`, `platformGatedMs?`, `pausedMs?` |
+| `LiveInterpreter` | `addOnReactionListener` |
+| `src/live/types.ts` | `LiveEvent` gains `{ type: 'reaction'; event: ReactionEvent }`; re-exports `ReactionEvent`, `ReactionConfig`, `ReactionDecision`, `ReactionVoice`, `TranscriptSegment` |
+| notifications (iOS) | posts `TingLiveSessionActive` (`active: Bool`); observes `TingPlatformPlayback` |
 
 All timestamps are monotonic milliseconds on one clock: iOS uptime (`systemUptime`, the same base
 as `AVAudioTime` host time); Android `elapsedRealtimeNanos`.
@@ -614,7 +900,8 @@ await engine.start({ ...DEFAULT_LIVE_CONFIG, apiKey })
 - `DemoLiveEngine` replays a scripted bilingual conversation. The texts and translations are real
   Gemini output from the probe, and the timing is the measured timeline: captions about 1.3 s in,
   translation text about 1.6 s, voice heard about 2.2 s, finals 1.5 s and 2.5 s after the speaker stops.
-  - It emits every event type, with levels at 15 Hz.
+  - It emits every event type except `reaction`, with levels at 15 Hz. Source events carry one
+    segment (the line's language).
   - Options: `{ timeScale, loop }`.
   - `saveClip` rejects, because the demo has no recorded audio.
   - `createLiveEngine` returns it when no key is set (the "demo" state).
@@ -656,11 +943,17 @@ await engine.start({ ...DEFAULT_LIVE_CONFIG, apiKey })
 | `GEMINI_API_KEY=… bun tools/live-probe/probe.ts [--chunk-ms 40] clip.wav …` | two live sessions, real-time streaming. Prints per-clip lag, texts, gaps and the jitter buffer needed; writes `results/*.json`, `.txt` and the raw WAVs. Without a key it exits 2 with a message |
 | `bun tools/live-probe/replay-policy.ts` | playback policies over the recorded timelines (the table in §3) |
 | `bun tools/live-probe/analyse-wav.ts file.wav …` | holes, abrupt cuts, clicks and repeats per channel |
-| `bun test tools/live-probe/tests` | PCM framing, resampling, levels, stereo routing and mixing, protocol shapes, playback policy, stats, and the demo engine timeline |
+| `bun test tools/live-probe/tests` | PCM framing, resampling, levels, stereo routing and mixing, protocol shapes, playback policy, stats, and the demo engine timeline (with segments) |
+| `bun tools/live-probe/mixed-clips.ts` | makes the mixed-language and reaction clips (`mix-*`, `ack-*`, `platform-*`) and a `.json` beside each with where every part was placed |
+| `bun tools/live-probe/timeline.ts results/<run>.json clips/<clip>.json` | what each session returned over time for one probe run of one composed clip (probe with `--gap-ms 1000`) |
+| `sh Modules/LiveInterpreter/tests/swift/replay/run.sh results/<run>.json clips/<clip>.json [--chunks] [--no-hold] [--no-repeats]` | replays a recorded run through the Swift `VoiceGuard`: every reaction decision, held, dropped and released audio, with the reason for each dropped chunk |
 | `sh Modules/LiveInterpreter/tests/swift/run.sh` | the Swift core compiled with `swiftc` on macOS: resampler (chunk-edge continuity, anti-aliasing), chunker, routing, jitter buffer, stats, backoff, ring buffer, WAV, VAD, protocol, utterance tracker, output plan, echo gate, script detection |
 | `GEMINI_API_KEY=… CLIP=long bun tools/live-probe/harness-server.ts` with `bun run nitro-ui test --platform ios --device <udid> LiveInterpreter` | the module inside the app on the simulator: loads, `noKey` error, then `startFromFile` through both live sessions with results posted back. The server serves the key and clip path on 127.0.0.1 only |
 | the same with `CLIP=english` and `EchoGate`; set `TingSimulateEchoGain` (and `TingDisableEchoGate` for the control) | echo handling in `earsAndSpeaker` (§4) |
 | the same with `CLIP=turns` and `SpeakerTurns` | `auto` without earbuds → `speakerTurns` |
+| the same with `CLIP=platform-echo` and `OwnPlayback` | words played by the Platform player while a session runs come back as nothing (4e); control with `TingDisableEchoGate` |
+| the same with `CLIP=ack-…` and `Reactions` (`GUARD_OFF=1` for the control) | reaction decisions, held/dropped/released voice and read-back drops on the real engine (4d) |
+| the same with `CLIP=long` and `Interruption`, while Safari plays `http://127.0.0.1:9877/clips/zh-paragraph.wav` | `paused` / `otherAudio`, then `listening` (4f; needs a driver) |
 
 ## 9. Known limits
 
@@ -677,3 +970,86 @@ await engine.start({ ...DEFAULT_LIVE_CONFIG, apiKey })
 - Under heavy CPU load, the engine's underrun counter can miss a hole; the WAV analyser does not.
 - Source-language detection is unreliable on synthetic voices (Vietnamese and Japanese
   mishearings). Script-based selection hides it whenever one session gets it right.
+- Reaction and read-back handling (4d) was tuned on synthetic voices composed into one stream. Real
+  people overlap, mumble and laugh; the thresholds must be checked on house recordings.
+- Two people talking at once: the transcripts keep only the louder one (4c).
+- Only the owner's phone can prove: the own-playback gate against the real loudspeaker-to-microphone
+  path (4e); pausing for a call, a video or music and coming back (4f); reactions and read-backs with
+  real voices, real overlap and room noise (4d); and any of it on Android, which compiles but has not
+  run.
+- The owner's own words passed through inside a running translation ("Oh no," in English inside the
+  Chinese→English stream) are still heard; they cannot be cut without cutting the translation.
+
+## 10. Plan: speaker identity without enrollment (E2; not built)
+
+E2 (do not voice a translation back to the person who said it) and the "who said it" line both need
+to know the speaker. The owner cannot ask roommates to record samples, so identity is learned
+passively. This is the plan for the coordinator to schedule; nothing of it is built.
+
+**Where it runs.** Natively, inside `Modules/LiveInterpreter`, on its own low-priority serial queue.
+The engine already keeps the last 2 minutes of 16 kHz microphone audio (`MicRingBuffer`) and knows
+each utterance's sample range, so the identity worker reads from there and never touches the audio
+thread or the sockets. JavaScript only receives the result.
+
+**Model and runtime.** A CAM++-class speaker embedding (3D-Speaker CAM++, about 7.2M parameters,
+192-dimensional embedding, 16 kHz input). The earlier research (reports/Realtime English Chinese
+translation app.md) cites FluidAudio's port at 0.48% EER on Mandarin AISHELL-1 trials, with mean
+cosine similarity 0.805 for the same speaker and 0.256 for different speakers (third-party port).
+Two runtimes fit an iPhone 14:
+- **FluidAudio** (Swift, Core ML, Apache-2.0): the iOS-native option named in that report; Core ML
+  can use the Neural Engine and keeps the CPU free for the sockets.
+- **sherpa-onnx** (ONNX Runtime, C API with Swift and Kotlin wrappers): one implementation for both
+  iOS and Android, CPU only. From memory, not re-checked: it ships 3D-Speaker CAM++ ONNX files of
+  roughly 28 MB.
+Pick by a measurement on the phone (below); Android needs sherpa-onnx or ONNX Runtime either way.
+
+**How it works (online clustering, no enrollment).**
+1. For each utterance, and for every 1.5 s window with 0.75 s hop inside a long one, compute an
+   embedding from voiced audio only (skip windows the echo gates or the own-playback gate covered,
+   and windows with two voices: the reaction runs of 4d mark where a second person spoke).
+2. Compare with the known speakers' centroids by cosine similarity. Accept the best match when it
+   clears a threshold and beats the runner-up by a margin (start at 0.55 and 0.10; tune on house
+   recordings). Otherwise start a provisional speaker; it becomes "Speaker N" after about 6 s of
+   speech. Merge two speakers whose centroids come within 0.7. Update a centroid only from confident
+   matches (running mean).
+3. Utterances under about 1.5 s carry the previous speaker forward unless the embedding clearly
+   disagrees: short-utterance EER rises steeply (about 20% at 1 s and 8.9% at 2 s for one baseline,
+   cited in the same report).
+4. Keep centroids per language as well as overall: the report found no measurement of one person
+   switching languages, and same-language different-speaker pairs score more alike.
+5. Persist the centroids on the device (app files, never synced) so the roommates are the same
+   "Speaker 1/2" tomorrow and keep the names the owner gave them.
+
+**Who is the owner, passively.** Seed the owner from the speech the app is surest is theirs: long
+English runs (the roommates do not speak English), confirmed over the first minutes; a roommate
+speaking English later is then told apart by voice. If the dual-route tier delivers the AirPod's
+microphone as a second input (4b, unverified), the AirPod's near-field signal is a much stronger
+owner signal and should seed and confirm the owner's centroid.
+
+**How it attaches.** Each utterance, run (4d) and transcript turn gets `speakerId` and
+`speakerConfidence`. The decision for an utterance is needed before its translation is heard
+(1.5–2.5 s after it starts): an embedding of the first 1.5 s is ready about 1.5 s in, plus compute.
+- Engine additions: `SpeakerEvent { utteranceId, startMs, endMs, speakerId, isOwner, confidence }`
+  (and later corrections), optional `speakerId` on `TranscriptEvent` and `ReactionEvent`,
+  `getSpeakers()` (id, seconds heard, owner or not) and `forgetSpeakers()`.
+- E2 uses the existing `VoiceGuard` hold: an utterance said by the owner in Chinese holds the EN
+  voice until the speaker is known, then drops it (the owner already knows what they said; the
+  English stays on screen); a roommate's English drops the ZH voice. Reactions' S1 becomes "a
+  different speaker", which also catches a roommate's English "yeah" inside another roommate's
+  Chinese.
+- Turns on screen switch side by speaker instead of language (calm-transcript 11.5, 11.6).
+
+**Cost next to the live sessions (estimates, to measure).** Memory: the model plus runtime, about
+30–60 MB. Compute: one embedding of 1.5 s every 0.75 s while someone speaks. No A15 figure is
+published for CAM++ (the report says so for its whole stack); for a 7M-parameter network on 1.5 s of
+audio, expect milliseconds to tens of milliseconds per embedding on the CPU, which is a few percent
+of one core, less on the Neural Engine. The live path today is two WebSockets, the audio engine and
+the resampler; its own CPU on a device is also unmeasured.
+
+**Steps.** (1) On the iPhone 14: time and profile FluidAudio CAM++ and sherpa-onnx CAM++ on 1.5 s
+windows, CPU and memory, while live translation runs. (2) Record 20–30 minutes of real house talk
+(the owner and each roommate, both languages, the phone on the table) and label who spoke; measure
+identification accuracy by utterance length, for the same-gender pair, and for a person switching
+language; tune threshold and margin. (3) Build the worker, `SpeakerEvent` and the E2 hold. (4) Measure
+E2 on the recordings: how often the owner's own Chinese is still voiced to them, and how often a
+roommate's translation is wrongly dropped (this one must be near zero).

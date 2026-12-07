@@ -32,4 +32,12 @@ export interface PlaybackStats {
    * again from the start of its chunk rather than lost, so up to this much may be heard twice.
    */
   requeuedOnRestartMs?: number
+  /** Translated speech not played because it translated a reaction, ms. */
+  reactionDroppedMs?: number
+  /** Translated speech not played because it read the speaker's own words back, ms. */
+  repeatDroppedMs?: number
+  /** Microphone audio replaced by silence while Ting itself played a word aloud from the speaker, ms. */
+  platformGatedMs?: number
+  /** Time spent paused because another app had the audio, ms. */
+  pausedMs?: number
 }

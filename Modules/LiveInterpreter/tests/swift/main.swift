@@ -355,5 +355,175 @@ do {
   check(gate.coversCaption(atMs: 5700) && !gate.coversCaption(atMs: 5900), "captions ignored 3.3 s after playback")
 }
 
+// EchoGate.close: a word played from the phone ended early.
+do {
+  var gate = EchoGate()
+  gate.addPlayback(startMs: 1000, endMs: 3000)
+  gate.close(atMs: 1800)
+  check(gate.windows.count == 1 && gate.windows[0].end == 1800, "window ends at the real end")
+  check(!gate.overlapsPlayback(fromMs: 2200, toMs: 2240), "open again after the real end and its tail")
+  gate.addPlayback(startMs: 5000, endMs: 6000)
+  gate.close(atMs: 4000)
+  check(gate.windows.count == 1, "a window that had not started is removed")
+}
+
+// ScriptRuns: the language actually spoken, from the script (inputs are real probe transcripts).
+do {
+  let costco = ScriptRuns.split("明天去Costco,你要什么吗?")
+  check(costco.map(\.family) == ["zh", "en", "zh"], "Han, Latin, Han: \(costco.map(\.family))")
+  check(costco.map(\.text).joined() == "明天去Costco,你要什么吗?", "runs keep every character")
+  check(costco[1].text == "Costco," && costco[1].units == 1 && costco[0].units == 3, "units: words and Han characters")
+  let pass = ScriptRuns.split(" Can you pass the醬油, please?")
+  check(pass.map(\.family) == ["en", "zh", "en"] && pass[0].units == 4 && pass[1].text == "醬油, ", "English with one Chinese word")
+  check(ScriptRuns.split("早上7点的").map(\.family) == ["zh"], "digits next to Han are Chinese")
+  check(ScriptRuns.split("天上午10").map(\.family) == ["zh"], "trailing digits after Han are Chinese")
+  check(ScriptRuns.split(" 100%,可是我").map(\.family) == ["en", "zh"], "a spaced number is English (hundred percent)")
+  check(ScriptRuns.split(" come at 10:00 tomorrow").map(\.family) == ["en"] && ScriptRuns.split(" come at 10:00 tomorrow")[0].units == 5, "time inside English")
+  check(ScriptRuns.split("。").isEmpty, "punctuation alone has no run")
+  check(ScriptRuns.split("Amy说她").map(\.text) == ["Amy", "说她"], "a name before Chinese")
+}
+
+// Utterance segments: the shown text by script, with arrival times.
+do {
+  let tracker = UtteranceTracker(runId: "s")
+  tracker.speechStarted(atMs: 0, sentAtMs: 40, sample: 0)
+  _ = tracker.source(text: "我刚下班,", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 1000)
+  let update = tracker.source(text: " so tired, man.", language: "en", sessionTarget: "zh-Hans", atMs: 2000)
+  check(update?.segments.map(\.family) == ["zh", "en"], "switch inside a turn: two segments")
+  check(update?.segments.map(\.text).joined() == update?.text, "segments join to the text")
+  check(update?.segments[1].startMs == 2000 && update?.segments[0].endMs == 1000, "segment times are arrival times")
+  check(tracker.lastSourceUtteranceId == "s-1", "piece went to the open utterance")
+}
+
+// FloorTracker: reactions by behaviour, on the measured timelines (arrival ms on the clip clock).
+do {
+  // ack-zh-spaced, English session's input: Chinese, " Yeah," then Chinese again 1072 ms later.
+  let floor = FloorTracker()
+  for (text, at) in [("我跟你说,", 2491.0), ("房东今天", 3460), ("又没来", 4436), ("收拾衣机。", 5495), (" Yeah,", 6422)] {
+    floor.source(session: "en", text: text, atMs: at, utteranceId: "u-1")
+  }
+  var signals = floor.signals(nowMs: 6500, lastSpeechMs: 6450, speechKnownSinceMs: 0)
+  check(signals.count == 1 && signals[0].decision == .pending && signals[0].holderFamily == "zh" && signals[0].isShort && signals[0].overlapsHolder, "yeah inside Chinese is pending")
+  check(floor.holderFamily(nowMs: 6500, lastSpeechMs: 6450, speechKnownSinceMs: 0) == "zh", "Chinese holds the turn")
+  floor.source(session: "en", text: "他说明", atMs: 7494, utteranceId: "u-1")
+  signals = floor.signals(nowMs: 7500, lastSpeechMs: 7450, speechKnownSinceMs: 0)
+  check(signals[0].decision == .reaction && signals[0].holderResumed, "speaker went on: reaction")
+
+  // ack-turns: "No." right after 你明天上午在家吗？ is an answer (S5), decided at once.
+  let answer = FloorTracker()
+  for (text, at) in [("你明天", 13447.0), ("上午在家", 14491), ("吗？", 15440), (" No.", 16395)] {
+    answer.source(session: "zh-Hans", text: text, atMs: at, utteranceId: "u-2")
+  }
+  signals = answer.signals(nowMs: 16400, lastSpeechMs: 16000, speechKnownSinceMs: 0)
+  check(signals.count == 1 && signals[0].afterQuestion && signals[0].decision == .turn, "answer to a question is a turn")
+
+  // "yeah, but I think we should call…" grows past four words: a turn.
+  let grows = FloorTracker()
+  for (text, at) in [("我觉得我们", 2431.0), ("应该先给", 3410), ("房东打个", 4446), ("Yeah, but", 5439)] {
+    grows.source(session: "zh-Hans", text: text, atMs: at, utteranceId: "u-3")
+  }
+  check(grows.signals(nowMs: 5500, lastSpeechMs: 5400, speechKnownSinceMs: 0)[0].decision == .embedded, "no clause end before it (this session lost 电话。): embedded so far")
+  grows.source(session: "zh-Hans", text: " I think we should call", atMs: 6450, utteranceId: "u-3")
+  let grown = grows.signals(nowMs: 6500, lastSpeechMs: 6400, speechKnownSinceMs: 0)[0]
+  check(grown.decision == .turn && !grown.isShort && grown.units == 7, "grew into a turn")
+  let growsBook = ReactionBook(prefix: "g")
+  growsBook.update([ReactionSignals(session: "zh-Hans", utteranceId: "u", family: "en", text: "Yeah, but", holderFamily: "zh", startMs: 5439, endMs: 5439, speechMs: 600, units: 2, isShort: true, overlapsHolder: true, holderResumed: false, afterQuestion: false, decision: .embedded)], nowMs: 5500)
+  growsBook.update([grown], nowMs: 6500)
+  check(growsBook.entries.count == 1 && growsBook.entries[0].decision == .turn, "an embedded run can still become a turn")
+
+  // A short reply after a statement, then silence on the microphone: a turn without waiting for resumeMs.
+  let reply = FloorTracker()
+  reply.source(session: "en", text: "我明天上午去公司。", atMs: 1000, utteranceId: "u-4")
+  reply.source(session: "en", text: " Okay, sure.", atMs: 2000, utteranceId: "u-5")
+  check(reply.signals(nowMs: 2000, lastSpeechMs: 1350, speechKnownSinceMs: 0)[0].decision == .pending, "silence not yet long enough")
+  check(reply.signals(nowMs: 2100, lastSpeechMs: 1350, speechKnownSinceMs: 1500)[0].decision == .pending, "voice activity unknown (speaker playing): wait")
+  check(reply.signals(nowMs: 2100, lastSpeechMs: 1350, speechKnownSinceMs: 0)[0].decision == .turn, "nobody went on: a turn after 700 ms of silence")
+  let talking = FloorTracker()
+  talking.source(session: "en", text: "我明天上午去公司。", atMs: 1000, utteranceId: "u-4")
+  talking.source(session: "en", text: " Okay, sure.", atMs: 2000, utteranceId: "u-5")
+  check(talking.signals(nowMs: 2100, lastSpeechMs: 2000, speechKnownSinceMs: 0)[0].decision == .pending, "someone is still talking: wait")
+  check(reply.signals(nowMs: 2150, lastSpeechMs: 2100, speechKnownSinceMs: 0)[0].decision == .turn, "a final decision does not change")
+  check(reply.signals(nowMs: 3600, lastSpeechMs: 3000, speechKnownSinceMs: 0)[0].decision == .turn, "speaker did not resume within resumeMs: a turn")
+
+  // A late, unconnected short line is a turn (S3).
+  let late = FloorTracker()
+  late.source(session: "en", text: "我明天上午去公司。", atMs: 1000, utteranceId: "u-6")
+  late.source(session: "en", text: " Okay.", atMs: 5000, utteranceId: "u-7")
+  check(late.signals(nowMs: 5000, lastSpeechMs: 4900, speechKnownSinceMs: 0)[0].decision == .turn, "not inside the other side's speech")
+
+  // A word inside the speaker's own clause is embedded, not a reaction (mix-words: 明天去 → Costco).
+  let words = FloorTracker()
+  for (text, at) in [("明天去", 2446.0), ("Costco,你要", 3438), ("什么吗?", 4490)] { words.source(session: "zh-Hans", text: text, atMs: at, utteranceId: "u-8") }
+  check(words.signals(nowMs: 4500, lastSpeechMs: 4400, speechKnownSinceMs: 0).map(\.decision) == [.embedded], "embedded word")
+  // The same script after a long pause is a new run (a new turn), not the old one growing.
+  let split = FloorTracker()
+  split.source(session: "en", text: "你明天在家吗？", atMs: 1000, utteranceId: "u-9")
+  split.source(session: "en", text: " No.", atMs: 2000, utteranceId: "u-9")
+  split.source(session: "en", text: " Are you home?", atMs: 7000, utteranceId: "u-10")
+  check(split.runsBySession["en"]?.count == 3 && split.signals(nowMs: 7000, lastSpeechMs: 6900, speechKnownSinceMs: 0)[0].text == "No.", "runs split at a long pause")
+
+  check(FloorTracker.isQuestion("你明天在家吗") && FloorTracker.isQuestion("Are you home?") && FloorTracker.isQuestion("你呢。") && !FloorTracker.isQuestion("我回家了。"), "question endings")
+}
+
+// ReactionBook: both sessions' views of one reaction merge; the first final decision sticks.
+do {
+  let book = ReactionBook(prefix: "t")
+  func signal(_ session: String, start: Double, decision: ReactionSignals.Decision, units: Int = 1) -> ReactionSignals {
+    ReactionSignals(session: session, utteranceId: "u", family: "zh", text: "对对", holderFamily: "en", startMs: start, endMs: start, speechMs: 440,
+                    units: units, isShort: true, overlapsHolder: true, holderResumed: decision == .reaction, afterQuestion: false, decision: decision)
+  }
+  book.update([signal("zh-Hans", start: 15477, decision: .pending)], nowMs: 15500)
+  check(book.entries.count == 1 && book.pending(otherThan: "en")?.id == "t-r1", "one pending reaction, voice en would translate it")
+  check(book.pending(otherThan: "zh") == nil, "not for the Chinese voice")
+  book.update([signal("zh-Hans", start: 15477, decision: .reaction, units: 3), signal("en", start: 15900, decision: .pending)], nowMs: 16500)
+  check(book.entries.count == 1 && book.entries[0].decision == .reaction && book.entries[0].signals.units == 3, "merged across sessions, decided")
+  book.update([signal("en", start: 15900, decision: .turn)], nowMs: 20000)
+  check(book.entries[0].decision == .reaction, "first decision sticks")
+  check(book.takeChanged().count == 1 && book.takeChanged().isEmpty, "changes reported once")
+}
+
+// RepeatFilter: a session speaking the speaker's own words back (ack-zh-spaced, real pieces).
+do {
+  var filter = RepeatFilter()
+  for (text, at) in [("他说明", 7494.0), ("天上午10", 8451), ("点一定会", 9456), ("来。", 10433)] { filter.input(session: "en", text: text, atMs: at) }
+  filter.output(target: "zh-Hans", text: "是的，", atMs: 6776)
+  check(!filter.isRepeating(target: "zh-Hans"), "a translation of yeah is not a repeat")
+  filter.output(target: "zh-Hans", text: "他说明天", atMs: 10797)
+  check(filter.isRepeating(target: "zh-Hans"), "the speaker's own Chinese read back")
+  filter.output(target: "zh-Hans", text: "来", atMs: 11000)
+  check(filter.isRepeating(target: "zh-Hans"), "a one-character copy changes nothing")
+  filter.output(target: "zh-Hans", text: "不", atMs: 11100)
+  check(!filter.isRepeating(target: "zh-Hans"), "any piece that is not a copy ends it")
+  filter.output(target: "zh-Hans", text: "一定会来。", atMs: 12771)
+  check(filter.isRepeating(target: "zh-Hans"), "repeating again")
+  for (text, at) in [(" No way.", 11513.0)] { filter.input(session: "en", text: text, atMs: at) }
+  filter.output(target: "zh-Hans", text: "不可能。", atMs: 14116)
+  check(!filter.isRepeating(target: "zh-Hans"), "a real translation ends the repeat")
+  filter.input(session: "zh-Hans", text: " Do you want some noodles?", atMs: 20000)
+  filter.output(target: "en", text: "I want noodles.", atMs: 22000)
+  check(!filter.isRepeating(target: "en"), "shared words are not a repeat")
+  filter.output(target: "en", text: "want some noodles?", atMs: 22100)
+  check(filter.isRepeating(target: "en"), "English copied back")
+}
+
+// AudioPause: another app's audio pauses listening and gives it back.
+do {
+  var pause = AudioPause()
+  check(pause.handle(.interruptionBegan) == .pause && pause.isPaused, "a call or video interrupts: pause")
+  check(pause.handle(.interruptionBegan) == .none, "paused once")
+  check(pause.handle(.interruptionEnded(shouldResume: false)) == .none, "ended without shouldResume: stay paused")
+  check(pause.handle(.appBecameActive) == .resume && !pause.isPaused, "the owner came back to Ting: resume")
+  check(pause.handle(.otherAudio(playing: true, atMs: 1000)) == .pause, "a mixing app plays: pause (the microphone hears it)")
+  check(pause.handle(.otherAudio(playing: false, atMs: 1500)) == .none, "just stopped")
+  check(pause.handle(.otherAudio(playing: false, atMs: 2900)) == .none, "not quiet long enough")
+  check(pause.handle(.otherAudio(playing: false, atMs: 3000)) == .resume, "quiet 1.5 s: resume")
+  check(pause.handle(.interruptionBegan) == .pause, "interrupted again")
+  _ = pause.handle(.otherAudio(playing: true, atMs: 4000))
+  check(pause.handle(.interruptionEnded(shouldResume: true)) == .none, "the other app still plays: stay paused")
+  check(pause.handle(.appBecameActive) == .none, "not while the other app plays")
+  check(pause.handle(.otherAudio(playing: false, atMs: 6000)) == .none && pause.handle(.otherAudio(playing: false, atMs: 7600)) == .resume, "resumes once it is quiet")
+  check(pause.handle(.otherAudio(playing: false, atMs: 9000)) == .none, "listening: nothing to do")
+}
+
 print("\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

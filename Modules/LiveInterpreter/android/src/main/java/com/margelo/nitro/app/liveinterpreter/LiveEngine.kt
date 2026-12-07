@@ -1,12 +1,20 @@
 package com.margelo.nitro.app.liveinterpreter
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.AudioDeviceInfo
 import android.os.Handler
 import android.util.Log
 import com.margelo.nitro.app.liveinterpreter.core.AudioLevel
+import com.margelo.nitro.app.liveinterpreter.core.AudioPause
+import com.margelo.nitro.app.liveinterpreter.core.ReactionBook
+import com.margelo.nitro.app.liveinterpreter.core.ReactionSettings
+import com.margelo.nitro.app.liveinterpreter.core.ReactionSignals
+import com.margelo.nitro.app.liveinterpreter.core.VoiceGuard
+import com.margelo.nitro.app.platform.PlaybackNotice
 import com.margelo.nitro.app.liveinterpreter.core.CloseReason
 import com.margelo.nitro.app.liveinterpreter.core.EchoGate
 import com.margelo.nitro.app.liveinterpreter.core.EchoText
@@ -19,6 +27,7 @@ import com.margelo.nitro.app.liveinterpreter.core.PcmChunker
 import com.margelo.nitro.app.liveinterpreter.core.ScriptFamily
 import com.margelo.nitro.app.liveinterpreter.core.ServerEvent
 import com.margelo.nitro.app.liveinterpreter.core.TimingRecord
+import com.margelo.nitro.app.liveinterpreter.core.TranscriptCleaner
 import com.margelo.nitro.app.liveinterpreter.core.TranscriptUpdate
 import com.margelo.nitro.app.liveinterpreter.core.TurnTaking
 import com.margelo.nitro.app.liveinterpreter.core.UtteranceTracker
@@ -68,10 +77,28 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   private var startCompletion: (() -> Unit)? = null
   private var ticking = false
   private var foreground = false
+  // Not talking over the speaker (VoiceGuard), with the microphone's view of who is talking.
+  private var voiceGuard = VoiceGuard(prefix = "u")
+  private var lastSpeechMs = Double.NEGATIVE_INFINITY
+  private var speechKnownSinceMs = 0.0
+  // Words Ting itself plays aloud (Platform's PlaybackNotice).
+  private var platformGate = EchoGate()
+  private var platformGatedMs = 0.0
+  private val platformListener = PlaybackNotice.Listener { active, startMs, endMs, audible ->
+    handler.post { platformPlayback(active, startMs, endMs, audible) }
+  }
+  // Another app's audio (E3): audio focus.
+  private var pause = AudioPause()
+  private var pausedSinceMs: Double? = null
+  private var pausedMs = 0.0
+  private var focusRequest: AudioFocusRequest? = null
+  private var tickCount = 0
 
   val state: LiveState get() = synchronized(snapshotLock) { stateValue }
 
-  fun latencySummary(): LatencySummary = synchronized(snapshotLock) { statsValue.summary(playbackValue, schedulerLateMaxMs) }
+  private var countersValue = EngineCounters()
+
+  fun latencySummary(): LatencySummary = synchronized(snapshotLock) { statsValue.summary(playbackValue, schedulerLateMaxMs, countersValue) }
 
   fun currentRoute(): AudioRouteInfo = route ?: AudioRoutes.info(context(), null)
 
@@ -106,7 +133,17 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     } else {
       microphone = MicrophoneInput(context(), handler)
     }
-    tracker = UtteranceTracker(UUID.randomUUID().toString().take(8))
+    val runId = UUID.randomUUID().toString().take(8)
+    tracker = UtteranceTracker(runId)
+    voiceGuard = makeGuard(config, runId)
+    lastSpeechMs = Double.NEGATIVE_INFINITY
+    speechKnownSinceMs = 0.0
+    platformGate = EchoGate()
+    platformGatedMs = 0.0
+    pause = AudioPause()
+    pausedSinceMs = null
+    pausedMs = 0.0
+    PlaybackNotice.add(platformListener)
     vad = VoiceActivity()
     chunker = PcmChunker((chunkMs * LiveProtocol.INPUT_SAMPLE_RATE / 1000).toInt())
     ring = if (config.enableClipSaving) MicRingBuffer(CLIP_SECONDS, LiveProtocol.INPUT_SAMPLE_RATE) else null
@@ -166,6 +203,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
       return fail(LiveIssue.AUDIODEVICE, "Audio start: ${error.message}")
     }
     startTicker()
+    requestFocus()
     enterListening()
     finishStart()
   }
@@ -352,6 +390,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
 
   private fun stopEverything() {
     ticking = false
+    PlaybackNotice.remove(platformListener)
+    abandonFocus()
     fileInput?.stop()
     fileInput = null
     microphone?.stop()
@@ -420,24 +460,27 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   private fun serverEvent(event: ServerEvent, session: TranslateSession, receivedMs: Double) {
     when (event) {
       is ServerEvent.Audio -> {
-        val voice = voices[session.target] ?: return
-        val voiced = AudioLevel.voicedSpan(event.pcm, LiveProtocol.OUTPUT_SAMPLE_RATE)
-        val scheduled = voice.enqueue(event.pcm, voiced, route?.outputLatencyMs ?: 0.0) ?: return
-        if (voiced == null) return
-        if (isSpeakerVoice(session.target)) {
-          echoGates.getOrPut(session.target) { EchoGate() }.addPlayback(scheduled.voicedStartMs, scheduled.voicedEndMs)
+        val voiced = AudioLevel.voicedSpan(event.pcm, LiveProtocol.OUTPUT_SAMPLE_RATE) != null
+        when (voiceGuard.audio(session.target, event.pcm, voiced, receivedMs)) {
+          VoiceGuard.Action.PLAY -> play(event.pcm, session.target, receivedMs)
+          VoiceGuard.Action.HOLD -> Unit
+          VoiceGuard.Action.DROP -> if (voiced) Log.d(TAG, "dropped ${session.target} audio: ${voiceGuard.lastReason}")
         }
-        updateTurns()
-        val voicedReceivedMs = receivedMs + voiced.first * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE
-        tracker.translationAudio(session.target, voicedReceivedMs, scheduled.voicedStartMs)?.let(::recordTiming)
       }
       is ServerEvent.Transcript -> when (event.kind) {
         ServerEvent.TranscriptKind.OUTPUT -> {
           if (isSpeakerVoice(session.target)) echoText.played(event.text, receivedMs)
+          voiceGuard.output(session.target, event.text, receivedMs)
           tracker.translation(event.text, event.language, session.target, receivedMs).forEach(::publish)
         }
         ServerEvent.TranscriptKind.INPUT -> {
-          if (!isCaptionEcho(event.text, event.language, receivedMs)) tracker.source(event.text, event.language, session.target, receivedMs)?.let(::publish)
+          if (!isCaptionEcho(event.text, event.language, receivedMs)) {
+            val update = tracker.source(event.text, event.language, session.target, receivedMs)
+            val cleaned = TranscriptCleaner.clean(event.text)
+            if (cleaned.isNotBlank()) voiceGuard.input(session.target, cleaned, receivedMs, tracker.lastSourceUtteranceId)
+            update?.let(::publish)
+            runGuard(receivedMs)
+          }
         }
         ServerEvent.TranscriptKind.INTERIM_INPUT -> Unit
       }
@@ -445,27 +488,137 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     }
   }
 
+  /** Schedules one translated chunk on its voice (now, or when the guard releases it). */
+  private fun play(pcm: ShortArray, target: String, receivedMs: Double) {
+    val voice = voices[target] ?: return
+    val voiced = AudioLevel.voicedSpan(pcm, LiveProtocol.OUTPUT_SAMPLE_RATE)
+    val scheduled = voice.enqueue(pcm, voiced, route?.outputLatencyMs ?: 0.0) ?: return
+    if (voiced == null) return
+    if (isSpeakerVoice(target)) echoGates.getOrPut(target) { EchoGate() }.addPlayback(scheduled.voicedStartMs, scheduled.voicedEndMs)
+    updateTurns()
+    val voicedReceivedMs = receivedMs + voiced.first * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE
+    tracker.translationAudio(target, voicedReceivedMs, scheduled.voicedStartMs)?.let(::recordTiming)
+  }
+
+  private fun runGuard(nowMs: Double) {
+    for (release in voiceGuard.update(nowMs, lastSpeechMs, speechKnownSinceMs)) {
+      Log.i(TAG, "reaction ${release.reactionId} was a turn: playing ${release.chunks.size} held chunks of ${release.target}")
+      release.chunks.forEach { play(it.pcm, release.target, it.receivedMs) }
+    }
+    for (entry in voiceGuard.book.takeChanged()) {
+      val s = entry.signals
+      events.reaction.emit(ReactionEvent(
+        entry.id, s.utteranceId, s.family, s.text, s.holderFamily, s.startMs, s.endMs, s.speechMs, s.units.toDouble(),
+        s.isShort, s.overlapsHolder, s.holderResumed, s.afterQuestion, decision(entry.decision), voice(entry.voice), entry.heldMs, nowMs,
+      ))
+    }
+  }
+
+  private fun decision(decision: ReactionSignals.Decision): ReactionDecision = when (decision) {
+    ReactionSignals.Decision.PENDING -> ReactionDecision.PENDING
+    ReactionSignals.Decision.REACTION -> ReactionDecision.REACTION
+    ReactionSignals.Decision.TURN -> ReactionDecision.TURN
+    ReactionSignals.Decision.EMBEDDED -> ReactionDecision.EMBEDDED
+  }
+
+  private fun voice(voice: ReactionBook.Voice): ReactionVoice = when (voice) {
+    ReactionBook.Voice.NONE -> ReactionVoice.NONE
+    ReactionBook.Voice.HELD -> ReactionVoice.HELD
+    ReactionBook.Voice.DROPPED -> ReactionVoice.DROPPED
+    ReactionBook.Voice.RELEASED -> ReactionVoice.RELEASED
+  }
+
+  /** A word Ting plays aloud from the loudspeaker: every session hears silence meanwhile (LiveEngine.swift). */
+  private fun platformPlayback(active: Boolean, startMs: Double, endMs: Double, audible: Boolean) {
+    if (config == null) return
+    if (active) {
+      if (audible) platformGate.addPlayback(startMs - PLATFORM_LEAD_MS, endMs)
+    } else {
+      platformGate.close(endMs)
+    }
+  }
+
+  // Another app's audio (E3): Android reports it as loss of audio focus.
+  private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+    handler.post {
+      when (change) {
+        AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> handlePause(AudioPause.Event.InterruptionBegan)
+        AudioManager.AUDIOFOCUS_GAIN -> handlePause(AudioPause.Event.InterruptionEnded(true))
+        else -> Unit
+      }
+    }
+  }
+
+  private fun requestFocus() {
+    if (fileInput != null) return
+    val manager = context().getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+      .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+      .setWillPauseWhenDucked(false)
+      .setOnAudioFocusChangeListener(focusListener, handler)
+      .build()
+    focusRequest = request
+    manager.requestAudioFocus(request)
+  }
+
+  private fun abandonFocus() {
+    val request = focusRequest ?: return
+    runCatching { (context().getSystemService(Context.AUDIO_SERVICE) as AudioManager).abandonAudioFocusRequest(request) }
+    focusRequest = null
+  }
+
+  private fun handlePause(event: AudioPause.Event) {
+    if (config == null) return
+    if (state != LiveState.LISTENING && state != LiveState.RECONNECTING && state != LiveState.PAUSED) return
+    when (pause.handle(event)) {
+      AudioPause.Action.NONE -> Unit
+      AudioPause.Action.PAUSE -> {
+        pausedSinceMs = MonotonicClock.nowMs()
+        voices.values.forEach { it.hold() }
+        setState(LiveState.PAUSED, LiveIssue.OTHERAUDIO, "Another app took the audio")
+      }
+      AudioPause.Action.RESUME -> {
+        val focus = focusRequest?.let { (context().getSystemService(Context.AUDIO_SERVICE) as AudioManager).requestAudioFocus(it) }
+        if (focus != null && focus != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+          pause.resumeFailed()
+          return
+        }
+        pausedSinceMs?.let { pausedMs += MonotonicClock.nowMs() - it }
+        pausedSinceMs = null
+        voices.values.forEach { it.discard() }
+        applyMode()
+        enterListening()
+      }
+    }
+  }
+
   private fun captured(samples: ShortArray, endMs: Double) {
-    if (sessions.isEmpty()) return
+    if (sessions.isEmpty() || pausedSinceMs != null) return
     capturedSamples += samples.size
     lastCaptureEndMs = endMs
     for ((start, chunk) in chunker.append(samples)) {
       val fromMs = captureTime(start)
       val toMs = captureTime(start + chunk.size)
       val audible = speakerPlayback(fromMs, toMs)
-      val isEcho = audible.isNotEmpty()
+      val ownPlayback = platformGate.overlapsPlayback(fromMs, toMs)
+      val isEcho = audible.isNotEmpty() || ownPlayback
+      if (ownPlayback) platformGatedMs += chunk.size * 1000.0 / LiveProtocol.INPUT_SAMPLE_RATE
+      if (isEcho) speechKnownSinceMs = toMs
       val message = LiveProtocol.audioMessage(chunk)
       val sentMs = MonotonicClock.nowMs()
       for (session in sessions) {
         // While the loudspeaker plays, the owner's-language session hears silence instead.
-        if (audible.any { it != session.target }) session.send(LiveProtocol.audioMessage(ShortArray(chunk.size)))
+        if (ownPlayback || audible.any { it != session.target }) session.send(LiveProtocol.audioMessage(ShortArray(chunk.size)))
         else session.send(message)
       }
       ring?.append(chunk)
       inputLevel = AudioLevel.level(chunk)
       // The detector is frozen while the loudspeaker plays (see LiveEngine.swift).
       val events = if (isEcho) emptyList() else vad.process(chunk, start)
-      if (!isEcho && vad.isSpeaking) turns.heardSpeech(toMs)
+      if (!isEcho && vad.isSpeaking) {
+        turns.heardSpeech(toMs)
+        lastSpeechMs = toMs
+      }
       for (event in events) {
         when (event) {
           is VoiceActivity.Event.Onset -> if (!isEcho) tracker.speechStarted(captureTime(event.sample), sentMs, event.sample)
@@ -488,12 +641,24 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
         val late = maxOf(0.0, nowMs - lastTickMs - 100)
         lastTickMs = nowMs
         val total = voices.values.fold(VoiceStats()) { sum, voice -> sum + voice.stats }
+        val counters = EngineCounters(
+          voiceGuard.reactionDroppedMs.values.sum(), voiceGuard.repeatDroppedMs.values.sum(), platformGatedMs,
+          pausedMs + (pausedSinceMs?.let { nowMs - it } ?: 0.0),
+        )
         synchronized(snapshotLock) {
           playbackValue = total
           schedulerLateMaxMs = maxOf(schedulerLateMaxMs, late)
+          countersValue = counters
         }
         updateTurns()
         tracker.tick(nowMs).forEach(::publish)
+        runGuard(nowMs)
+        tickCount += 1
+        // A permanent focus loss never gives focus back: resume once nothing else is playing.
+        if (tickCount % 5 == 0 && pausedSinceMs != null && focusRequest != null) {
+          val manager = context().getSystemService(Context.AUDIO_SERVICE) as AudioManager
+          handlePause(AudioPause.Event.OtherAudio(manager.isMusicActive, nowMs))
+        }
         emitLevel()
         handler.postDelayed(this, 100)
       }
@@ -513,7 +678,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   private fun publish(update: TranscriptUpdate) {
     val session = LiveLanguage.fromString(update.sessionTarget) ?: LiveLanguage.EN
     val role = if (update.isSource) TranscriptRole.SOURCE else TranscriptRole.TRANSLATION
-    events.transcript.emit(TranscriptEvent(update.utteranceId, role, session, update.language, update.text, update.isFinal, update.atMs, update.speechStartMs))
+    val segments = if (update.isSource) update.segments.map { TranscriptSegment(it.text, it.family, it.units.toDouble(), it.startMs, it.endMs) }.toTypedArray() else null
+    events.transcript.emit(TranscriptEvent(update.utteranceId, role, session, update.language, update.text, update.isFinal, update.atMs, update.speechStartMs, segments))
   }
 
   private fun recordTiming(record: TimingRecord) {
@@ -538,8 +704,18 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     return file.absolutePath
   }
 
+  private fun makeGuard(config: LiveConfig, prefix: String): VoiceGuard {
+    val reaction = config.reaction ?: return VoiceGuard(prefix = prefix)
+    val settings = ReactionSettings(
+      maxSpeechMs = reaction.maxSpeechMs, maxZh = reaction.maxZh.toInt(), maxEn = reaction.maxEn.toInt(),
+      gapMs = reaction.gapMs, resumeMs = reaction.resumeMs, silenceMs = reaction.silenceMs,
+    )
+    return VoiceGuard(settings, reaction.holdVoice, reaction.dropRepeats, prefix)
+  }
+
   private companion object {
     const val TAG = "TingEngine"
+    const val PLATFORM_LEAD_MS = 100.0
     const val MAX_GAP_SECONDS = 8.0
     const val CLIP_SECONDS = 120
     const val LEVEL_INTERVAL_MS = 66.0

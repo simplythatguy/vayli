@@ -10,8 +10,12 @@ final class Utterance {
   var endSample: Int64 = -1
   var speechEndMs: Double?
   var language: String?
-  /// Source text as each session transcribed it (both sessions hear the same speech).
-  var sourceBySession: [String: String] = [:]
+  /// Source text as each session transcribed it (both sessions hear the same speech), piece by
+  /// piece with arrival times.
+  var piecesBySession: [String: [(text: String, atMs: Double)]] = [:]
+  var sourceBySession: [String: String] {
+    piecesBySession.mapValues { $0.map(\.text).joined() }
+  }
   var languageBySession: [String: String] = [:]
   var sourceLastMs = 0.0
   var isSourceFinal = false
@@ -54,6 +58,28 @@ final class Utterance {
 
   var source: String {
     sourceBySession[sourceSession] ?? ""
+  }
+
+  /// The shown source text split by the script actually spoken, each run with when its first and
+  /// last characters arrived. The runs' texts joined equal the shown (trimmed) text.
+  var segments: [TranscriptUpdate.Segment] {
+    var characters: [(Character, Double)] = []
+    for piece in piecesBySession[sourceSession] ?? [] {
+      for character in piece.text { characters.append((character, piece.atMs)) }
+    }
+    while let first = characters.first, first.0.isWhitespace || first.0.isNewline { characters.removeFirst() }
+    while let last = characters.last, last.0.isWhitespace || last.0.isNewline { characters.removeLast() }
+    var offset = 0
+    return ScriptRuns.split(String(characters.map(\.0))).map { run in
+      let count = run.text.count
+      let slice = characters[offset..<(offset + count)]
+      offset += count
+      // Spaces and punctuation join the run before them; time the run by its own words.
+      let worded = slice.filter { $0.0.isLetter || $0.0.isNumber }
+      let times = (worded.isEmpty ? Array(slice) : worded).map(\.1)
+      return TranscriptUpdate.Segment(family: run.family, text: run.text, units: run.units,
+                                      startMs: times.min() ?? 0, endMs: times.max() ?? 0)
+    }
   }
 
   init(id: String, speechStartMs: Double, firstAudioSentMs: Double, startSample: Int64) {

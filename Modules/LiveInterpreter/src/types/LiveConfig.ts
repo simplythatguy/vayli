@@ -1,6 +1,7 @@
 import type { Ear } from './Ear'
 import type { LiveLanguage } from './LiveLanguage'
 import type { OutputMode } from './OutputMode'
+import type { ReactionConfig } from './ReactionConfig'
 
 /**
  * Settings for one listening run, passed to `LiveInterpreter.start`.
@@ -27,4 +28,6 @@ export interface LiveConfig {
   enableClipSaving: boolean
   /** Upload chunk length in milliseconds (20…100). */
   chunkMs: number
+  /** Reaction detection and voice holding; the defaults in {@linkcode ReactionConfig} when absent. */
+  reaction?: ReactionConfig
 }

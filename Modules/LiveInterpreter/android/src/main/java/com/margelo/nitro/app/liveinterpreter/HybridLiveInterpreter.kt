@@ -86,6 +86,8 @@ class HybridLiveInterpreter : HybridLiveInterpreterSpec() {
 
   override fun addOnRouteListener(listener: Callback<(event: AudioRouteInfo) -> Unit>) = events.route.add(listener)
 
+  override fun addOnReactionListener(listener: Callback<(event: ReactionEvent) -> Unit>) = events.reaction.add(listener)
+
   companion object : HybridLiveInterpreterSpec.Companion {
     override fun constructor() = HybridLiveInterpreter()
   }

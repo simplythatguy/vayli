@@ -7,4 +7,5 @@ final class EngineEvents {
   let level = ListenerSet<LevelEvent>()
   let timing = ListenerSet<UtteranceTiming>()
   let route = ListenerSet<AudioRouteInfo>()
+  let reaction = ListenerSet<ReactionEvent>()
 }

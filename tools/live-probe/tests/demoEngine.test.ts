@@ -28,6 +28,11 @@ test('demo engine replays the conversation with the measured event order', async
   expect(firstSource?.session).toBe('zh-Hans')
   expect(firstTranslation?.text).toBe(first.translation.join('').trim())
   expect(firstTranslation?.language).toBe('en')
+  // Source text comes with its script segments; translations carry none.
+  expect(firstSource?.segments?.map((segment) => segment.text).join('')).toBe(firstSource?.text)
+  expect(firstSource?.segments?.[0]?.language).toBe('zh')
+  expect(firstSource?.segments?.[0]?.units).toBe([...first.source.join('')].filter((c) => /\p{Script=Han}/u.test(c)).length)
+  expect(firstTranslation?.segments).toBeUndefined()
   // Partials grow before the final arrives, and the translation lags the source.
   const partials = events.flatMap((e) => (e.type === 'transcript' && e.event.utteranceId === 'demo-1' ? [e.event] : []))
   expect(partials.filter((e) => e.role === 'source' && !e.isFinal).length).toBe(first.source.length)

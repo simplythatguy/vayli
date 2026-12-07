@@ -20,7 +20,10 @@ final class AudioSessionController {
   }
 
   var onRouteChange: (() -> Void)?
-  var onInterruptionEnded: (() -> Void)?
+  var onInterruptionBegan: (() -> Void)?
+  var onInterruptionEnded: ((_ shouldResume: Bool) -> Void)?
+  /// The app came to the foreground (the owner is looking at Ting).
+  var onAppActive: (() -> Void)?
   var onMediaServicesReset: (() -> Void)?
 
   private let queue: DispatchQueue
@@ -84,6 +87,11 @@ final class AudioSessionController {
     return session.availableInputs?.contains { [.bluetoothHFP, .bluetoothLE, .headsetMic].contains($0.portType) } ?? false
   }
 
+  /// Another app is playing sound that mixes with Ting's (a non-mixing app interrupts instead).
+  static var isOtherAudioPlaying: Bool {
+    AVAudioSession.sharedInstance().isOtherAudioPlaying
+  }
+
   func deactivate() {
     if isSpeakerOverridden { try? setSpeakerOverride(false) }
     for observer in observers { NotificationCenter.default.removeObserver(observer) }
@@ -118,11 +126,19 @@ final class AudioSessionController {
     })
     observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: nil) { [weak self] note in
       guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-            AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
-      self?.queue.async {
-        try? AVAudioSession.sharedInstance().setActive(true)
-        self?.onInterruptionEnded?()
+            let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+      switch type {
+      case .began:
+        self?.queue.async { self?.onInterruptionBegan?() }
+      case .ended:
+        let options = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt).map(AVAudioSession.InterruptionOptions.init(rawValue:)) ?? []
+        self?.queue.async { self?.onInterruptionEnded?(options.contains(.shouldResume)) }
+      @unknown default:
+        break
       }
+    })
+    observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
+      self?.queue.async { self?.onAppActive?() }
     })
     observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: nil) { [weak self] _ in
       self?.queue.async { self?.onMediaServicesReset?() }

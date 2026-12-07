@@ -1,13 +1,14 @@
 // The one interface the UI uses for live translation. Both the native engine and the demo
 // engine implement it, so screens never know which one is running.
 import type {
-  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, OutputMode, StateEvent, TranscriptEvent, UtteranceTiming,
+  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, OutputMode, ReactionEvent, StateEvent, TranscriptEvent, UtteranceTiming,
 } from 'app-liveinterpreter'
 
 export type {
-  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, StateEvent, TranscriptEvent, UtteranceTiming,
+  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, ReactionEvent, StateEvent, TranscriptEvent, UtteranceTiming,
 } from 'app-liveinterpreter'
 export type { BudsInEar, Ear, LiveIssue, LiveLanguage, LiveState, OutputMode, PlaybackStats, RouteWarning, SpeakerTier, TranscriptRole } from 'app-liveinterpreter'
+export type { ReactionConfig, ReactionDecision, ReactionVoice, TranscriptSegment } from 'app-liveinterpreter'
 
 export type LiveEvent =
   | { type: 'state'; event: StateEvent }
@@ -15,6 +16,8 @@ export type LiveEvent =
   | { type: 'level'; event: LevelEvent }
   | { type: 'timing'; event: UtteranceTiming }
   | { type: 'route'; event: AudioRouteInfo }
+  /** A short run said by the side not holding the turn: its behaviour signals and what happened to its voice. */
+  | { type: 'reaction'; event: ReactionEvent }
 
 export type LiveEngineKind = 'native' | 'demo'
 

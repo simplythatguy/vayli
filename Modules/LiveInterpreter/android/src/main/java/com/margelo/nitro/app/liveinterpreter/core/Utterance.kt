@@ -11,7 +11,10 @@ class Utterance(
   var endSample = -1L
   var speechEndMs: Double? = null
   var language: String? = null
-  val sourceBySession = LinkedHashMap<String, String>()
+  /** Each session's source pieces with arrival times (both sessions hear the same speech). */
+  val piecesBySession = LinkedHashMap<String, MutableList<Pair<String, Double>>>()
+  val sourceBySession: Map<String, String>
+    get() = piecesBySession.mapValues { (_, pieces) -> pieces.joinToString("") { it.first } }
   val languageBySession = HashMap<String, String>()
   var sourceLastMs = 0.0
   var isSourceFinal = false
@@ -42,6 +45,24 @@ class Utterance(
 
   val source: String
     get() = sourceBySession[sourceSession] ?: ""
+
+  /** The shown text by script, with when each run's words arrived (Utterance.swift). */
+  val segments: List<TranscriptUpdate.Segment>
+    get() {
+      val characters = ArrayList<Pair<Int, Double>>()
+      for ((text, atMs) in piecesBySession[sourceSession] ?: emptyList()) text.codePoints().forEach { characters.add(Pair(it, atMs)) }
+      while (characters.isNotEmpty() && Character.isWhitespace(characters.first().first)) characters.removeAt(0)
+      while (characters.isNotEmpty() && Character.isWhitespace(characters.last().first)) characters.removeAt(characters.size - 1)
+      val text = StringBuilder().apply { characters.forEach { appendCodePoint(it.first) } }.toString()
+      var offset = 0
+      return ScriptRuns.split(text).map { run ->
+        val count = run.text.codePointCount(0, run.text.length)
+        val slice = characters.subList(offset, offset + count)
+        offset += count
+        val worded = slice.filter { Character.isLetterOrDigit(it.first) }.ifEmpty { slice }
+        TranscriptUpdate.Segment(run.family, run.text, run.units, worded.minOf { it.second }, worded.maxOf { it.second })
+      }
+    }
 
   val sourceLanguage: String
     get() {
