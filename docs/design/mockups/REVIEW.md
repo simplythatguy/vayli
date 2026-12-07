@@ -128,7 +128,7 @@ Column key:
   - "Demo conversation" (where you are)
   - "Mono Audio is on, so the ears can't be split." plus "Fix" (error and fix)
   - "Ting can't hear the room" and "Microphone access is off for Ting." (blocked reason)
-  - "You could say" (label)
+  - (the "You could say" label was removed at the owner's request, 2026-12-06; the lightbulb icon alone marks the suggestion)
   - "Latest" (action)
 
   None explains how to use the UI.

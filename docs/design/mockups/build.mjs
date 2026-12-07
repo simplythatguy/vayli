@@ -176,7 +176,7 @@ const T = T0()
 const feed = (html, top = SAFE_TOP + size.earStatusHeight + space.s8, bottom = CONTENT_BOTTOM) =>
   `<div class="feed" style="top:${top}px;bottom:${bottom}px">${html}</div>`
 const suggestion = () => `<div class="turn" style="margin-bottom:0">
-  <div class="speaker en-meta">${icon('lightbulb', 15, 2)}You could say</div>
+  <div class="speaker en-meta">${icon('lightbulb', 15, 2)}</div>
   <div style="display:flex;align-items:flex-end;gap:12px"><div style="flex:1">
   <div class="flow" style="column-gap:${size.wordGap}px">${[['是', 'shì'], ['我的', 'wǒ de', '，'], ['我', 'wǒ'], ['明天', 'míngtiān'], ['喝完', 'hēwán', '。']].map(([h, p, pu = '']) => `<span class="w"><span class="py" style="color:var(--inkTertiary)">${sayIt(h, p)}</span><span class="g zh-sug" style="color:var(--inkSecondary)"><span class="h">${h}</span>${pu}</span></span>`).join('')}</div>
   <div class="en-sec" style="color:var(--inkTertiary);margin-top:4px">It’s mine, I’ll finish it tomorrow.</div></div>

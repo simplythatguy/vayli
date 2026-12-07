@@ -145,7 +145,7 @@ The system face throughout: SF Pro for Latin, respellings and pinyin, PingFang S
 | `zh.word` | 48 / 56 | regular | The word in the word sheet |
 | `zh.card` | 56 / 64 | regular | A single word on a review card |
 | `zh.wall` | 40 / 52 | regular | Today's queue on Learn, words on the session-end screen |
-| `zh.suggestion` | 24 / 32 | regular | "You could say" |
+| `zh.suggestion` | 24 / 32 | regular | Reply suggestion |
 | `zh.row` | 22 / 30 | regular | First line of a phrase or conversation row, the sheet's sentence |
 
 Why 32: legibility needs at least 0.6° of visual angle. That is about 26 pt held in the hand and more with the phone on the table (GD L2; BA rule 19 gives 34 pt at 70 cm). At 32 pt a 350 pt line holds 10 characters. Line height is 1.25×, M3's large-text 1.2× raised for the medium (Chinese) language-height category (ST).
@@ -505,7 +505,7 @@ When the content is taller than the sheet's maximum, the sheet scrolls and the a
 
 [`live-10-suggestion`]
 
-- Sits in the speaker slot: lightbulb 15 + "You could say" (`en.meta`, `inkTertiary`).
+- Sits in the speaker slot: a lightbulb icon (15, `inkTertiary`) and nothing else. No label text: the owner removed "You could say" (2026-12-06). Screen-reader label: "Suggested reply".
 - Then the Chinese at `zh.suggestion` in `inkSecondary`, with a reading aid over every word in `inkTertiary` (the owner is about to say it), and the English (`en.secondary`, `inkTertiary`).
 - A trailing play icon button (48, `inkSecondary`).
 - It is quieter than every transcript line by size and tone.

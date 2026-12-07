@@ -89,7 +89,7 @@ export const zh = {
   live: t(32, 40), // transcript, history transcript, revealed review sentence
   word: t(48, 56), // the word in the word sheet
   card: t(56, 64), // a single word on a review card
-  suggestion: t(24, 32), // "you could say"
+  suggestion: t(24, 32), // reply suggestion
   row: t(22, 30), // first line of a phrase or conversation row
   wall: t(40, 52), // today's queue on Learn
 } as const
