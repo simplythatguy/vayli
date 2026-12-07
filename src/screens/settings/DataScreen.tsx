@@ -1,0 +1,123 @@
+// Data and privacy (settings-05, settings-08): save clips on or off, saved clips with their size and
+// "Delete clips", conversations with their count and "Delete all conversations", and the one privacy
+// boundary. Each delete asks first in the confirm sheet (coral Delete, the design system's exception).
+// Deleting clips can be undone for 6 s from the snackbar; the files go only after that.
+
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { ListRow, Snackbar, Switch } from '../../ui'
+import { motion, size, space } from '../../theme/tokens'
+import { ConfirmSheet } from '../history/ConfirmSheet'
+import { useDeps } from '../history/deps'
+import { devStateOf, withDevState, type ScreenProps } from '../history/devState'
+import { Group, Note, Page, useSetting, useStorage } from './common'
+import { bytes, count } from './model'
+
+const BOUNDARY = 'Transcripts, clips and your key stay on this iPhone. Audio goes to Google only while Ting is listening.'
+
+interface PendingClips {
+  readonly ids: readonly string[]
+  readonly paths: readonly string[]
+}
+
+function DataScreen({ route }: ScreenProps) {
+  const { settings, history, clipFiles } = useDeps()
+  const devState = devStateOf(route)
+  const insets = useSafeAreaInsets()
+  const saveClips = useSetting(settings, 'saveClips')
+  const version = useSyncExternalStore(history.subscribe, () => history.version)
+  const storage = useStorage(history, clipFiles, version)
+  const [confirm, setConfirm] = useState<'clips' | 'conversations' | null>(devState === 'deleteConfirm' ? 'conversations' : null)
+  const [pending, setPending] = useState<PendingClips | null>(devState === 'clipsDeleted' ? { ids: [], paths: [] } : null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  const commit = useCallback(
+    (clips: PendingClips) => {
+      history.deleteClips(clips.ids)
+      void clipFiles.remove(clips.paths)
+    },
+    [history, clipFiles],
+  )
+
+  // Leaving the page within the undo window still deletes.
+  const pendingRef = useRef(pending)
+  pendingRef.current = pending
+  useEffect(
+    () => () => {
+      if (timer.current !== undefined) clearTimeout(timer.current)
+      if (pendingRef.current !== null && devState === undefined) commit(pendingRef.current)
+    },
+    [commit, devState],
+  )
+
+  const stats = storage?.stats
+  const clipCount = pending !== null ? 0 : (stats?.clipPaths.length ?? 0)
+  const clipValue =
+    stats === undefined
+      ? undefined
+      : clipCount === 0
+        ? '0 MB'
+        : storage?.clipBytes != null
+          ? bytes(storage.clipBytes)
+          : `${count(clipCount)} ${clipCount === 1 ? 'clip' : 'clips'}`
+  const conversations = stats?.conversations ?? 0
+
+  return (
+    <View layout={{ flex: 1 }}>
+      <Page title="Data and privacy">
+        <Group>
+          <ListRow title="Save audio clips" trailing={<Switch value={saveClips} label="Save audio clips" onChange={(on) => settings.set({ saveClips: on })} />} />
+          <ListRow title="Saved clips" value={clipValue} />
+          <ListRow title="Delete clips" leadingIcon="trash" disabled={clipCount === 0} onPress={() => setConfirm('clips')} />
+        </Group>
+        <Group>
+          <ListRow title="Conversations" value={stats === undefined ? undefined : count(conversations)} />
+          <ListRow title="Delete all conversations" leadingIcon="trash" disabled={conversations === 0} onPress={() => setConfirm('conversations')} />
+        </Group>
+        <Note text={BOUNDARY} top={size.groupGap} />
+      </Page>
+      {pending !== null ? (
+        <View layout={{ position: 'absolute', left: space.margin, right: space.margin, bottom: insets.bottom + size.bottomBarLift }}>
+          <Snackbar
+            message="Clips deleted"
+            actionLabel="Undo"
+            onAction={() => {
+              if (timer.current !== undefined) clearTimeout(timer.current)
+              setPending(null)
+            }}
+          />
+        </View>
+      ) : null}
+      <ConfirmSheet
+        visible={confirm === 'clips'}
+        title="Delete all clips?"
+        message={`${count(clipCount)} ${clipCount === 1 ? 'clip' : 'clips'} will be deleted. The transcripts stay.`}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => {
+          if (stats === undefined) return
+          const clips = { ids: stats.clipUtteranceIds, paths: stats.clipPaths }
+          setPending(clips)
+          if (timer.current !== undefined) clearTimeout(timer.current)
+          timer.current = setTimeout(() => {
+            commit(clips)
+            setPending(null)
+          }, motion.snackbarAutoDismiss * 1000)
+        }}
+      />
+      <ConfirmSheet
+        visible={confirm === 'conversations'}
+        title="Delete all conversations?"
+        message={`${count(conversations)} ${conversations === 1 ? 'conversation and its' : 'conversations and their'} clips will be deleted. This can't be undone.`}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => {
+          const paths = stats?.clipPaths ?? []
+          if (stats !== undefined) history.deleteClips(stats.clipUtteranceIds)
+          history.removeAll()
+          void clipFiles.remove(paths)
+        }}
+      />
+    </View>
+  )
+}
+
+export default withDevState(DataScreen)

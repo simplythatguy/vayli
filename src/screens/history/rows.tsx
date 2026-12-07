@@ -1,0 +1,193 @@
+// History's list rows and the pieces the kit has no component for: the day header, the conversation
+// row with its 44-wide time column (history-01), the search result with its emphasised match
+// (history-03), and the header with a centred title for the empty state (history-04, section 7).
+
+import { memo } from 'react'
+import { Text, View } from 'nitro-ui-renderer'
+import { HeaderRow, usePress } from '../../ui'
+import { color, en, size, space, zh, type TypeStyle } from '../../theme/tokens'
+import type { ConversationRowData } from './model'
+import type { Segment } from './search'
+
+const TIME_COLUMN = 44
+/** "Today" sits 24 below what is above it and 8 above its first row. */
+const DAY_HEADER = { top: space.s24, bottom: space.s8 } as const
+/** Back button inset (6) + hit area (48) − side margin (20): balances the title on the centre line. */
+const CENTRE_BALANCE = 6 + size.minTarget - space.margin
+const UNDERLINE = 2
+
+export const DayHeader = memo(function DayHeader({ label, first }: { readonly label: string; readonly first: boolean }) {
+  return (
+    <View layout={{ paddingHorizontal: space.margin, paddingTop: first ? space.s16 : DAY_HEADER.top, paddingBottom: DAY_HEADER.bottom }}>
+      <Text
+        fontSize={en.meta.size}
+        lineHeight={en.meta.lineHeight}
+        fontWeight={en.meta.weight}
+        color={color.inkTertiary}
+        numberOfLines={1}
+        iosRenderer="core-text"
+      >
+        {label}
+      </Text>
+    </View>
+  )
+})
+
+export interface ConversationRowProps {
+  readonly row: ConversationRowData
+  readonly onOpen: (id: string) => void
+  readonly onLongPress: (id: string) => void
+}
+
+export const ConversationRow = memo(function ConversationRow({ row, onOpen, onLongPress }: ConversationRowProps) {
+  const recognizers = usePress({
+    mode: 'tap',
+    scale: false,
+    onPress: () => onOpen(row.id),
+    onLongPress: () => onLongPress(row.id),
+  })
+  const titleType: TypeStyle = row.titleIsChinese ? zh.row : en.body
+  return (
+    <View
+      gestureRecognizers={recognizers}
+      layout={{ minHeight: size.rowTwo, paddingHorizontal: space.margin, paddingVertical: space.s8, flexDirection: 'row', gap: space.s12 }}
+    >
+      <Text
+        fontSize={en.secondary.size}
+        lineHeight={en.secondary.lineHeight}
+        color={color.inkTertiary}
+        numberOfLines={2}
+        layout={{ width: TIME_COLUMN, marginTop: (titleType.lineHeight - en.secondary.lineHeight) / 2 }}
+      >
+        {row.time}
+      </Text>
+      <View layout={{ flex: 1 }}>
+        <Text
+          fontSize={titleType.size}
+          lineHeight={titleType.lineHeight}
+          color={color.ink}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          iosRenderer="core-text"
+        >
+          {row.title}
+        </Text>
+        <Text
+          fontSize={en.secondary.size}
+          lineHeight={en.secondary.lineHeight}
+          color={color.inkTranslation}
+          numberOfLines={1}
+          iosRenderer="core-text"
+        >
+          {row.subtitle}
+        </Text>
+      </View>
+    </View>
+  )
+})
+
+/** One run of an emphasised sentence. Every run reserves the underline's 2 pt so baselines stay level. */
+const Run = memo(function Run({
+  text,
+  match,
+  type,
+  ink,
+}: {
+  readonly text: string
+  readonly match: boolean
+  readonly type: TypeStyle
+  readonly ink: number
+}) {
+  return (
+    <View>
+      <Text
+        fontSize={type.size}
+        lineHeight={type.lineHeight}
+        color={match ? color.ink : ink}
+        numberOfLines={1}
+        iosRenderer="core-text"
+      >
+        {text}
+      </Text>
+      <View layout={{ height: UNDERLINE }} style={{ background: match ? color.ink : undefined }} />
+    </View>
+  )
+})
+
+/** A sentence as a wrapping row of runs: the match in `ink` with a 2 pt solid underline, the rest `ink`-quieter. */
+export const EmphasisText = memo(function EmphasisText({
+  segments,
+  type,
+  ink,
+}: {
+  readonly segments: readonly Segment[]
+  readonly type: TypeStyle
+  readonly ink: number
+}) {
+  return (
+    <View layout={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+      {segments.map((s, i) => (
+        <Run key={i} text={s.text} match={s.match} type={type} ink={ink} />
+      ))}
+    </View>
+  )
+})
+
+export interface SearchHitRowProps {
+  readonly id: string
+  readonly label: string
+  readonly chinese: readonly Segment[]
+  readonly english: readonly Segment[]
+  readonly onOpen: (id: string) => void
+}
+
+export const SearchHitRow = memo(function SearchHitRow({ id, label, chinese, english, onOpen }: SearchHitRowProps) {
+  const recognizers = usePress({ mode: 'tap', scale: false, onPress: () => onOpen(id) })
+  return (
+    <View gestureRecognizers={recognizers} layout={{ paddingHorizontal: space.margin, paddingVertical: space.s8 }}>
+      <Text
+        fontSize={en.meta.size}
+        lineHeight={en.meta.lineHeight}
+        fontWeight={en.meta.weight}
+        color={color.inkTertiary}
+        numberOfLines={1}
+        iosRenderer="core-text"
+      >
+        {label}
+      </Text>
+      <EmphasisText segments={chinese} type={zh.row} ink={color.inkSecondary} />
+      <EmphasisText segments={english} type={en.secondary} ink={color.inkTranslation} />
+    </View>
+  )
+})
+
+/** A header whose title sits on the screen's centre line while the back chevron stays at the edge. */
+export function CenteredHeader({ title, onBack }: { readonly title: string; readonly onBack: () => void }) {
+  return (
+    <HeaderRow title={title} onBack={onBack}>
+      <Text
+        fontSize={en.title.size}
+        lineHeight={en.title.lineHeight}
+        fontWeight={en.title.weight}
+        color={color.ink}
+        textAlign="center"
+        numberOfLines={1}
+        iosRenderer="core-text"
+        layout={{ marginRight: CENTRE_BALANCE }}
+      >
+        {title}
+      </Text>
+    </HeaderRow>
+  )
+}
+
+/** One statement in the centre of the space it is given (section 7). */
+export function CentredStatement({ text, type = en.title }: { readonly text: string; readonly type?: TypeStyle }) {
+  return (
+    <View layout={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: space.margin }}>
+      <Text fontSize={type.size} lineHeight={type.lineHeight} fontWeight={type.weight} color={color.ink} textAlign="center">
+        {text}
+      </Text>
+    </View>
+  )
+}

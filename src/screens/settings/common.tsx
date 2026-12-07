@@ -1,0 +1,178 @@
+// Pieces every Settings page shares: the page frame (header row, scrolling content on the 20 pt edge,
+// an optional bottom action), group spacing, and narrow subscriptions to the settings store and the
+// engine so a page re-renders only for what it shows.
+
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { ScrollView, ScrollViewContent, Text, View, useKeyboardInset, useSafeAreaInsets } from 'nitro-ui-renderer'
+import type { Settings, SettingsStore } from '../../app/settings'
+import type { AudioRouteInfo } from '../../live/types'
+import { HeaderRow } from '../../ui'
+import { color, en, size, space } from '../../theme/tokens'
+import type { EngineLike } from '../history/deps'
+import type { ClipFiles, HistoryStats, HistoryStore } from '../history/store'
+import { CenteredHeader } from '../history/rows'
+import { useStack } from '../history/nav'
+import { latencyView, type LatencyView } from './model'
+
+export function useSetting<K extends keyof Settings>(store: SettingsStore, key: K): Settings[K] {
+  return useSyncExternalStore(store.subscribe, () => store.get()[key])
+}
+
+export function Group({ children }: { readonly children: ReactNode }) {
+  return <View layout={{ marginTop: size.groupGap }}>{children}</View>
+}
+
+export interface PageProps {
+  readonly title: string
+  readonly children: ReactNode
+  /** Docked at the bottom, 12 above the safe area (the Gemini key page's "Paste key"). */
+  readonly footer?: ReactNode
+  /** One statement instead of content: the title is centred too (section 7). */
+  readonly centred?: boolean
+}
+
+export function Page({ title, children, footer, centred = false }: PageProps) {
+  const navigation = useStack()
+  const insets = useSafeAreaInsets()
+  const keyboard = useKeyboardInset()
+  const back = () => navigation.goBack()
+  return (
+    <View layout={{ flex: 1 }} style={{ background: color.page }}>
+      {centred ? <CenteredHeader title={title} onBack={back} /> : <HeaderRow title={title} onBack={back} />}
+      {centred ? (
+        <View layout={{ flex: 1, paddingBottom: insets.bottom }}>{children}</View>
+      ) : (
+        <ScrollView layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
+          <ScrollViewContent layout={{ paddingBottom: (footer === undefined ? insets.bottom : 0) + space.s24 }}>{children}</ScrollViewContent>
+        </ScrollView>
+      )}
+      {footer !== undefined ? (
+        <View
+          layout={{
+            paddingHorizontal: space.margin,
+            paddingTop: space.s8,
+            paddingBottom: Math.max(insets.bottom + size.bottomBarLift, keyboard + space.s8),
+            flexDirection: 'row',
+          }}
+        >
+          {footer}
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+/** Quiet running text on the 20 pt edge: a boundary line, a notice. */
+export function Note({ text, top = space.s16 }: { readonly text: string; readonly top?: number }) {
+  return (
+    <Text
+      fontSize={en.secondary.size}
+      lineHeight={en.secondary.lineHeight}
+      color={color.inkTertiary}
+      layout={{ marginTop: top, paddingHorizontal: space.margin }}
+    >
+      {text}
+    </Text>
+  )
+}
+
+/** A value in a fixed-width, end-aligned frame so changing numbers never move the row. */
+export function FixedValue({ text, width = 96 }: { readonly text: string; readonly width?: number }) {
+  return (
+    <Text
+      fontSize={en.body.size}
+      lineHeight={en.body.lineHeight}
+      color={color.inkSecondary}
+      textAlign="end"
+      numberOfLines={1}
+      iosRenderer="core-text"
+      layout={{ width }}
+    >
+      {text}
+    </Text>
+  )
+}
+
+/** Runs `compute` after the first frame (for whole-log scans) and again when `deps` change. */
+export function useDeferred<T>(compute: () => T, deps: readonly unknown[]): T | undefined {
+  const [value, setValue] = useState<T | undefined>(undefined)
+  const latest = useRef(compute)
+  latest.current = compute
+  useEffect(() => {
+    const id = setTimeout(() => setValue(latest.current()), 0)
+    return () => clearTimeout(id)
+  }, deps)
+  return value
+}
+
+const LATENCY_POLL_MS = 1000
+
+/** The engine's rolling latency summary, refreshed while the page is open. Re-renders only on change. */
+export function useLatency(engine: EngineLike): LatencyView {
+  const [view, setView] = useState(() => latencyView(engine.getLatencySummary()))
+  useEffect(() => {
+    let last = JSON.stringify(view)
+    const refresh = () => {
+      const next = latencyView(engine.getLatencySummary())
+      const key = JSON.stringify(next)
+      if (key !== last) {
+        last = key
+        setView(next)
+      }
+    }
+    const timer = setInterval(refresh, LATENCY_POLL_MS)
+    const stop = engine.subscribe((event) => {
+      if (event.type === 'timing') refresh()
+    })
+    return () => {
+      clearInterval(timer)
+      stop()
+    }
+  }, [engine])
+  return view
+}
+
+/** The engine's audio route, live. */
+export function useAudioRoute(engine: EngineLike): AudioRouteInfo | undefined {
+  const [route, setRoute] = useState<AudioRouteInfo | undefined>(() => {
+    try {
+      return engine.getRoute()
+    } catch {
+      return undefined
+    }
+  })
+  useEffect(
+    () =>
+      engine.subscribe((event) => {
+        if (event.type === 'route') setRoute(event.event)
+      }),
+    [engine],
+  )
+  return route
+}
+
+export interface StorageUse {
+  readonly stats: HistoryStats
+  /** Bytes of saved clips, or null when the platform cannot size files yet. */
+  readonly clipBytes: number | null
+}
+
+/** What History keeps on the phone. Scans the log after the first frame; clip sizes come from the platform. */
+export function useStorage(history: HistoryStore, clipFiles: ClipFiles, version: number): StorageUse | undefined {
+  const [use, setUse] = useState<StorageUse | undefined>(undefined)
+  useEffect(() => {
+    let cancelled = false
+    const id = setTimeout(() => {
+      const stats = history.stats()
+      setUse((previous) => ({ stats, clipBytes: previous?.clipBytes ?? null }))
+      void clipFiles.sizeOf(stats.clipPaths).then((clipBytes) => {
+        if (!cancelled) setUse({ stats, clipBytes })
+      })
+    }, 0)
+    return () => {
+      cancelled = true
+      clearTimeout(id)
+    }
+  }, [history, clipFiles, version])
+  return use
+}

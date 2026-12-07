@@ -1,0 +1,63 @@
+// Settings main list (settings-01). Groups 24 apart with no group titles; every row shows its current
+// value and opens its page, except the ear choice, which is chosen in place. Every setting takes effect
+// at once and persists; there is no Save.
+
+import { useSyncExternalStore } from 'react'
+import { ListRow, Segmented } from '../../ui'
+import { useDeps } from '../history/deps'
+import { devStateOf, withDevState, type ScreenProps } from '../history/devState'
+import { useStack } from '../history/nav'
+import { Group, Page, useDeferred, useLatency, useSetting, useStorage } from './common'
+import { bytes, hskLabel, keyHint, listSpeakers, outputModeLabel, readingAidLabel } from './model'
+
+const EARS = [
+  { value: 'left' as const, label: 'Left' },
+  { value: 'right' as const, label: 'Right' },
+]
+
+function SettingsScreen({ route }: ScreenProps) {
+  const { settings, engine, history, clipFiles, now } = useDeps()
+  const devState = devStateOf(route)
+  const navigation = useStack()
+  const go = (name: string) => () => navigation.push(name, { devState })
+
+  const apiKey = useSetting(settings, 'apiKey')
+  const ownerEar = useSetting(settings, 'ownerEar')
+  const outputMode = useSetting(settings, 'outputMode')
+  const hsk = useSetting(settings, 'hskSeedLevel')
+  const aid = useSetting(settings, 'readingAid')
+  const names = useSetting(settings, 'speakerNames')
+  const version = useSyncExternalStore(history.subscribe, () => history.version)
+  const latency = useLatency(engine)
+
+  const speakers = useDeferred(() => listSpeakers({ days: history.days, byDay: history.visibleOn }, () => true, names, now()).length, [version, names])
+  const storage = useStorage(history, clipFiles, version)
+  const storageValue = storage === undefined ? undefined : bytes(storage.stats.transcriptBytes + (storage.clipBytes ?? 0))
+
+  return (
+    <Page title="Settings">
+      <Group>
+        <ListRow title="Gemini key" value={keyHint(apiKey)} chevron onPress={go('SettingsKey')} />
+      </Group>
+      <Group>
+        <ListRow
+          title="Your ear"
+          trailing={<Segmented options={EARS} value={ownerEar} onChange={(ear) => settings.set({ ownerEar: ear })} />}
+        />
+        <ListRow title="Output" value={outputModeLabel(outputMode)} chevron onPress={go('SettingsOutput')} />
+        <ListRow title="Speakers" value={speakers === undefined || speakers === 0 ? undefined : String(speakers)} chevron onPress={go('SettingsSpeakers')} />
+      </Group>
+      <Group>
+        <ListRow title="Words you know" value={hskLabel(hsk)} chevron onPress={go('SettingsWords')} />
+        <ListRow title="Reading aid" value={readingAidLabel(aid)} chevron onPress={go('SettingsReadingAid')} />
+      </Group>
+      <Group>
+        <ListRow title="Data and privacy" value={storageValue} chevron onPress={go('SettingsData')} />
+        <ListRow title="Latency" value={latency.measured ? `${latency.lag} behind` : undefined} chevron onPress={go('SettingsLatency')} />
+        <ListRow title="About" chevron onPress={go('SettingsAbout')} />
+      </Group>
+    </Page>
+  )
+}
+
+export default withDevState(SettingsScreen)
