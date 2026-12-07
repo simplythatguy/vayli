@@ -81,4 +81,7 @@ object LiveProtocol {
     ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
     return samples
   }
+
+  /** A protobuf JSON duration ("50s", "1.5s") in ms; null when it is not one. */
+  fun durationMs(text: String): Double? = if (text.endsWith("s")) text.dropLast(1).toDoubleOrNull()?.times(1000) else null
 }

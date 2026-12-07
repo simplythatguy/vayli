@@ -1,11 +1,11 @@
 // The one interface the UI uses for live translation. Both the native engine and the demo
 // engine implement it, so screens never know which one is running.
 import type {
-  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, MeterEvent, OutputMode, ReactionEvent, StateEvent, TranscriptEvent, UtteranceTiming, VoiceMark,
+  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, MeterEvent, OutputMode, ReactionEvent, SpeakerEvent, StateEvent, TranscriptEvent, UtteranceTiming, VoiceMark,
 } from 'app-liveinterpreter'
 
 export type {
-  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, MeterEvent, ReactionEvent, StateEvent, TranscriptEvent, UtteranceTiming, VoiceMark,
+  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, MeterEvent, ReactionEvent, SpeakerEvent, StateEvent, TranscriptEvent, UtteranceTiming, VoiceMark,
 } from 'app-liveinterpreter'
 export type { BudsInEar, Ear, LiveIssue, LiveLanguage, LiveState, OutputMode, PlaybackStats, RouteWarning, SpeakerTier, TranscriptRole } from 'app-liveinterpreter'
 export type { ReactionConfig, ReactionDecision, ReactionVoice, TranscriptSegment } from 'app-liveinterpreter'
@@ -50,6 +50,13 @@ export interface LiveEngine {
    * granted; false on Android and in the demo. Call it at a calm moment; the engine never prompts by itself.
    */
   requestHeadMotionAccess?(): Promise<boolean>
+  /**
+   * Who spoke each utterance (iOS speaker identity, docs/live-engine.md §4i): the early and final
+   * decision per utterance, and `mutedVoice` when a translation is not voiced back to its speaker. On
+   * its own channel so existing `subscribe` listeners are unchanged. Never fires on Android or in the
+   * demo. Returns the unsubscribe function.
+   */
+  subscribeSpeakers?(listener: (event: SpeakerEvent) => void): () => void
 }
 
 /**

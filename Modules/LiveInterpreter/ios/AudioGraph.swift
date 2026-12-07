@@ -18,6 +18,8 @@ final class AudioGraph {
   private var deliver: (([Int16], Double) -> Void)?
   private var sink: AVAudioSinkNode?
   private var capture: CaptureWorker?
+  /// Which capture may deliver: a stopped worker's late audio is refused on the engine queue.
+  let captureGenerations = CaptureGenerations()
   private var observer: NSObjectProtocol?
   private let queue: DispatchQueue
 
@@ -97,8 +99,8 @@ final class AudioGraph {
       recorder?.tap(engine.mainMixerNode)
       ownerVoice.play()
       otherVoice.play()
-      ownerVoice.requeue(ownerInFlight.buffers)
-      otherVoice.requeue(otherInFlight.buffers)
+      ownerVoice.requeue(ownerInFlight.items)
+      otherVoice.requeue(otherInFlight.items)
       capture?.start()
       onRestarted?(ownerInFlight.ms + otherInFlight.ms)
     } catch {
@@ -111,10 +113,7 @@ final class AudioGraph {
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else { throw Failure.noMicrophone }
-    let queue = self.queue
-    let worker = CaptureWorker(inputRate: format.sampleRate) { samples, endMs in
-      queue.async { deliver(samples, endMs) }
-    }
+    let worker = CaptureWorker(inputRate: format.sampleRate, queue: queue, generations: captureGenerations, deliver: deliver)
     let ring = worker.ring
     let rate = format.sampleRate
     let sink = AVAudioSinkNode { timestamp, frameCount, bufferList -> OSStatus in

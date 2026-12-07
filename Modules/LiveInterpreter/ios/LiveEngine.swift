@@ -90,6 +90,22 @@ final class LiveEngine {
   private var pausedMs = 0.0
   private var tickCount = 0
   private var announcedActive = false
+  // Speaker identity (docs/speaker-id.md §7, live-engine §4i): segments out to app-speakerid,
+  // decisions back, and E2 (a translation is not voiced to the person who said it).
+  static let speakerSegmentNotice = Notification.Name("TingSpeakerSegment")
+  static let speakerDecisionNotice = Notification.Name("TingSpeakerDecision")
+  /// Calls while the person is still talking: the first 1.5 s, then the first 2.5 s (the module caps
+  /// confidence by length below 2 s of speech, so only the second can be sure enough to mute).
+  static let earlySamples: [Int64] = [24_000, 40_000]
+  private var speakerGate = SpeakerGate(ownerTarget: "en", otherTarget: "zh-Hans")
+  private var speakerObserver: NSObjectProtocol?
+  /// Calls still to make while the person talks: utterance, and the end of the range to send.
+  private var earlyPending: [(id: String, endSample: Int64)] = []
+  /// Microphone sample ranges the echo gates covered (the phone's own voice), zeroed in segments.
+  private var echoRanges: [Range<Int64>] = []
+  private var speakerEvents: [String: SpeakerEvent] = [:]
+  private var announcedMutes: Set<String> = []
+  private var speakerSegments = 0
 
   /// Posted when the live session starts and stops using the audio session, so the Platform
   /// player can choose to share it without asking JavaScript. `userInfo["active"]`: Bool.
@@ -192,7 +208,15 @@ final class LiveEngine {
     meterMuted = false
     lastStillPhone = nil
     chunker = PcmChunker(chunkSize: Int(chunkMs * Double(LiveProtocol.inputSampleRate) / 1000))
-    ring = config.enableClipSaving ? MicRingBuffer(seconds: Self.clipSeconds, sampleRate: LiveProtocol.inputSampleRate) : nil
+    // Always kept: speaker identity reads utterances from it (saveClip still needs enableClipSaving).
+    ring = MicRingBuffer(seconds: Self.clipSeconds, sampleRate: LiveProtocol.inputSampleRate)
+    speakerGate = SpeakerGate(ownerTarget: config.ownerLanguage.stringValue, otherTarget: config.otherLanguage.stringValue)
+    earlyPending = []
+    echoRanges = []
+    speakerEvents = [:]
+    announcedMutes = []
+    speakerSegments = 0
+    observeSpeakerDecisions()
     capturedSamples = 0
     echoGates = [:]
     echoText = EchoText()
@@ -233,6 +257,7 @@ final class LiveEngine {
     let pendingLimit = Int(Self.maxGapSeconds * 1000 / chunkMs)
     sessions = [config.ownerLanguage, config.otherLanguage].map { language in
       let session = TranslateSession(target: language.stringValue, apiKey: config.apiKey, queue: queue, maxPendingMessages: pendingLimit)
+      session.silenceMessage = LiveProtocol.audioMessage([Int16](repeating: 0, count: chunker.chunkSize))
       session.onStatus = { [weak self, weak session] status in
         guard let self, let session else { return }
         self.sessionStatus(status, of: session)
@@ -244,6 +269,19 @@ final class LiveEngine {
       return session
     }
     sessions.forEach { $0.connect() }
+    #if DEBUG
+    // Measurement only: `defaults write com.example.ting TingForceRotationAfterMs 14000` replaces both
+    // connections that long after start, as the server's goAway does about every 10 minutes.
+    let rotateAfterMs = UserDefaults.standard.integer(forKey: "TingForceRotationAfterMs")
+    if rotateAfterMs > 0 {
+      let rotating = sessions
+      queue.asyncAfter(deadline: .now() + .milliseconds(rotateAfterMs)) { [weak self] in
+        guard let self, self.sessions.first === rotating.first else { return }
+        self.log.info("forcing a connection rotation")
+        rotating.forEach { $0.rotateNow() }
+      }
+    }
+    #endif
     queue.asyncAfter(deadline: .now() + Self.connectTimeoutSeconds) { [weak self] in
       guard let self, self.state == .connecting else { return }
       self.setState(.reconnecting, .network, "Sessions not ready after \(Int(Self.connectTimeoutSeconds)) s; retrying")
@@ -502,6 +540,8 @@ final class LiveEngine {
     announceSession(false)
     if let platformObserver { NotificationCenter.default.removeObserver(platformObserver) }
     platformObserver = nil
+    if let speakerObserver { NotificationCenter.default.removeObserver(speakerObserver) }
+    speakerObserver = nil
     motion.stop()
     ticker?.cancel()
     ticker = nil
@@ -580,8 +620,28 @@ final class LiveEngine {
     }
   }
 
-  /// Schedules one chunk of translated audio on its voice (now, or when the guard releases it).
+  /// One chunk of translated audio the reaction guard lets through: E2 may hold or drop it
+  /// (`SpeakerGate`), else it is scheduled.
   private func play(_ pcm: [Int16], target: String, receivedMs: Double) {
+    let utteranceId = tracker.voicedText(sessionTarget: target)?.utteranceId
+    let voiced = AudioLevel.voicedSpan(pcm, sampleRate: LiveProtocol.outputSampleRate) != nil
+    let step = speakerGate.audio(target: target, utteranceId: utteranceId, pcm: pcm, voiced: voiced, receivedMs: receivedMs)
+    scheduleReleases(step.releases)
+    switch step.action {
+    case .play: schedule(pcm, target: target, receivedMs: receivedMs)
+    case .hold: break
+    case .drop: if let utteranceId { announceMute(utteranceId) }
+    }
+  }
+
+  private func scheduleReleases(_ releases: [SpeakerGate.Release]) {
+    for release in releases {
+      for chunk in release.chunks { schedule(chunk.pcm, target: release.target, receivedMs: chunk.receivedMs) }
+    }
+  }
+
+  /// Schedules one chunk of translated audio on its voice.
+  private func schedule(_ pcm: [Int16], target: String, receivedMs: Double) {
     guard let voice = voices[target] else { return }
     let voiced = AudioLevel.voicedSpan(pcm, sampleRate: LiveProtocol.outputSampleRate)
     let latency = route?.outputLatencyMs ?? 0
@@ -620,7 +680,11 @@ final class LiveEngine {
         holderLanguage: signals.holderFamily, startMs: signals.startMs, endMs: signals.endMs, speechMs: signals.speechMs,
         units: Double(signals.units), isShort: signals.isShort, overlapsHolder: signals.overlapsHolder,
         holderResumed: signals.holderResumed, afterQuestion: signals.afterQuestion,
-        decision: Self.decision(entry.decision), voice: Self.voice(entry.voice), heldMs: entry.heldMs, timestampMs: nowMs))
+        decision: Self.decision(entry.decision), voice: Self.voice(entry.voice), heldMs: entry.heldMs, timestampMs: nowMs,
+        asksQuestion: signals.asksQuestion, speakerId: speakerGate.decision(for: signals.utteranceId)?.speakerId,
+        speakerStatus: speakerGate.decision(for: signals.utteranceId)?.status,
+        speakerConfidence: speakerGate.decision(for: signals.utteranceId)?.confidence,
+        isOwner: speakerGate.decision(for: signals.utteranceId)?.isOwner))
     }
   }
 
@@ -640,6 +704,88 @@ final class LiveEngine {
     case .dropped: return .dropped
     case .released: return .released
     }
+  }
+
+  // MARK: Speaker identity (docs/speaker-id.md §7)
+
+  /// Posts one utterance's microphone audio to app-speakerid (in-process; the module copies it and
+  /// returns at once). The phone's own voice (echo-gated ranges) is zeroed so it never teaches a voiceprint.
+  private func postSpeakerSegment(_ utterance: Utterance, isFinal: Bool, endSample: Int64? = nil) {
+    guard let ring, utterance.startSample >= 0 else { return }
+    let end = endSample ?? (utterance.endSample >= 0 ? utterance.endSample : capturedSamples)
+    let from = max(utterance.startSample, ring.oldestSample)
+    guard end > from, var samples = ring.extract(start: from, end: end) else { return }
+    for range in echoRanges where range.overlaps(from..<end) {
+      let lower = Int(max(range.lowerBound, from) - from)
+      let upper = Int(min(range.upperBound, end) - from)
+      if lower < upper && upper <= samples.count { for index in lower..<upper { samples[index] = 0 } }
+    }
+    let to = from + Int64(samples.count)
+    // A second voice inside it: a reaction run, or one still pending (4d). Not `turn` (a new turn by
+    // the other side, or one person switching language) and not `embedded` (the speaker's own words):
+    // measured, counting turns flagged most utterances of bilingual speakers and left them unknown.
+    let overlap = voiceGuard.book.entries.contains {
+      $0.signals.utteranceId == utterance.id && ($0.decision == .reaction || $0.decision == .pending)
+    }
+    let buds = (route?.budsInEar == .one || route?.budsInEar == .two) && (route?.budsConfidence ?? 0) >= 0.8
+    var info: [AnyHashable: Any] = [
+      "pcm": samples.withUnsafeBufferPointer { Data(buffer: $0) },
+      "startMs": captureTime(of: from), "endMs": captureTime(of: to),
+      "utteranceId": utterance.id, "isFinal": isFinal, "overlap": overlap, "budsInEar": buds,
+    ]
+    if let family = utterance.spokenFamily { info["language"] = family }
+    NotificationCenter.default.post(name: Self.speakerSegmentNotice, object: nil, userInfo: info)
+    speakerGate.posted(utterance.id, atMs: MonotonicClock.nowMs())
+    speakerSegments += 1
+  }
+
+  /// `TingSpeakerDecision` arrives on the speaker queue; the engine handles it on its own.
+  private func observeSpeakerDecisions() {
+    guard speakerObserver == nil else { return }
+    speakerObserver = NotificationCenter.default.addObserver(forName: Self.speakerDecisionNotice, object: nil, queue: nil) { [weak self] note in
+      guard let info = note.userInfo else { return }
+      self?.queue.async { self?.speakerDecided(info) }
+    }
+  }
+
+  private func speakerDecided(_ info: [AnyHashable: Any]) {
+    guard config != nil, let utteranceId = info["utteranceId"] as? String else { return }
+    let decision = SpeakerGate.Decision(
+      utteranceId: utteranceId, speakerId: info["speakerId"] as? String, ownerId: info["ownerId"] as? String,
+      status: info["status"] as? String ?? "unknown", confidence: info["confidence"] as? Double ?? 0,
+      ownerConfidence: info["ownerConfidence"] as? Double ?? 0, isOwner: info["isOwner"] as? Bool ?? false,
+      isFinal: info["isFinal"] as? Bool ?? true)
+    speakerGate.decision(decision)
+    let nowMs = MonotonicClock.nowMs()
+    let event = SpeakerEvent(
+      utteranceId: utteranceId, speakerId: decision.speakerId, likelySpeakerId: info["likelySpeakerId"] as? String,
+      ownerId: decision.ownerId, status: decision.status, reason: info["reason"] as? String ?? "",
+      confidence: decision.confidence, ownerProbability: info["ownerProbability"] as? Double ?? 0,
+      ownerConfidence: decision.ownerConfidence, speechSeconds: info["speechSeconds"] as? Double ?? 0,
+      isOwner: decision.isOwner, isFinal: decision.isFinal, revisesEarlier: info["revisesEarlier"] as? Bool ?? false,
+      startMs: info["startMs"] as? Double ?? 0, endMs: info["endMs"] as? Double ?? 0,
+      mutedVoice: speakerGate.mutedTarget(utteranceId), timestampMs: nowMs)
+    speakerEvents[utteranceId] = event
+    if speakerEvents.count > 200, let oldest = speakerEvents.min(by: { $0.value.timestampMs < $1.value.timestampMs })?.key { speakerEvents[oldest] = nil }
+    if event.mutedVoice != nil { announcedMutes.insert(utteranceId) }
+    log.info("speaker \(utteranceId, privacy: .public): \(decision.status, privacy: .public) \(decision.speakerId ?? "-", privacy: .public) conf \(decision.confidence) owner \(decision.isOwner) final \(decision.isFinal) muted \(event.mutedVoice ?? "-", privacy: .public)")
+    events.speaker.emit(event)
+    scheduleReleases(speakerGate.update(nowMs: nowMs))
+  }
+
+  /// The first time a voice is dropped for an utterance whose decision event did not say so yet (the
+  /// spoken language became known after it), the event is sent again with `mutedVoice`.
+  private func announceMute(_ utteranceId: String) {
+    guard !announcedMutes.contains(utteranceId), let event = speakerEvents[utteranceId], let muted = speakerGate.mutedTarget(utteranceId) else { return }
+    announcedMutes.insert(utteranceId)
+    let again = SpeakerEvent(
+      utteranceId: event.utteranceId, speakerId: event.speakerId, likelySpeakerId: event.likelySpeakerId, ownerId: event.ownerId,
+      status: event.status, reason: event.reason, confidence: event.confidence, ownerProbability: event.ownerProbability,
+      ownerConfidence: event.ownerConfidence, speechSeconds: event.speechSeconds, isOwner: event.isOwner, isFinal: event.isFinal,
+      revisesEarlier: event.revisesEarlier, startMs: event.startMs, endMs: event.endMs, mutedVoice: muted,
+      timestampMs: MonotonicClock.nowMs())
+    log.info("speaker \(utteranceId, privacy: .public): not voicing \(muted, privacy: .public) back to its speaker")
+    events.speaker.emit(again)
   }
 
   // MARK: Ting's own words played aloud
@@ -740,25 +886,35 @@ final class LiveEngine {
       let ownPlayback = echoGateEnabled && platformGate.overlapsPlayback(fromMs: fromMs, toMs: toMs)
       let isEcho = !audible.isEmpty || ownPlayback
       if ownPlayback { platformGatedMs += chunkMs }
-      if isEcho { speechKnownSinceMs = toMs }
-      let sentMs = MonotonicClock.nowMs()
-      for session in sessions {
-        // A session would translate the loudspeaker's playback of the other language back (into
-        // the owner's ear, or out of the speaker again): while it is audible, that session hears
-        // silence instead. The session whose own language is playing keeps the real audio, so
-        // the person can keep talking; its translation of same-language echo is silent anyway.
-        if ownPlayback || audible.contains(where: { $0 != session.target }) {
-          session.send(LiveProtocol.audioMessage([Int16](repeating: 0, count: chunk.samples.count)))
+      if isEcho {
+        speechKnownSinceMs = toMs
+        let range = chunk.start..<(chunk.start + Int64(chunk.samples.count))
+        if let last = echoRanges.last, last.upperBound == range.lowerBound {
+          echoRanges[echoRanges.count - 1] = last.lowerBound..<range.upperBound
         } else {
-          session.send(message)
+          echoRanges.append(range)
         }
+        if let oldest = ring?.oldestSample { echoRanges.removeAll { $0.upperBound <= oldest } }
       }
-      ring?.append(chunk.samples)
-      inputLevel = AudioLevel.level(chunk.samples[...])
       // While the loudspeaker plays, the detector is frozen: the phone's own voice neither starts
       // nor ends an utterance (measured: feeding it silence split the owner's ongoing sentence,
       // feeding it the echo merged separate ones).
       let events = isEcho ? [] : vad.process(chunk.samples, startSample: chunk.start)
+      // A session would translate the loudspeaker's playback of the other language back (into the
+      // owner's ear, or out of the speaker again): while it is audible, that session hears silence
+      // instead. The session whose own language is playing keeps the real audio, so the person can
+      // keep talking; its translation of same-language echo is silent anyway.
+      let outgoing = sessions.map { session in
+        ownPlayback || audible.contains(where: { $0 != session.target })
+          ? LiveProtocol.audioMessage([Int16](repeating: 0, count: chunk.samples.count)) : message
+      }
+      let sentMs = MonotonicClock.nowMs()
+      send(outgoing)
+      ring?.append(chunk.samples)
+      inputLevel = AudioLevel.level(chunk.samples[...])
+      // Connection rotation opens and switches at quiet moments (RotationPlan).
+      let unvoicedMs = Double(vad.analysedEnd - vad.lastVoicedEnd) / Double(LiveProtocol.inputSampleRate) * 1000
+      sessions.forEach { $0.speech(unvoicedMs: unvoicedMs) }
       if !isEcho && vad.isSpeaking {
         turns.heardSpeech(atMs: toMs)
         lastSpeechMs = toMs
@@ -766,14 +922,32 @@ final class LiveEngine {
       for event in events {
         switch event {
         case .onset(let sample):
-          if !isEcho { tracker.speechStarted(atMs: captureTime(of: sample), sentAtMs: sentMs, sample: sample) }
+          if !isEcho {
+            let utterance = tracker.speechStarted(atMs: captureTime(of: sample), sentAtMs: sentMs, sample: sample)
+            speakerGate.utteranceStarted(utterance.id, atMs: utterance.speechStartMs)
+            earlyPending += Self.earlySamples.map { (utterance.id, sample + $0) }
+          }
         case .offset(let sample):
           tracker.speechEnded(atMs: captureTime(of: sample), sample: sample)
+          if let ended = tracker.utterances.last(where: { $0.endSample == sample }) {
+            earlyPending.removeAll { $0.id == ended.id }
+            postSpeakerSegment(ended, isFinal: true)
+          }
         }
       }
     }
+    // The early calls, while the person is still talking.
+    while let first = earlyPending.first, capturedSamples >= first.endSample {
+      earlyPending.removeFirst()
+      if let utterance = tracker.utterance(id: first.id), utterance.endSample < 0 { postSpeakerSegment(utterance, isFinal: false, endSample: first.endSample) }
+    }
     measure(samples)
     emitLevel(force: false)
+  }
+
+  /// One chunk's messages, one per session in `sessions` order.
+  private func send(_ outgoing: [String]) {
+    for (session, message) in zip(sessions, outgoing) { session.send(message) }
   }
 
   /// The listen control's meter: every 16 ms hop of what the microphone heard, muted while the phone
@@ -948,7 +1122,10 @@ final class LiveEngine {
         reactionDroppedMs: self.voiceGuard.reactionDroppedMs.values.reduce(0, +),
         repeatDroppedMs: self.voiceGuard.repeatDroppedMs.values.reduce(0, +),
         platformGatedMs: self.platformGatedMs,
-        pausedMs: self.pausedMs + (self.pausedSinceMs.map { nowMs - $0 } ?? 0))
+        pausedMs: self.pausedMs + (self.pausedSinceMs.map { nowMs - $0 } ?? 0),
+        rotations: self.sessions.reduce(0) { $0 + $1.rotations },
+        heldDroppedMs: self.voices.values.reduce(0) { $0 + $1.pendingDroppedMs },
+        speakerMutedMs: self.speakerGate.mutedMs.values.reduce(0, +), speakerHoldMsMax: self.speakerGate.holds.max() ?? 0)
       self.locked {
         self.playbackValue = total
         self.schedulerLateMaxMs = max(self.schedulerLateMaxMs, late)
@@ -958,6 +1135,7 @@ final class LiveEngine {
       self.updateTurns()
       self.tracker.tick(nowMs: nowMs).forEach(self.publish)
       self.runGuard(nowMs: nowMs)
+      self.scheduleReleases(self.speakerGate.update(nowMs: nowMs))
       self.tickCount += 1
       if self.tickCount % 5 == 0, self.usesMicrophone {
         self.handlePause(.otherAudio(playing: AudioSessionController.isOtherAudioPlaying, atMs: nowMs))
@@ -983,10 +1161,13 @@ final class LiveEngine {
     let segments = update.role == .source
       ? update.segments.map { TranscriptSegment(text: $0.text, language: $0.family, units: Double($0.units), startMs: $0.startMs, endMs: $0.endMs) }
       : nil
+    if update.role == .source { speakerGate.spokenLanguage(update.utteranceId, family: LanguageFamily.of(update.language)) }
+    let speaker = speakerGate.decision(for: update.utteranceId)
     events.transcript.emit(TranscriptEvent(
       utteranceId: update.utteranceId, role: update.role == .source ? .source : .translation,
       session: session, language: update.language, text: update.text, isFinal: update.isFinal,
-      timestampMs: update.atMs, speechStartMs: update.speechStartMs, segments: segments))
+      timestampMs: update.atMs, speechStartMs: update.speechStartMs, segments: segments,
+      speakerId: speaker?.speakerId, speakerStatus: speaker?.status, speakerConfidence: speaker?.confidence, isOwner: speaker?.isOwner))
   }
 
   private func recordTiming(_ record: TimingRecord) {
@@ -1041,9 +1222,24 @@ final class LiveEngine {
                                       resolution: nil, requested: .auto)
   }
 
+  /// Saved utterance clips: Application Support, which iOS never purges (Caches can be emptied while
+  /// saved phrases still point at their clips), excluded from iCloud and device backups, like the
+  /// Platform module's audio cache (`AppDirectories.clipCache`).
+  static func clipDirectory() throws -> URL {
+    let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    var directory = base.appendingPathComponent("TingRecordedClips", isDirectory: true)
+    if !FileManager.default.fileExists(atPath: directory.path) {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try directory.setResourceValues(values)
+    }
+    return directory
+  }
+
   /// Writes the utterance's microphone audio (with 200 ms before and 300 ms after) as WAV.
   func saveClip(utteranceId: String) throws -> String {
-    guard let ring else { throw RuntimeError("Clip saving is off for this run") }
+    guard let ring, config?.enableClipSaving == true else { throw RuntimeError("Clip saving is off for this run") }
     guard let utterance = tracker.utterance(id: utteranceId), utterance.startSample >= 0 else {
       throw RuntimeError("Unknown utterance \(utteranceId)")
     }
@@ -1052,9 +1248,7 @@ final class LiveEngine {
     guard let samples = ring.extract(start: utterance.startSample - rate / 5, end: end + rate * 3 / 10) else {
       throw RuntimeError("Audio for \(utteranceId) is no longer buffered")
     }
-    let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("clips", isDirectory: true)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let file = directory.appendingPathComponent("\(utteranceId).wav")
+    let file = try Self.clipDirectory().appendingPathComponent("\(utteranceId).wav")
     try WavEncoder.encode(samples, sampleRate: LiveProtocol.inputSampleRate).write(to: file, options: .atomic)
     return file.path
   }

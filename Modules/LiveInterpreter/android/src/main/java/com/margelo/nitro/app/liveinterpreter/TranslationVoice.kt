@@ -7,17 +7,22 @@ import android.media.AudioRouting
 import android.media.AudioTrack
 import android.media.PlaybackParams
 import android.util.Log
+import com.margelo.nitro.app.liveinterpreter.core.HeldAudio
 import com.margelo.nitro.app.liveinterpreter.core.JitterBuffer
 import com.margelo.nitro.app.liveinterpreter.core.LiveProtocol
 import com.margelo.nitro.app.liveinterpreter.core.VoiceStats
+import java.io.File
 
 /**
  * Plays one translation stream (24 kHz mono) on its own stereo AudioTrack with per-channel gains,
  * optionally pinned to one output device. Chunks are written the moment they arrive behind the
  * audio already queued; [JitterBuffer] decides cushion, drops and time-stretch (pitch kept).
+ * While held, and while a released backlog drains, audio waits in [pending] (bounded, spilled to a
+ * file past 20 s) and is written to the track at most [PUMP_AHEAD_MS] ahead: the track's own buffer
+ * holds 3 s, and a non-blocking write past it would be cut off.
  * Used on the engine thread only.
  */
-internal class TranslationVoice(private val name: String) {
+internal class TranslationVoice(private val name: String, spillDirectory: File) {
   data class Scheduled(val voicedStartMs: Double, val voicedEndMs: Double)
 
   var stats = VoiceStats()
@@ -30,9 +35,10 @@ internal class TranslationVoice(private val name: String) {
   private var lastArrivalMs: Double? = null
   private var lastChunkMs = 250.0
   private var speechEndsMs = 0.0
-  /** Held (speakerTurns): the track is paused; written audio waits in its buffer. */
+  /** Held (speakerTurns, a pause): the track is paused; new audio waits in [pending]. */
   var isHeld = false
     private set
+  private val pending = HeldAudio(name, spillDirectory)
   private var heldAtMs = 0.0
   private var heldSpeech = false
   var heldSpeechSinceMs: Double? = null
@@ -79,6 +85,7 @@ internal class TranslationVoice(private val name: String) {
       it.release()
     }
     track = null
+    pending.removeAll()
     playheadMs = 0.0
     speechEndsMs = 0.0
     isHeld = false
@@ -88,6 +95,7 @@ internal class TranslationVoice(private val name: String) {
 
   /** Drops everything queued (stale after a pause); keeps the track and the hold state. */
   fun discard() {
+    pending.removeAll()
     track?.let {
       runCatching { it.pause() }
       runCatching { it.flush() }
@@ -121,7 +129,41 @@ internal class TranslationVoice(private val name: String) {
     heldSpeech = false
     heldSpeechSinceMs = null
     runCatching { track?.play() }
+    pump()
     return waiting
+  }
+
+  /** Waiting audio in memory and in the spill file, bytes; dropped past the 10-minute cap, ms. */
+  val pendingMemoryBytes: Int get() = pending.memoryBytes
+  val pendingSpilledBytes: Long get() = pending.spilledBytes
+  val pendingDroppedMs: Double get() = pending.droppedSamples * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE
+
+  /** Writes waiting audio to the track, keeping at most [PUMP_AHEAD_MS] on it (engine ticker, release, enqueue). */
+  fun pump() {
+    val output = track ?: return
+    while (!isHeld) {
+      val pendingMs = pending.totalSamples * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE
+      val onTrackMs = maxOf(0.0, playheadMs - MonotonicClock.nowMs()) - pendingMs
+      if (onTrackMs >= PUMP_AHEAD_MS) return
+      write(output, pending.popFirst() ?: return)
+    }
+  }
+
+  private fun add(output: AudioTrack, item: HeldAudio.Item) {
+    if (isHeld || !pending.isEmpty) {
+      pending.append(item)
+      if (!isHeld) pump()
+    } else {
+      write(output, item)
+    }
+  }
+
+  private fun write(output: AudioTrack, item: HeldAudio.Item) {
+    if (item.leadingSilenceSamples > 0) {
+      output.write(ShortArray(item.leadingSilenceSamples * 2), 0, item.leadingSilenceSamples * 2, AudioTrack.WRITE_NON_BLOCKING)
+    }
+    val stereo = interleave(item.pcm, item.fadeIn)
+    output.write(stereo, 0, stereo.size, AudioTrack.WRITE_NON_BLOCKING)
   }
 
   fun enqueue(pcm: ShortArray, voiced: IntRange?, outputLatencyMs: Double): Scheduled? {
@@ -161,12 +203,8 @@ internal class TranslationVoice(private val name: String) {
           heldSpeech = true
           if (heldSpeechSinceMs == null) heldSpeechSinceMs = nowMs
         }
-        if (backlogMs <= 0 && decision.leadingMs > 0) {
-          val frames = (decision.leadingMs / 1000 * LiveProtocol.OUTPUT_SAMPLE_RATE).toInt()
-          output.write(ShortArray(frames * 2), 0, frames * 2, AudioTrack.WRITE_NON_BLOCKING)
-        }
-        val stereo = interleave(pcm, fadeIn = decision.underrun)
-        output.write(stereo, 0, stereo.size, AudioTrack.WRITE_NON_BLOCKING)
+        val leading = if (backlogMs <= 0 && decision.leadingMs > 0) (decision.leadingMs / 1000 * LiveProtocol.OUTPUT_SAMPLE_RATE).toInt() else 0
+        add(output, HeldAudio.Item(leading, pcm, decision.underrun))
         playheadMs = startMs + chunkMs / decision.rate
         voiced ?: return null
         val sampleMs = 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE / decision.rate
@@ -199,5 +237,7 @@ internal class TranslationVoice(private val name: String) {
   private companion object {
     const val TAG = "TingPlayback"
     const val FADE_IN_SAMPLES = 96
+    /** Well inside the track's 3 s buffer, and above the 400 ms cushion plus the 100 ms ticker. */
+    const val PUMP_AHEAD_MS = 2000.0
   }
 }

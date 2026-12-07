@@ -92,6 +92,9 @@ class HybridLiveInterpreter : HybridLiveInterpreterSpec() {
 
   override fun addOnReactionListener(listener: Callback<(event: ReactionEvent) -> Unit>) = events.reaction.add(listener)
 
+  /** Speaker identity is not available on Android (docs/speaker-id.md §9): nothing is ever emitted. */
+  override fun addOnSpeakerListener(listener: Callback<(event: SpeakerEvent) -> Unit>) = events.speaker.add(listener)
+
   companion object : HybridLiveInterpreterSpec.Companion {
     override fun constructor() = HybridLiveInterpreter()
   }

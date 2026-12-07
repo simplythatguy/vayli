@@ -91,6 +91,81 @@ Measured stream shape:
   valid API key."; an empty key closes with 1008 "Permission denied on the service."; an unknown
   model closes with 1008 "… is not found …". The engine reports the first two as `keyRejected`.
 
+### Connection rotation (R1-ENGINE)
+
+The server replaces each connection about every 10 minutes: it sends `goAway {timeLeft}`, and the
+client opens a new connection that resumes the session with the latest `sessionResumptionUpdate`
+handle. Before R1-ENGINE the engine switched the audio to the replacement the moment it was set up
+and cancelled the old connection, which still owed the translation of the last second or two.
+
+**What the service does (probe, real key, 2026-12-07).** `probe.ts --rotate-at-ms 14000 --rotation
+<mode>` forces the same rotation 14 s into `zh-paragraph` (mid-sentence), then `en-paragraph`. The
+clause at the switch is 打扫完以后，我们可以一起走到车站旁边的市场 ("after cleaning, we can walk together to
+the market next to the station"). What the owner would hear for it:
+
+| Run | How the old connection ended | English for that clause | Lost | Repeated |
+|---|---|---|---|---|
+| no rotation | — | After cleaning, we can walk together to the market next to the station | — | — |
+| cut ×2 (before R1-ENGINE) | closed at the switch | "After I finish cleaning, After cleaning, I'll go to the market" / "After cleaning, we can go to the market" | "we", "walk together", "next to the station" | "after cleaning" (run 1) |
+| drain, `audioStreamEnd`, mid-clause | kept receiving, quiet = any event | "After I finish cleaning, After I finish cleaning, I'll go to the market nearby" | "we can walk together" | the whole clause start |
+| drain at a 150 ms pause, `audioStreamEnd` ×3 | kept receiving | "…we can walk together After I finish cleaning, I'll buy fruit" | "to the market next to the station" | "after I finish cleaning" |
+| **idle ×2 (shipped)** | **drained on silence** | **"After I finish cleaning, we can walk together to the market next to the train station" / "After cleaning, we can walk together to the market next to the station"** | **nothing** | **nothing** |
+| idle, deadline forced 0.5 s after the request (fallback) | drained on silence, mid-sentence | "After I finish cleaning, the kitchen and living room, because we can walk to the market next to the train station together" | nothing | "the kitchen and living room, because" |
+
+What the runs showed, and the official docs explain (https://aistudio.google.com/api-reference/live:
+handles are only issued at resumable points, "resumption is not possible at some points in the
+session"):
+
+1. **A resumed connection carries on from the last resumable point,** not from the switch. Whatever
+   was in flight at that point is translated again by the new connection, and audio between that
+   point and the switch reached only the old one.
+2. **After `audioStreamEnd` the old connection stops**, dropping words it had heard but not yet
+   translated (到车站旁边的市场 was never translated in the pause runs). Fed silence instead, it finishes,
+   as it does when a person stops talking.
+3. **The old connection keeps sending silent audio**, so "quiet" must mean no voiced audio and no text.
+   Counting silent chunks kept the first drain open to its 5 s cap and held the new connection back 3 s.
+
+**What the engine does now** (`RotationPlan` in `Core`, `TranslateSession`; Swift and Kotlin):
+
+- `goAway` makes a rotation due, with a deadline 2.5 s before `timeLeft` runs out (30 s when no
+  `timeLeft` is given).
+- The replacement is opened only from a handle that arrived after the speaker stopped (600 ms without
+  a voiced frame) **and** the connection went quiet (no voiced audio or text for 1 s): nothing is in
+  flight in the state it resumes. In a conversation that is the next pause between turns; in the
+  probe both sessions rotated in the gap between the two paragraphs (EN at 38.2 s, ZH at 36.4 s).
+- At the deadline it is opened from the latest handle anyway (the fallback row: nothing lost, one
+  fragment repeated, the new connection's first words about 4 s late because they wait for the drain).
+- Once set up, the replacement takes over at the next 150 ms pause (at most 4 s later).
+- The old connection is drained on silence: every chunk sent to the new connection is matched by a
+  chunk of silence to the old one, until it has sent no voiced audio or text for 1.2 s (at most 6 s).
+  The replacement's events wait meanwhile and follow the old one's, so the two never interleave.
+- `PlaybackStats.rotations` counts rotations. Debug builds can force one:
+  `defaults write com.example.ting TingForceRotationAfterMs 14000`.
+
+**On the simulator** (the real engine, `LiveInterpreter.ios.harness.ts`, `CLIP=long`, real key,
+`TingForceRotationAfterMs 14000`, two runs, 2026-12-07; the session log category `session` now logs
+every step):
+
+- Both sessions rotated (`PlaybackStats.rotations` 2, both runs). No idle moment came in `long.wav`'s
+  1.5 s gaps, so both replacements opened at the 30 s deadline (44 s, mid-paragraph) and switched
+  2.9 s later at a pause.
+- Run 2: the paragraph's English came through whole ("…After that, we can walk together to the market
+  near the station…") **but its last sentences were repeated** after the switch, and the English
+  drain ran to its 6 s cap (27 events of the new connection held back), so that part was up to about
+  6 s late. Lag over the run p50 / p95 1,614 / 3,516 ms; the four conversation lines after it were
+  right and on time (1.6–3.5 s).
+- Run 1 (before the session log existed): the same paragraph also came through whole, but the Chinese
+  translation of the next English line arrived 25 s late (lag 13.7 s on the line after it), and that
+  line's own translation was not shown. The cause was not found; it did not recur in run 2.
+- So the deadline path, which a conversation without a 2 s pause will take, costs a repeat and a
+  delay of up to the drain cap. The idle path costs nothing (probe). Which one the phone sees depends
+  on the real `timeLeft`, still unmeasured.
+
+**Not measured:** the real `goAway`. A probe connection held for 11.3 minutes (`idle-probe.ts`,
+680 s) received no `goAway`, so its `timeLeft` and the real lifetime are still unknown. The deadline
+logic is unit-tested (`tests/swift`, "RotationPlan") with `timeLeft` values; read the log line
+"forcing a connection rotation" / the console on a long device session.
+
 ### Does a Live Translate session return the original text? Yes
 
 Both transcripts are returned when `inputAudioTranscription` and `outputAudioTranscription` are
@@ -133,11 +208,13 @@ What the engine now guarantees (`SpokenLanguage`, `Utterance`, `UtteranceTracker
 | voice | the audio after a translation piece that was not kept (read-back, unusable) is dropped until a usable piece arrives, for at most 1.5 s (`VoiceGuard.translation`) |
 
 **Measured on the simulator** with `Sides.ios.harness.ts` (real key, `CLIP=sides`: Chinese, English,
-the male Mandarin voice, "Sure.", 好, "Yes.", a male English line, 不是), 2026-12-07: 8 of 8 utterances on
-the right side, every source labelled with the spoken language and written in its script, every
-translation labelled with its target and written in it, 0 problems:
+the male Mandarin voice, "Sure.", 好, "Yes.", a male English line, 不是), 2026-12-07: 8 of 8 utterances were
+**routed** to the right side: every source labelled with the spoken language and written in its script,
+every translation labelled with its target and written in it. This table checks routing and labels
+only, **not whether the translation is right**: two of its translations are wrong (zh-male, "let the
+ladies in"; short-zh-hao, 好 → "Hello"). Translation fidelity is scored separately, in the next section.
 
-| Part | Source (language) | Translation (language) |
+| Part | Source (language) | Translation (language), as routed |
 |---|---|---|
 | zh-short | 你好，今天晚上我们一起做饭吧，你想吃什么？ (zh-Hans) | Hello, tonight we're going to cook together. What do you want to eat? (en) |
 | en-short | Hey, did you finish the groceries? I bought milk and eggs this morning. (en) | 嘿，你买完菜了吗？我今天早上买了牛奶和鸡蛋。 (zh-Hans) |
@@ -169,11 +246,38 @@ by the unit tests (`tests/swift`, the measured `vi`/`ja` and `そう` transcript
 Simplified/Traditional conversion of an occasional `zh-Hant` piece belongs in `src/core`
 (CC-CEDICT has both forms). The event's `language` field says which script a piece uses.
 
-Translation quality on the test clips: paragraph translations were accurate in both directions.
-The synthetic male Mandarin voice (`say -v "Reed (Chinese (China mainland))"`) was mistranslated in
-2 of 3 simulator runs, for example "Hoa, sit a little further away…" for "好啊，我下班以后去超市买菜". In
-those runs the raw translated audio was clean, so this is model output on that voice. Test with real
-speakers before drawing conclusions.
+### Translation fidelity (separate from routing)
+
+Judged by hand (R1-ENGINE, 2026-12-07): does what came back carry the meaning of what was said? All
+sources are synthetic macOS `say` voices (Tingting, Samantha, Reed); **no real speaker has been
+measured**, so these say nothing yet about the owner's household. "Right" allows a different wording
+with the same meaning; "partly" loses or changes part of the meaning; "wrong" changes the meaning.
+
+| Clip (run) | Said | Expected meaning | What came back | Judged | Why |
+|---|---|---|---|---|---|
+| zh-short (Sides) | 你好，今天晚上我们一起做饭吧。你想吃什么？ | Hi, let's cook together tonight. What do you want to eat? | Hello, tonight we're going to cook together. What do you want to eat? | right | 吧 (a suggestion) became a plan; same intent |
+| en-short (Sides) | Hey, did you finish the groceries? I bought milk and eggs this morning. | the same | 嘿，你买完菜了吗？我今天早上买了牛奶和鸡蛋。 | right | word for word |
+| zh-male (Sides) | 好啊，我下班以后去超市买菜，大概七点到家。 | OK, after work I'll go to the supermarket for groceries; home around seven. | Hao, after work, go to the supermarket, let the ladies in. | **wrong** | 好啊 left as a sound, "home around seven" replaced by an invented clause |
+| zh-male (earlier simulator run) | the same | the same | Hoa, sit a little further away… | **wrong** | the male Mandarin voice was mistranslated in 2 of 3 simulator runs; the raw audio was clean, so this is model output on that voice |
+| short-en-sure (Sides) | Sure. | Sure. | 当然。 | right | |
+| short-zh-hao (Sides) | 好， | OK. | Hello, | **wrong** | 好 alone is "OK / good", not a greeting |
+| short-en-yes (Sides) | Yes. | Yes. | 是的。 | right | |
+| en-male (Sides) | Sure, I can cook tonight. How about noodles with some vegetables? | the same | 当然，我可以今晚做饭。来碗面条配点蔬菜怎么样？ | right | natural Chinese for "how about" |
+| short-zh-bushi (Sides) | 不是。 | No / that's not it. | No. | right | |
+| zh-paragraph (probe, no rotation) | 我跟你说一下这个周末的安排。…打扫完以后，我们可以一起走到车站旁边的市场… | the weekend plan, 28 s | Let me tell you about the plans for this weekend. … After cleaning, we can walk together to the market next to the station to buy fruit for the week. … maybe we can watch a movie together. | right | every clause carried over; 同事 "colleague" kept |
+| en-paragraph (probe, no rotation) | So here is the plan for the weekend. … my friend from work is coming over … | the weekend plan, 23 s | 那么，这就是周末的计划。…下午，我的同事要来家里玩… | right | "friend from work" became 同事 (colleague), close enough |
+| mix-words (probe, 4c) | 明天去Costco，你要什么吗？ | Going to Costco tomorrow, do you want anything? | Tomorrow I'm going to Costco, do you need anything? | right | |
+| mix-words (probe, 4c) | Can you pass the 酱油, please? | the same, to Chinese | 你能把酱油递给我吗？ | right | |
+| mix-words (probe, 4c) | I bought some 饺子 for dinner tonight. | I bought dumplings for tonight's dinner. | 我买了一些。今晚晚餐吃的。 | **wrong** | the one Chinese word, 饺子, was dropped: "I bought some. For tonight's dinner." |
+| ack-questions (probe) | How much? / When? / Really? (said in pauses inside Chinese) | 多少钱？ / 什么时候？ / 真的吗？ | 多少钱？什么时候？真的吗？ | right | |
+| ack-questions (probe) | 我跟你说，楼下新开了一家火锅店。…这个星期六开业，会有很多人。 | a hot-pot place opened downstairs; cheap; opens Saturday; let's go Sunday night | Let me tell you, a new hot pot restaurant just opened downstairs. … It opens this Saturday, and there will be a lot of people. … We can go together on Sunday night. | right | |
+| ack-questions (probe) | 几点来？ / 多少钱？ (inside English) | What time is she coming? / How much? | What time is she coming? How much money? | right | "How much money?" is literal but clear |
+| ack-questions (probe) | 谁啊？ | Who is it? | (nothing: not transcribed) | **wrong** | missed entirely; the EN session heard "Chị à" |
+| ack-questions (probe) | My cousin is coming to visit this weekend. She is staying with us for two nights. | the same, to Chinese | 我表弟要来探访这个周末。她要和我们住两个晚上。 | partly | 表弟 is a male cousin, then 她 "she"; word order of 这个周末 is awkward |
+
+Of the 19 judged lines, 13 are right, 1 partly right and 5 wrong. Four of the five wrong ones are short
+lines or the male Mandarin voice; the fifth is a Chinese word inside English. Score this again on house
+recordings.
 
 ## 2. Latency
 
@@ -248,6 +352,42 @@ utterance; not changed.
 **The new guard's cost.** `VoiceGuard` adds nothing to normal speech: it only holds the voice of a
 possible reaction, and a real short answer waits at most until it is decided (0 ms after a question;
 without one, 519 ms in the offline replay and 40 ms on the simulator; 4d).
+
+### Not sending silence: measured, not shipped (R1-ENGINE)
+
+The engine streams the microphone to both sessions all the time: 25 messages a second to each,
+silence included. The reviewers asked for streaming to stop after a stretch without voice (ending the
+audio stream) and to resume at the next voice onset with the pre-roll from before it, kept only if
+neither the first-word delay nor the first sentence's completeness got worse.
+
+**The rule tested** (`probe.ts --idle-stream`, mirroring the engine change that was written): stop
+after 3 s without voice once both sessions had sent no voiced audio or text for 1.5 s (their
+translations finished), send `audioStreamEnd`; at the next onset (3 voiced 10 ms frames) send the last
+0.5 s at once, then stream in real time.
+
+**What the service does with it** (`idle-probe.ts`, real key): after `audioStreamEnd` and **300 s with
+nothing sent**, both connections stayed open, and plain audio resumed the translation, complete and the
+same ("Hello, tonight we're going to cook together. What do you want to eat?"). But **the server keeps
+sending audio**: about 2.8 MiB a minute of (silent) 24 kHz audio per session in silence, with or
+without our stream (`--idle-stream` runs received 527 chunks per session over 133 s, the same as the
+continuous runs).
+
+**A/B** (real key, 2026-12-07; six clips, each after 15 s of silence: zh-short, en-short, zh-male,
+en-male, 谢谢, "Thanks."; three runs each, alternating). First-word delay is the translating session's
+first voiced audio after the speaker's onset:
+
+| | first-word delay p50 / mean | first sentence after start (zh-short), 3 runs | words lost | sent per minute of silence (both sessions) | received per minute of silence |
+|---|---|---|---|---|---|
+| continuous (shipped) | 3,058 / 3,014 ms (n = 16) | 2,596, 2,695, 2,970 ms | none | 3,000 messages, 5.2 MiB | 2.8 MiB per session |
+| stop in silence | 2,929 / 2,836 ms (n = 18) | **3,078, 3,093, 3,203 ms** | **"this morning" (en-short, 1 of 3 runs)** | 580–858 messages, 1.0–1.5 MiB on 15 s gaps (0 in long silence) | 2.8 MiB per session |
+
+**Decision: not shipped.** Across all clips the gated runs were no slower (within the model's spread),
+but the first sentence after listening started was slower in 3 of 3 gated runs (by 100–600 ms), and
+one gated run dropped two words. The rule was to keep the change only if neither got worse. The gain
+is also smaller than it looked: the upload of 5.2 MiB a minute (87 KiB/s as sent) stops, but the
+server keeps sending 95 KiB/s of audio for the two sessions (more on the wire, as base64), so the
+phone's radio stays awake either way and the battery saving is small. The engine code was removed; the probe options stay for a re-test with real speech (more runs
+would show whether the first-sentence delay is real or noise).
 
 ## 3. Smooth playback (choppiness)
 
@@ -350,11 +490,13 @@ worst scheduler lateness. Each underrun, rate change and utterance timing is als
 
 - `setOutputMode(mode)` changes the mode live. A manual choice lasts until earbuds connect or
   disconnect; `setOutputMode('auto')` hands the choice back.
-- **Mode changes are glitch-free by construction.** Both translation sessions keep running. Both
-  voices are held (their audio waits in memory) while the audio session changes category, the
-  audio graph restarts with in-flight audio re-queued, and the voices are then released per the new
-  mode. This has been run on the simulator (`auto` resolving to `speakerTurns`); a live change of
-  earbuds can only be exercised on a device.
+- **Mode changes are designed not to drop audio; only one case has been run.** Both translation
+  sessions keep running. Both voices are held (their audio waits, bounded: §4.2 "Held audio") while the
+  audio session changes category, the audio graph restarts with in-flight audio re-queued, and the
+  voices are then released per the new mode. The only case run so far is `auto` resolving to
+  `speakerTurns` at start on the simulator. No live change has been run anywhere: not
+  `setOutputMode` while speech is held, not earbuds connecting or disconnecting while listening.
+  Those need the device procedure below.
 
 **Bud detection: research.** Checked against the iOS 27.2 SDK headers:
 
@@ -471,7 +613,43 @@ unit-tested in `tests/swift`, decides:
   - A held backlog drains through the jitter buffer: silent pauses beyond the cushion are dropped,
     and speech above 600 ms of backlog plays up to 1.25× faster.
   - Audio already on the player during an engine restart is re-queued from the start of its chunk,
-    not lost. `PlaybackStats.requeuedOnRestartMs` counts it, so up to that much may be heard twice.
+    ahead of anything waiting, and routed for the new channel layout (it is kept as mono PCM, so a
+    change from two to four channels while held no longer drops it). `PlaybackStats.requeuedOnRestartMs`
+    counts it, so up to that much may be heard twice.
+
+#### Held audio is bounded (R1-ENGINE)
+
+A voice is held for an output switch, for a whole turn in `speakerTurns` (a roommate's paragraph is
+held until they stop), and across a mode change. Before R1-ENGINE the held audio was kept as routed
+float buffers with no limit: 192 KB per second at two channels, twice that on the dual route.
+
+Now (`HeldAudio` in `Core`, used by `TranslationVoice`; Kotlin `core/HeldAudio.kt`):
+
+- Waiting audio is the session's own 24 kHz mono 16-bit PCM (48 KB/s), routed to channels only when it
+  goes to the player.
+- The newest 20 s stay in memory (960 KB); older audio is spilled to a file in the temporary directory
+  (`tmp/ting-held/`) and read back one chunk at a time, in order. The file is deleted when drained or
+  when the voice stops.
+- Past 10 minutes waiting in all, the oldest audio is dropped and counted
+  (`PlaybackStats.heldDroppedMs`); playing it would take 8 minutes anyway.
+- A released backlog is fed to the player at most 2 s ahead (`pumpAheadMs`), refilled from each
+  buffer's completion, so release never puts minutes of float buffers on the player at once.
+- Android: before, a held voice wrote into its paused `AudioTrack`, whose buffer holds 3 s, with
+  non-blocking writes, so anything held beyond 3 s was **silently lost**. Now it waits in the same
+  `HeldAudio` and is written at most 2 s ahead, from the engine's 100 ms ticker as well.
+
+**Measured** (`sh Modules/LiveInterpreter/tests/swift/voice/run.sh tools/live-probe/results/sim-final2/raw-en.wav 10`):
+the real `TranslationVoice` on macOS in an `AVAudioEngine` rendering offline, held for 10 minutes of
+real Gemini speech (2,400 chunks of 250 ms), then released and rendered until silent.
+
+| | memory while holding 10 min | waiting audio in memory / on disk | peak while playing it out | played out |
+|---|---|---|---|---|
+| before (af42c6d) | +111.1 MB (19.8 → 130.8 MB) | all in memory | 132.2 MB | 480.4 s of 480.6 s |
+| **after** | **+0.2 MB** (20.5 → 20.7 MB) | 0.92 MB / 26.6 MB | **21.4 MB** | 479.9 s of 480.6 s |
+
+(The 600 s held plays in 480 s: the backlog plays at 1.25×.) The test fails when the hold grows memory
+by 8 MB or more, or when anything held is not played. `tests/swift` also checks `HeldAudio` itself:
+order across memory, file and re-queued audio, identical items back, the cap, file deletion.
 - **Rule when both have speech at once: first come, first served.** The voice that is playing
   finishes its speech; the other waits, then catches up faster.
   - Why: interrupting mid-sentence costs two switches and leaves both listeners with half a
@@ -765,9 +943,47 @@ the turn-holder's is classified; every time is when the text **arrived** (about 
 | clause end | the holder's text before it ends in punctuation; otherwise it is a word inside the speaker's own clause (`embedded`: Costco, JFK, 酱油, 饺子) | |
 | silence | the microphone has been silent `silenceMs` since the run's words ended (arrival − 900 ms), and voice activity was not frozen by the speaker | 700 ms |
 
-Decision: not short, not inside, or after a question → `turn`; mid-clause → `embedded`; holder went on
-→ `reaction`; holder did not go on (next words late, `resumeMs` passed, or silence) → `turn`; else
-`pending`. `reaction` and `turn` are final; `embedded` can still become a turn if the run grows.
+Decision: not short, not inside, or after a question → `turn`; mid-clause → `embedded`; **the run itself
+asks something → `turn`** (R1-ENGINE); holder went on → `reaction`; holder did not go on (next words
+late, `resumeMs` passed, or silence) → `turn`; else `pending`. `reaction` and `turn` are final;
+`embedded` can still become a turn if the run grows.
+
+#### Questions (R1-ENGINE)
+
+Before, a short line was judged only by what came *before* it (S5). A short question in a pause, with
+the speaker going straight on ("How much?" inside a roommate's Chinese, 多少钱？ inside the owner's
+English), had S1–S4 of a reaction, so its translation was dropped and the person asked was never asked.
+
+Now the line's own form decides: a run that ends in a question mark (?/？) or the question particle 吗 or
+呢 (`FloorTracker.isQuestion`, the same grammar test as S5) is a `turn`, whatever the speaker does next.
+It is checked after `embedded`, so a word inside the speaker's own clause stays embedded
+(明天去Costco? is still the speaker's). There is no list of reaction words, and none of question words: a
+question without a mark or particle (谁啊 transcribed without ？) is still judged by behaviour.
+`ReactionEvent.asksQuestion` reports it.
+
+This includes "Really?" / 真的吗？: by form it asks, so it is voiced to the speaker. The owner named
+"really" among reactions; the rule here follows the coordinator's "a real question must never be
+swallowed", and voicing a "really?" costs a second of the other voice.
+
+**Measured** (`ack-questions`, built by `bun tools/live-probe/mixed-clips.ts ack-questions`: "How
+much?", "When?", "Really?" in pauses inside Chinese, then 谁啊？, 几点来？, 多少钱？ inside English, each
+followed 600 ms later by the speaker going on). Probe with the real key, then the recorded run replayed
+through the Swift core before and after (`tests/swift/replay`):
+
+| Line | Before (af42c6d) | After |
+|---|---|---|
+| How much? | reaction | **turn** (ZH voices 多少钱？) |
+| When? | reaction, voice dropped | **turn** (什么时候？) |
+| Really? | reaction, voice dropped | **turn** (真的吗？) |
+| 谁啊？ | not transcribed (the EN session heard "Chị à", Vietnamese; the ZH session dropped it) | the same: nothing to decide |
+| 几点来？ | reaction | **turn** |
+| 多少钱？ | reaction | **turn** |
+| Chinese voice dropped as a reaction | 2,000 ms | **0 ms** |
+
+The seven recorded `ack-*` and `mix-words` runs of §4d replay **identically** before and after (no
+statement became a question, no reaction or embedded word changed). The core tests add both languages:
+What time? / Really? / How much? inside Chinese and 多少钱？ / 谁啊？ / 几点来？ / 是吗 inside English are turns at once
+and stay turns when the speaker goes on; "No way." is still a reaction; 明天去Costco? stays embedded.
 
 ### What the engine does with the voice (`VoiceGuard`)
 
@@ -1042,6 +1258,165 @@ app's fixed 600 ms is right on average and off by up to 0.6 s per piece; the mar
 The demo engine sends marks too: each translation piece at the moment its voice is "heard"
 (`HEARD_MS` after the utterance, 600 ms after its text).
 
+## 4i. Who is speaking: speaker identity in the engine (iOS)
+
+The engine feeds `app-speakerid` (docs/speaker-id.md) and acts on its decisions. Android has no
+speaker identity yet (speaker-id §9): there, none of this runs and every event's speaker fields stay
+absent.
+
+### What the engine sends (`TingSpeakerSegment`, in-process)
+
+- The microphone ring (`MicRingBuffer`, 2 minutes, 16 kHz Int16) is now kept on every run, not only
+  with `enableClipSaving` (3.8 MB). `saveClip` still needs `enableClipSaving`.
+- **Early calls:** when an utterance has run 1.5 s and is still open, its first 1.5 s
+  (`startSample ..< startSample + 24000`), `isFinal: false`; again at 2.5 s, its first 2.5 s.
+  - Why a second one (beyond speaker-id §7): the module caps a decision's confidence by length below
+    2 s of speech (`confidentSeconds`), and the 1.5 s call holds 0.7–1.3 s of speech, so it can never
+    reach the 0.8 a mute needs. Measured in the first simulator run: every early decision was 0.38–0.55.
+- **Final call:** at the voice detector's end of the utterance, the whole of it, `isFinal: true`.
+- Posted from the engine queue, never the audio thread. Keys: `pcm` (Int16 LE `Data`), `startMs`,
+  `endMs` (monotonic ms), `utteranceId`, `language` (`en` / `zh` once a source text shows it),
+  `isFinal`, `overlap`, `budsInEar` (`AudioRouteInfo.budsInEar` one or two with `budsConfidence` ≥ 0.8).
+- **The phone's own voice never teaches a voiceprint:** every microphone range the echo gates or the
+  own-playback gate covered (4e) is zeroed in the segment.
+- **`overlap`** is set when the utterance holds a reaction run, or a short run still pending (4d: a
+  `ReactionBook` entry for the utterance decided `reaction` or `pending`).
+  - Not `turn` entries: every change of language between people opens one, and so does one person
+    switching language mid-utterance. Flagging them (the first version) marked 13 of 16 decisions
+    `unknown/overlap` on the two-voice clip, both the owner's and the roommate's.
+  - Not `embedded` words (明天去Costco): they are the speaker's own.
+  - On the early calls this is rarely known yet: runs are decided from transcripts that arrive
+    0.8–1.6 s late.
+
+### What the engine receives (`TingSpeakerDecision`) and passes on
+
+Each decision is handled on the engine queue and:
+
+1. is sent to JavaScript as a **`SpeakerEvent`** on `addOnSpeakerListener` (and
+   `LiveEngine.subscribeSpeakers?` in `src/live`):
+
+   | field | meaning |
+   |---|---|
+   | `utteranceId` | the engine's utterance id, as on `TranscriptEvent` |
+   | `speakerId?` | the voice matched (`confirmed` or `provisional`); absent when `unknown` |
+   | `likelySpeakerId?` | a strong but unconfirmable resemblance; diagnostics only, never show it |
+   | `ownerId?` | the voice currently believed to be the owner |
+   | `status` | `confirmed`, `provisional` or `unknown` |
+   | `reason` | the module's reason (`matched`, `newVoice`, `tooShort`, `overlap`, `mixed`, `ambiguous`, …) |
+   | `confidence` | the match's confidence, 0…1 |
+   | `ownerProbability`, `ownerConfidence` | how likely this voice is the owner; how sure the module is of `ownerId` |
+   | `speechSeconds` | seconds of speech the decision rests on |
+   | `isOwner` | the owner said it (module rule: owner confidence ≥ 0.8 and match ≥ 0.7) |
+   | `isFinal`, `revisesEarlier` | the early (`false`) or final decision; a final that changed the early one |
+   | `startMs`, `endMs` | the segment's monotonic range |
+   | `mutedVoice?` | `en` or `zh-Hans`: the translated voice the engine is **not** playing for this utterance (below). If the spoken language became known only after the decision, the event is sent once more with `mutedVoice` set when the voice is first dropped |
+   | `timestampMs` | when the engine received it |
+
+   Per utterance expect an early event (if it lasted over 1.5 s) and a final one; the final one wins.
+
+2. is copied onto **every later `TranscriptEvent` and `ReactionEvent` of that utterance**, as
+   `speakerId?`, `speakerStatus?`, `speakerConfidence?`, `isOwner?` (the latest decision's
+   `speakerId`, `status`, `confidence`, `isOwner`). The first events of an utterance usually go out
+   before any decision (source text arrives 0.8–1.6 s in, the early decision about 1.5 s in), so the
+   app should join by `utteranceId` with the `SpeakerEvent`s rather than wait for these fields
+   (speaker-id §8 and `src/speakers/turnSpeakers.ts` do exactly that).
+
+### Not voicing a translation back to its speaker (E2)
+
+The review found the owner's own Chinese voiced back into their ear in English, and a roommate's
+English read back to them in Chinese. `SpeakerGate` (`Core`, the same rule as `voicePolicy` in
+`src/speakers/attribution.ts`):
+
+- A decision counts only when it is sure: `status == "confirmed"`, `confidence ≥ 0.8`, and
+  `ownerConfidence ≥ 0.8` (the owner is surely known).
+- The owner (`speakerId == ownerId` and `isOwner`) spoke Chinese → the English voice (`ownerLanguage`)
+  is not played for that utterance.
+- Anyone else spoke English → the Chinese voice (`otherLanguage`) is not played for that utterance.
+- Everything else, including any unsure, provisional or unknown decision, a voice never heard
+  before, and every moment the owner is not yet surely known: both voices play exactly as before.
+- **Captions are never touched**: source and translation text events go out as before; only audio is
+  dropped. `PlaybackStats.speakerMutedMs` counts the dropped audio.
+
+**Timing.** Each translated chunk belongs to the utterance whose translation text it follows (the
+same attribution as `VoiceMark`). When a voice's first chunk for an utterance arrives before that
+utterance has any decision, and that voice could still be muted (the owner is known, and the spoken
+language does not rule it out), the chunk is **held** (on top of the reaction guard of 4d), until:
+
+- a decision arrives: sure and muting → the held audio and the rest of that utterance on that voice
+  are dropped; unsure → it plays at once, **unless** the unsure decision already points to this
+  voice's mute (`confirmed`, naming the owner for the English voice or someone else for the Chinese
+  voice): then it stays held for the next call;
+- or 500 ms after the latest call was posted (1.5 s, 2.5 s, or the final call of a shorter
+  utterance) → it plays.
+
+So the longest a translation can wait is about 3 s after its speaker started (the 2.5 s call plus
+500 ms), and only when the voice already looks like the one that will be muted. A translation that
+turns out not to be muted is delayed by at most that; one whose voice is not a candidate is not
+delayed at all.
+
+Nothing is held while the owner is unknown, so before the owner is found there is no cost at all.
+The longest hold is in `PlaybackStats.speakerHoldMsMax`. If the voice moves on to another utterance
+while holding, the held audio is settled first, so another speaker's translation is never dropped by
+someone else's decision. A sure *final* decision that arrives after the utterance's audio started
+playing mutes the rest of it, never what already played.
+
+### Measured on the simulator (`Speakers.ios.harness.ts`, real key, 2026-12-07)
+
+The clip (`tools/live-probe/speaker-clips.ts`): three real bilingual speakers from ASCEND (owner =
+speaker 24, roommate = 20, unknown = 16), 70 s: the owner's Chinese ×2, the roommate's English ×2,
+the owner's English, the roommate's Chinese, then the unknown voice in Chinese and English. Two runs
+through both live sessions:
+
+- **Control:** voices forgotten, so the owner is unknown.
+- **Taught:** 11 other utterances of each voice fed to the module first (both confirmed, `spk-1` and
+  `spk-2`), then "this is me" on `spk-1`.
+
+Translated voice heard per utterance (from `VoiceMark`s), final run:
+
+| Part | Control: voice heard | Taught: final decision | Taught: voice heard | Captions |
+|---|---|---|---|---|
+| owner, Chinese | English 3,510 ms | `spk-1` confirmed, 1.00, `isOwner`, `mutedVoice: en` | **English 0 ms** | source and English text shown |
+| owner, Chinese | English 3,660 ms | `spk-1` confirmed, 1.00, `isOwner`, `mutedVoice: en` | **English 0 ms** | shown |
+| roommate, English | Chinese 5,080 ms | `spk-2` confirmed, 1.00, `mutedVoice: zh-Hans` | **Chinese 2,600 ms** (the 2.5 s call was 0.78, below 0.8: it played until the final call muted the rest) | shown |
+| roommate, English | Chinese 3,740 ms | `spk-2` confirmed, 1.00, `mutedVoice: zh-Hans` | **Chinese 80 ms** | shown |
+| owner, English | Chinese 3,940 ms | `spk-1` confirmed, `isOwner` | Chinese 3,330 ms (plays: correct) | shown |
+| roommate, Chinese | English 3,850 ms | `spk-2` confirmed, 0.83 | English 4,740 ms (plays: correct) | shown |
+| unknown, Chinese | English 6,300 ms | `unknown` (overlap) | English 7,110 ms (plays) | shown |
+| unknown, English | Chinese 3,420 ms | `spk-3` provisional, new voice | Chinese 3,620 ms (plays) | shown |
+
+- Control: nothing muted or held (`speakerMutedMs` 0, `speakerHoldMsMax` 0). Every voice was a new or
+  provisional voice there, and nothing was muted.
+- Taught: 16.8 s of translated voice not played. All of it came from the four utterances that went back to
+  their own speaker. Nothing that belonged to the other person or to the unknown voice was dropped.
+- Earlier runs of the same harness found two bugs, both fixed before this run:
+  - `turn` runs flagged as overlap (13 of 16 decisions `unknown/overlap`).
+  - Silent chunks counted as muted (52 s "muted"), with the risk of dropping a newer speaker's first
+    chunk. Now only speech is dropped, and never once a newer utterance began 1.2 s before.
+
+**Cost next to two live sessions** (same runs, Debug build on the simulator; the Mac's CPU, not an A15):
+
+| | control | taught |
+|---|---|---|
+| segments posted / embeddings / dropped | 24 / 27 / 0 | 24 / 27 / 0 |
+| embedding p50 / p95 | 32.4 / 55.0 ms | 33.0 / 56.4 ms |
+| speaker worker CPU over the 80 s run | 855 ms (1.07% of one core) | 858 ms (1.08%) |
+| app footprint at start → end of the run (whole app: both sessions, audio, model) | 37.2 → 45.9 MB | 43.2 → 58.6 MB |
+| engine's own addition | the microphone ring kept on every run: 3.84 MB (2 min × 16 kHz × 2 B) | the same |
+| lag p50 / p95 (first translated voice after speech start) | 2,836 / 3,255 ms | 2,646 / 2,871 ms |
+| longest hold of a translation for its decision | 0 ms | 513 ms |
+
+The holds only affect voices that were candidates for a mute, and lag did not rise (it fell, within
+the model's spread). The footprint grows over a run in both cases, so the module's own share cannot
+be separated from it here; speaker-id §1 measured +0.2 MB at model load and +1.2 MB after 218
+embeddings. **On the iPhone 14 all of this must be measured again**: CPU share, the 2.5 s call's
+timing, and how often the owner's own Chinese still reaches their ear.
+
+**Not done: S1 by speaker (speaker-id §7.7).** Decisions are per voice-activity utterance, and a
+reaction is said inside the turn-holder's utterance (one microphone): such an utterance is flagged
+`overlap` and decided `unknown`. A per-run decision would need a segment per reaction run, and runs
+are under 1.2 s, where the module answers `tooShort` or is unsure (31.7% right under 1 s, speaker-id
+§5). So S1 stays "the other script".
+
 ## 5. Native module API (`app-liveinterpreter`)
 
 Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/types/`.
@@ -1056,7 +1431,7 @@ Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/
 | `requestMicrophonePermission()` | shows the system prompt if needed |
 | `requestHeadMotionAccess()` | asks for Motion access, used only to confirm a worn AirPod and its ear (iOS); `false` on Android |
 | `setOutputMode(mode)` | changes the output mode live; a manual choice overrides `auto` until earbuds connect or disconnect |
-| `saveClip(utteranceId)` | path to a 16 kHz mono WAV of the utterance's microphone audio (200 ms before to 300 ms after; last ~2 minutes buffered; needs `enableClipSaving`) |
+| `saveClip(utteranceId)` | path to a 16 kHz mono WAV of the utterance's microphone audio (200 ms before to 300 ms after; last ~2 minutes buffered; needs `enableClipSaving`). Saved in storage the system never clears and that is not backed up: iOS `Application Support/TingRecordedClips/` (excluded from backup), Android `noBackupFilesDir/recorded-clips/` (R1-ENGINE; before, Caches / `cacheDir`, which iOS and Android may empty while saved phrases still point at the clip) |
 | `getLatencySummary()` | p50/p95 per stage (capture, model, playout, lag) over the last 50 utterances, plus `playback` health |
 | `getRoute()` | output kind and name, stereo, Mono Audio, output latency, warning, active mode, echo-cancelled input, `speakerTier`, `speakerTierDetail`, `routeSwitchMs`, `budsInEar`, `budsConfidence`, `requestedMode`, `isModeGuess`, `modeReason`, `budSide`, `isHeadMotionActive` |
 | `addOnStateListener` | `{state, issue, detail, timestampMs}`. `issue` is `none`, `noKey`, `microphonePermission`, `network`, `keyRejected`, `audioRoute`, `audioDevice` or `server` |
@@ -1067,6 +1442,7 @@ Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/
 | `addOnTimingListener` | per translated utterance: speech start, first chunk sent, first translation received, first translation heard, `lagMs` |
 | `addOnRouteListener` | `AudioRouteInfo` on start, on route changes and on fallbacks |
 | `addOnReactionListener` | `ReactionEvent` per short run said by the side not holding the turn: S1–S5 signals, decision (`pending`, `reaction`, `turn`, `embedded`), voice (`none`, `held`, `dropped`, `released`), `heldMs` (4d) |
+| `addOnSpeakerListener` | `SpeakerEvent` per speaker decision (early and final) with `mutedVoice` (4i); iOS only |
 
 `LiveConfig`: `apiKey`, `ownerEar` (used by `splitEars`), `ownerLanguage` (`en`), `otherLanguage` (`zh-Hans`), `ownerGain`,
 `otherGain`, `outputMode`, `enableClipSaving`, `chunkMs`, and optional `reaction` (`ReactionConfig`:
@@ -1101,6 +1477,18 @@ only in the socket URL, and never logged.
 | `LiveInterpreter` | `addOnVoiceListener(listener)` |
 | `src/live/types.ts` | `LiveEvent` gains `{ type: 'voice'; event: VoiceMark }`; re-exports `VoiceMark`; `LiveEngine.requestHeadMotionAccess?(): Promise<boolean>` (native: the module's; demo: `false`) |
 | behaviour (not shape) | source `language` is always the spoken language; misheard text is not sent; translation `language` is always its target; read-back and unusable translations are not sent or voiced (§1 contract) |
+
+**Added by R1-ENGINE (all additive; existing callers still type-check):**
+
+| where | addition |
+|---|---|
+| `ReactionEvent` | `asksQuestion?: boolean`: the run itself is a question, so it is a `turn` (4d, "Questions") |
+| new type | `SpeakerEvent` (4i); `LiveInterpreter.addOnSpeakerListener`; `src/live`: `LiveEngine.subscribeSpeakers?(listener)` and the `SpeakerEvent` re-export (not a `LiveEvent` member, so exhaustive switches over `LiveEvent` are unaffected) |
+| `TranscriptEvent`, `ReactionEvent` | `speakerId?`, `speakerStatus?`, `speakerConfidence?`, `isOwner?`: the utterance's latest speaker decision (4i) |
+| `PlaybackStats` | `rotations?` (connection rotations, §1), `heldDroppedMs?` (held audio past the 10-minute cap, §4.2), `speakerMutedMs?` and `speakerHoldMsMax?` (4i) |
+| behaviour (not shape) | the microphone ring is kept on every run (speaker identity), not only with `enableClipSaving` |
+| behaviour (not shape) | `saveClip` paths are under Application Support / `noBackupFilesDir`, not Caches (§5 table) |
+| debug key (iOS) | `TingForceRotationAfterMs` (force a rotation) |
 
 All timestamps are monotonic milliseconds on one clock: iOS uptime (`systemUptime`, the same base
 as `AVAudioTime` host time); Android `elapsedRealtimeNanos`.
@@ -1139,13 +1527,54 @@ await engine.start({ ...DEFAULT_LIVE_CONFIG, apiKey })
 **iOS** (`Modules/LiveInterpreter/ios`):
 
 - One `AVAudioEngine`. The input node feeds an `AVAudioSinkNode`; the real-time thread only copies
-  into a lock-protected ring. A worker thread low-passes and resamples to 16 kHz
-  (`StreamResampler`, which keeps its state across buffers).
+  into `FloatRing`. A worker thread (`CaptureWorker`) low-passes and resamples to 16 kHz
+  (`StreamResampler`, which keeps its state across buffers). See "Capture" below.
 - Each language has one `AVAudioPlayerNode` → `AVAudioUnitTimePitch` (bypassed at 1×) → main mixer.
 - Route changes, interruptions, media-services resets and `AVAudioEngineConfigurationChange`
   rebuild the graph. Mono Audio is observed through `UIAccessibility`.
 - `Info.plist` has `NSMicrophoneUsageDescription` and `UIBackgroundModes: audio`, so listening
   continues with the screen locked.
+
+### Capture: the audio thread, and stopping (R1-ENGINE)
+
+Before: the microphone callback took an `os_unfair_lock` to write into the ring, and the worker's
+`read()` allocated an array and copied sample by sample under the same lock; a stopped worker could
+still deliver audio into the next capture (its `running` flag was a plain variable read on another
+thread, and audio it had already queued on the engine queue was delivered regardless).
+
+Now (`Core/FloatRing.swift`, `Core/CaptureWorker.swift`):
+
+- **The audio thread never waits, allocates or calls the kernel.** `FloatRing` is single-producer,
+  single-consumer, allocated once. The audio thread only ever *tries* the lock; if the worker is
+  copying out at that instant, the samples go to a small preallocated staging area only the audio
+  thread touches and are moved in on its next callback. The worker also only try-locks (spinning with
+  `sched_yield`), so the lock never has a waiter and the audio thread's unlock never wakes anyone. The
+  worker copies out with one or two `memcpy`s into its own preallocated buffer. Why a try-lock rather
+  than atomics: the module deploys to iOS 16, and Swift's `Atomic` needs iOS 18.
+- **A stopped capture can never deliver into the next one.** Every attach of the microphone (start,
+  and each restart after a route or format change) begins a capture generation (`CaptureGenerations`,
+  engine queue only); stopping ends it. Each delivery carries its generation and is refused on the
+  engine queue unless it is current, so the refusal is ordered with the stop itself. The stop flag is
+  lock-protected.
+- Android: the microphone thread posts each read to the engine's handler; reads posted before a stop
+  could run after it, or after the next start. The engine now drops reads from an ended capture
+  generation the same way (`captureGeneration` in `LiveEngine.kt`). `AudioRecord` runs on an ordinary
+  thread there, not a real-time callback, so no ring is involved.
+
+**Measured** (`sh Modules/LiveInterpreter/tests/swift/capture/run.sh 4`, the real `FloatRing`,
+`CaptureWorker` and `CaptureGenerations`): an "audio thread" writes 512-frame buffers every 2.6 ms
+(4× the hardware rate) while the engine queue stops and restarts capture every 15–40 ms at 48, 44.1
+and 24 kHz (113–118 cycles in 4 s), the queue stalls 4 ms on every 7th delivery, and every core is
+busy. A second phase writes every 1 ms while the reader is descheduled for 150–400 ms at a time, so
+each read drains a full 2 s ring. The same test was compiled against the code before R1-ENGINE:
+
+| | stale deliveries reaching the engine | longest write, cycling | longest write, slow reader | captures that delivered nothing |
+|---|---|---|---|---|
+| before (af42c6d), 2 runs | **19, 26** (17 in a third) | 19–23 µs | **155 µs** (waited for the reader) | 0 |
+| **after** | **0** | 26.6 µs (preemption under load, no lock wait) | **1.2 µs** | 0 |
+
+The test fails on any stale delivery, any write over 1 ms, any write over 100 µs while the reader is
+slow, or any capture that delivered nothing.
 
 **Android** (`Modules/LiveInterpreter/android`):
 
@@ -1172,6 +1601,14 @@ await engine.start({ ...DEFAULT_LIVE_CONFIG, apiKey })
 | `bun tools/live-probe/timeline.ts results/<run>.json clips/<clip>.json` | what each session returned over time for one probe run of one composed clip (probe with `--gap-ms 1000`) |
 | `sh Modules/LiveInterpreter/tests/swift/replay/run.sh results/<run>.json clips/<clip>.json [--chunks] [--no-hold] [--no-repeats]` | replays a recorded run through the Swift `VoiceGuard`: every reaction decision, held, dropped and released audio, with the reason for each dropped chunk |
 | `sh Modules/LiveInterpreter/tests/swift/run.sh` | the Swift core compiled with `swiftc` on macOS: resampler (chunk-edge continuity, anti-aliasing), chunker, routing, jitter buffer, stats, backoff, ring buffer, WAV, VAD, protocol, utterance tracker, output plan, echo gate, script detection, the meter (band split, scaling, attack and release, floor adaptation, voice gate and hangover, muting, pacing, recorded clips) |
+| `sh Modules/LiveInterpreter/tests/swift/capture/run.sh [seconds]` | capture stress: many start/stop and route-change cycles, a slow engine queue and a slow reader; fails on a stale delivery or a waiting audio thread (§7, "Capture") |
+| `sh Modules/LiveInterpreter/tests/swift/voice/run.sh <24 kHz wav> [minutes]` | the real `TranslationVoice` held for minutes (macOS, offline rendering): memory while holding and playing out, and that every held chunk plays (§4.2, "Held audio") |
+| `GEMINI_API_KEY=… bun tools/live-probe/probe.ts --rotate-at-ms 14000 --rotation cut\|drain\|pause\|idle [--rotate-deadline-ms N] …` | forces a connection rotation mid-stream with each policy (§1, "Connection rotation") |
+| `GEMINI_API_KEY=… bun tools/live-probe/probe.ts --idle-stream --gap-ms 15000 …` | stops streaming in long silence and resumes with a 0.5 s pre-roll (the rule tested and not shipped, §2); every run reports messages and bytes per minute of silence |
+| `GEMINI_API_KEY=… bun tools/live-probe/idle-probe.ts [--idle-s 300] [--total-s 680] [--no-end] clip.wav` | a long session with minutes of no audio: whether the connection survives, how translation resumes, and any `goAway` |
+| `bun tools/live-probe/speaker-clips.ts [owner=24] [roommate=20] [unknown=16]` | two-voice test clip from real ASCEND speakers (`clips/speakers.wav`, `.json` with the teaching utterances and the parts); needs `bun tools/speaker-probe/fetch-ascend.ts` first |
+| `CLIP=speakers GEMINI_API_KEY=… bun tools/live-probe/harness-server.ts` with `bun run nitro-ui test --platform ios --device <udid> Speakers` | E2 on the simulator: a control run (owner unknown) and a taught run (owner and roommate learned, "this is me"); every utterance's decision, mute and voiced time, the speaker worker's cost (4i) |
+| `sh Modules/LiveInterpreter/tests/swift/typecheck.sh` | typechecks the iOS engine files (not only `Core`) on macOS against `tests/swift/stubs` |
 | `sh Modules/LiveInterpreter/tests/swift/meter/run.sh clip.wav [--gain-db G] [--noise-db N] [--rows] [--json out]` | the meter feed for a clip as the engine would send it (4g) |
 | `sh tools/live-probe/short-clips.sh` then `GEMINI_API_KEY=… bun tools/live-probe/probe.ts --gap-ms 2500 tools/live-probe/clips/short-*.wav` | one-word utterances both ways: what each session returns (§1, "Very short utterances"); the script also builds `clips/sides.wav` |
 | `GEMINI_API_KEY=… CLIP=sides bun tools/live-probe/harness-server.ts` with `bun run nitro-ui test --platform ios --device <udid> Sides` | the side and language of every transcript event through both real sessions, and the voice marks (§1 contract, 4h) |
@@ -1206,6 +1643,16 @@ await engine.start({ ...DEFAULT_LIVE_CONFIG, apiKey })
   path (4e); pausing for a call, a video or music and coming back (4f); reactions and read-backs with
   real voices, real overlap and room noise (4d); and any of it on Android, which compiles but has not
   run.
+- Connection rotation (§1): the real `goAway` and its `timeLeft` have not been seen (an 11.3-minute
+  probe connection got none); the policy was measured with forced rotations. A long session on the
+  phone is the first real test: look for "forcing a connection rotation" (debug) or a rise in
+  `PlaybackStats.rotations`, and listen for a repeated or missing phrase around it.
+- Speaker identity (4i) is iOS only and was measured on real recorded voices through the simulator,
+  not with a phone on a table: how often the owner's own Chinese still reaches their ear and how often
+  a roommate's translation is wrongly muted must be counted on house recordings (speaker-id §10).
+- Android's versions of the R1-ENGINE changes (capture generations, held audio with a file and a pump,
+  rotation, questions, clip folder) compile but have never run: there is no Kotlin test target, and no
+  emulator or device session.
 - The owner's own words passed through inside a running translation ("Oh no," in English inside the
   Chinese→English stream) are still heard; they cannot be cut without cutting the translation.
 

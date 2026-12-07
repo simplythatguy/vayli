@@ -25,4 +25,16 @@ export interface TranscriptEvent {
    * part-way, a reaction inside someone's speech). Absent on translations.
    */
   segments?: TranscriptSegment[]
+  /**
+   * Who said the utterance, from its latest speaker decision when one has arrived (see
+   * {@linkcode SpeakerEvent}; the decision often arrives after the first events of an utterance, so
+   * join later events by `utteranceId`). Absent before any decision and on Android.
+   */
+  speakerId?: string
+  /** The latest decision's status: `confirmed`, `provisional` or `unknown`. */
+  speakerStatus?: string
+  /** The latest decision's match similarity, 0…1. */
+  speakerConfidence?: number
+  /** The latest decision says the owner said it. */
+  isOwner?: boolean
 }

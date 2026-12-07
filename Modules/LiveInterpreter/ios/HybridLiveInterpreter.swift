@@ -111,4 +111,8 @@ final class HybridLiveInterpreter: HybridLiveInterpreterSpec {
   func addOnReactionListener(listener: any Callback<(ReactionEvent), Void>) throws -> ListenerSubscription {
     events.reaction.add(listener)
   }
+
+  func addOnSpeakerListener(listener: any Callback<(SpeakerEvent), Void>) throws -> ListenerSubscription {
+    events.speaker.add(listener)
+  }
 }

@@ -1,11 +1,20 @@
 import Foundation
+import os
 
 /// One Live Translate WebSocket session for one target language.
 ///
 /// Owns reconnection: on an unexpected close it reconnects with backoff, resuming the server
 /// session with the latest resumption handle, and holds the audio captured meanwhile (up to
-/// `maxPendingMessages`) to send in order once the new connection is set up. On `goAway` it
-/// opens the replacement connection first and switches when it is ready, so no audio is lost.
+/// `maxPendingMessages`) to send in order once the new connection is set up.
+///
+/// Rotation (`goAway`, about every 10 minutes; docs/live-engine.md §1, "Connection rotation"):
+/// - `RotationPlan` decides when to open the replacement (from a handle taken while nothing was in
+///   flight, or at the deadline) and when to switch (at a 150 ms pause).
+/// - At the switch, new audio goes to the replacement and the old connection is *drained*, not cut:
+///   it keeps hearing silence, as when a person stops talking (measured: after `audioStreamEnd` it
+///   dropped words it had heard), and keeps delivering the translation it still owes until no voiced
+///   audio or text came for `drainQuietMs` (it keeps sending silent chunks) or `drainMaxMs` passed.
+///   Meanwhile the replacement's events are held back and delivered after the old one's.
 /// All callbacks run on `queue`.
 final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   enum Status: Equatable {
@@ -25,6 +34,26 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   private var urlSession: URLSession!
   private var active: URLSessionWebSocketTask?
   private var standby: URLSessionWebSocketTask?
+  /// The replaced connection, still delivering the translation of audio sent before the switch.
+  private var draining: URLSessionWebSocketTask?
+  private var drainStartedMs = 0.0
+  private var drainLastEventMs = 0.0
+  /// The replacement's events while the old connection drains.
+  private var heldBack: [(ServerEvent, Double)] = []
+  /// A replacement that is set up, waiting for the speaker's next pause.
+  private var waitingReplacement: URLSessionWebSocketTask?
+  private var waitingSinceMs = 0.0
+  private var plan = RotationPlan()
+  private let log = Logger(subsystem: "com.example.ting", category: "session")
+  /// One chunk of silence, sent to a draining connection for every chunk of audio (set by the engine).
+  var silenceMessage: String?
+  /// No voiced audio or text for this long ends a drain (the model pauses up to ~1 s inside a translation).
+  static let drainQuietMs = 1200.0
+  /// A drain never lasts longer (the translation finishes 2.6 s p50, 4.8 s at most, after speech stops).
+  static let drainMaxMs = 6000.0
+  /// Rotations so far, and how many of the replacement's events waited for a drain.
+  private(set) var rotations = 0
+  private(set) var heldBackEvents = 0
   private var readyTasks: Set<Int> = []
   private var pending: [String] = []
   private var resumptionHandle: String?
@@ -56,8 +85,10 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
     active = openTask()
   }
 
-  /// Sends now when set up, otherwise keeps the message for the next connection.
+  /// Sends now when set up, otherwise keeps the message for the next connection. A draining
+  /// connection hears silence meanwhile.
   func send(_ message: String) {
+    if let draining, let silenceMessage { draining.send(.string(silenceMessage)) { _ in } }
     guard let task = active, readyTasks.contains(task.taskIdentifier) else {
       pending.append(message)
       if pending.count > maxPendingMessages { pending.removeFirst(pending.count - maxPendingMessages) }
@@ -68,11 +99,14 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
 
   func close() {
     stopped = true
-    for task in [active, standby].compactMap({ $0 }) {
+    for task in [active, standby, draining, waitingReplacement].compactMap({ $0 }) {
       task.cancel(with: .normalClosure, reason: nil)
     }
     active = nil
     standby = nil
+    draining = nil
+    waitingReplacement = nil
+    heldBack.removeAll()
     pending.removeAll()
     urlSession.invalidateAndCancel()
   }
@@ -111,20 +145,105 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
       readyTasks.insert(task.taskIdentifier)
       attempt = 0
       if task === standby {
-        active?.cancel(with: .goingAway, reason: nil)
-        active = task
         standby = nil
+        waitingReplacement = task
+        waitingSinceMs = receivedMs
+        log.info("\(self.target, privacy: .public) rotation: replacement ready")
       }
       if task === active { flushPending(on: task) }
       onStatus?(.ready)
     case .resumption(let handle, let resumable):
-      if resumable, let handle { resumptionHandle = handle }
-    case .goAway:
-      if standby == nil { standby = openTask() }
+      // Only the connection receiving audio has the latest state to resume from.
+      if resumable, let handle, task === active {
+        resumptionHandle = handle
+        plan.handleMs = receivedMs
+      }
+    case .goAway(let timeLeft):
+      log.info("\(self.target, privacy: .public) goAway timeLeft \(timeLeft, privacy: .public)")
+      if task === active { plan.request(atMs: receivedMs, timeLeftMs: LiveProtocol.durationMs(timeLeft)) }
     default:
-      // Audio from a connection being replaced still plays; it covers the switch-over.
-      onEvent?(event, receivedMs)
+      if task === active, Self.isMeaningful(event) { plan.lastOutputMs = receivedMs }
+      if task === draining {
+        if Self.isMeaningful(event) { drainLastEventMs = receivedMs }
+        onEvent?(event, receivedMs)
+      } else if draining != nil {
+        heldBack.append((event, receivedMs))
+        heldBackEvents += 1
+      } else {
+        onEvent?(event, receivedMs)
+      }
     }
+  }
+
+  /// Voiced translated audio or any text; the connection keeps sending silent chunks.
+  static func isMeaningful(_ event: ServerEvent) -> Bool {
+    switch event {
+    case .audio(let pcm): return AudioLevel.voicedSpan(pcm, sampleRate: LiveProtocol.outputSampleRate) != nil
+    case .transcript: return true
+    default: return false
+    }
+  }
+
+  /// Asks for a rotation now, exactly as a `goAway` without `timeLeft` does (debug builds force one).
+  func rotateNow() {
+    plan.request(atMs: MonotonicClock.nowMs(), timeLeftMs: nil)
+  }
+
+  /// The microphone's state, every chunk: opens a due replacement at an idle moment and switches a
+  /// ready one at a pause. `unvoicedMs`: since the last voiced frame.
+  func speech(unvoicedMs: Double) {
+    let nowMs = MonotonicClock.nowMs()
+    if let waitingReplacement {
+      if RotationPlan.shouldSwitch(nowMs: nowMs, readyMs: waitingSinceMs, unvoicedMs: unvoicedMs) { switchOver(to: waitingReplacement) }
+    } else if standby == nil, let active, readyTasks.contains(active.taskIdentifier), plan.shouldOpen(nowMs: nowMs, unvoicedMs: unvoicedMs) {
+      let atDeadline = nowMs >= (plan.dueDeadlineMs ?? .infinity)
+      log.info("\(self.target, privacy: .public) rotation: opening the replacement \(atDeadline ? "at the deadline" : "at an idle moment", privacy: .public)")
+      plan.opened()
+      standby = openTask()
+    }
+  }
+
+  /// New audio goes to the replacement; the old connection drains (see the type doc).
+  private func switchOver(to replacement: URLSessionWebSocketTask) {
+    rotations += 1
+    waitingReplacement = nil
+    log.info("\(self.target, privacy: .public) rotation: switched; draining the old connection")
+    if let draining { finishDrain(draining) }
+    plan.lastOutputMs = -.infinity
+    plan.handleMs = -.infinity
+    if let old = active, readyTasks.contains(old.taskIdentifier) {
+      draining = old
+      drainStartedMs = MonotonicClock.nowMs()
+      drainLastEventMs = drainStartedMs
+      scheduleDrainCheck(old)
+    } else {
+      active?.cancel(with: .goingAway, reason: nil)
+    }
+    active = replacement
+  }
+
+  private func scheduleDrainCheck(_ task: URLSessionWebSocketTask) {
+    queue.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak self] in
+      guard let self, !self.stopped, self.draining === task else { return }
+      let nowMs = MonotonicClock.nowMs()
+      if nowMs - self.drainLastEventMs >= Self.drainQuietMs || nowMs - self.drainStartedMs >= Self.drainMaxMs {
+        self.finishDrain(task)
+      } else {
+        self.scheduleDrainCheck(task)
+      }
+    }
+  }
+
+  /// Closes the drained connection and delivers what the replacement sent meanwhile, in order.
+  private func finishDrain(_ task: URLSessionWebSocketTask) {
+    guard draining === task else { return }
+    draining = nil
+    task.cancel(with: .normalClosure, reason: nil)
+    let events = heldBack
+    heldBack.removeAll()
+    let nowMs = MonotonicClock.nowMs()
+    log.info("\(self.target, privacy: .public) rotation: drain ended after \(Int(nowMs - self.drainStartedMs)) ms; \(events.count) held-back events delivered")
+    for (event, receivedMs) in events { onEvent?(event, max(receivedMs, nowMs)) }
   }
 
   private func flushPending(on task: URLSessionWebSocketTask) {
@@ -156,11 +275,28 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   private func ended(_ task: URLSessionWebSocketTask, because reason: CloseReason) {
     readyTasks.remove(task.taskIdentifier)
     if stopped { return }
+    if task === draining {
+      // The server closed the old connection itself: its translation is complete.
+      return finishDrain(task)
+    }
     if task === standby {
       standby = nil
       return
     }
+    if task === waitingReplacement {
+      waitingReplacement = nil
+      return
+    }
     guard task === active else { return }
+    if let waitingReplacement {
+      // The old connection closed before a pause came: the replacement takes over at once.
+      active = nil
+      self.waitingReplacement = nil
+      rotations += 1
+      active = waitingReplacement
+      flushPending(on: waitingReplacement)
+      return
+    }
     active = nil
     switch reason {
     case .keyRejected, .server(_, false):

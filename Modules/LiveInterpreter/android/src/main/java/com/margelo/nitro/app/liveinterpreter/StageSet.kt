@@ -10,6 +10,8 @@ internal data class EngineCounters(
   val repeatDroppedMs: Double = 0.0,
   val platformGatedMs: Double = 0.0,
   val pausedMs: Double = 0.0,
+  val rotations: Int = 0,
+  val heldDroppedMs: Double = 0.0,
 )
 
 /** The four rolling latency stages behind `LatencySummary`. */
@@ -34,6 +36,7 @@ internal class StageSet {
       playback.jitterUnderruns.toDouble(), playback.gapMsTotal, playback.lateChunks.toDouble(),
       playback.droppedSilentChunks.toDouble(), playback.stretchedChunks.toDouble(), playback.cushionMs, schedulerLateMaxMs,
       0.0, 0.0, 0.0, counters.reactionDroppedMs, counters.repeatDroppedMs, counters.platformGatedMs, counters.pausedMs,
+      counters.rotations.toDouble(), counters.heldDroppedMs, 0.0, 0.0,
     )
     return LatencySummary(lag.values.size.toDouble(), stage(capture), stage(model), stage(playout), stage(lag), health)
   }

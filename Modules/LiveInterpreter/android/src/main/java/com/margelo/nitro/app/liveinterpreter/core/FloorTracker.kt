@@ -29,6 +29,8 @@ data class ReactionSignals(
   val holderResumed: Boolean,
   val afterQuestion: Boolean,
   val decision: Decision,
+  /** The run itself asks something (ends in ?/？ or a question particle): a turn, never a reaction. */
+  val asksQuestion: Boolean = false,
 ) {
   enum class Decision { PENDING, REACTION, TURN, EMBEDDED }
 }
@@ -80,12 +82,15 @@ class FloorTracker(var settings: ReactionSettings = ReactionSettings()) {
       val isShort = run.units <= limit && speechMs <= settings.maxSpeechMs
       val overlaps = run.startMs - current.endMs <= settings.gapMs
       val afterQuestion = isQuestion(current.text)
+      val asksQuestion = isQuestion(run.text)
       val next = runs.getOrNull(index + 1)
       val resumed = next != null && next.startMs - run.endMs <= settings.resumeMs
       val key = "$session|${run.family}|${run.startMs.toLong()}"
       var decision = when {
         !isShort || !overlaps || afterQuestion -> ReactionSignals.Decision.TURN
         !endsClause(current.text) -> ReactionSignals.Decision.EMBEDDED
+        // 多少钱？ / "What time?" in a pause: someone asks; decided by the line's own grammar.
+        asksQuestion -> ReactionSignals.Decision.TURN
         next != null -> if (resumed) ReactionSignals.Decision.REACTION else ReactionSignals.Decision.TURN
         nowMs - run.endMs > settings.resumeMs -> ReactionSignals.Decision.TURN
         else -> {
@@ -102,7 +107,7 @@ class FloorTracker(var settings: ReactionSettings = ReactionSettings()) {
         finals[key] = decision
       }
       signals.add(ReactionSignals(session, run.utteranceId, run.family, run.text.trim(), current.family, run.startMs, run.endMs,
-        speechMs, run.units, isShort, overlaps, resumed, afterQuestion, decision))
+        speechMs, run.units, isShort, overlaps, resumed, afterQuestion, decision, asksQuestion))
       if (decision == ReactionSignals.Decision.TURN) holder = run
     }
     return Pair(signals, holder)
@@ -167,7 +172,7 @@ class ReactionBook(private val prefix: String) {
       utteranceId = a.utteranceId.ifEmpty { b.utteranceId }, family = a.family, startMs = minOf(a.startMs, b.startMs),
       endMs = maxOf(a.endMs, b.endMs), speechMs = maxOf(a.speechMs, b.speechMs), units = maxOf(a.units, b.units),
       isShort = a.isShort && b.isShort, overlapsHolder = a.overlapsHolder || b.overlapsHolder,
-      holderResumed = a.holderResumed || b.holderResumed, afterQuestion = a.afterQuestion || b.afterQuestion, decision = decision,
+      holderResumed = a.holderResumed || b.holderResumed, afterQuestion = a.afterQuestion || b.afterQuestion, decision = decision, asksQuestion = a.asksQuestion || b.asksQuestion,
     )
   }
 

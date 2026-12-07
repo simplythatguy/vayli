@@ -26,7 +26,8 @@ struct StageSet {
       schedulerLateMaxMs: schedulerLateMaxMs, routeSwitches: Double(counters.switches),
       routeSwitchMsMax: counters.switchMsMax, requeuedOnRestartMs: counters.requeuedMs,
       reactionDroppedMs: counters.reactionDroppedMs, repeatDroppedMs: counters.repeatDroppedMs,
-      platformGatedMs: counters.platformGatedMs, pausedMs: counters.pausedMs)
+      platformGatedMs: counters.platformGatedMs, pausedMs: counters.pausedMs, rotations: Double(counters.rotations),
+      heldDroppedMs: counters.heldDroppedMs, speakerMutedMs: counters.speakerMutedMs, speakerHoldMsMax: counters.speakerHoldMsMax)
     return LatencySummary(samples: Double(lag.values.count), capture: stage(capture), model: stage(model),
                           playout: stage(playout), lag: stage(lag), playback: health)
   }

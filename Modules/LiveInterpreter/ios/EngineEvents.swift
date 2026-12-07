@@ -10,4 +10,5 @@ final class EngineEvents {
   let voice = ListenerSet<VoiceMark>()
   let route = ListenerSet<AudioRouteInfo>()
   let reaction = ListenerSet<ReactionEvent>()
+  let speaker = ListenerSet<SpeakerEvent>()
 }

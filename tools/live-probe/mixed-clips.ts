@@ -3,6 +3,7 @@
 // ("yeah", 嗯嗯) said inside the other person's speech. Each clip also gets a `.json` beside it with
 // where every part was placed, so the replay tools know the truth.
 //   bun tools/live-probe/mixed-clips.ts            (writes tools/live-probe/clips/mix-*.wav, ack-*.wav)
+//   bun tools/live-probe/mixed-clips.ts ack-questions   (writes only the clips named)
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,6 +18,7 @@ const ZH_MALE = 'Reed (Chinese (China mainland))'
 const work = join(tmpdir(), `ting-mixed-${process.pid}`)
 mkdirSync(work, { recursive: true })
 const clipsDir = join(import.meta.dir, 'clips')
+const only = process.argv.slice(2)
 let counter = 0
 
 /** Speech for `text` in `voice`, 16 kHz mono, with leading and trailing silence trimmed. */
@@ -78,6 +80,7 @@ class Timeline {
   }
 
   write(name: string) {
+    if (only.length > 0 && !only.includes(name)) return
     const total = Math.ceil(((this.cursor + 1500) / 1000) * RATE)
     const mix = new Float32Array(total)
     for (const part of this.parts) {
@@ -206,6 +209,27 @@ function wavBytes(samples: Int16Array): Buffer {
   t.then(EN, 'Eight in the morning.', { who: 'A', gapMs: 2500 })
   t.then(ZH, '好的。', { who: 'B', kind: 'short-turn', gapMs: 300 })
   t.write('ack-short')
+}
+
+// ── Short questions asked in a pause, with the speaker going straight on (R1-ENGINE item 6): each is
+// a turn by its own form, never a reaction. Both directions; "Really?" / 真的吗？ included. ──
+{
+  const t = new Timeline()
+  t.then(ZH, '我跟你说，楼下新开了一家火锅店。', { who: 'A' })
+  t.then(EN, 'How much?', { who: 'B', kind: 'question', gapMs: 700 })
+  t.then(ZH, '我还没去过，听说挺便宜的。', { who: 'A', gapMs: 600 })
+  t.then(EN, 'When?', { who: 'B', kind: 'question', gapMs: 700 })
+  t.then(ZH, '这个星期六开业，会有很多人。', { who: 'A', gapMs: 600 })
+  t.then(EN, 'Really?', { who: 'B', kind: 'question', gapMs: 700 })
+  t.then(ZH, '我们可以周日晚上一起去。', { who: 'A', gapMs: 600 })
+  t.then(EN, 'My cousin is coming to visit this weekend.', { who: 'B', gapMs: 4000 })
+  t.then(ZH, '谁啊？', { who: 'A', kind: 'question', gapMs: 700 })
+  t.then(EN, 'She is staying with us for two nights.', { who: 'B', gapMs: 600 })
+  t.then(ZH, '几点来？', { who: 'A', kind: 'question', gapMs: 700 })
+  t.then(EN, 'Her train gets in on Friday evening.', { who: 'B', gapMs: 600 })
+  t.then(ZH, '多少钱？', { who: 'A', kind: 'question', gapMs: 700 })
+  t.then(EN, 'The ticket was only twenty dollars.', { who: 'B', gapMs: 600 })
+  t.write('ack-questions')
 }
 
 // ── Ting's own playback: the words alone (played by the Platform player) and the microphone's view

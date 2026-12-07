@@ -39,4 +39,21 @@ export interface ReactionEvent {
   /** How long its translation waited before it was dropped or released, ms. */
   heldMs: number
   timestampMs: number
+  /**
+   * The run itself asks something: it ends in a question mark or the question particle 吗 / 呢.
+   * Such a run is always a `turn` (多少钱？, "What time?"), never a reaction. Always set by the engines.
+   */
+  asksQuestion?: boolean
+  /**
+   * Who said the utterance, from its latest speaker decision when one has arrived (see
+   * {@linkcode SpeakerEvent}; the decision often arrives after the first events of an utterance, so
+   * join later events by `utteranceId`). Absent before any decision and on Android.
+   */
+  speakerId?: string
+  /** The latest decision's status: `confirmed`, `provisional` or `unknown`. */
+  speakerStatus?: string
+  /** The latest decision's match similarity, 0…1. */
+  speakerConfidence?: number
+  /** The latest decision says the owner said it. */
+  isOwner?: boolean
 }

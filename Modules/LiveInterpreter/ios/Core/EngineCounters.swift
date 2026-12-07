@@ -11,4 +11,8 @@ struct EngineCounters: Equatable {
   var repeatDroppedMs = 0.0
   var platformGatedMs = 0.0
   var pausedMs = 0.0
+  var rotations = 0
+  var heldDroppedMs = 0.0
+  var speakerMutedMs = 0.0
+  var speakerHoldMsMax = 0.0
 }

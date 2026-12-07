@@ -56,6 +56,13 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   private var sessions: List<TranslateSession> = emptyList()
   private var voices: Map<String, TranslationVoice> = emptyMap()
   private var microphone: MicrophoneInput? = null
+  /**
+   * Which capture may deliver: the microphone thread posts each read to the handler, so reads it
+   * posted before a stop can still run after it, or after the next start. Each start begins a new
+   * generation and every stop ends it; a read from an ended generation is dropped (handler thread).
+   */
+  private var captureGeneration = 0
+  private var captureOpen = false
   private var fileInput: FileAudioInput? = null
   private var tracker = UtteranceTracker("u")
   private var vad = VoiceActivity()
@@ -148,6 +155,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     speechKnownSinceMs = 0.0
     platformGate = EchoGate()
     platformGatedMs = 0.0
+
     pause = AudioPause()
     pausedSinceMs = null
     pausedMs = 0.0
@@ -169,14 +177,16 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
       playbackValue = VoiceStats()
       schedulerLateMaxMs = 0.0
     }
+    val spill = File(context().cacheDir, "ting-held")
     voices = mapOf(
-      config.ownerLanguage.stringValue to TranslationVoice(config.ownerLanguage.stringValue),
-      config.otherLanguage.stringValue to TranslationVoice(config.otherLanguage.stringValue),
+      config.ownerLanguage.stringValue to TranslationVoice(config.ownerLanguage.stringValue, spill),
+      config.otherLanguage.stringValue to TranslationVoice(config.otherLanguage.stringValue, spill),
     )
     setState(LiveState.CONNECTING, LiveIssue.NONE, "Opening both sessions")
     val pendingLimit = (MAX_GAP_SECONDS * 1000 / chunkMs).toInt()
     sessions = listOf(config.ownerLanguage, config.otherLanguage).map { language ->
       TranslateSession(language.stringValue, config.apiKey, handler, pendingLimit).also { session ->
+        session.silenceMessage = LiveProtocol.audioMessage(ShortArray(chunker.chunkSize))
         session.onStatus = { status -> sessionStatus(status, session) }
         session.onEvent = { event, receivedMs -> serverEvent(event, session, receivedMs) }
       }
@@ -207,7 +217,10 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
       if (file != null) {
         file.start({ samples, endMs -> captured(samples, endMs) }, { sessions.forEach { it.send(LiveProtocol.AUDIO_STREAM_END) } })
       } else {
-        microphone?.start { samples, endMs -> captured(samples, endMs) }
+        captureGeneration += 1
+        captureOpen = true
+        val generation = captureGeneration
+        microphone?.start { samples, endMs -> if (captureOpen && generation == captureGeneration) captured(samples, endMs) }
         LiveListeningService.start(context())
         foreground = true
       }
@@ -406,6 +419,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     abandonFocus()
     fileInput?.stop()
     fileInput = null
+    captureGeneration += 1
+    captureOpen = false
     microphone?.stop()
     microphone = null
     deviceCallback?.let { callback ->
@@ -479,25 +494,29 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
           VoiceGuard.Action.DROP -> if (voiced) Log.d(TAG, "dropped ${session.target} audio: ${voiceGuard.lastReason}")
         }
       }
-      is ServerEvent.Transcript -> when (event.kind) {
-        ServerEvent.TranscriptKind.OUTPUT -> {
-          if (isSpeakerVoice(session.target)) echoText.played(event.text, receivedMs)
-          voiceGuard.output(session.target, event.text, receivedMs)
-          tracker.translation(event.text, event.language, session.target, receivedMs).forEach(::publish)
-          voiceGuard.translation(session.target, tracker.lastTranslationUsable, receivedMs)
-        }
-        ServerEvent.TranscriptKind.INPUT -> {
-          if (!isCaptionEcho(event.text, event.language, receivedMs)) {
-            val update = tracker.source(event.text, event.language, session.target, receivedMs)
-            val cleaned = TranscriptCleaner.clean(event.text)
-            if (cleaned.isNotBlank()) voiceGuard.input(session.target, cleaned, receivedMs, tracker.lastSourceUtteranceId)
-            update?.let(::publish)
-            runGuard(receivedMs)
-          }
-        }
-        ServerEvent.TranscriptKind.INTERIM_INPUT -> Unit
-      }
+      is ServerEvent.Transcript -> transcript(event, session, receivedMs)
       else -> Unit
+    }
+  }
+
+  private fun transcript(event: ServerEvent.Transcript, session: TranslateSession, receivedMs: Double) {
+    when (event.kind) {
+      ServerEvent.TranscriptKind.OUTPUT -> {
+        if (isSpeakerVoice(session.target)) echoText.played(event.text, receivedMs)
+        voiceGuard.output(session.target, event.text, receivedMs)
+        tracker.translation(event.text, event.language, session.target, receivedMs).forEach(::publish)
+        voiceGuard.translation(session.target, tracker.lastTranslationUsable, receivedMs)
+      }
+      ServerEvent.TranscriptKind.INPUT -> {
+        if (!isCaptionEcho(event.text, event.language, receivedMs)) {
+          val update = tracker.source(event.text, event.language, session.target, receivedMs)
+          val cleaned = TranscriptCleaner.clean(event.text)
+          if (cleaned.isNotBlank()) voiceGuard.input(session.target, cleaned, receivedMs, tracker.lastSourceUtteranceId)
+          update?.let(::publish)
+          runGuard(receivedMs)
+        }
+      }
+      ServerEvent.TranscriptKind.INTERIM_INPUT -> Unit
     }
   }
 
@@ -526,6 +545,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
       events.reaction.emit(ReactionEvent(
         entry.id, s.utteranceId, s.family, s.text, s.holderFamily, s.startMs, s.endMs, s.speechMs, s.units.toDouble(),
         s.isShort, s.overlapsHolder, s.holderResumed, s.afterQuestion, decision(entry.decision), voice(entry.voice), entry.heldMs, nowMs,
+        s.asksQuestion, null, null, null, null,
       ))
     }
   }
@@ -621,17 +641,20 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
       val isEcho = audible.isNotEmpty() || ownPlayback
       if (ownPlayback) platformGatedMs += chunk.size * 1000.0 / LiveProtocol.INPUT_SAMPLE_RATE
       if (isEcho) speechKnownSinceMs = toMs
-      val message = LiveProtocol.audioMessage(chunk)
-      val sentMs = MonotonicClock.nowMs()
-      for (session in sessions) {
-        // While the loudspeaker plays, the owner's-language session hears silence instead.
-        if (ownPlayback || audible.any { it != session.target }) session.send(LiveProtocol.audioMessage(ShortArray(chunk.size)))
-        else session.send(message)
-      }
-      ring?.append(chunk)
-      inputLevel = AudioLevel.level(chunk)
       // The detector is frozen while the loudspeaker plays (see LiveEngine.swift).
       val events = if (isEcho) emptyList() else vad.process(chunk, start)
+      // While the loudspeaker plays, the owner's-language session hears silence instead.
+      val message = LiveProtocol.audioMessage(chunk)
+      val outgoing = sessions.map { session ->
+        if (ownPlayback || audible.any { it != session.target }) LiveProtocol.audioMessage(ShortArray(chunk.size)) else message
+      }
+      val sentMs = MonotonicClock.nowMs()
+      send(outgoing)
+      ring?.append(chunk)
+      inputLevel = AudioLevel.level(chunk)
+      // Connection rotation opens and switches at quiet moments (RotationPlan).
+      val unvoicedMs = (vad.analysedEnd - vad.lastVoicedEnd) * 1000.0 / LiveProtocol.INPUT_SAMPLE_RATE
+      sessions.forEach { it.speech(unvoicedMs) }
       if (!isEcho && vad.isSpeaking) {
         turns.heardSpeech(toMs)
         lastSpeechMs = toMs
@@ -673,6 +696,11 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     events.meter.emit(MeterEvent(reading.bands, reading.level, isVoice, phone, nowMs))
   }
 
+  /** One chunk's messages, one per session in [sessions] order. */
+  private fun send(outgoing: List<String>) {
+    sessions.zip(outgoing).forEach { (session, message) -> session.send(message) }
+  }
+
   private fun captureTime(sample: Long) = lastCaptureEndMs - (capturedSamples - sample) * 1000.0 / LiveProtocol.INPUT_SAMPLE_RATE
 
   private fun startTicker() {
@@ -688,12 +716,14 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
         val counters = EngineCounters(
           voiceGuard.reactionDroppedMs.values.sum(), voiceGuard.repeatDroppedMs.values.sum(), platformGatedMs,
           pausedMs + (pausedSinceMs?.let { nowMs - it } ?: 0.0),
+          sessions.sumOf { it.rotations }, voices.values.sumOf { it.pendingDroppedMs },
         )
         synchronized(snapshotLock) {
           playbackValue = total
           schedulerLateMaxMs = maxOf(schedulerLateMaxMs, late)
           countersValue = counters
         }
+        voices.values.forEach { it.pump() }
         updateTurns()
         tracker.tick(nowMs).forEach(::publish)
         runGuard(nowMs)
@@ -723,7 +753,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     val session = LiveLanguage.fromString(update.sessionTarget) ?: LiveLanguage.EN
     val role = if (update.isSource) TranscriptRole.SOURCE else TranscriptRole.TRANSLATION
     val segments = if (update.isSource) update.segments.map { TranscriptSegment(it.text, it.family, it.units.toDouble(), it.startMs, it.endMs) }.toTypedArray() else null
-    events.transcript.emit(TranscriptEvent(update.utteranceId, role, session, update.language, update.text, update.isFinal, update.atMs, update.speechStartMs, segments))
+    events.transcript.emit(TranscriptEvent(update.utteranceId, role, session, update.language, update.text, update.isFinal, update.atMs, update.speechStartMs, segments, null, null, null, null))
   }
 
   private fun recordTiming(record: TimingRecord) {
@@ -742,11 +772,18 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     val end = if (utterance.endSample >= 0) utterance.endSample else capturedSamples
     val samples = ring.extract(utterance.startSample - rate / 5, end + rate * 3 / 10)
       ?: throw IllegalStateException("Audio for $utteranceId is no longer buffered")
-    val directory = File(context().cacheDir, "clips").apply { mkdirs() }
+    val directory = clipDirectory(context())
     val file = File(directory, "$utteranceId.wav")
     file.writeBytes(WavCodec.encode(samples, LiveProtocol.INPUT_SAMPLE_RATE))
     return file.absolutePath
   }
+
+  /**
+   * Saved utterance clips: app storage that the system never clears and that is not backed up
+   * (`noBackupFilesDir`, like the Platform module's audio cache). The cache directory could be
+   * emptied by the system while saved phrases still point at their clips.
+   */
+  private fun clipDirectory(context: Context): File = File(context.noBackupFilesDir, "recorded-clips").apply { mkdirs() }
 
   private fun makeGuard(config: LiveConfig, prefix: String): VoiceGuard {
     val reaction = config.reaction ?: return VoiceGuard(prefix = prefix)

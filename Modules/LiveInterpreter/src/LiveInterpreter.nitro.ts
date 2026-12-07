@@ -8,6 +8,7 @@ import type { LiveState } from './types/LiveState'
 import type { MeterEvent } from './types/MeterEvent'
 import type { OutputMode } from './types/OutputMode'
 import type { ReactionEvent } from './types/ReactionEvent'
+import type { SpeakerEvent } from './types/SpeakerEvent'
 import type { StateEvent } from './types/StateEvent'
 import type { TranscriptEvent } from './types/TranscriptEvent'
 import type { UtteranceTiming } from './types/UtteranceTiming'
@@ -86,4 +87,6 @@ export declare class LiveInterpreter extends HybridObject {
   addOnRouteListener(listener: (event: AudioRouteInfo) => void): ListenerSubscription
   /** Short runs said by the side not holding the turn, with their signals and what happened to their voice. */
   addOnReactionListener(listener: (event: ReactionEvent) => void): ListenerSubscription
+  /** Who spoke each utterance (iOS speaker identity), passed through; never on Android. */
+  addOnSpeakerListener(listener: (event: SpeakerEvent) => void): ListenerSubscription
 }

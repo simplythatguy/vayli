@@ -57,6 +57,8 @@ struct ReactionSignals: Equatable {
   let holderResumed: Bool
   let afterQuestion: Bool
   let decision: Decision
+  /// The run itself asks something (ends in ?/？ or a question particle): a turn, never a reaction.
+  var asksQuestion = false
 }
 
 final class FloorTracker {
@@ -136,6 +138,7 @@ final class FloorTracker {
       let isShort = run.units <= limit && speechMs <= settings.maxSpeechMs
       let overlaps = run.startMs - current.endMs <= settings.gapMs
       let afterQuestion = Self.isQuestion(current.text)
+      let asksQuestion = Self.isQuestion(run.text)
       var resumed = false
       var decision: ReactionSignals.Decision
       let key = "\(session)|\(run.family)|\(Int(run.startMs))"
@@ -143,6 +146,10 @@ final class FloorTracker {
         decision = .turn
       } else if !Self.endsClause(current.text) {
         decision = .embedded
+      } else if asksQuestion {
+        // 多少钱？ / "What time?" in a pause: someone asks, and the speaker must hear it, whatever
+        // they do next. Decided by the line's grammar (its question mark or final particle).
+        decision = .turn
       } else if index + 1 < runs.count {
         resumed = runs[index + 1].startMs - run.endMs <= settings.resumeMs
         decision = resumed ? .reaction : .turn
@@ -164,7 +171,8 @@ final class FloorTracker {
       signals.append(ReactionSignals(
         session: session, utteranceId: run.utteranceId, family: run.family, text: run.text.trimmingCharacters(in: .whitespaces),
         holderFamily: current.family, startMs: run.startMs, endMs: run.endMs, speechMs: speechMs, units: run.units,
-        isShort: isShort, overlapsHolder: overlaps, holderResumed: resumed, afterQuestion: afterQuestion, decision: decision))
+        isShort: isShort, overlapsHolder: overlaps, holderResumed: resumed, afterQuestion: afterQuestion, decision: decision,
+        asksQuestion: asksQuestion))
       if decision == .turn { holder = run }
     }
     return (signals, holder)
@@ -178,7 +186,8 @@ final class FloorTracker {
     return "。.!！?？，,;；:：…、".contains(last)
   }
 
-  /// S5: the turn-holder's words end in a question.
+  /// S5 (the turn-holder's words) and the line's own form: ends in a question mark, or in the
+  /// question particle 吗 or 呢 (grammar, not a list of reactions).
   static func isQuestion(_ text: String) -> Bool {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'”’」")))
     guard let last = trimmed.last else { return false }
@@ -244,7 +253,7 @@ final class ReactionBook {
       text: richer.text, holderFamily: richer.holderFamily, startMs: min(a.startMs, b.startMs), endMs: max(a.endMs, b.endMs),
       speechMs: max(a.speechMs, b.speechMs), units: max(a.units, b.units), isShort: a.isShort && b.isShort,
       overlapsHolder: a.overlapsHolder || b.overlapsHolder, holderResumed: a.holderResumed || b.holderResumed,
-      afterQuestion: a.afterQuestion || b.afterQuestion, decision: decision)
+      afterQuestion: a.afterQuestion || b.afterQuestion, decision: decision, asksQuestion: a.asksQuestion || b.asksQuestion)
   }
 
   func entry(id: String) -> Entry? {

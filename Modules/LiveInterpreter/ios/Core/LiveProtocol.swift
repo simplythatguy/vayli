@@ -77,6 +77,12 @@ enum LiveProtocol {
     return events
   }
 
+  /// A protobuf JSON duration ("50s", "1.5s") in ms; nil when it is not one.
+  static func durationMs(_ text: String) -> Double? {
+    guard text.hasSuffix("s"), let seconds = Double(text.dropLast()) else { return nil }
+    return seconds * 1000
+  }
+
   static func pcm(from bytes: Data) -> [Int16] {
     let count = bytes.count / 2
     var samples = [Int16](repeating: 0, count: count)

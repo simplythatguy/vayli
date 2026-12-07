@@ -10,4 +10,5 @@ internal class EngineEvents {
   val voice = ListenerSet<VoiceMark>()
   val route = ListenerSet<AudioRouteInfo>()
   val reaction = ListenerSet<ReactionEvent>()
+  val speaker = ListenerSet<SpeakerEvent>()
 }

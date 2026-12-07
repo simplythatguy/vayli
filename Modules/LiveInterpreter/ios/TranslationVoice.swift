@@ -37,20 +37,31 @@ final class TranslationVoice {
   private var lastChunkMs = 250.0
   private var speechEndsMs = 0.0
   private var generation = 0
-  /// Held for an output switch: audio is kept here, not on the player, so nothing is lost.
+  /// Held (an output switch, a turn in speakerTurns, a mode change): new audio waits in `pending`,
+  /// not on the player, so nothing is lost.
   private(set) var isHeld = false
-  private var heldBuffers: [AVAudioPCMBuffer] = []
+  /// Audio not on the player yet, oldest first: what is held, and a released backlog being fed to
+  /// the player. Mono 16-bit, bounded in memory, spilled to a file past 20 s (`HeldAudio`).
+  private let pending: HeldAudio
   private var heldMs = 0.0
   private var heldSpeech = false
   /// When the oldest speech now held arrived (turn order in speakerTurns).
   private(set) var heldSpeechSinceMs: Double?
-  /// Scheduled buffers not yet played, by serial, so an engine restart can re-queue them.
-  private var inFlight: [Int: AVAudioPCMBuffer] = [:]
+  /// Scheduled items not yet played, by serial, so an engine restart can re-queue them.
+  private var inFlight: [Int: HeldAudio.Item] = [:]
   private var serial = 0
+  /// Audio on the player not yet played, ms. The pump keeps at most `pumpAheadMs` there.
+  private var onPlayerMs = 0.0
+  /// More than the 400 ms cushion and the completion callback's latency; bounds the float buffers.
+  static let pumpAheadMs = 2000.0
+  /// `.dataPlayedBack` on a device. An engine rendering offline (the macOS hold test) never plays
+  /// back, so its test uses `.dataRendered`.
+  static var completionType: AVAudioPlayerNodeCompletionCallbackType = .dataPlayedBack
 
   init(queue: DispatchQueue, name: String) {
     self.queue = queue
     self.name = name
+    pending = HeldAudio(name: name)
     #if DEBUG
     // Measurement only: `defaults write com.example.ting TingFixedCushionMs 150` pins the cushion.
     let fixed = UserDefaults.standard.double(forKey: "TingFixedCushionMs")
@@ -98,7 +109,8 @@ final class TranslationVoice {
     drainedAtMs = nil
     speechEndsMs = 0
     inFlight.removeAll()
-    heldBuffers.removeAll()
+    onPlayerMs = 0
+    pending.removeAll()
     heldMs = 0
     heldSpeech = false
     heldSpeechSinceMs = nil
@@ -125,39 +137,48 @@ final class TranslationVoice {
     guard isHeld else { return 0 }
     isHeld = false
     let nowMs = MonotonicClock.nowMs()
-    let buffers = heldBuffers
-    heldBuffers.removeAll()
-    for buffer in buffers { enqueue(buffer) }
     let content = heldMs
     playheadMs = nowMs + content
     if heldSpeech { speechEndsMs = max(speechEndsMs, nowMs + content) }
     heldMs = 0
     heldSpeech = false
     heldSpeechSinceMs = nil
+    pump()
     return content
   }
 
-  /// Before an engine restart: takes the unplayed buffers and resets the player. Returns them and their length in ms.
-  func takeInFlight() -> (buffers: [AVAudioPCMBuffer], ms: Double) {
-    let buffers = inFlight.sorted { $0.key < $1.key }.map(\.value)
+  /// Held audio, ms (for the sustained-session measurement and logs).
+  var heldContentMs: Double { heldMs }
+  /// PCM bytes of waiting audio in memory, and spilled to the file.
+  var pendingMemoryBytes: Int { pending.memoryBytes }
+  var pendingSpilledBytes: Int { pending.spilledBytes }
+  var pendingDroppedMs: Double { Double(pending.droppedSamples) / Double(LiveProtocol.outputSampleRate) * 1000 }
+
+  /// Before an engine restart: takes the unplayed audio off the player. Returns it and its length in ms.
+  func takeInFlight() -> (items: [HeldAudio.Item], ms: Double) {
+    let items = inFlight.sorted { $0.key < $1.key }.map(\.value)
     inFlight.removeAll()
     generation += 1
     player.stop()
     outstanding = 0
+    onPlayerMs = 0
     drainedAtMs = nil
-    let ms = buffers.reduce(0.0) { $0 + Double($1.frameLength) / format.sampleRate * 1000 }
-    return (buffers, ms)
+    let ms = Double(items.reduce(0) { $0 + $1.samples }) / Double(LiveProtocol.outputSampleRate) * 1000
+    return (items, ms)
   }
 
-  /// After the restart: plays the taken buffers again, from the start of each.
-  func requeue(_ buffers: [AVAudioPCMBuffer]) {
-    let nowMs = MonotonicClock.nowMs()
-    var content = 0.0
-    for buffer in buffers where buffer.format.channelCount == format.channelCount {
-      enqueue(buffer)
-      content += Double(buffer.frameLength) / format.sampleRate * 1000
+  /// After the restart: plays the taken audio again, from the start of each chunk, ahead of
+  /// anything waiting, routed for the new channels.
+  func requeue(_ items: [HeldAudio.Item]) {
+    guard !items.isEmpty else { return pump() }
+    let content = Double(items.reduce(0) { $0 + $1.samples }) / Double(LiveProtocol.outputSampleRate) * 1000
+    pending.prepend(items)
+    if isHeld {
+      heldMs += content
+    } else {
+      playheadMs = max(playheadMs, MonotonicClock.nowMs()) + content
+      pump()
     }
-    playheadMs = nowMs + content
   }
 
   /// Schedules a received chunk. Returns when its voiced part will be heard, or nil when the
@@ -170,8 +191,9 @@ final class TranslationVoice {
     }
     lastArrivalMs = nowMs
     lastChunkMs = chunkMs
-    let backlogMs = isHeld ? heldMs : (outstanding > 0 ? max(0, playheadMs - nowMs) : 0)
-    let silenceMs = isHeld || outstanding > 0 ? 0 : nowMs - (drainedAtMs ?? -1e9)
+    let queued = outstanding > 0 || !pending.isEmpty
+    let backlogMs = isHeld ? heldMs : (queued ? max(0, playheadMs - nowMs) : 0)
+    let silenceMs = isHeld || queued ? 0 : nowMs - (drainedAtMs ?? -1e9)
     switch jitter.decide(backlogMs: backlogMs, isVoiced: voiced != nil, silenceMs: silenceMs) {
     case .drop:
       stats.droppedSilentChunks += 1
@@ -188,8 +210,8 @@ final class TranslationVoice {
       setRate(newRate)
       if newRate > 1 { stats.stretchedChunks += 1 }
       let startMs = isHeld ? nowMs + heldMs : (backlogMs > 0 ? playheadMs : nowMs + leadingMs)
-      if backlogMs <= 0 && leadingMs > 0 { schedule(silenceMs: leadingMs) }
-      schedule(pcm, fadeIn: underrun)
+      let leadingSamples = backlogMs <= 0 && leadingMs > 0 ? Int(leadingMs / 1000 * Double(LiveProtocol.outputSampleRate)) : 0
+      add(HeldAudio.Item(leadingSilenceSamples: leadingSamples, pcm: pcm, fadeIn: underrun))
       if isHeld {
         heldMs += (backlogMs <= 0 ? leadingMs : 0) + chunkMs / newRate
         if voiced != nil {
@@ -217,46 +239,64 @@ final class TranslationVoice {
     log.info("stretch \(self.name, privacy: .public) rate \(newRate)")
   }
 
-  private func schedule(silenceMs: Double) {
-    let frames = AVAudioFrameCount(silenceMs / 1000 * format.sampleRate)
-    guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return }
-    buffer.frameLength = frames
-    enqueue(buffer)
+  /// Into the pending backlog while held or while a backlog is still feeding, else onto the player.
+  private func add(_ item: HeldAudio.Item) {
+    if isHeld || !pending.isEmpty {
+      pending.append(item)
+      if !isHeld { pump() }
+    } else {
+      schedule(item)
+    }
   }
 
-  private func schedule(_ pcm: [Int16], fadeIn: Bool) {
+  /// Feeds the player from the backlog, keeping at most `pumpAheadMs` on it.
+  private func pump() {
+    while !isHeld, onPlayerMs < Self.pumpAheadMs, let item = pending.popFirst() {
+      schedule(item)
+    }
+  }
+
+  private func schedule(_ item: HeldAudio.Item) {
+    if item.leadingSilenceSamples > 0 {
+      let frames = AVAudioFrameCount(item.leadingSilenceSamples)
+      if let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) {
+        buffer.frameLength = frames
+        put(buffer, item: HeldAudio.Item(leadingSilenceSamples: item.leadingSilenceSamples, pcm: [], fadeIn: false))
+      }
+    }
+    let pcm = item.pcm
     guard !pcm.isEmpty, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(pcm.count)),
           let channels = buffer.floatChannelData else { return }
     buffer.frameLength = AVAudioFrameCount(pcm.count)
     let routed = StereoRouting.route(pcm, gains: gains)
     for (index, channel) in routed.enumerated() where index < Int(format.channelCount) {
       channel.withUnsafeBufferPointer { channels[index].update(from: $0.baseAddress!, count: pcm.count) }
-      if fadeIn {
+      if item.fadeIn {
         for sample in 0..<min(Self.fadeInSamples, pcm.count) {
           channels[index][sample] *= Float(sample) / Float(Self.fadeInSamples)
         }
       }
     }
-    enqueue(buffer)
+    put(buffer, item: HeldAudio.Item(leadingSilenceSamples: 0, pcm: pcm, fadeIn: item.fadeIn))
   }
 
-  private func enqueue(_ buffer: AVAudioPCMBuffer) {
-    if isHeld {
-      heldBuffers.append(buffer)
-      return
-    }
+  private func put(_ buffer: AVAudioPCMBuffer, item: HeldAudio.Item) {
     outstanding += 1
     serial += 1
     let id = serial
-    inFlight[id] = buffer
+    inFlight[id] = item
+    let ms = Double(item.samples) / Double(LiveProtocol.outputSampleRate) * 1000
+    onPlayerMs += ms
     let scheduledGeneration = generation
-    player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+    player.scheduleBuffer(buffer, completionCallbackType: Self.completionType) { [weak self] _ in
       let playedAtMs = MonotonicClock.nowMs()
       self?.queue.async {
         guard let self, self.generation == scheduledGeneration else { return }
         self.inFlight[id] = nil
+        self.onPlayerMs = max(0, self.onPlayerMs - ms)
         self.outstanding = max(0, self.outstanding - 1)
-        if self.outstanding == 0 { self.drainedAtMs = playedAtMs }
+        if self.outstanding == 0 && self.pending.isEmpty { self.drainedAtMs = playedAtMs }
+        self.pump()
       }
     }
   }

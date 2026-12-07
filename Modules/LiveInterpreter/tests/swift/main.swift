@@ -463,6 +463,38 @@ do {
   check(split.runsBySession["en"]?.count == 3 && split.signals(nowMs: 7000, lastSpeechMs: 6900, speechKnownSinceMs: 0)[0].text == "No.", "runs split at a long pause")
 
   check(FloorTracker.isQuestion("你明天在家吗") && FloorTracker.isQuestion("Are you home?") && FloorTracker.isQuestion("你呢。") && !FloorTracker.isQuestion("我回家了。"), "question endings")
+
+  // A short line that itself asks something is a turn, even when the speaker goes straight on
+  // (it is never swallowed as a reaction). Both directions; decided by the line's own form.
+  let asks: [(holder: [String], line: String, next: String, family: String)] = [
+    (["我跟你说,", "房东今天", "又没来收拾。"], " What time?", "他说明天", "en"),
+    (["我跟你说,", "房东今天", "又没来收拾。"], " Really?", "他说明天", "en"),
+    (["我跟你说,", "房东今天", "又没来收拾。"], " How much?", "他说明天", "en"),
+    (["I went to the store,", " and the new", " rice cooker was there."], "多少钱？", " It was on sale", "zh"),
+    (["I went to the store,", " and the new", " rice cooker was there."], "谁啊？", " It was on sale", "zh"),
+    (["I went to the store,", " and the new", " rice cooker was there."], "几点来？", " It was on sale", "zh"),
+    (["I went to the store,", " and the new", " rice cooker was there."], "是吗", " It was on sale", "zh"),
+  ]
+  for (index, ask) in asks.enumerated() {
+    let tracker = FloorTracker()
+    var at = 1000.0
+    for piece in ask.holder { tracker.source(session: "s", text: piece, atMs: at, utteranceId: "q\(index)"); at += 1000 }
+    tracker.source(session: "s", text: ask.line, atMs: at, utteranceId: "q\(index)")
+    let first = tracker.signals(nowMs: at + 50, lastSpeechMs: at, speechKnownSinceMs: 0)
+    check(first.count == 1 && first[0].asksQuestion && first[0].decision == .turn, "\(ask.line) is a turn at once (\(first.first.map { String(describing: $0.decision) } ?? "none"))")
+    tracker.source(session: "s", text: ask.next, atMs: at + 900, utteranceId: "q\(index)")
+    let after = tracker.signals(nowMs: at + 950, lastSpeechMs: at + 900, speechKnownSinceMs: 0)
+    check(after.first?.decision == .turn && after.first?.family == ask.family, "\(ask.line) stays a turn when the speaker goes on")
+  }
+  // Statements of the same shape are still reactions, and a question word inside the speaker's
+  // own clause is still embedded.
+  let statement = FloorTracker()
+  for (text, at) in [("我跟你说,", 1000.0), ("房东今天又没来。", 2000), (" No way.", 3000), ("他说明天", 3900)] { statement.source(session: "s", text: text, atMs: at, utteranceId: "q") }
+  let no = statement.signals(nowMs: 3950, lastSpeechMs: 3900, speechKnownSinceMs: 0)
+  check(no.first?.decision == .reaction && no.first?.asksQuestion == false, "No way. is still a reaction")
+  let inside = FloorTracker()
+  for (text, at) in [("明天去", 1000.0), ("Costco?", 2000)] { inside.source(session: "s", text: text, atMs: at, utteranceId: "q") }
+  check(inside.signals(nowMs: 2050, lastSpeechMs: 2000, speechKnownSinceMs: 0).first?.decision == .embedded, "明天去Costco? stays embedded")
 }
 
 // ReactionBook: both sessions' views of one reaction merge; the first final decision sticks.
@@ -754,6 +786,181 @@ do {
   guardian.translation(target: "en", usable: false, atMs: 3000)
   guardian.translation(target: "en", usable: true, atMs: 3100)
   check(guardian.audio(target: "en", pcm: voice, voiced: true, receivedMs: 3200) == .play, "a usable piece ends it")
+}
+
+// HeldAudio: bounded memory, spill to a file, order kept across memory, file and re-queued front.
+do {
+  let directory = FileManager.default.temporaryDirectory.appendingPathComponent("held-test-\(UUID().uuidString)")
+  let held = HeldAudio(name: "t", directory: directory, memoryLimitSamples: 24_000, maxSamples: 240_000)
+  func item(_ n: Int) -> HeldAudio.Item { HeldAudio.Item(leadingSilenceSamples: n % 3 == 0 ? 100 : 0, pcm: [Int16](repeating: Int16(n), count: 6000), fadeIn: n % 5 == 0) }
+  for n in 1...30 { held.append(item(n)) }
+  check(held.memoryBytes <= 24_000 * 2, "memory stays under the limit (\(held.memoryBytes) B)")
+  check(held.spilledBytes > 0, "older audio is spilled to a file")
+  let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+  check(files.count == 1, "one spill file")
+  held.prepend([item(0)])
+  var order: [Int] = []
+  var same = true
+  while let next = held.popFirst() {
+    order.append(Int(next.pcm[0]))
+    same = same && next == item(Int(next.pcm[0]))
+  }
+  check(order == Array(0...30), "re-queued first, then everything in arrival order (\(order.prefix(5))…)")
+  check(same, "items come back identical (silence, samples, fade)")
+  check(held.isEmpty && held.totalSamples == 0 && held.spilledBytes == 0, "empty after draining")
+  check(((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).isEmpty, "spill file deleted once drained")
+  // Past the maximum, the oldest audio is dropped and counted.
+  for n in 1...50 { held.append(item(n)) }
+  check(held.totalSamples <= 240_000 && held.droppedSamples > 0, "capped at the maximum, oldest dropped (\(held.droppedSamples) samples)")
+  check(held.popFirst()?.pcm[0] == Int16(50 - held.totalSamples / 6000 + 0), "the oldest kept is the first returned")
+  held.removeAll()
+  check(held.isEmpty && ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).isEmpty, "removeAll deletes the file")
+  try? FileManager.default.removeItem(at: directory)
+}
+
+// RotationPlan: the replacement opens from a handle taken while nothing was in flight, or at the deadline.
+do {
+  var plan = RotationPlan()
+  check(!plan.shouldOpen(nowMs: 0, unvoicedMs: 10_000), "nothing due: never opens")
+  plan.request(atMs: 10_000, timeLeftMs: 50_000)
+  check(plan.dueDeadlineMs == 57_500, "deadline 2.5 s before the server's time runs out")
+  plan.lastOutputMs = 11_000
+  plan.handleMs = 10_500
+  check(!plan.shouldOpen(nowMs: 11_200, unvoicedMs: 100), "mid-speech: wait")
+  check(!plan.shouldOpen(nowMs: 12_500, unvoicedMs: 900), "speaker stopped, but the last handle is older than the quiet: wait")
+  plan.handleMs = 11_900
+  check(!plan.shouldOpen(nowMs: 11_950, unvoicedMs: 900), "the connection was still sending 950 ms ago: wait")
+  plan.handleMs = 12_100
+  check(plan.shouldOpen(nowMs: 12_200, unvoicedMs: 1_000), "speaker stopped, connection quiet 1.2 s, a handle since: open")
+  check(!plan.shouldOpen(nowMs: 30_000, unvoicedMs: 0) || plan.dueDeadlineMs! <= 30_000, "talking before the deadline: wait")
+  plan.lastOutputMs = 56_000
+  check(plan.shouldOpen(nowMs: 57_500, unvoicedMs: 0), "deadline reached: open whatever the speaker does")
+  plan.opened()
+  check(plan.dueDeadlineMs == nil && !plan.shouldOpen(nowMs: 60_000, unvoicedMs: 5_000), "opened: no longer due")
+  var unknown = RotationPlan()
+  unknown.request(atMs: 0, timeLeftMs: nil)
+  check(unknown.dueDeadlineMs == RotationPlan.defaultWaitMs, "no timeLeft: the default wait")
+  check(RotationPlan.shouldSwitch(nowMs: 100, readyMs: 0, unvoicedMs: 150) && !RotationPlan.shouldSwitch(nowMs: 100, readyMs: 0, unvoicedMs: 140), "switch at a 150 ms pause")
+  check(RotationPlan.shouldSwitch(nowMs: 4_000, readyMs: 0, unvoicedMs: 0), "or after 4 s regardless")
+  check(LiveProtocol.durationMs("50s") == 50_000 && LiveProtocol.durationMs("1.5s") == 1_500 && LiveProtocol.durationMs("") == nil, "goAway timeLeft parsed")
+}
+
+// SpeakerGate (E2): a translation is not voiced to its own speaker, only on a sure decision.
+do {
+  let chunk = [Int16](repeating: 2000, count: 6000)
+  func sure(_ id: String, speaker: String, isOwner: Bool, status: String = "confirmed", confidence: Double = 0.9, ownerConfidence: Double = 0.9, final: Bool = false) -> SpeakerGate.Decision {
+    SpeakerGate.Decision(utteranceId: id, speakerId: speaker, ownerId: "s1", status: status, confidence: confidence, ownerConfidence: ownerConfidence, isOwner: isOwner, isFinal: final)
+  }
+  // The owner is known from an earlier utterance.
+  let gate = SpeakerGate(ownerTarget: "en", otherTarget: "zh-Hans")
+  gate.decision(sure("u0", speaker: "s1", isOwner: true))
+  check(gate.isOwnerKnown, "owner known")
+  // The owner speaks Chinese: the English voice's first chunk waits for the decision, then is dropped.
+  gate.utteranceStarted("u1", atMs: 0)
+  gate.spokenLanguage("u1", family: "zh")
+  gate.posted("u1", atMs: 1500)
+  check(gate.audio(target: "en", utteranceId: "u1", pcm: chunk, receivedMs: 1450).action == .hold, "possible mute: held")
+  check(gate.audio(target: "en", utteranceId: "u1", pcm: chunk, receivedMs: 1700).action == .hold, "still held")
+  gate.decision(sure("u1", speaker: "s1", isOwner: true))
+  check(gate.update(nowMs: 1750).isEmpty && gate.mutedMs["en"] == 500, "owner's Chinese: English voice dropped (500 ms)")
+  check(gate.audio(target: "en", utteranceId: "u1", pcm: chunk, receivedMs: 1900).action == .drop, "the rest of it too")
+  check(gate.holds == [300], "held 300 ms")
+  // A roommate speaks English: the Chinese voice is dropped; the decision came first, no hold.
+  gate.utteranceStarted("u2", atMs: 5000)
+  gate.spokenLanguage("u2", family: "en")
+  gate.decision(sure("u2", speaker: "s2", isOwner: false))
+  check(gate.audio(target: "zh-Hans", utteranceId: "u2", pcm: chunk, receivedMs: 6800).action == .drop, "roommate's English: Chinese voice dropped")
+  // The owner speaks English, a roommate Chinese: both translations play.
+  gate.utteranceStarted("u3", atMs: 9000)
+  gate.spokenLanguage("u3", family: "en")
+  gate.decision(sure("u3", speaker: "s1", isOwner: true))
+  check(gate.audio(target: "zh-Hans", utteranceId: "u3", pcm: chunk, receivedMs: 10_800).action == .play, "owner's English is translated for the roommate")
+  gate.utteranceStarted("u4", atMs: 12_000)
+  gate.spokenLanguage("u4", family: "zh")
+  gate.decision(sure("u4", speaker: "s2", isOwner: false))
+  check(gate.audio(target: "en", utteranceId: "u4", pcm: chunk, receivedMs: 13_800).action == .play, "roommate's Chinese is translated for the owner")
+  // Unsure decisions that do not point to a mute release the held chunk at once: provisional, owner
+  // not sure, a voice that is someone else's, unknown, and a final that is unsure.
+  for (index, d) in [sure("u5", speaker: "s1", isOwner: true, status: "provisional"),
+                     sure("u5", speaker: "s1", isOwner: true, ownerConfidence: 0.7), sure("u5", speaker: "s2", isOwner: false, confidence: 0.5),
+                     SpeakerGate.Decision(utteranceId: "u5", speakerId: nil, ownerId: "s1", status: "unknown", confidence: 0, ownerConfidence: 0.9, isOwner: false, isFinal: false),
+                     sure("u5", speaker: "s1", isOwner: true, confidence: 0.6, final: true)].enumerated() {
+    let g = SpeakerGate(ownerTarget: "en", otherTarget: "zh-Hans")
+    g.decision(sure("u0", speaker: "s1", isOwner: true))
+    g.utteranceStarted("u5", atMs: 0)
+    g.spokenLanguage("u5", family: "zh")
+    g.posted("u5", atMs: 1500)
+    _ = g.audio(target: "en", utteranceId: "u5", pcm: chunk, receivedMs: 1600)
+    g.decision(d)
+    let released = g.update(nowMs: 1700)
+    check(released.count == 1 && released[0].chunks.count == 1 && g.mutedMs["en"] == nil, "unsure decision \(index): the held chunk plays at once")
+    check(g.audio(target: "en", utteranceId: "u5", pcm: chunk, receivedMs: 1800).action == .play, "unsure decision \(index): the rest plays")
+  }
+  // An early decision that points to the mute but is not sure yet (the owner, 0.55 on 1 s of speech)
+  // keeps the voice held for the 2.5 s call; that call is sure, so it is dropped.
+  let likely = SpeakerGate(ownerTarget: "en", otherTarget: "zh-Hans")
+  likely.decision(sure("u0", speaker: "s1", isOwner: true))
+  likely.utteranceStarted("u10", atMs: 0)
+  likely.spokenLanguage("u10", family: "zh")
+  likely.posted("u10", atMs: 1500)
+  _ = likely.audio(target: "en", utteranceId: "u10", pcm: chunk, receivedMs: 1600)
+  likely.decision(sure("u10", speaker: "s1", isOwner: false, confidence: 0.55))
+  check(likely.update(nowMs: 1700).isEmpty, "points to the owner: still held")
+  likely.posted("u10", atMs: 2500)
+  check(likely.update(nowMs: 2900).isEmpty, "waits for the 2.5 s call (deadline 3.0 s)")
+  likely.decision(sure("u10", speaker: "s1", isOwner: true, confidence: 0.85))
+  check(likely.update(nowMs: 2950).isEmpty && likely.mutedMs["en"] == 250, "sure now: dropped")
+  // The same, but the second call is unsure too: released at its deadline, never later.
+  let stillUnsure = SpeakerGate(ownerTarget: "en", otherTarget: "zh-Hans")
+  stillUnsure.decision(sure("u0", speaker: "s1", isOwner: true))
+  stillUnsure.utteranceStarted("u11", atMs: 0)
+  stillUnsure.spokenLanguage("u11", family: "en")
+  stillUnsure.posted("u11", atMs: 2500)
+  _ = stillUnsure.audio(target: "zh-Hans", utteranceId: "u11", pcm: chunk, receivedMs: 1600)
+  stillUnsure.decision(sure("u11", speaker: "s2", isOwner: false, confidence: 0.6))
+  check(stillUnsure.update(nowMs: 2999).isEmpty, "points to a roommate's English: held until 3.0 s")
+  check(stillUnsure.update(nowMs: 3000).first?.chunks.count == 1, "released at the deadline")
+  // No decision in time: released at the deadline (posted + 500 ms), never later.
+  let late = SpeakerGate(ownerTarget: "en", otherTarget: "zh-Hans")
+  late.decision(sure("u0", speaker: "s1", isOwner: true))
+  late.utteranceStarted("u6", atMs: 0)
+  late.posted("u6", atMs: 1500)
+  _ = late.audio(target: "zh-Hans", utteranceId: "u6", pcm: chunk, receivedMs: 1600)
+  check(late.update(nowMs: 1999).isEmpty, "waits until the deadline")
+  check(late.update(nowMs: 2000).first?.chunks.count == 1, "released at 2000 ms")
+  check(late.audio(target: "zh-Hans", utteranceId: "u6", pcm: chunk, receivedMs: 2100).action == .play, "after the deadline it plays")
+  // Owner unknown: nothing is ever held or muted.
+  let fresh = SpeakerGate(ownerTarget: "en", otherTarget: "zh-Hans")
+  fresh.utteranceStarted("u7", atMs: 0)
+  fresh.spokenLanguage("u7", family: "zh")
+  check(fresh.audio(target: "en", utteranceId: "u7", pcm: chunk, receivedMs: 1600).action == .play, "owner unknown: plays at once")
+  // A voice moving on to another utterance settles the earlier hold first; another speaker's audio is never dropped.
+  let moving = SpeakerGate(ownerTarget: "en", otherTarget: "zh-Hans")
+  moving.decision(sure("u0", speaker: "s1", isOwner: true))
+  moving.utteranceStarted("u8", atMs: 0)
+  moving.spokenLanguage("u8", family: "zh")
+  _ = moving.audio(target: "en", utteranceId: "u8", pcm: chunk, receivedMs: 1600)
+  moving.utteranceStarted("u9", atMs: 1000)
+  moving.spokenLanguage("u9", family: "zh")
+  moving.decision(sure("u9", speaker: "s1", isOwner: true))
+  let step = moving.audio(target: "en", utteranceId: "u9", pcm: chunk, receivedMs: 1700)
+  check(step.releases.first?.utteranceId == "u8" && step.action == .drop, "u8 (undecided) released, u9 (owner's Chinese) dropped")
+  // Silent chunks after a muted translation are dropped uncounted; a voiced chunk still attributed to
+  // the muted utterance plays once a newer utterance started 1.2 s before (it may be that speaker's).
+  let tail = SpeakerGate(ownerTarget: "en", otherTarget: "zh-Hans")
+  tail.decision(sure("u0", speaker: "s1", isOwner: true))
+  tail.utteranceStarted("u12", atMs: 0)
+  tail.spokenLanguage("u12", family: "zh")
+  tail.decision(sure("u12", speaker: "s1", isOwner: true))
+  check(tail.audio(target: "en", utteranceId: "u12", pcm: [Int16](repeating: 0, count: 6000), voiced: false, receivedMs: 2000).action == .drop && tail.mutedMs["en"] == nil, "silence: dropped, not counted")
+  tail.utteranceStarted("u13", atMs: 4000)
+  check(tail.audio(target: "en", utteranceId: "u12", pcm: chunk, receivedMs: 5000).action == .drop, "1.0 s after a newer start: still the owner's own tail, dropped")
+  check(tail.audio(target: "en", utteranceId: "u12", pcm: chunk, receivedMs: 5300).action == .play, "1.3 s after: may be the newer speaker's, played")
+  // A final decision is not replaced by a later early one.
+  let order = SpeakerGate(ownerTarget: "en", otherTarget: "zh-Hans")
+  order.decision(sure("u1", speaker: "s1", isOwner: true, final: true))
+  order.decision(SpeakerGate.Decision(utteranceId: "u1", speakerId: nil, ownerId: "s1", status: "unknown", confidence: 0, ownerConfidence: 0.9, isOwner: false, isFinal: false))
+  check(order.decision(for: "u1")?.isFinal == true, "final kept")
 }
 
 print("\(passes) passed, \(failures) failed")

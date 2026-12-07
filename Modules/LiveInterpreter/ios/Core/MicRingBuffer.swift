@@ -16,6 +16,9 @@ final class MicRingBuffer {
     }
   }
 
+  /// The oldest absolute sample still held.
+  var oldestSample: Int64 { max(0, totalWritten - Int64(storage.count)) }
+
   /// Samples in `start..<end` that are still held, or nil when the range has been overwritten.
   func extract(start: Int64, end: Int64) -> [Int16]? {
     let oldest = max(0, totalWritten - Int64(storage.count))

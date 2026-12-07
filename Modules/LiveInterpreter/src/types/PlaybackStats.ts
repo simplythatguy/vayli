@@ -40,4 +40,15 @@ export interface PlaybackStats {
   platformGatedMs?: number
   /** Time spent paused because another app had the audio, ms. */
   pausedMs?: number
+  /** Connection rotations (the server replaces each connection about every 10 minutes), both sessions. */
+  rotations?: number
+  /**
+   * Held translation dropped because more than 10 minutes of it was waiting (a voice held that long),
+   * ms. Held audio past 20 s waits in a file, not in memory.
+   */
+  heldDroppedMs?: number
+  /** Translated speech not played because it would have gone back to the person who said it (E2), ms. */
+  speakerMutedMs?: number
+  /** Longest wait of a translation for its speaker decision before it played or was dropped (E2), ms. */
+  speakerHoldMsMax?: number
 }
