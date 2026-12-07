@@ -1,11 +1,11 @@
 // The one interface the UI uses for live translation. Both the native engine and the demo
 // engine implement it, so screens never know which one is running.
 import type {
-  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, OutputMode, ReactionEvent, StateEvent, TranscriptEvent, UtteranceTiming,
+  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, MeterEvent, OutputMode, ReactionEvent, StateEvent, TranscriptEvent, UtteranceTiming, VoiceMark,
 } from 'app-liveinterpreter'
 
 export type {
-  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, ReactionEvent, StateEvent, TranscriptEvent, UtteranceTiming,
+  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, MeterEvent, ReactionEvent, StateEvent, TranscriptEvent, UtteranceTiming, VoiceMark,
 } from 'app-liveinterpreter'
 export type { BudsInEar, Ear, LiveIssue, LiveLanguage, LiveState, OutputMode, PlaybackStats, RouteWarning, SpeakerTier, TranscriptRole } from 'app-liveinterpreter'
 export type { ReactionConfig, ReactionDecision, ReactionVoice, TranscriptSegment } from 'app-liveinterpreter'
@@ -18,6 +18,8 @@ export type LiveEvent =
   | { type: 'route'; event: AudioRouteInfo }
   /** A short run said by the side not holding the turn: its behaviour signals and what happened to its voice. */
   | { type: 'reaction'; event: ReactionEvent }
+  /** When a piece of translated voice reaches the ear, against the translation text it carries (§4h). */
+  | { type: 'voice'; event: VoiceMark }
 
 export type LiveEngineKind = 'native' | 'demo'
 
@@ -37,6 +39,17 @@ export interface LiveEngine {
    * overrides `auto` until earbuds connect or disconnect; `auto` hands the choice back.
    */
   setOutputMode?(mode: OutputMode): void
+  /**
+   * The listen control's bars: about 30 `MeterEvent`s a second while listening (docs/live-engine.md §4g),
+   * on their own channel so they never pass through `subscribe`'s listeners. A still reading (nobody
+   * speaking) is sent once, not repeated. Returns the unsubscribe function. Both engines implement it.
+   */
+  subscribeMeter?(listener: (event: MeterEvent) => void): () => void
+  /**
+   * Asks for Motion access, used only to confirm a worn AirPod and its ear (iOS). Resolves with whether it is
+   * granted; false on Android and in the demo. Call it at a calm moment; the engine never prompts by itself.
+   */
+  requestHeadMotionAccess?(): Promise<boolean>
 }
 
 /**

@@ -75,12 +75,29 @@ final class VoiceGuard {
     repeats.output(target: target, text: text, atMs: atMs)
   }
 
+  /// The voice that follows a translation text the tracker did not keep (a read-back in the spoken
+  /// language, or text not in the target's script such as "ə.") is not heard: measured, a piece's
+  /// voice starts a median 220 ms after its text. It is silenced until a usable piece arrives, for
+  /// at most `unusableHoldMs`.
+  static let unusableHoldMs = 1500.0
+  private var silencedUntil: [String: Double] = [:]
+  private(set) var unusableDroppedMs: [String: Double] = [:]
+
+  func translation(target: String, usable: Bool, atMs: Double) {
+    silencedUntil[target] = usable ? nil : atMs + Self.unusableHoldMs
+  }
+
   /// One received chunk of the session targeting `target`. On `.hold` the guard keeps it and
   /// hands it back from `update` when the reaction is decided as a turn.
   func audio(target: String, pcm: [Int16], voiced: Bool, receivedMs: Double) -> Action {
     let family = LanguageFamily.of(target)
     let ms = Double(pcm.count) / Double(LiveProtocol.outputSampleRate) * 1000
     let busy = lastPlayedVoicedMs[target].map { receivedMs - $0 < Self.busyMs } ?? false
+    if voiced, let until = silencedUntil[target], receivedMs < until {
+      unusableDroppedMs[target, default: 0] += ms
+      lastReason = "unusable translation"
+      return .drop
+    }
     // A copy of the speaker's words while their language holds the turn, or a long copy at any time
     // (measured: 你明天上午在家吗？ read back to its asker after the owner's "No.").
     if dropsRepeats, voiced, repeats.isRepeating(target: target),

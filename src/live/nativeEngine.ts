@@ -1,12 +1,14 @@
 import { LiveInterpreter } from 'app-liveinterpreter'
 import { LiveListeners } from './listeners'
-import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEvent, OutputMode } from './types'
+import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEvent, MeterEvent, OutputMode } from './types'
 
 /** The real engine: audio, sockets and playback run natively; this only forwards events. */
 export class NativeLiveEngine implements LiveEngine {
   readonly kind = 'native' as const
   private readonly native = new LiveInterpreter()
   private readonly listeners = new LiveListeners()
+  private readonly meterListeners = new Set<(event: MeterEvent) => void>()
+  private meterSubscription: { remove: () => void } | undefined
 
   constructor() {
     const emit = (event: LiveEvent) => this.listeners.emit(event)
@@ -16,6 +18,7 @@ export class NativeLiveEngine implements LiveEngine {
     this.native.addOnTimingListener((event) => emit({ type: 'timing', event }))
     this.native.addOnRouteListener((event) => emit({ type: 'route', event }))
     this.native.addOnReactionListener((event) => emit({ type: 'reaction', event }))
+    this.native.addOnVoiceListener((event) => emit({ type: 'voice', event }))
   }
 
   start(config: LiveConfig): Promise<void> {
@@ -39,6 +42,20 @@ export class NativeLiveEngine implements LiveEngine {
     return this.listeners.add(listener)
   }
 
+  /** Subscribes natively only while someone listens, so the meter costs nothing when no bars are shown. */
+  subscribeMeter(listener: (event: MeterEvent) => void): () => void {
+    this.meterListeners.add(listener)
+    this.meterSubscription ??= this.native.addOnMeterListener((event) => {
+      for (const each of this.meterListeners) each(event)
+    })
+    return () => {
+      this.meterListeners.delete(listener)
+      if (this.meterListeners.size > 0) return
+      this.meterSubscription?.remove()
+      this.meterSubscription = undefined
+    }
+  }
+
   saveClip(utteranceId: string): Promise<string> {
     return this.native.saveClip(utteranceId)
   }
@@ -53,5 +70,9 @@ export class NativeLiveEngine implements LiveEngine {
 
   requestMicrophonePermission(): Promise<boolean> {
     return this.native.requestMicrophonePermission()
+  }
+
+  requestHeadMotionAccess(): Promise<boolean> {
+    return this.native.requestHeadMotionAccess()
   }
 }

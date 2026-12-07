@@ -37,22 +37,48 @@ class UtteranceTracker(private val runId: String) {
     val shownBefore = target.source
     target.piecesBySession.getOrPut(sessionTarget) { ArrayList() }.add(Pair(text, atMs))
     if (language.isNotEmpty()) target.languageBySession[sessionTarget] = language
-    ScriptFamily.of(target.source).languageFamily?.let { family ->
-      target.language = target.sourceLanguage.ifEmpty { family }
+    val spoken = target.sourceLanguage
+    if (spoken.isNotEmpty()) target.language = spoken
+    // A translation taken before the spoken language was known, in that language, was a read-back.
+    if (spoken.isNotEmpty() && target.translationSession.isNotEmpty() && LanguageFamily.of(target.translationSession) == LanguageFamily.of(spoken)) {
+      target.translation = ""
+      target.translationSession = ""
+      target.translationLanguage = ""
     }
     target.sourceLastMs = atMs
     if (target.source == shownBefore) return null
     return update(target, isSource = true, isFinal = false, atMs = atMs)
   }
 
-  fun translation(text: String, language: String, sessionTarget: String, atMs: Double): List<TranscriptUpdate> {
+  /** Whether the latest translation piece was kept and its translation is usable (UtteranceTracker.swift). */
+  var lastTranslationUsable = true
+    private set
+  private val voicing = HashMap<String, String>()
+
+  /** The utterance a session's audio belongs to now and how much of its translation text had arrived. */
+  fun voicedText(sessionTarget: String): Pair<String, Int>? {
+    val utterance = voicing[sessionTarget]?.let(::utterance) ?: return null
+    if (!utterance.isTranslationUsable) return null
+    return Pair(utterance.id, utterance.translation.trim().length)
+  }
+
+  fun translation(raw: String, language: String, sessionTarget: String, atMs: Double): List<TranscriptUpdate> {
+    val text = SpokenLanguage.cleanTranslation(raw)
     if (text.isEmpty()) return emptyList()
     val updates = ArrayList<TranscriptUpdate>()
     val target = translationTarget(sessionTarget, atMs, updates)
+    val readBack = target.spokenFamily == LanguageFamily.of(sessionTarget)
+    val otherStream = target.translationSession.isNotEmpty() && target.translationSession != sessionTarget
+    if (readBack || otherStream) {
+      lastTranslationUsable = false
+      return updates
+    }
     target.translation += text
     target.translationSession = sessionTarget
-    target.translationLanguage = language
+    target.translationLanguage = sessionTarget
     target.translationLastMs = atMs
+    lastTranslationUsable = target.isTranslationUsable
+    voicing[sessionTarget] = target.id
     update(target, isSource = false, isFinal = false, atMs = atMs)?.let(updates::add)
     return updates
   }
@@ -73,15 +99,16 @@ class UtteranceTracker(private val runId: String) {
     val discarded = HashSet<String>()
     for (utterance in utterances) {
       // No caption for 3 s: the utterance ended, even if voice activity was frozen (UtteranceTracker.swift).
-      if (utterance.speechEndMs == null && utterance.source.isNotEmpty() && nowMs - utterance.sourceLastMs >= CAPTION_SILENCE_END_MS) {
+      val heard = utterance.piecesBySession.isNotEmpty()
+      if (utterance.speechEndMs == null && heard && nowMs - utterance.sourceLastMs >= CAPTION_SILENCE_END_MS) {
         utterance.speechEndMs = utterance.sourceLastMs
       }
       val end = utterance.speechEndMs
       if (!utterance.isSourceFinal && end != null) {
-        if (utterance.source.isNotEmpty() && nowMs - maxOf(end, utterance.sourceLastMs) >= SOURCE_SETTLE_MS) {
+        if (heard && nowMs - maxOf(end, utterance.sourceLastMs) >= SOURCE_SETTLE_MS) {
           utterance.isSourceFinal = true
           update(utterance, isSource = true, isFinal = true, atMs = nowMs)?.let(updates::add)
-        } else if (utterance.source.isEmpty() && utterance.translation.isEmpty() && nowMs - end >= EMPTY_DISCARD_MS) {
+        } else if (!heard && utterance.translation.isEmpty() && nowMs - end >= EMPTY_DISCARD_MS) {
           discarded.add(utterance.id)
         }
       }
@@ -125,6 +152,7 @@ class UtteranceTracker(private val runId: String) {
   private fun update(utterance: Utterance, isSource: Boolean, isFinal: Boolean, atMs: Double): TranscriptUpdate? {
     val text = (if (isSource) utterance.source else utterance.translation).trim()
     if (text.isEmpty()) return null
+    if (!isSource && !utterance.isTranslationUsable) return null
     return TranscriptUpdate(
       utterance.id, isSource,
       if (isSource) utterance.sourceSession else utterance.translationSession,

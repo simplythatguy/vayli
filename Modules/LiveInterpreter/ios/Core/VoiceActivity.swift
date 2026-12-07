@@ -12,13 +12,23 @@ final class VoiceActivity {
   static let frameSize = 160
   static let onsetFrames = 3
   static let hangoverFrames = 60
+  /// Voice presence (the meter's dots) ends 250 ms after the last voiced frame, not 600 ms.
+  static let presenceHangoverSamples: Int64 = 4000
 
   private(set) var isSpeaking = false
   private var noiseFloor = 0.2
   private var voicedRun = 0
   private var silentRun = 0
   private var runStart: Int64 = 0
-  private var lastVoicedEnd: Int64 = 0
+  /// End of the last voiced 10 ms frame (absolute sample).
+  private(set) var lastVoicedEnd: Int64 = 0
+  /// End of the audio analysed so far (absolute sample).
+  private(set) var analysedEnd: Int64 = 0
+
+  /// Someone is speaking right now: speaking, and voiced within the last 250 ms of analysed audio.
+  var isVoicePresent: Bool {
+    isSpeaking && analysedEnd - lastVoicedEnd <= Self.presenceHangoverSamples
+  }
 
   func process(_ samples: [Int16], startSample: Int64) -> [Event] {
     var events: [Event] = []
@@ -47,6 +57,7 @@ final class VoiceActivity {
       }
       offset += Self.frameSize
     }
+    analysedEnd = startSample + Int64(offset)
     return events
   }
 

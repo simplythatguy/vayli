@@ -92,6 +92,14 @@ final class HybridLiveInterpreter: HybridLiveInterpreterSpec {
     events.level.add(listener)
   }
 
+  func addOnMeterListener(listener: any Callback<(MeterEvent), Void>) throws -> ListenerSubscription {
+    events.meter.add(listener)
+  }
+
+  func addOnVoiceListener(listener: any Callback<(VoiceMark), Void>) throws -> ListenerSubscription {
+    events.voice.add(listener)
+  }
+
   func addOnTimingListener(listener: any Callback<(UtteranceTiming), Void>) throws -> ListenerSubscription {
     events.timing.add(listener)
   }

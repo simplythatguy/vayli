@@ -28,7 +28,8 @@ final class FileAudioInput {
     startMs = MonotonicClock.nowMs()
     let total = samples.count + Int(Self.tailSeconds * Double(LiveProtocol.inputSampleRate))
     let timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
-    timer.schedule(deadline: .now(), repeating: .milliseconds(Int(chunkMs / 2)), leeway: .milliseconds(1))
+    // 10 ms deliveries at most, like the microphone's, so the meter's 30 Hz cadence is even.
+    timer.schedule(deadline: .now(), repeating: .milliseconds(Int(min(10, chunkMs / 2))), leeway: .milliseconds(1))
     timer.setEventHandler { [weak self] in
       guard let self else { return }
       let nowMs = MonotonicClock.nowMs()

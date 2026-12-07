@@ -82,6 +82,10 @@ class HybridLiveInterpreter : HybridLiveInterpreterSpec() {
 
   override fun addOnLevelListener(listener: Callback<(event: LevelEvent) -> Unit>) = events.level.add(listener)
 
+  override fun addOnMeterListener(listener: Callback<(event: MeterEvent) -> Unit>) = events.meter.add(listener)
+
+  override fun addOnVoiceListener(listener: Callback<(event: VoiceMark) -> Unit>) = events.voice.add(listener)
+
   override fun addOnTimingListener(listener: Callback<(event: UtteranceTiming) -> Unit>) = events.timing.add(listener)
 
   override fun addOnRouteListener(listener: Callback<(event: AudioRouteInfo) -> Unit>) = events.route.add(listener)

@@ -4,5 +4,5 @@ set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 core="$here/../../ios/Core"
 out="${TMPDIR:-/tmp}/liveinterpreter-core-tests"
-swiftc -O -o "$out" "$core"/*.swift "$here/main.swift"
+swiftc -O -o "$out" "$core"/*.swift "$here/MeterRoom.swift" "$here/main.swift"
 "$out"

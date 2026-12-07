@@ -5,11 +5,13 @@ import type { LevelEvent } from './types/LevelEvent'
 import type { ListenerSubscription } from './types/ListenerSubscription'
 import type { LiveConfig } from './types/LiveConfig'
 import type { LiveState } from './types/LiveState'
+import type { MeterEvent } from './types/MeterEvent'
 import type { OutputMode } from './types/OutputMode'
 import type { ReactionEvent } from './types/ReactionEvent'
 import type { StateEvent } from './types/StateEvent'
 import type { TranscriptEvent } from './types/TranscriptEvent'
 import type { UtteranceTiming } from './types/UtteranceTiming'
+import type { VoiceMark } from './types/VoiceMark'
 
 export * from '#nitro/LiveInterpreter'
 
@@ -76,7 +78,11 @@ export declare class LiveInterpreter extends HybridObject {
   addOnTranscriptListener(listener: (event: TranscriptEvent) => void): ListenerSubscription
   /** About 15 events per second while running. */
   addOnLevelListener(listener: (event: LevelEvent) => void): ListenerSubscription
+  /** About 30 events per second while listening: five speech bands, level and voice, for the listen control's bars. */
+  addOnMeterListener(listener: (event: MeterEvent) => void): ListenerSubscription
   addOnTimingListener(listener: (event: UtteranceTiming) => void): ListenerSubscription
+  /** When each voiced piece of translated audio reaches the ear, against the translation text it carries. */
+  addOnVoiceListener(listener: (event: VoiceMark) => void): ListenerSubscription
   addOnRouteListener(listener: (event: AudioRouteInfo) => void): ListenerSubscription
   /** Short runs said by the side not holding the turn, with their signals and what happened to their voice. */
   addOnReactionListener(listener: (event: ReactionEvent) => void): ListenerSubscription

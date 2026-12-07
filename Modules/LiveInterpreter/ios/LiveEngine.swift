@@ -38,6 +38,12 @@ final class LiveEngine {
   private var lastCaptureEndMs = 0.0
   private var lastLevelMs = 0.0
   private var inputLevel = 0.0
+  // The listen control's bars (MeterEvent, §4g).
+  private var meter = LevelMeter()
+  private var meterPacer = MeterPacer()
+  private var meterMuted = false
+  /// When the last meter event was still: whether the phone was speaking. Nil after a moving one.
+  private var lastStillPhone: Bool?
   private var plan: OutputPlan?
   /// Loudspeaker playback windows per voice (by target language), for the echo rules.
   private var echoGates: [String: EchoGate] = [:]
@@ -61,6 +67,10 @@ final class LiveEngine {
   private var routeSwitchMsMax = 0.0
   private var requeuedMs = 0.0
   private var echoGateEnabled = true
+  /// Debug builds, replay only, with the key `offlineReplayKey`: run the audio path without the
+  /// translation sessions, to measure what does not need the service (the meter) without a key.
+  private var replayOffline = false
+  static let offlineReplayKey = "offline-replay"
   private var echoSimulator: EchoSimulator?
   private var ticker: DispatchSourceTimer?
   private var startCompletion: (() -> Void)?
@@ -127,7 +137,11 @@ final class LiveEngine {
     self.config = config
     startCompletion = completion
     usesMicrophone = filePath == nil
-    if config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+    replayOffline = false
+    #if DEBUG
+    replayOffline = filePath != nil && config.apiKey == Self.offlineReplayKey
+    #endif
+    if config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !replayOffline {
       return fail(.nokey, "No API key")
     }
     if usesMicrophone {
@@ -173,6 +187,10 @@ final class LiveEngine {
     let runId = String(UUID().uuidString.prefix(8))
     tracker = UtteranceTracker(runId: runId)
     vad = VoiceActivity()
+    meter = LevelMeter()
+    meterPacer = MeterPacer()
+    meterMuted = false
+    lastStillPhone = nil
     chunker = PcmChunker(chunkSize: Int(chunkMs * Double(LiveProtocol.inputSampleRate) / 1000))
     ring = config.enableClipSaving ? MicRingBuffer(seconds: Self.clipSeconds, sampleRate: LiveProtocol.inputSampleRate) : nil
     capturedSamples = 0
@@ -208,6 +226,10 @@ final class LiveEngine {
     configureDebugAids(replaying: filePath != nil)
     applyPlan(ports: activation.ports, restart: false)
     setState(.connecting, .none, "Opening both sessions")
+    if replayOffline {
+      log.info("offline replay: no translation sessions")
+      return startAudio()
+    }
     let pendingLimit = Int(Self.maxGapSeconds * 1000 / chunkMs)
     sessions = [config.ownerLanguage, config.otherLanguage].map { language in
       let session = TranslateSession(target: language.stringValue, apiKey: config.apiKey, queue: queue, maxPendingMessages: pendingLimit)
@@ -540,6 +562,7 @@ final class LiveEngine {
         if isSpeakerVoice(session.target) { echoText.played(text, atMs: receivedMs) }
         voiceGuard.output(target: session.target, text: text, atMs: receivedMs)
         tracker.translation(text: text, language: language, sessionTarget: session.target, atMs: receivedMs).forEach(publish)
+        voiceGuard.translation(target: session.target, usable: tracker.lastTranslationUsable, atMs: receivedMs)
       } else if kind == .input {
         if echoGateEnabled, isCaptionEcho(text: text, language: language, atMs: receivedMs) {
           return // our own loudspeaker playback, heard by the microphone
@@ -576,6 +599,10 @@ final class LiveEngine {
     let voicedReceivedMs = receivedMs + Double(voiced.lowerBound) / Double(LiveProtocol.outputSampleRate) * 1000
     if let record = tracker.translationAudio(sessionTarget: target, receivedMs: voicedReceivedMs, playedMs: scheduled.voicedStartMs) {
       recordTiming(record)
+    }
+    if let text = tracker.voicedText(sessionTarget: target) {
+      events.voice.emit(VoiceMark(utteranceId: text.utteranceId, language: target, textLength: Double(text.textLength),
+                                  playAtMs: scheduled.voicedStartMs, endMs: scheduled.voicedEndMs, isEstimate: scheduled.chunkStartMs == nil))
     }
   }
 
@@ -662,6 +689,7 @@ final class LiveEngine {
   /// pause are dropped: by the time listening resumes they are stale.
   private func pauseForOtherAudio(_ event: AudioPause.Event) {
     pausedSinceMs = MonotonicClock.nowMs()
+    emitMeter(nowMs: MonotonicClock.nowMs(), silent: true)
     graph?.ownerVoice.stop()
     graph?.otherVoice.stop()
     graph?.engine.pause()
@@ -698,7 +726,7 @@ final class LiveEngine {
   // MARK: Audio in
 
   private func captured(_ input: [Int16], endMs: Double) {
-    guard !sessions.isEmpty, pausedSinceMs == nil else { return }
+    guard !sessions.isEmpty || replayOffline, pausedSinceMs == nil else { return }
     var samples = input
     echoSimulator?.mix(into: &samples, endMs: endMs)
     capturedSamples += Int64(samples.count)
@@ -744,7 +772,35 @@ final class LiveEngine {
         }
       }
     }
+    measure(samples)
     emitLevel(force: false)
+  }
+
+  /// The listen control's meter: every 16 ms hop of what the microphone heard, muted while the phone
+  /// itself speaks from the loudspeaker (the echo gate's windows and words Ting plays aloud).
+  private func measure(_ samples: [Int16]) {
+    let hopMs = Double(LevelMeter.hopSize) / Double(LiveProtocol.inputSampleRate) * 1000
+    var muted = meterMuted
+    meter.process(samples, isVoice: vad.isVoicePresent) { hop in
+      let fromMs = captureTime(of: Int64(hop * LevelMeter.hopSize))
+      let toMs = fromMs + hopMs
+      muted = echoGateEnabled && (!speakerPlayback(fromMs: fromMs, toMs: toMs).isEmpty || platformGate.overlapsPlayback(fromMs: fromMs, toMs: toMs))
+      return muted
+    }
+    meterMuted = muted
+    let nowMs = MonotonicClock.nowMs()
+    if meterPacer.isDue(nowMs: nowMs) { emitMeter(nowMs: nowMs) }
+  }
+
+  /// Sends the meter's reading; a silent reading is sent once, not 30 times a second.
+  private func emitMeter(nowMs: Double, silent: Bool = false) {
+    let reading = silent ? LevelMeter.Reading(bands: [0, 0, 0, 0, 0], level: 0) : meter.reading
+    let event = MeterEvent(bands: reading.bands, level: reading.level, isVoice: !silent && !meterMuted && vad.isVoicePresent,
+                           isPhoneSpeaking: !silent && meterMuted, timestampMs: nowMs)
+    let still = !event.isVoice && event.level == 0 && event.bands.allSatisfy { $0 == 0 }
+    if still && lastStillPhone == event.isPhoneSpeaking { return }
+    lastStillPhone = still ? event.isPhoneSpeaking : nil
+    events.meter.emit(event)
   }
 
   /// Whether this voice is heard from the phone's loudspeaker: both in `speakerTurns`; in

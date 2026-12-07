@@ -27,10 +27,24 @@ class VoiceGuard(settings: ReactionSettings = ReactionSettings(), var holdsReact
 
   fun output(target: String, text: String, atMs: Double) = repeats.output(target, text, atMs)
 
+  private val silencedUntil = HashMap<String, Double>()
+  val unusableDroppedMs = HashMap<String, Double>()
+
+  /** The voice after a translation text that was not kept is not heard, for at most 1.5 s (VoiceGuard.swift). */
+  fun translation(target: String, usable: Boolean, atMs: Double) {
+    if (usable) silencedUntil.remove(target) else silencedUntil[target] = atMs + UNUSABLE_HOLD_MS
+  }
+
   fun audio(target: String, pcm: ShortArray, voiced: Boolean, receivedMs: Double): Action {
     val family = LanguageFamily.of(target)
     val ms = pcm.size * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE
     val busy = lastPlayedVoicedMs[target]?.let { receivedMs - it < BUSY_MS } ?: false
+    val until = silencedUntil[target]
+    if (voiced && until != null && receivedMs < until) {
+      unusableDroppedMs[target] = (unusableDroppedMs[target] ?: 0.0) + ms
+      lastReason = "unusable translation"
+      return Action.DROP
+    }
     if (dropsRepeats && voiced && repeats.isRepeating(target) &&
       (holderFamily == family || (repeats.repeatUnits[target] ?: 0) >= LONG_REPEAT_UNITS)) {
       repeatDroppedMs[target] = (repeatDroppedMs[target] ?: 0.0) + ms
@@ -95,6 +109,7 @@ class VoiceGuard(settings: ReactionSettings = ReactionSettings(), var holdsReact
   }
 
   companion object {
+    const val UNUSABLE_HOLD_MS = 1500.0
     const val BUSY_MS = 700.0
     const val MAX_HOLD_MS = 3500.0
     const val LATE_REACTION_MS = 4000.0

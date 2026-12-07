@@ -2,10 +2,14 @@
 // source captions start about 1.3 s after the speaker, translations about 1.6 s, translated
 // voice is heard about 2.2 s in, captions settle 1.5 s and translations 2.5 s after the speaker
 // stops. Used when no API key is set, and by the UI team as a stand-in for the native engine.
+// The meter follows each line's syllables (demoMeter.ts) and rests between lines; while the phone's
+// loudspeaker plays the Chinese for the owner's line it reports the phone speaking, as the native engine
+// does, and the roommate replies once it has finished.
+import { lineMeter, METER_FRAME_MS, type MeterFrame } from './demoMeter'
 import { DEMO_SCRIPT, type DemoLine } from './demoScript'
 import { LiveListeners } from './listeners'
 import { summarize, type StageSample } from './stats'
-import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEvent, LiveLanguage, OutputMode } from './types'
+import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEvent, LiveLanguage, MeterEvent, OutputMode } from './types'
 
 export type DemoOptions = {
   /** Multiplies every delay; tests use a small value to run the script quickly. */
@@ -22,6 +26,9 @@ const SOURCE_SETTLE_MS = 1500
 const TRANSLATION_SETTLE_MS = 2500
 const REPLY_GAP_MS = 1800
 const LEVEL_INTERVAL_MS = 66
+/** After the phone has spoken a translation aloud, the other person starts this much later. */
+const AFTER_PHONE_MS = 400
+const STILL_BANDS = [0, 0, 0, 0, 0] as const
 
 export class DemoLiveEngine implements LiveEngine {
   readonly kind = 'demo' as const
@@ -30,6 +37,10 @@ export class DemoLiveEngine implements LiveEngine {
   private readonly loop: boolean
   private timers: ReturnType<typeof setTimeout>[] = []
   private levelTimer: ReturnType<typeof setInterval> | undefined
+  private meterTimer: ReturnType<typeof setInterval> | undefined
+  private readonly meterListeners = new Set<(event: MeterEvent) => void>()
+  private track: { start: number; frames: MeterFrame[] } | undefined
+  private lastStillPhone: boolean | undefined
   private samples: StageSample[] = []
   private config: LiveConfig | undefined
   private manualMode: OutputMode | undefined
@@ -54,6 +65,7 @@ export class DemoLiveEngine implements LiveEngine {
       this.after(300, () => {
         this.emit({ type: 'state', event: { state: 'listening', issue: 'none', detail: 'Demo conversation', timestampMs: now() } })
         this.levelTimer = setInterval(() => this.emitLevel(), LEVEL_INTERVAL_MS * this.timeScale)
+        this.meterTimer = setInterval(() => this.emitMeter(), METER_FRAME_MS * this.timeScale)
         this.playFrom(0, 400)
         resolve()
       })
@@ -68,6 +80,13 @@ export class DemoLiveEngine implements LiveEngine {
 
   subscribe(listener: (event: LiveEvent) => void): () => void {
     return this.listeners.add(listener)
+  }
+
+  subscribeMeter(listener: (event: MeterEvent) => void): () => void {
+    this.meterListeners.add(listener)
+    return () => {
+      this.meterListeners.delete(listener)
+    }
   }
 
   saveClip(_utteranceId: string): Promise<string> {
@@ -97,6 +116,10 @@ export class DemoLiveEngine implements LiveEngine {
     return Promise.resolve(true)
   }
 
+  requestHeadMotionAccess(): Promise<boolean> {
+    return Promise.resolve(false)
+  }
+
   setOutputMode(mode: OutputMode): void {
     this.manualMode = mode === 'auto' ? undefined : mode
     this.emit({ type: 'route', event: this.getRoute() })
@@ -110,7 +133,9 @@ export class DemoLiveEngine implements LiveEngine {
     }
     this.after(delayMs, () => {
       const speechMs = this.speak(line)
-      this.playFrom(index + 1, speechMs + REPLY_GAP_MS)
+      // The other person hears the phone's translation out loud before replying.
+      const phoneMs = line.speaker === 'owner' && this.phoneSpeaks() ? HEARD_MS + speechMs + 300 + AFTER_PHONE_MS : 0
+      this.playFrom(index + 1, Math.max(speechMs + REPLY_GAP_MS, phoneMs))
     })
   }
 
@@ -124,6 +149,7 @@ export class DemoLiveEngine implements LiveEngine {
     const listenerIsOwner = line.speaker === 'roommate'
     const translationLanguage: LiveLanguage = line.language === 'en' ? 'zh-Hans' : 'en'
     this.speakingUntil = start + scaledSpeech
+    this.track = { start, frames: lineMeter(line, speechMs, this.counter) }
     const text = (pieces: string[], count: number) => pieces.slice(0, count).join('').trim()
     const transcript = (role: 'source' | 'translation', pieces: string[], count: number, isFinal: boolean) => {
       const said = text(pieces, count)
@@ -141,6 +167,19 @@ export class DemoLiveEngine implements LiveEngine {
     }
     line.source.forEach((_, index) => this.after(SOURCE_FIRST_MS + index * PIECE_MS, () => transcript('source', line.source, index + 1, false)))
     line.translation.forEach((_, index) => this.after(TRANSLATION_FIRST_MS + index * PIECE_MS, () => transcript('translation', line.translation, index + 1, false)))
+    // Each translation piece is voiced when the voice is heard (HEARD_MS − TRANSLATION_FIRST_MS after its text).
+    line.translation.forEach((_, index) =>
+      this.after(HEARD_MS + index * PIECE_MS, () => {
+        const playAtMs = now()
+        this.emit({
+          type: 'voice',
+          event: {
+            utteranceId: id, language: translationLanguage, textLength: text(line.translation, index + 1).length,
+            playAtMs, endMs: playAtMs + PIECE_MS * this.timeScale, isEstimate: false,
+          },
+        })
+      }),
+    )
     this.after(speechMs + SOURCE_SETTLE_MS, () => transcript('source', line.source, line.source.length, true))
     this.after(speechMs + TRANSLATION_SETTLE_MS, () => transcript('translation', line.translation, line.translation.length, true))
     this.after(HEARD_MS, () => {
@@ -167,14 +206,41 @@ export class DemoLiveEngine implements LiveEngine {
     return speechMs
   }
 
+  /** The other-language voice comes out of the phone's loudspeaker in this route. */
+  private phoneSpeaks(): boolean {
+    const mode = this.getRoute().activeMode
+    return mode === 'earsAndSpeaker' || mode === 'speakerTurns'
+  }
+
+  /** The scripted line's meter frame now, or undefined between lines. */
+  private frame(time: number): MeterFrame | undefined {
+    if (this.track === undefined) return undefined
+    return this.track.frames[Math.floor((time - this.track.start) / (METER_FRAME_MS * this.timeScale))]
+  }
+
+  private emitMeter() {
+    const time = now()
+    const phone = this.phoneSpeaks() && time >= this.otherEarFrom && time < this.otherEarUntil
+    const frame = phone ? undefined : this.frame(time)
+    const event: MeterEvent = {
+      bands: frame === undefined ? [...STILL_BANDS] : [...frame.bands], level: frame?.level ?? 0,
+      isVoice: frame?.isVoice ?? false, isPhoneSpeaking: phone, timestampMs: time,
+    }
+    const still = !event.isVoice && event.level === 0 && event.bands.every((band) => band === 0)
+    if (still && this.lastStillPhone === phone) return
+    this.lastStillPhone = still ? phone : undefined
+    for (const listener of this.meterListeners) listener(event)
+  }
+
   private emitLevel() {
     const time = now()
     const speaking = time < this.speakingUntil
-    const inputLevel = speaking ? 0.55 + 0.25 * Math.abs(Math.sin(time / 90)) : 0.08
+    const frame = this.frame(time)
     this.emit({
       type: 'level',
       event: {
-        inputLevel, isSpeechDetected: speaking, timestampMs: time,
+        // isSpeechDetected keeps the engine's 600 ms hangover meaning: true through a sentence's pauses.
+        inputLevel: frame?.level ?? 0, isSpeechDetected: speaking, timestampMs: time,
         isOwnerEarPlaying: time >= this.ownerEarFrom && time < this.ownerEarUntil,
         isOtherEarPlaying: time >= this.otherEarFrom && time < this.otherEarUntil,
       },
@@ -190,6 +256,10 @@ export class DemoLiveEngine implements LiveEngine {
     this.timers = []
     if (this.levelTimer !== undefined) clearInterval(this.levelTimer)
     this.levelTimer = undefined
+    if (this.meterTimer !== undefined) clearInterval(this.meterTimer)
+    this.meterTimer = undefined
+    this.track = undefined
+    this.lastStillPhone = undefined
   }
 
   private emit(event: LiveEvent) {

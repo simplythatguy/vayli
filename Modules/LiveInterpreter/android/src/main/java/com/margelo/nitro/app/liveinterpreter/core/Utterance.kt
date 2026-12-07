@@ -25,23 +25,34 @@ class Utterance(
   var isTranslationFinal = false
   var translationReceivedMs: Double? = null
 
-  /** Clean text of the majority script, preferring the session targeting that language. */
+  /** The session whose transcript is shown, or "" when no session heard Ting's scripts (Utterance.swift). */
   val sourceSession: String
     get() {
-      val clean = sourceBySession.mapNotNull { (session, text) ->
-        ScriptFamily.of(text).languageFamily?.let { Triple(session, text, it) }
-      }
-      if (clean.isEmpty()) return sourceBySession.maxByOrNull { it.value.length }?.key ?: ""
-      val chinese = clean.filter { it.third == "zh" }.sumOf { it.second.length }
-      val english = clean.filter { it.third == "en" }.sumOf { it.second.length }
-      val family = if (chinese * 3 >= english && chinese > 0) "zh" else "en"
-      val sameScript = clean.filter { it.third == family }
-      val matching = sameScript.firstOrNull { LanguageFamily.of(it.first) == family }
+      val clean = sourceBySession.mapNotNull { (session, text) -> SpokenLanguage.family(text)?.let { Triple(session, text, it) } }
+      if (clean.isEmpty()) return ""
+      var zh = 0
+      var en = 0
+      for ((_, text, _) in clean) for (run in ScriptRuns.split(text)) if (run.family == "zh") zh += run.units else en += run.units
+      val spoken = if (zh >= en && zh > 0) "zh" else "en"
+      val sameScript = clean.filter { it.third == spoken }
       val longest = sameScript.maxByOrNull { it.second.length }
-      if (matching == null) return longest?.first ?: ""
+      val matching = sameScript.firstOrNull { LanguageFamily.of(it.first) == spoken } ?: return longest?.first ?: ""
       if (longest != null && longest.second.length > matching.second.length + 3) return longest.first
       return matching.first
     }
+
+  /** The language spoken (`zh` or `en`), else a guess from what the sessions misheard; null before any text. */
+  val spokenFamily: String?
+    get() {
+      val session = sourceSession
+      if (session.isNotEmpty()) return SpokenLanguage.family(sourceBySession[session] ?: "")
+      val texts = sourceBySession.values.filter { it.isNotBlank() }
+      return if (texts.isEmpty()) null else SpokenLanguage.guess(texts)
+    }
+
+  /** The translation says something in its target's script. */
+  val isTranslationUsable: Boolean
+    get() = SpokenLanguage.isUsable(translation, translationSession)
 
   val source: String
     get() = sourceBySession[sourceSession] ?: ""
@@ -64,11 +75,11 @@ class Utterance(
       }
     }
 
+  /** `en`, or for Chinese the session's zh label when it agrees, else `zh`. Never another language's label. */
   val sourceLanguage: String
     get() {
-      val session = sourceSession
-      val label = languageBySession[session] ?: ""
-      val family = ScriptFamily.of(sourceBySession[session] ?: "").languageFamily ?: return label
-      return if (LanguageFamily.of(label) == family) label else family
+      val family = spokenFamily ?: return ""
+      val label = languageBySession[sourceSession] ?: ""
+      return if (family == "zh") (if (LanguageFamily.of(label) == "zh") label else "zh") else "en"
     }
 }

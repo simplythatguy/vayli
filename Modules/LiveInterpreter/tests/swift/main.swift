@@ -525,5 +525,236 @@ do {
   check(pause.handle(.otherAudio(playing: false, atMs: 9000)) == .none, "listening: nothing to do")
 }
 
+// LevelMeter: the listen control's bars (docs/live-engine.md §4g).
+do {
+  func tone(_ frequency: Double, dbfs: Double, seconds: Double) -> [Int16] {
+    sine(frequency: frequency, rate: 16000, seconds: seconds, amplitude: pow(10, dbfs / 20) * 2.squareRoot()).map { Int16(max(-32768, min(32767, $0 * 32768))) }
+  }
+  func noise(_ dbfs: Double, seconds: Double, seed: UInt64 = 7) -> [Int16] {
+    MeterRoom.mix([Int16](repeating: 0, count: Int(seconds * 16000)), gainDb: 0, noiseDb: dbfs)
+  }
+  func plus(_ a: [Int16], _ b: [Int16]) -> [Int16] { zip(a, b).map { Int16(max(-32768, min(32767, Int($0) + Int($1)))) } }
+  // Natural band index from display order.
+  func natural(_ bands: [Double]) -> [Double] {
+    var out = [Double](repeating: 0, count: 5)
+    for (bar, band) in LevelMeter.displayOrder.enumerated() { out[band] = bands[bar] }
+    return out
+  }
+
+  // Band split: a tone at each band's centre lights that band most, its neighbours far less.
+  for (band, edges) in LevelMeter.bandEdges.enumerated() {
+    let meter = LevelMeter()
+    let centre = (edges.0 * edges.1).squareRoot()
+    let room = noise(-70, seconds: 4)
+    meter.process(Array(room[0..<32000]), isVoice: true)
+    meter.process(plus(Array(room[32000...]), tone(centre, dbfs: -30, seconds: 2)), isVoice: true)
+    let bands = natural(meter.reading.bands)
+    check(bands.firstIndex(of: bands.max()!) == band, "tone at \(Int(centre)) Hz lights band \(band): \(bands.map { String(format: "%.2f", $0) })")
+    for other in bands.indices where abs(other - band) >= 2 {
+      check(bands[other] < 0.6 * bands[band], "band \(other) stays well below band \(band) for \(Int(centre)) Hz")
+    }
+  }
+
+  // Scaling: 0 at the floor + 7 dB, 1 at -22 dBFS; a quiet room rests at 0.
+  do {
+    let meter = LevelMeter()
+    meter.process(noise(-65, seconds: 3), isVoice: true)
+    check(meter.reading.bands.allSatisfy { $0 == 0 } && meter.reading.level == 0, "room noise at -65 dBFS rests at 0 (\(meter.reading.bands), \(meter.reading.level))")
+    let floors = meter.floors
+    check(floors[5] > -72 && floors[5] < -62, "broadband floor follows the room: \(floors[5])")
+    let room = noise(-65, seconds: 1, seed: 9)
+    meter.process(plus(room, tone(400, dbfs: -22, seconds: 1)), isVoice: true)
+    check(natural(meter.reading.bands)[1] > 0.98, "a -22 dBFS tone in its band reaches the top")
+    let quiet = LevelMeter()
+    quiet.process(noise(-65, seconds: 3), isVoice: true)
+    quiet.process(plus(room, tone(400, dbfs: -46, seconds: 1)), isVoice: true)
+    let mid = natural(quiet.reading.bands)[1]
+    check(mid > 0.35 && mid < 0.75, "a -46 dBFS tone sits mid-scale: \(mid)")
+    let loud = LevelMeter()
+    loud.process(noise(-65, seconds: 3), isVoice: true)
+    loud.process(plus(room, tone(400, dbfs: -6, seconds: 1)), isVoice: true)
+    check(natural(loud.reading.bands)[1] == 1 || natural(loud.reading.bands)[1] > 0.999, "a loud tone clips at 1, never above")
+  }
+
+  // Attack and release: up within ~2 hops, about half after ~130 ms, gone in under 0.6 s.
+  do {
+    let meter = LevelMeter()
+    meter.process(noise(-70, seconds: 3), isVoice: true)
+    let burst = plus(noise(-70, seconds: 0.5, seed: 3), tone(400, dbfs: -30, seconds: 0.5))
+    meter.process(Array(burst[0..<512]), isVoice: true)
+    let peak = natural(meter.reading.bands)[1]
+    meter.process(Array(burst[512...]), isVoice: true)
+    let held = natural(meter.reading.bands)[1]
+    check(peak > 0.85 * held, "attack: \(peak) of \(held) after 32 ms")
+    let after = noise(-70, seconds: 1, seed: 4)
+    meter.process(Array(after[0..<(16 * 128)]), isVoice: true)
+    let released = natural(meter.reading.bands)[1]
+    check(released > 0.2 * held && released < 0.65 * held, "release: about half after 128 ms: \(released) of \(held)")
+    meter.process(Array(after[(16 * 128)..<(16 * 600)]), isVoice: true)
+    check(natural(meter.reading.bands)[1] < 0.02, "released within 0.6 s")
+  }
+
+  // Noise-floor adaptation: louder room rises within a few seconds, quieter room falls within a second.
+  do {
+    let meter = LevelMeter()
+    meter.process(noise(-75, seconds: 3), isVoice: true)
+    let quietFloor = meter.floors[5]
+    meter.process(noise(-50, seconds: 6, seed: 11), isVoice: true)
+    check(meter.reading.level < 0.05, "a steady louder room settles back to 0 within 6 s: \(meter.reading.level)")
+    check(meter.floors[5] > quietFloor + 20, "floor rose with the room: \(quietFloor) -> \(meter.floors[5])")
+    meter.process(noise(-75, seconds: 1, seed: 12), isVoice: true)
+    check(meter.floors[5] < -70, "floor falls to a quieter room within 1 s: \(meter.floors[5])")
+    // Speech-like bursts (syllables with gaps) do not pull the floor into the speech.
+    let speechy = (0..<12).flatMap { _ in plus(noise(-75, seconds: 0.25, seed: 5), tone(300, dbfs: -35, seconds: 0.25)) + noise(-75, seconds: 0.08, seed: 6) }
+    meter.process(speechy, isVoice: true)
+    check(meter.floors[1] < -60, "4 s of syllables leave the 250–600 Hz floor near the room: \(meter.floors[1])")
+  }
+
+  // Voice gate: bands open only with voice and fall to 0 when it ends; level is not gated.
+  do {
+    let meter = LevelMeter()
+    meter.process(noise(-70, seconds: 3), isVoice: false)
+    let speech = plus(noise(-70, seconds: 0.5, seed: 8), tone(200, dbfs: -30, seconds: 0.5))
+    meter.process(speech, isVoice: false)
+    check(meter.reading.bands.allSatisfy { $0 == 0 } && meter.reading.level > 0.5, "no voice: bars still, level moves (\(meter.reading.level))")
+    meter.process(speech, isVoice: true)
+    check(meter.reading.bands.max()! > 0.5, "voice: bars move")
+    meter.process(noise(-70, seconds: 0.4, seed: 2), isVoice: false)
+    check(meter.reading.bands.allSatisfy { $0 == 0 }, "bars settle within 0.4 s after voice ends")
+  }
+
+  // Muted (the phone speaks from its loudspeaker): nothing measured, floors hold still.
+  do {
+    let meter = LevelMeter()
+    meter.process(noise(-70, seconds: 3), isVoice: true)
+    let before = meter.floors
+    meter.process(plus(noise(-70, seconds: 3, seed: 5), tone(300, dbfs: -20, seconds: 3)), isVoice: true) { _ in true }
+    check(meter.reading.bands.allSatisfy { $0 == 0 } && meter.reading.level == 0, "muted: bars and level at 0")
+    check(zip(before, meter.floors).allSatisfy { abs($0 - $1) < 0.001 }, "muted: floors unchanged")
+  }
+
+  // Voice presence: the detector's speaking state with a 250 ms hangover (not its 600 ms).
+  do {
+    let vad = VoiceActivity()
+    let speech = tone(300, dbfs: -20, seconds: 0.3)
+    _ = vad.process(speech + [Int16](repeating: 0, count: 160 * 20), startSample: 0)
+    check(vad.isSpeaking && vad.isVoicePresent, "200 ms after speech: still present")
+    _ = vad.process([Int16](repeating: 0, count: 160 * 6), startSample: Int64(speech.count + 160 * 20))
+    check(vad.isSpeaking && !vad.isVoicePresent, "260 ms after speech: dots (utterance still open)")
+    let fresh = VoiceActivity()
+    _ = fresh.process(Array(speech[0..<320]), startSample: 0)
+    check(!fresh.isVoicePresent, "20 ms of sound is not a voice yet")
+    _ = fresh.process(Array(speech[320..<640]), startSample: 320)
+    check(fresh.isVoicePresent, "wakes on the first 30–40 ms of a syllable")
+  }
+
+  // Pacing: 10 ms deliveries give 30 events a second; a stall does not burst.
+  do {
+    var pacer = MeterPacer()
+    var count = 0
+    for tick in 0..<300 where pacer.isDue(nowMs: Double(tick) * 10) { count += 1 }
+    check(count == 90 || count == 91, "30 per second from 10 ms deliveries: \(count) in 3 s")
+    var stalled = MeterPacer()
+    _ = stalled.isDue(nowMs: 0)
+    check(stalled.isDue(nowMs: 500) && !stalled.isDue(nowMs: 505), "after a stall: one event, then the cadence")
+  }
+
+  // Recorded speech (probe clips, macOS voices) in a quiet room, fed as the engine feeds it.
+  let clips = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../tools/live-probe/clips").standardized
+  for (name, language) in [("conversation", "zh+en"), ("zh-paragraph", "zh"), ("en-paragraph", "en")] {
+    guard let audio = try? WavDecoder.decode(Data(contentsOf: clips.appendingPathComponent("\(name).wav"))) else {
+      check(false, "clip \(name) missing")
+      continue
+    }
+    // -18 dB: about -33 dBFS RMS, normal speech a metre or two away; room at -65 dBFS.
+    let events = MeterRoom.feed(MeterRoom.mix(audio.samples, gainDb: -18, noiseDb: -65))
+    let seconds = Double(audio.samples.count) / 16000
+    check(abs(Double(events.count) / seconds - 30) < 1, "\(name): ~30 events/s (\(events.count) in \(seconds) s)")
+    let voiced = events.filter(\.isVoice)
+    let tallest = voiced.map { $0.reading.bands.max()! }.sorted()
+    let median = tallest[tallest.count / 2]
+    let p90 = tallest[tallest.count * 9 / 10]
+    check(median > 0.45 && median < 0.8, "\(name) (\(language)): normal speech's tallest bar p50 \(median)")
+    check(p90 < 0.95, "\(name): normal speech does not clip (p90 \(p90))")
+    // The bars move with the syllables: plenty of frame-to-frame change while speaking.
+    let steps = zip(voiced, voiced.dropFirst()).map { abs($0.reading.bands[2] - $1.reading.bands[2]) }
+    check(steps.reduce(0, +) / Double(steps.count) > 0.03, "\(name): centre bar moves with the speech")
+    let silent = events.filter { !$0.isVoice && $0.atMs > 3000 }
+    check(silent.allSatisfy { $0.reading.bands.max()! < 0.35 }, "\(name): no bars without voice beyond the release")
+  }
+  if let audio = try? WavDecoder.decode(Data(contentsOf: clips.appendingPathComponent("conversation.wav"))) {
+    let quiet = MeterRoom.feed(MeterRoom.mix(audio.samples, gainDb: -28, noiseDb: -65)).filter(\.isVoice).map { $0.reading.bands.max()! }.sorted()
+    let normal = MeterRoom.feed(MeterRoom.mix(audio.samples, gainDb: -18, noiseDb: -65)).filter(\.isVoice).map { $0.reading.bands.max()! }.sorted()
+    let loud = MeterRoom.feed(MeterRoom.mix(audio.samples, gainDb: 0, noiseDb: -65)).filter(\.isVoice).map { $0.reading.bands.max()! }.sorted()
+    check(quiet[quiet.count / 2] + 0.08 < normal[normal.count / 2] && normal[normal.count / 2] + 0.15 < loud[loud.count / 2], "loudness shows: quiet < normal < loud (\(quiet[quiet.count / 2]), \(normal[normal.count / 2]), \(loud[loud.count / 2]))")
+    let muted = MeterRoom.feed(MeterRoom.mix(audio.samples, gainDb: -18, noiseDb: -65), muted: 2000..<6000)
+    check(muted.filter { $0.atMs > 2500 && $0.atMs < 6000 }.allSatisfy { $0.reading.bands.allSatisfy { $0 == 0 } && !$0.isVoice && $0.isMuted }, "the phone's own playback window: still, flagged")
+  }
+}
+
+// Source and side (docs/live-engine.md §1, "Source and translation events"): the spoken language is
+// from text in Ting's scripts; a mishearing is never shown as the source or labelled with its language.
+do {
+  check(SpokenLanguage.family(of: "Can you pass the 酱油, please?") == "en", "English sentence with a Chinese word is English")
+  check(SpokenLanguage.family(of: "明天去Costco，你要什么吗？") == "zh", "Chinese sentence with an English word is Chinese")
+  check(SpokenLanguage.family(of: "Hóa, sau tan đi học") == nil && SpokenLanguage.family(of: "そう 。") == nil, "mishearings are not Ting's scripts")
+  check(SpokenLanguage.guess(fromMisheard: ["Hóa, sau tan đi học", "はわ 、仕事 終わっ た 後スーパー"]) == "zh", "Mandarin heard as Vietnamese and Japanese is Chinese")
+  check(SpokenLanguage.guess(fromMisheard: ["そう", "そう 。"]) == "en", "a short English word heard as kana is English")
+
+  // Measured zh-male: neither session heard Chinese characters. No source text; the side is Chinese;
+  // the English translation is kept; the ZH session's Chinese "translation" is a read-back.
+  let tracker = UtteranceTracker(runId: "s")
+  let misheard = tracker.speechStarted(atMs: 0, sentAtMs: 40, sample: 0)
+  check(tracker.source(text: " Hóa, sau tan đi học, tôi ra siêu thị mua thức ăn", language: "vi", sessionTarget: "en", atMs: 1300) == nil, "a Vietnamese mishearing is not shown")
+  check(tracker.source(text: "はわ 、仕事 終わっ た 後スーパー で 買っ た 菜", language: "ja", sessionTarget: "zh-Hans", atMs: 1330) == nil, "a Japanese mishearing is not shown")
+  check(misheard.language == "zh", "the utterance is Chinese: \(misheard.language ?? "nil")")
+  let english = tracker.translation(text: " Hoa, after school, I went to the supermarket", language: "en", sessionTarget: "en", atMs: 1600)
+  check(english.last?.role == .translation && english.last?.language == "en" && tracker.lastTranslationUsable, "English translation kept, labelled with its target")
+  check(tracker.translation(text: "和鸡蛋。哇，下班后在超市买的菜。", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 1700).isEmpty && !tracker.lastTranslationUsable, "Chinese output for Chinese speech is a read-back")
+  var settled = tracker.tick(nowMs: 6000)
+  settled += tracker.tick(nowMs: 9000)
+  check(!settled.contains { $0.role == .source }, "no source event for a mishearing")
+  check(settled.contains { $0.role == .translation && $0.isFinal && $0.text.hasPrefix("Hoa, after school") }, "its translation settles: \(settled.map(\.text))")
+
+  // Measured short-en-sure: "Sure." heard as そう by both sessions; the EN session "translated" it to "Right".
+  let sure = UtteranceTracker(runId: "y")
+  let said = sure.speechStarted(atMs: 0, sentAtMs: 40, sample: 0)
+  _ = sure.source(text: "そう", language: "ja", sessionTarget: "en", atMs: 1600)
+  _ = sure.source(text: "そう 。", language: "ja", sessionTarget: "zh-Hans", atMs: 1610)
+  check(said.language == "en", "the utterance is English")
+  check(sure.translation(text: "Right", language: "en", sessionTarget: "en", atMs: 1700).isEmpty && !sure.lastTranslationUsable, "English output for English speech is not kept or voiced")
+  check(sure.translation(text: "是的。", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 1800).last?.text == "是的。", "the Chinese translation is kept")
+
+  // A translation that arrived before the spoken language was known, in that language, is dropped.
+  let early = UtteranceTracker(runId: "e")
+  let line = early.speechStarted(atMs: 0, sentAtMs: 40, sample: 0)
+  _ = early.translation(text: " Okay.", language: "en", sessionTarget: "en", atMs: 1400)
+  _ = early.source(text: " Okay.", language: "en", sessionTarget: "en", atMs: 1600)
+  check(line.translation.isEmpty, "read-back taken early is cleared once the speech is known to be English")
+  check(early.translation(text: "好的。", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 1700).last?.text == "好的。", "then the real translation is kept")
+
+  // A lone phonetic symbol ("Yes." came back as "ə." once) is neither shown nor voiced; the source stays.
+  let yes = UtteranceTracker(runId: "p")
+  _ = yes.speechStarted(atMs: 0, sentAtMs: 40, sample: 0)
+  check(yes.source(text: "是。", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 1500)?.language == "zh-Hans", "source shown")
+  check(yes.translation(text: "ə.", language: "en", sessionTarget: "en", atMs: 1700).isEmpty && !yes.lastTranslationUsable, "ə. is not a translation")
+  var closed = yes.tick(nowMs: 5000)
+  closed += yes.tick(nowMs: 9000)
+  check(closed.contains { $0.role == .source && $0.isFinal } && !closed.contains { $0.role == .translation }, "source final, no translation event")
+  check(SpokenLanguage.isUsable(translation: " Yes.", target: "en") && SpokenLanguage.isUsable(translation: "是的。", target: "zh-Hans"), "real translations are usable")
+  check(!SpokenLanguage.isUsable(translation: "OK", target: "zh-Hans") && !SpokenLanguage.isUsable(translation: "ʔə", target: "en"), "wrong script or phonetics is not")
+
+  // The guard drops the voice after an unusable text until a usable one, for at most 1.5 s.
+  let guardian = VoiceGuard(holdsReactions: false, prefix: "g")
+  let voice = [Int16](repeating: 3000, count: 6000)
+  guardian.translation(target: "en", usable: false, atMs: 1000)
+  check(guardian.audio(target: "en", pcm: voice, voiced: true, receivedMs: 1200) == .drop, "voice of ə. dropped")
+  check(guardian.audio(target: "zh-Hans", pcm: voice, voiced: true, receivedMs: 1200) == .play, "the other voice plays")
+  check(guardian.audio(target: "en", pcm: voice, voiced: true, receivedMs: 2600) == .play, "silence lasts at most 1.5 s")
+  guardian.translation(target: "en", usable: false, atMs: 3000)
+  guardian.translation(target: "en", usable: true, atMs: 3100)
+  check(guardian.audio(target: "en", pcm: voice, voiced: true, receivedMs: 3200) == .play, "a usable piece ends it")
+}
+
 print("\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

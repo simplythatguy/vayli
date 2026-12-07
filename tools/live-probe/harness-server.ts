@@ -21,9 +21,10 @@ Bun.serve({
   async fetch(request) {
     const url = new URL(request.url)
     if (url.pathname === '/config') return Response.json({ apiKey: key, clip, clipSeconds: (Bun.file(clip).size - 44) / 32_000, clipsDir: join(import.meta.dir, 'clips'), guardOff: process.env.GUARD_OFF === '1' })
-    // A clip for another app (Safari) to play, to interrupt the engine (Interruption harness).
-    if (url.pathname.startsWith('/clips/') && /^[\w-]+\.wav$/.test(url.pathname.slice(7))) {
-      return new Response(Bun.file(join(import.meta.dir, 'clips', url.pathname.slice(7))), { headers: { 'content-type': 'audio/wav' } })
+    // A clip for another app (Safari) to play (Interruption harness), or a clip's part timings (Sides).
+    if (url.pathname.startsWith('/clips/') && /^[\w-]+\.(wav|json)$/.test(url.pathname.slice(7))) {
+      const type = url.pathname.endsWith('.json') ? 'application/json' : 'audio/wav'
+      return new Response(Bun.file(join(import.meta.dir, 'clips', url.pathname.slice(7))), { headers: { 'content-type': type } })
     }
     if (url.pathname === '/result' && request.method === 'POST') {
       const file = join(results, `simulator-${new Date().toISOString().replace(/[:.]/g, '-')}.json`)

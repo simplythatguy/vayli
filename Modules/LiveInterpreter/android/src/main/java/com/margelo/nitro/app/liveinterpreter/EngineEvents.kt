@@ -5,7 +5,9 @@ internal class EngineEvents {
   val state = ListenerSet<StateEvent>()
   val transcript = ListenerSet<TranscriptEvent>()
   val level = ListenerSet<LevelEvent>()
+  val meter = ListenerSet<MeterEvent>()
   val timing = ListenerSet<UtteranceTiming>()
+  val voice = ListenerSet<VoiceMark>()
   val route = ListenerSet<AudioRouteInfo>()
   val reaction = ListenerSet<ReactionEvent>()
 }

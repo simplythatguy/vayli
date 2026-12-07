@@ -19,6 +19,8 @@ import com.margelo.nitro.app.liveinterpreter.core.CloseReason
 import com.margelo.nitro.app.liveinterpreter.core.EchoGate
 import com.margelo.nitro.app.liveinterpreter.core.EchoText
 import com.margelo.nitro.app.liveinterpreter.core.LanguageFamily
+import com.margelo.nitro.app.liveinterpreter.core.LevelMeter
+import com.margelo.nitro.app.liveinterpreter.core.MeterPacer
 import com.margelo.nitro.app.liveinterpreter.core.LiveProtocol
 import com.margelo.nitro.app.liveinterpreter.core.MicRingBuffer
 import com.margelo.nitro.app.liveinterpreter.core.ModeResolver
@@ -74,6 +76,12 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   private var lastLevelMs = 0.0
   private var lastTickMs = 0.0
   private var inputLevel = 0.0
+  // The listen control's bars (MeterEvent, docs/live-engine.md §4g).
+  private var meter = LevelMeter()
+  private var meterPacer = MeterPacer()
+  private var meterMuted = false
+  /** When the last meter event was still: whether the phone was speaking. Null after a moving one. */
+  private var lastStillPhone: Boolean? = null
   private var startCompletion: (() -> Unit)? = null
   private var ticking = false
   private var foreground = false
@@ -145,6 +153,10 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     pausedMs = 0.0
     PlaybackNotice.add(platformListener)
     vad = VoiceActivity()
+    meter = LevelMeter()
+    meterPacer = MeterPacer()
+    meterMuted = false
+    lastStillPhone = null
     chunker = PcmChunker((chunkMs * LiveProtocol.INPUT_SAMPLE_RATE / 1000).toInt())
     ring = if (config.enableClipSaving) MicRingBuffer(CLIP_SECONDS, LiveProtocol.INPUT_SAMPLE_RATE) else null
     capturedSamples = 0
@@ -472,6 +484,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
           if (isSpeakerVoice(session.target)) echoText.played(event.text, receivedMs)
           voiceGuard.output(session.target, event.text, receivedMs)
           tracker.translation(event.text, event.language, session.target, receivedMs).forEach(::publish)
+          voiceGuard.translation(session.target, tracker.lastTranslationUsable, receivedMs)
         }
         ServerEvent.TranscriptKind.INPUT -> {
           if (!isCaptionEcho(event.text, event.language, receivedMs)) {
@@ -498,6 +511,9 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     updateTurns()
     val voicedReceivedMs = receivedMs + voiced.first * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE
     tracker.translationAudio(target, voicedReceivedMs, scheduled.voicedStartMs)?.let(::recordTiming)
+    tracker.voicedText(target)?.let { (utteranceId, textLength) ->
+      events.voice.emit(VoiceMark(utteranceId, target, textLength.toDouble(), scheduled.voicedStartMs, scheduled.voicedEndMs, voice.isHeld))
+    }
   }
 
   private fun runGuard(nowMs: Double) {
@@ -574,6 +590,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
       AudioPause.Action.NONE -> Unit
       AudioPause.Action.PAUSE -> {
         pausedSinceMs = MonotonicClock.nowMs()
+        emitMeter(MonotonicClock.nowMs(), true)
         voices.values.forEach { it.hold() }
         setState(LiveState.PAUSED, LiveIssue.OTHERAUDIO, "Another app took the audio")
       }
@@ -626,7 +643,34 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
         }
       }
     }
+    measure(samples)
     emitLevel()
+  }
+
+  /** The listen control's meter, muted while the phone itself speaks from the loudspeaker. */
+  private fun measure(samples: ShortArray) {
+    val hopMs = LevelMeter.HOP_SIZE * 1000.0 / LiveProtocol.INPUT_SAMPLE_RATE
+    var muted = meterMuted
+    meter.process(samples, vad.isVoicePresent) { hop ->
+      val fromMs = captureTime(hop.toLong() * LevelMeter.HOP_SIZE)
+      val toMs = fromMs + hopMs
+      muted = speakerPlayback(fromMs, toMs).isNotEmpty() || platformGate.overlapsPlayback(fromMs, toMs)
+      muted
+    }
+    meterMuted = muted
+    val nowMs = MonotonicClock.nowMs()
+    if (meterPacer.isDue(nowMs)) emitMeter(nowMs, false)
+  }
+
+  /** Sends the meter's reading; a silent reading is sent once, not 30 times a second. */
+  private fun emitMeter(nowMs: Double, silent: Boolean) {
+    val reading = if (silent) LevelMeter.Reading(DoubleArray(5), 0.0) else meter.reading
+    val isVoice = !silent && !meterMuted && vad.isVoicePresent
+    val phone = !silent && meterMuted
+    val still = !isVoice && reading.level == 0.0 && reading.bands.all { it == 0.0 }
+    if (still && lastStillPhone == phone) return
+    lastStillPhone = if (still) phone else null
+    events.meter.emit(MeterEvent(reading.bands, reading.level, isVoice, phone, nowMs))
   }
 
   private fun captureTime(sample: Long) = lastCaptureEndMs - (capturedSamples - sample) * 1000.0 / LiveProtocol.INPUT_SAMPLE_RATE

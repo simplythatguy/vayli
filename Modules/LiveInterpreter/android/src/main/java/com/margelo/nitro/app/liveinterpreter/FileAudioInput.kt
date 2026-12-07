@@ -36,7 +36,8 @@ internal class FileAudioInput(path: String, private val handler: Handler, privat
           running = false
           finished()
         } else {
-          handler.postDelayed(this, (chunkMs / 2).toLong())
+          // 10 ms deliveries at most, like the microphone's, so the meter's 30 Hz cadence is even.
+          handler.postDelayed(this, minOf(10.0, chunkMs / 2).toLong())
         }
       }
     }

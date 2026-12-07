@@ -106,6 +106,66 @@ The input transcript has measured flaws, and the engine handles each of them:
 | Mandarin is sometimes transcribed as Vietnamese or Japanese, and English is sometimes labelled `zh` | The text is judged by its characters (`ScriptFamily`): a CJK transcript is Chinese, an ASCII transcript is English, and anything else is ignored when a clean transcript exists. The event's `language` follows the script |
 | `languageCodes: ["en","zh"]` on `inputAudioTranscription` | The server accepts it, but the mishearings stayed in the measurement (`TRANSCRIPTION_HINT=en,zh bun tools/live-probe/probe.ts …`), so Ting does not send it |
 
+### Source and translation events: the contract (ENGINE-LEVELS)
+
+Measured again with the real key on 2026-12-07 (`probe.ts` on `zh-short`, `en-short`, `zh-male`,
+`en-male`, and 36 short-word trials): **both sessions' input transcripts are the speech as said, never
+a translation**. The EN session's input for English speech is that English (`"Hey, did you finish…"`
+is the English line itself). What goes wrong is mishearing: Mandarin (the male `say` voice) came back as
+Vietnamese (`vi`) in the EN session and Japanese with kanji (`ja`) in the ZH session; a short English
+"Sure." (male voice) came back as `そう` (3 of 3), and the EN session then "translated" it into English
+("Right"). Before this unit, such an utterance was shown with the misheard text and its `vi`/`ja` label,
+which the app reads as "not Chinese", so a roommate's Chinese could land on the owner's side; and both
+sessions' output could be concatenated into one translation.
+
+What the engine now guarantees (`SpokenLanguage`, `Utterance`, `UtteranceTracker`; Swift and Kotlin):
+
+| Event | Guarantee |
+|---|---|
+| source, `language` | the **spoken** language: `en`, or for Chinese `zh-Hans` / `zh-Hant` (the session's label when it agrees) or `zh`. Never another language's label. Decided from the text in Ting's scripts: Han characters against English words, by units, over both sessions' clean texts (a Chinese sentence with "Costco" is Chinese; "Can you pass the 酱油, please?" is English) |
+| source, `text` | the speech as said, in its own script, from one session (the one targeting the spoken language unless another is clearly more complete). **Text heard as another language (kana, Vietnamese letters) is never sent**: such an utterance has no source event, only its translation |
+| source, `segments` | the text by script, joined equal to `text` (unchanged) |
+| source, count | one stream per utterance (`utteranceId`); `session` names the session whose transcript was chosen and must not be used to pick a side |
+| translation, `language` | always the session's target (`en` or `zh-Hans`), the language it is a translation **into**; equals `session` |
+| translation, text | one session per utterance, into the language not spoken. A piece in the spoken language (a read-back) is dropped, and so is a second session's piece once one is kept; a translation taken before the spoken language was known, in that language, is cleared when it becomes known |
+| translation, usable | phonetic symbols are removed; a translation with no word in its target's script ("ə.", "OK" for Chinese) is not sent at all, and the source stands alone |
+| spoken language when no session heard Ting's scripts | a guess, used only to route the translation: Han characters or Vietnamese letters mean Chinese (Mandarin misheard), kana alone means English (a short English word misheard) |
+| voice | the audio after a translation piece that was not kept (read-back, unusable) is dropped until a usable piece arrives, for at most 1.5 s (`VoiceGuard.translation`) |
+
+**Measured on the simulator** with `Sides.ios.harness.ts` (real key, `CLIP=sides`: Chinese, English,
+the male Mandarin voice, "Sure.", 好, "Yes.", a male English line, 不是), 2026-12-07: 8 of 8 utterances on
+the right side, every source labelled with the spoken language and written in its script, every
+translation labelled with its target and written in it, 0 problems:
+
+| Part | Source (language) | Translation (language) |
+|---|---|---|
+| zh-short | 你好，今天晚上我们一起做饭吧，你想吃什么？ (zh-Hans) | Hello, tonight we're going to cook together. What do you want to eat? (en) |
+| en-short | Hey, did you finish the groceries? I bought milk and eggs this morning. (en) | 嘿，你买完菜了吗？我今天早上买了牛奶和鸡蛋。 (zh-Hans) |
+| zh-male | 好啊，我下班以后去超市买菜，大概七点到家。 (zh-Hans) | Hao, after work, go to the supermarket, let the ladies in. (en) |
+| short-en-sure | Sure. (en) | 当然。 (zh-Hans) |
+| short-zh-hao | 好， (zh-Hans) | Hello, (en) |
+| short-en-yes | Yes. (en) | 是的。 (zh-Hans) |
+| en-male | Sure, I can cook tonight. How about noodles with some vegetables? (en) | 当然，我可以今晚做饭。来碗面条配点蔬菜怎么样？ (zh-Hans) |
+| short-zh-bushi | 不是。 (zh-Hant) | No. (en) |
+
+In that run the service heard the male Mandarin voice correctly, so the mishearing path was exercised
+by the unit tests (`tests/swift`, the measured `vi`/`ja` and `そう` transcripts), not on the simulator.
+
+### Very short utterances
+
+`sh tools/live-probe/short-clips.sh` makes 12 one-word clips (Yes, No, Okay, Yeah, Sure, Thanks;
+好, 对, 不是, 行, 嗯, 谢谢). Three probe runs (36 trials, both directions), 2026-12-07:
+
+- **Garbage translations: 0 of 36.** No lone phonetic symbol; the "Yes." → "ə." seen in a real-key
+  replay did not reproduce with these voices. Every translation was a sensible word ("Yes." → 是的。,
+  好 → "Okay.", 嗯 → "Yeah." / "Hmm.", 对 → "Right." / "Yes.").
+- **Missed: 6 of 36** trials had no input transcript from the EN session (No ×3, 嗯, Okay, Sure); the
+  ZH session had it each time.
+- **Misheard: "Sure." (male voice) as `そう` 3 of 3**, with the EN session voicing "Right" / "That's
+  right." back to the English speaker. Now: spoken English (kana guess), the EN output is a read-back,
+  dropped with its voice; the Chinese 是的。 is kept.
+- The guard for garbage is in place regardless (above).
+
 Simplified/Traditional conversion of an occasional `zh-Hant` piece belongs in `src/core`
 (CC-CEDICT has both forms). The event's `language` field says which script a piece uses.
 
@@ -835,6 +895,153 @@ the driver. A call, a video and music on the owner's phone are the real test.
 app plays sound" (calm-transcript 11.9); `src/app/liveStatus.ts` (not this unit's) currently shows
 it as listening and must map it.
 
+## 4g. The listen control's meter (`MeterEvent`)
+
+The five bars on Live move with the sound in the room: each bar is one band of the speech range,
+its height is that band's loudness above the room's own noise, and when nobody speaks they settle
+to still dots. The engine computes it natively from the same 16 kHz audio the sessions get
+(`Core/LevelMeter.swift`, `core/LevelMeter.kt`) and sends it on its own listener,
+`addOnMeterListener`, about 30 times a second. `LevelEvent` (15 Hz, one level) is unchanged: the
+app's chunk rules use its `isSpeechDetected`.
+
+### What it computes
+
+Every 16 ms hop of microphone audio:
+
+- **Bands.** Five 4th-order band-pass filters (two RBJ sections each): 90–250 Hz (the voice's
+  fundamental), 250–600, 600–1400, 1400–3000 and 3000–7000 Hz (the hiss of "s", "sh", "x", "f").
+  Bars carry them in **display order**, left to right: 1.4–3 kHz, 250–600, **90–250 (centre)**,
+  600–1400, 3–7 kHz. Speech is strongest in the low bands, so it peaks in the middle; consonants
+  reach the edges. The kit maps `bands[i]` to bar `i`.
+- **Scale.** Decibels: 0 at 7 dB above the band's noise floor, 1 at −22 dBFS (or 30 dB above the
+  bottom in a loud room). The bottom follows the room, the top does not, so loudness still shows.
+- **Noise floor.** Per band, the minimum of the 60 ms-smoothed energy over the last ~3 s (minimum
+  statistics). It falls to a quieter room within a second and rises to a louder steady sound (a fan,
+  a fridge, traffic) within about 5 s. The dips between syllables are too short to pull it up.
+- **Motion.** Energy smoothed over 10 ms, then a 12 ms attack and a 120 ms release: a bar reaches a
+  syllable within one or two hops and is about half-way down 130 ms after it.
+- **Voice gate.** Bands are multiplied by a gate that opens (15 ms) when the engine's own voice
+  detection (`VoiceActivity`) says someone is speaking and closes (90 ms) when not. Voice presence is
+  the detector's speaking state with a **250 ms** hangover after the last voiced 10 ms frame (the
+  utterance hangover stays 600 ms). It wakes 30–70 ms into a first syllable (three voiced frames,
+  then the 40 ms chunk it is analysed in).
+- **Level.** The broadband level on the same scale, **not** gated by voice: any sound above the
+  room's floor.
+
+Cost: 10 biquads per sample at 16 kHz and a few logarithms per hop, on the engine queue (not the
+real-time audio thread, not the main thread). The caption hot path and the audio path are untouched:
+the meter reads samples after they have been sent.
+
+### Whose sound
+
+| Moment | What the feed reports |
+|---|---|
+| People in the room talk, any output mode | the bands and level of the microphone, `isVoice` true |
+| Nobody speaks | `bands` all 0, `isVoice` false, `level` at 0 in a quiet room; sent once, not repeated |
+| **The phone speaks a translation from its loudspeaker** (`earsAndSpeaker` with Chinese on the speaker, `speakerTurns`) | `isPhoneSpeaking` true; `bands` and `level` fall to 0 over the release, `isVoice` false. The meter uses the echo gate's windows (each voiced chunk's span plus output latency, plus the 300 ms tail), so it never dances to the phone's own voice. Noise floors hold still meanwhile |
+| **A word or phrase played aloud** (Platform player, audible to the microphone) | the same: `isPhoneSpeaking` true, still |
+| The same through earbuds | nothing gated: the microphone cannot hear earbuds, so the room shows as usual |
+| Paused for another app's audio | one still event |
+| `TingDisableEchoGate` (debug) | the gates are off, so the phone's voice shows like a person's |
+
+The cost of muting: someone speaking over the phone's loudspeaker is not shown (nor translated, the
+echo gate's existing trade). The kit can show the phone speaking differently using `isPhoneSpeaking`.
+
+### Measured on the probe clips (`Core` tests, macOS)
+
+Room noise is pink noise at −65 dBFS. "Normal speech" is the clip at −18 dB (about −33 dBFS RMS,
+a person a metre or two away). The feed is built exactly as the engine does it (10 ms deliveries,
+voice detection per 40 ms chunk, 30 Hz pacing), by `MeterRoom.feed` in `tests/swift`.
+
+| Input | `isVoice` frames | Tallest bar p50 / p90 (voice) | Bars left → right, p50 (voice) | Level p50 (voice) |
+|---|---|---|---|---|
+| Silence (room at −65 dBFS) | 0 of 734 | 0 / 0 | 0 0 0 0 0 | 0 |
+| Quiet speech (conversation at −28 dB, ≈ −43 dBFS) | 140 of 734 | 0.50 / 0.58 | 0.13 0.42 0.50 0.25 0.05 | 0.47 (and 0.15 p50 while not voice) |
+| Normal speech (conversation at −18 dB, ≈ −33 dBFS) | 496 of 734 | 0.59 / 0.73 | 0.29 0.53 0.52 0.40 0.19 | 0.59 |
+| Normal Mandarin (zh-paragraph at −18 dB) | 820 of 853 | 0.57 / 0.66 | 0.28 0.51 0.44 0.37 0.23 | 0.54 |
+| Normal English (en-paragraph at −18 dB) | 679 of 699 | 0.63 / 0.74 | 0.30 0.54 0.61 0.40 0.20 | 0.56 |
+| Loud (conversation at full level, ≈ −15 dBFS) | 525 of 734 | 0.94 / 1.00 (21 % at 1) | 0.62 0.88 0.88 0.75 0.50 | 0.98 |
+| Phone's own playback (normal speech, muted 2–6 s) | 0 from 2.5 s | 0 | 0 0 0 0 0 | 0, `isPhoneSpeaking` true |
+
+Between syllables the centre bar falls to about a third and rises again (`--rows`); a
+feed built this way follows the clip's own loudness with r = 0.95 (`meter-follow.ts`), switches
+voice on in 97 % of the clip's speech frames and shows still dots in 98 % of its pause frames.
+
+Speech quieter than about −42 dBFS in 10 ms frames is below the engine's voice detection, so the
+bars stay as dots for most of it (the level still moves): the quiet row is on for 140 frames, not
+~490. That threshold is the engine's, used for utterances too; check it on the phone with real voices
+across a room. The `say` paragraphs never pause; real people do,
+which keeps the floor at the room.
+
+`sh Modules/LiveInterpreter/tests/swift/meter/run.sh <clip.wav> [--gain-db G] [--noise-db N] [--rows] [--json out.json]`
+prints the feed for any clip; `bun tools/live-probe/meter-follow.ts <json> <clip.wav>` lines a feed
+(from that tool or from the simulator) up with the clip.
+
+### Measured on the simulator (the real engine)
+
+`Meter.ios.harness.tsx`, "Ting iPhone 14" simulator, Debug build, `startFromFile` of `conversation.wav`
+(at its full level, −15 dBFS speech, no room noise) with the debug key `offline-replay`, 2026-12-07. The
+harness ran through `bun run nitro-ui test` (the test runner); nothing was tapped, so the agent-device
+session was not needed.
+
+- **Follows the clip** (`meter-follow.ts`): 592 events over 23.1 s (still readings are sent once);
+  arrival gap p50 30.1 ms, p95 41.0 ms while moving. Level against the clip's own loudness: r = 0.927
+  at 80 ms; bars: r = 0.938. Voice on in 100 % of the clip's speech frames; still dots in 93.6 % of its
+  pause frames (≥ 300 ms into a pause).
+- **Cost on the main thread** (the thread that runs React), the real `ListenControl` mounted with
+  `subscribeMeter` fed by `addOnMeterListener`, while the demo engine streamed captions into text views,
+  20 s each:
+
+| Run | Meter updates | Time per update (set the bars) p50 / p95 / max | Frames | Hitches | Dropped | Longest frame |
+|---|---|---|---|---|---|---|
+| Captions only (first run, cold) | 0 | — | 1191 | 4 | 7 | 80 ms |
+| Captions + meter | 544 | 0.61 / 0.99 / 4.6 ms | 1198 | 0 | 0 | 16.7 ms |
+
+The baseline ran first, cold, so its hitches are first-mount costs; with the meter running warm there
+was no hitch at all. At ~27 updates a second and 0.6 ms each, the meter takes about 1.6 % of the main
+thread. The native side (filters, floors) runs on the engine queue, off the audio thread.
+
+### The demo engine
+
+`DemoLiveEngine.subscribeMeter` plays the same shape from the script (`src/live/demoMeter.ts`): each
+Han character is a syllable, English words count their vowel groups; a syllable is an optional hiss
+(outer bars) then a vowel's rise and fall (centre bars) and a short closure; commas pause 200 ms (the
+bars dip, voice stays), sentence ends 480 ms (dots). Loudness varies per line and falls slightly
+through a sentence; details vary with each repeat. Between lines it is still. While the phone plays
+the Chinese for the owner's line (`earsAndSpeaker`, `speakerTurns`), it reports `isPhoneSpeaking`,
+and the roommate now replies after the phone has finished. Its `LevelEvent.inputLevel` follows the
+same track.
+
+## 4h. When the translated voice plays (`VoiceMark`)
+
+The app lines the translation's words up with the voice. The service sends no word timing, but the
+engine knows when every chunk it schedules reaches the ear. `addOnVoiceListener` (and `LiveEvent`
+`{type: 'voice'}`) sends a `VoiceMark` for each voiced chunk of translated audio (about every 250 ms
+while a voice speaks):
+
+`{utteranceId, language (the voice's language, the translation's target), textLength, playAtMs, endMs, isEstimate}`
+
+- `textLength`: how much of the utterance's translation `text` (UTF-16 units, a JS string's length) had
+  arrived when this audio arrived. The words between the previous mark's `textLength` and this one's
+  are spoken from about this mark's `playAtMs`.
+- `playAtMs` / `endMs`: when the chunk's first and last voiced samples reach the ear (monotonic ms, the
+  clock of `TranscriptEvent.timestampMs`), including the jitter cushion and output latency.
+- `isEstimate`: the voice is held (an output switch, a turn in `speakerTurns`, a held reaction); the
+  times assume it plays as soon as it is released.
+- Only translation text that was kept and is usable has marks.
+
+Why "by arrival" works: a text piece arrives before the audio that speaks it. Probe, 324 voice onsets
+over all saved runs: the voice starts a median 220 ms of receive time after its text (p10 22 ms, p90
+1.1 s). Precise at the start of each run of voice; inside running speech within about one chunk.
+
+**Measured on the simulator** (`Sides.ios.harness.ts`, real key, 8 utterances): 105 marks, 0 estimates.
+From a translation piece's arrival to its voice at the ear: p10 234 ms, **p50 482 ms**, p90 748 ms,
+max 1216 ms; for the first piece of each utterance 482, 579, 631, 733, 1216, 787, 764, 699 ms. The
+app's fixed 600 ms is right on average and off by up to 0.6 s per piece; the marks give the real time.
+
+The demo engine sends marks too: each translation piece at the moment its voice is "heard"
+(`HEARD_MS` after the utterance, 600 ms after its text).
+
 ## 5. Native module API (`app-liveinterpreter`)
 
 Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/types/`.
@@ -855,6 +1062,8 @@ Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/
 | `addOnStateListener` | `{state, issue, detail, timestampMs}`. `issue` is `none`, `noKey`, `microphonePermission`, `network`, `keyRejected`, `audioRoute`, `audioDevice` or `server` |
 | `addOnTranscriptListener` | `{utteranceId, role: source/translation, session, language, text (full text so far), isFinal, timestampMs, speechStartMs, segments?}`; `segments` on source events: the text by script (4c) |
 | `addOnLevelListener` | about 15 Hz: `{inputLevel, isSpeechDetected, isOwnerEarPlaying, isOtherEarPlaying}` |
+| `addOnVoiceListener` | `VoiceMark` per voiced chunk of translated audio: when it reaches the ear, against the translation text it carries (4h) |
+| `addOnMeterListener` | about 30 Hz while listening: `MeterEvent {bands[5], level, isVoice, isPhoneSpeaking, timestampMs}` for the listen control (4g); a still reading is sent once |
 | `addOnTimingListener` | per translated utterance: speech start, first chunk sent, first translation received, first translation heard, `lagMs` |
 | `addOnRouteListener` | `AudioRouteInfo` on start, on route changes and on fallbacks |
 | `addOnReactionListener` | `ReactionEvent` per short run said by the side not holding the turn: S1–S5 signals, decision (`pending`, `reaction`, `turn`, `embedded`), voice (`none`, `held`, `dropped`, `released`), `heldMs` (4d) |
@@ -878,6 +1087,21 @@ only in the socket URL, and never logged.
 | `src/live/types.ts` | `LiveEvent` gains `{ type: 'reaction'; event: ReactionEvent }`; re-exports `ReactionEvent`, `ReactionConfig`, `ReactionDecision`, `ReactionVoice`, `TranscriptSegment` |
 | notifications (iOS) | posts `TingLiveSessionActive` (`active: Bool`); observes `TingPlatformPlayback` |
 
+**Added by ENGINE-LEVELS (all additive):**
+
+| where | addition |
+|---|---|
+| new type | `MeterEvent {bands: number[], level, isVoice, isPhoneSpeaking, timestampMs}` (`src/types/MeterEvent.ts`, exported from the package) |
+| `LiveInterpreter` | `addOnMeterListener(listener)` |
+| `src/live/types.ts` | re-exports `MeterEvent`; `LiveEngine.subscribeMeter?(listener): () => void` (optional, like `setOutputMode`) |
+| `NativeLiveEngine`, `DemoLiveEngine` | `subscribeMeter`; the native one subscribes natively only while a JS listener exists |
+| debug key (iOS) | `startFromFile` with the key `offline-replay` in a Debug build runs the audio path without the translation sessions (no real key needed) |
+| `FileAudioInput` | delivers every 10 ms (was `chunkMs / 2`), like the microphone |
+| new type | `VoiceMark {utteranceId, language, textLength, playAtMs, endMs, isEstimate}` (`src/types/VoiceMark.ts`) |
+| `LiveInterpreter` | `addOnVoiceListener(listener)` |
+| `src/live/types.ts` | `LiveEvent` gains `{ type: 'voice'; event: VoiceMark }`; re-exports `VoiceMark`; `LiveEngine.requestHeadMotionAccess?(): Promise<boolean>` (native: the module's; demo: `false`) |
+| behaviour (not shape) | source `language` is always the spoken language; misheard text is not sent; translation `language` is always its target; read-back and unusable translations are not sent or voiced (§1 contract) |
+
 All timestamps are monotonic milliseconds on one clock: iOS uptime (`systemUptime`, the same base
 as `AVAudioTime` host time); Android `elapsedRealtimeNanos`.
 
@@ -888,7 +1112,7 @@ import { createLiveEngine, DEFAULT_LIVE_CONFIG, type LiveEngine, type LiveEvent 
 
 const engine: LiveEngine = createLiveEngine(apiKey) // DemoLiveEngine when the key is empty
 const unsubscribe = engine.subscribe((event: LiveEvent) => {
-  // event.type: 'state' | 'transcript' | 'level' | 'timing' | 'route'
+  // event.type: 'state' | 'transcript' | 'level' | 'timing' | 'route' | 'reaction' | 'voice'
 })
 await engine.start({ ...DEFAULT_LIVE_CONFIG, apiKey })
 ```
@@ -900,8 +1124,8 @@ await engine.start({ ...DEFAULT_LIVE_CONFIG, apiKey })
 - `DemoLiveEngine` replays a scripted bilingual conversation. The texts and translations are real
   Gemini output from the probe, and the timing is the measured timeline: captions about 1.3 s in,
   translation text about 1.6 s, voice heard about 2.2 s, finals 1.5 s and 2.5 s after the speaker stops.
-  - It emits every event type except `reaction`, with levels at 15 Hz. Source events carry one
-    segment (the line's language).
+  - It emits every event type except `reaction`, with levels at 15 Hz and a meter at 30 Hz through
+    `subscribeMeter` (4g). Source events carry one segment (the line's language).
   - Options: `{ timeScale, loop }`.
   - `saveClip` rejects, because the demo has no recorded audio.
   - `createLiveEngine` returns it when no key is set (the "demo" state).
@@ -947,7 +1171,12 @@ await engine.start({ ...DEFAULT_LIVE_CONFIG, apiKey })
 | `bun tools/live-probe/mixed-clips.ts` | makes the mixed-language and reaction clips (`mix-*`, `ack-*`, `platform-*`) and a `.json` beside each with where every part was placed |
 | `bun tools/live-probe/timeline.ts results/<run>.json clips/<clip>.json` | what each session returned over time for one probe run of one composed clip (probe with `--gap-ms 1000`) |
 | `sh Modules/LiveInterpreter/tests/swift/replay/run.sh results/<run>.json clips/<clip>.json [--chunks] [--no-hold] [--no-repeats]` | replays a recorded run through the Swift `VoiceGuard`: every reaction decision, held, dropped and released audio, with the reason for each dropped chunk |
-| `sh Modules/LiveInterpreter/tests/swift/run.sh` | the Swift core compiled with `swiftc` on macOS: resampler (chunk-edge continuity, anti-aliasing), chunker, routing, jitter buffer, stats, backoff, ring buffer, WAV, VAD, protocol, utterance tracker, output plan, echo gate, script detection |
+| `sh Modules/LiveInterpreter/tests/swift/run.sh` | the Swift core compiled with `swiftc` on macOS: resampler (chunk-edge continuity, anti-aliasing), chunker, routing, jitter buffer, stats, backoff, ring buffer, WAV, VAD, protocol, utterance tracker, output plan, echo gate, script detection, the meter (band split, scaling, attack and release, floor adaptation, voice gate and hangover, muting, pacing, recorded clips) |
+| `sh Modules/LiveInterpreter/tests/swift/meter/run.sh clip.wav [--gain-db G] [--noise-db N] [--rows] [--json out]` | the meter feed for a clip as the engine would send it (4g) |
+| `sh tools/live-probe/short-clips.sh` then `GEMINI_API_KEY=… bun tools/live-probe/probe.ts --gap-ms 2500 tools/live-probe/clips/short-*.wav` | one-word utterances both ways: what each session returns (§1, "Very short utterances"); the script also builds `clips/sides.wav` |
+| `GEMINI_API_KEY=… CLIP=sides bun tools/live-probe/harness-server.ts` with `bun run nitro-ui test --platform ios --device <udid> Sides` | the side and language of every transcript event through both real sessions, and the voice marks (§1 contract, 4h) |
+| `bun tools/live-probe/meter-follow.ts result.json clip.wav [--rows A B]` | how a logged meter feed follows the clip: correlation, voice in speech, dots in pauses |
+| `CLIP=conversation bun tools/live-probe/harness-server.ts` and `bun run nitro-ui test --platform ios --device <udid> Meter` | the meter from the real engine on the simulator, and its main-thread cost next to streaming captions (4g) |
 | `GEMINI_API_KEY=… CLIP=long bun tools/live-probe/harness-server.ts` with `bun run nitro-ui test --platform ios --device <udid> LiveInterpreter` | the module inside the app on the simulator: loads, `noKey` error, then `startFromFile` through both live sessions with results posted back. The server serves the key and clip path on 127.0.0.1 only |
 | the same with `CLIP=english` and `EchoGate`; set `TingSimulateEchoGain` (and `TingDisableEchoGate` for the control) | echo handling in `earsAndSpeaker` (§4) |
 | the same with `CLIP=turns` and `SpeakerTurns` | `auto` without earbuds → `speakerTurns` |

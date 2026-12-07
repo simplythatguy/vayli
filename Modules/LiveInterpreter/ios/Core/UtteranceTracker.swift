@@ -61,22 +61,56 @@ final class UtteranceTracker {
     let shownBefore = target.source
     target.piecesBySession[sessionTarget, default: []].append((text, atMs))
     if !language.isEmpty { target.languageBySession[sessionTarget] = language }
-    if let family = ScriptFamily.of(target.source).languageFamily {
-      target.language = target.sourceLanguage.isEmpty ? family : target.sourceLanguage
+    // The spoken language (`en`, `zh`, `zh-Hans`, `zh-Hant`), never a misheard language's label.
+    let spoken = target.sourceLanguage
+    if !spoken.isEmpty { target.language = spoken }
+    // A translation taken before the spoken language was known, in that language, was a read-back.
+    if !spoken.isEmpty, !target.translationSession.isEmpty, LanguageFamily.of(target.translationSession) == LanguageFamily.of(spoken) {
+      target.translation = ""
+      target.translationSession = ""
+      target.translationLanguage = ""
     }
     target.sourceLastMs = atMs
     if target.source == shownBefore { return nil }
     return update(target, role: .source, isFinal: false, atMs: atMs)
   }
 
-  func translation(text: String, language: String, sessionTarget: String, atMs: Double) -> [TranscriptUpdate] {
+  /// Whether the latest translation piece was kept and its utterance's translation is usable (says
+  /// something in the target's script). False: the piece was the session reading back the spoken
+  /// language, the utterance already has the other session's translation, or the text so far is not in
+  /// the target's script (a lone phonetic symbol). Its voice should not be heard.
+  private(set) var lastTranslationUsable = true
+
+  /// Per session: the utterance whose translation it is speaking (the last one it sent kept text for).
+  private var voicing: [String: String] = [:]
+
+  /// The utterance a session's audio belongs to now and how much of its translation text (UTF-16
+  /// units of the trimmed text, as in the event) had arrived; nil before any kept text.
+  func voicedText(sessionTarget: String) -> (utteranceId: String, textLength: Int)? {
+    guard let id = voicing[sessionTarget], let utterance = utterance(id: id), utterance.isTranslationUsable else { return nil }
+    let text = utterance.translation.trimmingCharacters(in: .whitespacesAndNewlines)
+    return (id, text.utf16.count)
+  }
+
+  func translation(text raw: String, language: String, sessionTarget: String, atMs: Double) -> [TranscriptUpdate] {
+    let text = SpokenLanguage.cleanTranslation(raw)
     guard !text.isEmpty else { return [] }
     var updates: [TranscriptUpdate] = []
     let target = translationTarget(sessionTarget: sessionTarget, atMs: atMs, closing: &updates)
+    // One translation per utterance, into the language not spoken: text in the spoken language is a
+    // read-back, and a second session's text would mix two languages into one line.
+    let readBack = target.spokenFamily == LanguageFamily.of(sessionTarget)
+    let otherStream = !target.translationSession.isEmpty && target.translationSession != sessionTarget
+    if readBack || otherStream {
+      lastTranslationUsable = false
+      return updates
+    }
     target.translation += text
     target.translationSession = sessionTarget
-    target.translationLanguage = language
+    target.translationLanguage = sessionTarget
     target.translationLastMs = atMs
+    lastTranslationUsable = target.isTranslationUsable
+    voicing[sessionTarget] = target.id
     if let made = update(target, role: .translation, isFinal: false, atMs: atMs) { updates.append(made) }
     return updates
   }
@@ -101,14 +135,16 @@ final class UtteranceTracker {
     var updates: [TranscriptUpdate] = []
     var discarded: Set<String> = []
     for utterance in utterances {
-      if utterance.speechEndMs == nil, !utterance.source.isEmpty, nowMs - utterance.sourceLastMs >= Self.captionSilenceEndMs {
+      // Source pieces that were heard as another language count as heard (nothing is shown for them).
+      let heard = !utterance.piecesBySession.isEmpty
+      if utterance.speechEndMs == nil, heard, nowMs - utterance.sourceLastMs >= Self.captionSilenceEndMs {
         utterance.speechEndMs = utterance.sourceLastMs
       }
       if !utterance.isSourceFinal, let end = utterance.speechEndMs {
-        if !utterance.source.isEmpty, nowMs - max(end, utterance.sourceLastMs) >= Self.sourceSettleMs {
+        if heard, nowMs - max(end, utterance.sourceLastMs) >= Self.sourceSettleMs {
           utterance.isSourceFinal = true
           if let made = update(utterance, role: .source, isFinal: true, atMs: nowMs) { updates.append(made) }
-        } else if utterance.source.isEmpty, utterance.translation.isEmpty, nowMs - end >= Self.emptyDiscardMs {
+        } else if !heard, utterance.translation.isEmpty, nowMs - end >= Self.emptyDiscardMs {
           discarded.insert(utterance.id)
         }
       }
@@ -159,6 +195,7 @@ final class UtteranceTracker {
     let raw = role == .source ? utterance.source : utterance.translation
     let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     if text.isEmpty { return nil }
+    if role == .translation && !utterance.isTranslationUsable { return nil }
     return TranscriptUpdate(
       utteranceId: utterance.id, role: role,
       sessionTarget: role == .source ? utterance.sourceSession : utterance.translationSession,
