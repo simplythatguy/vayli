@@ -1,0 +1,98 @@
+// Primary pill (13.1), outlined toggle pill (13.2) and the destructive pill (14.8 delete sheet).
+// At most one per screen. It is the only white fill in the app.
+
+import { memo, useRef } from 'react'
+import { Text, View, type LayoutLength, type ViewRef } from 'nitro-ui-renderer'
+import { color, en, motion, radius, size, space } from '../theme/tokens'
+import { a11yProps, type A11y } from './a11y'
+import { transparent } from './color'
+import { Icon, type IconName } from './Icon'
+import { useMorph } from './morph'
+import { forcedPressStyle, usePress } from './press'
+import { Spinner } from './Spinner'
+
+const BORDER = 1.5
+
+export interface PillProps {
+  readonly label: string
+  readonly icon?: IconName
+  readonly onPress?: () => void
+  /** Outlined toggle state (13.2), e.g. "Saved". The change morphs: radius 28 → 16, fill → outline. */
+  readonly toggled?: boolean
+  /** Fills with `error` for a destructive confirmation. The only place `error` fills anything. */
+  readonly destructive?: boolean
+  /** Shows a spinner in place of the icon; the label says what is happening ("Checking"). */
+  readonly loading?: boolean
+  readonly disabled?: boolean
+  /** Width: defaults to filling the row (flex 1). */
+  readonly width?: LayoutLength
+  /** Gallery only: draw the pressed state. */
+  readonly forcePressed?: boolean
+  readonly a11y?: A11y
+}
+
+export const Pill = memo(function Pill(props: PillProps) {
+  const { label, icon, onPress, toggled = false, destructive = false, loading = false, disabled = false, width } = props
+  const ref = useRef<ViewRef | null>(null)
+
+  const filled = !toggled && !disabled
+  const fill = !filled ? transparent : destructive ? color.error : color.primary
+  const border = disabled ? color.track : toggled ? color.outline : fill
+  const ink = disabled ? color.inkDisabled : filled ? color.onPrimary : color.ink
+  const cornerRadius = toggled ? radius.large : size.pill / 2
+
+  useMorph(ref, { radius: cornerRadius, fill }, motion.fastSpatial, motion.fastEffects)
+
+  const press = { onPress, disabled: disabled || loading, rest: fill, lightFill: filled }
+  const recognizers = usePress(press)
+  const forced = props.forcePressed === true ? forcedPressStyle(press) : undefined
+  const leading: IconName | undefined = toggled ? 'check' : icon
+
+  return (
+    <View
+      ref={ref}
+      gestureRecognizers={recognizers}
+      layout={{
+        height: size.pill,
+        flex: width === undefined ? 1 : undefined,
+        width,
+        paddingHorizontal: size.pillPadding,
+        borderWidth: BORDER,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: space.s8,
+      }}
+      style={{
+        background: forced?.background ?? fill,
+        borderColor: border,
+        cornerRadius,
+        cornerCurve: 'continuous',
+        scale: forced?.scale,
+      }}
+      {...a11yProps(
+        props.a11y ?? {
+          label,
+          role: toggled ? 'toggle' : 'button',
+          state: { disabled, busy: loading, checked: toggled ? true : undefined },
+        },
+      )}
+    >
+      {loading ? (
+        <Spinner color={ink} a11y={{ hidden: true }} />
+      ) : leading !== undefined ? (
+        <Icon name={leading} size={size.iconSmall} color={ink} />
+      ) : null}
+      <Text
+        fontSize={en.button.size}
+        lineHeight={en.button.lineHeight}
+        fontWeight={en.button.weight}
+        color={ink}
+        numberOfLines={1}
+        iosRenderer="core-text"
+      >
+        {label}
+      </Text>
+    </View>
+  )
+})
