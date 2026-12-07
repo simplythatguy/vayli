@@ -45,3 +45,8 @@ export type { KeyValueStorage, MmkvLike, Scheduler } from './storage'
 export { markSyllable, numberedToMarked, parseNumbered } from './pinyin'
 export type { Syllable, Tone } from './pinyin'
 export { dayKey } from './time'
+
+export { RECENT_LIMIT, compactChinese, createSearch, plainLetters } from './search'
+export type { HeardAt, IndexStats, MatchKind, RecentSearch, Search, SearchLearning, SearchOptions, SearchResponse, SearchResult, TranslatedPhrase, TranslateResult } from './search'
+export { DEFAULT_TTS_MODEL, DEFAULT_TTS_VOICE, PLAY_WAIT_MS, SLOW_RATE, asWav, clipKey, createFakeSpeechPlayer, createMemoryAudioCache, createSpeech, decodeBase64, fetchSpeech, findRecording, rateFor } from './speech'
+export type { AudioFileCache, FakeSpeechPlayer, SoundSource, Speech, SpeechOptions, SpeechPlayer, Speed } from './speech'

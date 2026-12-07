@@ -207,6 +207,7 @@ const OBSCURE: readonly [RegExp, number][] = [
   [/\bused in\b/i, 10],
   [/\(literary\)|\(classical\)|\(old\)|\(dialect\)|\(cantonese\)|\(tw\)|\(bound form\)/i, 8],
   [/\babbr\. for\b/i, 6],
+  [/\berhua variant\b/i, 8],
 ]
 
 // ---------------------------------------------------------------------------
@@ -644,7 +645,8 @@ class MeaningIndex {
   /** Distinct lowercase tokens, in first-seen order. */
   private vocab: string[] = []
   private readonly ids = new Map<string, number>()
-  private sortedVocab: Int32Array = new Int32Array(0)
+  /** The same tokens in code-unit order, for prefix lookups. */
+  private sortedVocab: string[] = []
   private lastEntry: Int32Array = new Int32Array(1 << 16)
   /** Growing (token, entry) pairs, deduplicated per entry. */
   private pairToken = new Int32Array(1 << 19)
@@ -652,7 +654,10 @@ class MeaningIndex {
   private pairCount = 0
   private postingStart = new Int32Array(0)
   private postings = new Int32Array(0)
+  private fill = new Int32Array(0)
   private cursor = 0
+  private phase = 0
+  private phaseCursor = 0
   done = false
   buildMs = 0
 
@@ -663,7 +668,7 @@ class MeaningIndex {
   }
 
   get bytes(): number {
-    return this.sortedVocab.byteLength + this.postingStart.byteLength + this.postings.byteLength + this.pairToken.byteLength + this.pairEntry.byteLength + this.lastEntry.byteLength
+    return this.postingStart.byteLength + this.postings.byteLength + this.pairToken.byteLength + this.pairEntry.byteLength + this.lastEntry.byteLength
   }
 
   step(deadline: number, clock: () => number): boolean {
@@ -690,10 +695,10 @@ class MeaningIndex {
         return false
       }
     }
-    this.finish()
+    const finished = this.finish(deadline, clock)
     this.buildMs += clock() - started
-    this.done = true
-    return true
+    this.done = finished
+    return finished
   }
 
   private add(text: string, entry: number): void {
@@ -723,23 +728,48 @@ class MeaningIndex {
     this.pairEntry[this.pairCount++] = entry
   }
 
-  private finish(): void {
+  /** Turns the (token, entry) pairs into per-token posting lists, in resumable phases. Returns true when done. */
+  private finish(deadline: number, clock: () => number): boolean {
     const tokens = this.vocab.length
-    const starts = new Int32Array(tokens + 1)
-    for (let p = 0; p < this.pairCount; p++) starts[this.pairToken[p]! + 1]!++
-    for (let t = 0; t < tokens; t++) starts[t + 1]! += starts[t]!
-    const fill = starts.slice(0, tokens)
-    const postings = new Int32Array(this.pairCount)
-    // Pairs were added in entry order, so each token's list is sorted.
-    for (let p = 0; p < this.pairCount; p++) postings[fill[this.pairToken[p]!]!++] = this.pairEntry[p]!
-    this.postingStart = starts
-    this.postings = postings
+    const chunk = 1 << 14
+    if (this.phase === 0) {
+      this.postingStart = new Int32Array(tokens + 1)
+      this.phase = 1
+      this.phaseCursor = 0
+    }
+    if (this.phase === 1) {
+      const starts = this.postingStart
+      while (this.phaseCursor < this.pairCount) {
+        const stop = Math.min(this.pairCount, this.phaseCursor + chunk)
+        for (let p = this.phaseCursor; p < stop; p++) starts[this.pairToken[p]! + 1]!++
+        this.phaseCursor = stop
+        if (clock() >= deadline) return false
+      }
+      for (let t = 0; t < tokens; t++) starts[t + 1]! += starts[t]!
+      this.fill = starts.slice(0, tokens)
+      this.postings = new Int32Array(this.pairCount)
+      this.phase = 2
+      this.phaseCursor = 0
+    }
+    if (this.phase === 2) {
+      // Pairs were added in entry order, so each token's list comes out sorted.
+      const fill = this.fill
+      while (this.phaseCursor < this.pairCount) {
+        const stop = Math.min(this.pairCount, this.phaseCursor + chunk)
+        for (let p = this.phaseCursor; p < stop; p++) this.postings[fill[this.pairToken[p]!]!++] = this.pairEntry[p]!
+        this.phaseCursor = stop
+        if (clock() >= deadline) return false
+      }
+      this.phase = 3
+      return clock() < deadline && this.finish(deadline, clock)
+    }
+    // The default sort compares strings natively; a comparator function costs ~50 ms more in Hermes.
+    this.sortedVocab = this.vocab.slice().sort()
     this.pairToken = new Int32Array(0)
     this.pairEntry = new Int32Array(0)
     this.lastEntry = new Int32Array(0)
-    const order = Array.from({ length: tokens }, (_, i) => i)
-    order.sort((a, b) => (this.vocab[a]! < this.vocab[b]! ? -1 : this.vocab[a]! > this.vocab[b]! ? 1 : 0))
-    this.sortedVocab = Int32Array.from(order)
+    this.fill = new Int32Array(0)
+    return true
   }
 
   /** Sorted entry ids whose senses contain the token. */
@@ -754,14 +784,14 @@ class MeaningIndex {
     let hi = this.sortedVocab.length
     while (lo < hi) {
       const mid = (lo + hi) >>> 1
-      if (this.vocab[this.sortedVocab[mid]!]! < prefix) lo = mid + 1
+      if (this.sortedVocab[mid]! < prefix) lo = mid + 1
       else hi = mid
     }
     const tokens: number[] = []
     for (let k = lo; k < this.sortedVocab.length; k++) {
-      const token = this.sortedVocab[k]!
-      if (!this.vocab[token]!.startsWith(prefix)) break
-      tokens.push(token)
+      const text = this.sortedVocab[k]!
+      if (!text.startsWith(prefix)) break
+      tokens.push(this.ids.get(text)!)
     }
     if (tokens.length > maxTokens) {
       tokens.sort((a, b) => this.vocab[a]!.length - this.vocab[b]!.length)
@@ -983,12 +1013,6 @@ class Ranker {
       .sort((a, b) => b.score - a.score)
   }
 
-  /** True when some candidate matched `match` with at least `score`. */
-  any(match: MatchKind, score: number): boolean {
-    const code = MATCHES.indexOf(match)
-    return this.touched.some((id) => this.match[id] === code && this.score[id]! >= score)
-  }
-
   reset(): void {
     for (const id of this.touched) this.seen[id] = 0
     this.touched = []
@@ -1032,16 +1056,22 @@ export function createSearch(options: SearchOptions): Search {
 
   const ranker = new Ranker(dictionary.size)
 
+  /** Returns true when some word answers the query whole (an exact meaning or an exact sound). */
   const searchLatin = (query: string, into: Ranker): boolean => {
     const trimmed = query.trim()
     const tokens = englishTokens(trimmed)
     const partialLast = /[a-z0-9]$/i.test(query) && tokens.length > 0
-    const multiWord = tokens.length > 1
+    let answered = false
     // English meanings.
     if (tokens.length > 0) {
-      const expanded = SYNONYMS[tokens.join(' ')] ?? SYNONYMS[tokens.join('')]
-      const queries = [{ text: tokens.join(' '), tokens, partial: partialLast }]
-      if (expanded !== undefined) queries.push({ text: expanded, tokens: englishTokens(expanded), partial: false })
+      const typed = tokens.join(' ')
+      const queries = [{ text: typed, tokens, partial: partialLast }]
+      // "fridge" (and "fridg" while typing) also searches "refrigerator".
+      for (const [word, formal] of Object.entries(SYNONYMS)) {
+        if (word === typed || word === tokens.join('') || (partialLast && typed.length >= 3 && word.startsWith(typed))) {
+          queries.push({ text: formal, tokens: englishTokens(formal), partial: false })
+        }
+      }
       for (const q of queries) {
         const content = q.tokens.filter((token) => !STOP_WORDS.has(token))
         const lookup = content.length > 0 ? content : q.tokens
@@ -1060,6 +1090,7 @@ export function createSearch(options: SearchOptions): Search {
         for (const id of pool) {
           const quality = meaningMatch(dictionary, id, normalQuery, q.tokens, q.partial, probe)
           if (quality <= 0) continue
+          if (quality >= 34) answered = true
           into.add(id, quality + commonness(dictionary, id) + hskBoost(dictionary, id), 'meaning', -1)
         }
       }
@@ -1075,10 +1106,11 @@ export function createSearch(options: SearchOptions): Search {
         quality -= (parse.cost - segments.length) * 4 // respelling and forgiving spellings rank a little lower
         quality += toneScore - readingIndex * 8
         if (!typedPinyin && segments.some((segment) => segment.how === 'loose')) quality -= 4
+        if (extra === 0 && !partial) answered = true
         into.add(id, quality + commonness(dictionary, id) + hskBoost(dictionary, id), 'sound', readingIndex)
       })
     }
-    return multiWord
+    return answered
   }
 
   const searchChinese = (query: string, into: Ranker): { sentence: string | null } => {
@@ -1231,12 +1263,13 @@ export function createSearch(options: SearchOptions): Search {
       if (hasHan(query)) {
         mode = 'chinese'
         sentence = searchChinese(query, candidates).sentence
-        offerTranslation = true
+        offerTranslation = sentence !== null || candidates.size === 0
       } else {
         mode = 'latin'
         ready()
-        const multiWord = searchLatin(query, candidates)
-        offerTranslation = multiWord || !candidates.any('meaning', 40)
+        const answered = searchLatin(query, candidates)
+        // Three or more English words read as a sentence even when a dictionary gloss matches part of it.
+        offerTranslation = !answered || query.trim().split(/\s+/).length >= 3
       }
       // Cheap scores first; then penalties and home boosts for the best few.
       const ranked = candidates.top(Math.max(REFINE, limit + 10)).filter((candidate) => hasHan(dictionary.wordOf(candidate.id))) // drops "3Q", "AA"
