@@ -114,12 +114,32 @@ function isChinese(language: string): boolean {
   return lower.startsWith('zh') || lower.startsWith('cmn') || lower.startsWith('yue')
 }
 
-/** The speaker's side from one event: the source language when known, else the opposite of the translation's. */
+/** The script a text is written in: Chinese when it has more Han characters than Latin letters. */
+function scriptOf(text: string): 'zh' | 'en' | undefined {
+  let han = 0
+  let latin = 0
+  for (const ch of text) {
+    if (/[㐀-鿿豈-﫿]/.test(ch)) han++
+    else if (/[A-Za-z]/.test(ch)) latin++
+  }
+  if (han === 0 && latin === 0) return undefined
+  return han * 2 >= latin ? 'zh' : 'en'
+}
+
+/**
+ * The speaker's side from one event. A source event: the language the service reports, else the script of what was
+ * said (its segments, its text); never the session, which is the language it translates into, not the one spoken (a
+ * real-key replay drew a roommate's Chinese as the owner's turn that way). A translation: its language, else its
+ * session (the target), the opposite side.
+ */
 function sideOf(event: TranscriptEvent): TurnSide {
+  if (event.role === 'source') {
+    const spoken = event.language !== '' ? (isChinese(event.language) ? 'zh' : 'en') : (event.segments?.[0]?.language as 'zh' | 'en' | undefined) ?? scriptOf(event.text)
+    // Nothing to tell by yet: a roommate (Ting is for the owner's roommates' Chinese first).
+    return spoken === 'en' ? 'owner' : 'roommate'
+  }
   const language = event.language !== '' ? event.language : event.session
-  const chinese = isChinese(language)
-  if (event.role === 'source') return chinese ? 'roommate' : 'owner'
-  return chinese ? 'owner' : 'roommate'
+  return isChinese(language) ? 'owner' : 'roommate'
 }
 
 /** Splits English into a settled head and a still-revising tail of the last few words. */
@@ -230,13 +250,22 @@ export class LiveFeed {
     if (this.rebuild(turn, index)) this.emit([{ kind: 'update', index, line: turn.data }])
   }
 
-  /** The pause after a turn: its spotlight's gloss arrives (no-op when it has none, is not logged yet, or shows it). */
+  /**
+   * The pause after a turn: its spotlight's gloss arrives (no-op when it has none, is not logged yet, or shows it).
+   * Only under the newest chunk of the newest turn, where it grows into the empty room below: a gloss under any other
+   * chunk would push the chunks after it, and nothing shown moves (docs/MOTION.md, "How text arrives"). Otherwise the
+   * word keeps its spotlight and the gloss stays in the sheet and History.
+   */
   revealGloss(turnId: string): void {
     const turn = this.byId.get(turnId)
     if (turn === undefined || turn.gloss !== undefined || turn.side !== 'roommate') return
+    if (this.turns[this.turns.length - 1] !== turn) return
     const gloss = this.options.core.turnGloss(turnId)
     if (gloss === null || gloss.meaning === '') return
-    turn.gloss = { wordId: `${turn.id}:${gloss.start}`, meaning: gloss.meaning }
+    const wordId = `${turn.id}:${gloss.start}`
+    const last = turn.data.chunks?.[turn.data.chunks.length - 1]
+    if (last !== undefined && !last.words.some((w) => w.id === wordId)) return
+    turn.gloss = { wordId, meaning: gloss.meaning }
     const index = this.turns.indexOf(turn)
     if (this.rebuild(turn, index)) this.emit([{ kind: 'update', index, line: turn.data }])
   }

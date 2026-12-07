@@ -562,8 +562,9 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
     ears: fixedStore(ears),
     suggestion: fixedStore(suggestion),
     activity: activityStore,
-    subscribeLevel: (set) => {
-      set(level)
+    // A still frame for screenshots: the speaking fixtures show bars, the quiet ones dots.
+    subscribeMeter: (set) => {
+      set({ bands: [0.45, 0.8, 1, 0.65, 0.3].map((b) => b * level), voice: level > 0 })
       return () => {}
     },
     start: noop,

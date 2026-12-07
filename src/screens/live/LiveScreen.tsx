@@ -9,7 +9,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
 import type { LiveAction, LiveView } from '../../app/liveStatus'
-import { meterLevels } from '../../app/liveStatus'
 import type { LiveSession, Store, SuggestionData } from '../../app/liveSession'
 import { openRoute, openSettings, useAppNavigation } from '../../app/navigation'
 import { ROOMMATE_SPEAKER } from '../../app/liveFeed'
@@ -346,10 +345,6 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
   )
 
   const onControl = useCallback(() => run(session.view.get().control.action), [run, session])
-  const subscribeLevels = useCallback(
-    (set: (levels: readonly number[] | number) => void) => session.subscribeLevel((level) => set(meterLevels(level))),
-    [session],
-  )
 
   const speakerOf = (line: TranscriptLineData) => (line.source === 'owner' ? 'You' : speakerName(ROOMMATE_SPEAKER))
   const onWordPress = useCallback((word: LineWord, line: TranscriptLineData) => {
@@ -431,7 +426,6 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
               key={textScale}
               session={session}
               mode={mode}
-              focus={following ? (activity.silent ? 'pause' : 'speaking') : 'all'}
               onReturnToLive={followLatest}
               following={following}
               onWordPress={onWordPress}
@@ -477,7 +471,7 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
         <View layout={{ flex: 1, flexDirection: 'row' }}>
           <ListenControl
             state={view.control.state}
-            subscribeLevels={subscribeLevels}
+            subscribeMeter={session.subscribeMeter}
             onPress={onControl}
             {...(view.control.label === undefined ? {} : { actionLabel: view.control.label })}
             {...(view.control.icon === undefined ? {} : { actionIcon: view.control.icon })}

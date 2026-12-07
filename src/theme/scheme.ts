@@ -62,12 +62,23 @@ export interface AppearanceSource {
   addOnColorSchemeChangedListener(listener: (scheme: 'light' | 'dark') => void): { remove(): void }
 }
 
+/** How long a reported appearance must hold before the app follows it (ms). */
+export const APPEARANCE_SETTLE_MS = 250
+
 /**
  * Follows the system appearance: reads it now (when the first window exists) and on every change. `beforeChange`
  * runs synchronously before any component re-renders, which is where the window cross-fade snapshots the old
  * colours. Returns `read`, to call again once the first window exists if it did not yet.
+ *
+ * A reported change is followed only if it still holds `APPEARANCE_SETTLE_MS` later: at launch the system can report
+ * light for a moment and then dark (and it flips traits while it snapshots the app for the app switcher), and following
+ * that drew a white cross-fade and a cut back to black before Live appeared (`after3-launch-dark` before this rule).
  */
-export function followSystemAppearance(source: AppearanceSource, beforeChange?: (next: Scheme) => void): { read(): void; stop(): void } {
+export function followSystemAppearance(
+  source: AppearanceSource,
+  beforeChange?: (next: Scheme) => void,
+  clock: { later(fn: () => void, ms: number): () => void } = { later: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t) } },
+): { read(): void; stop(): void } {
   const read = () => {
     try {
       setScheme(source.getColorScheme())
@@ -76,10 +87,27 @@ export function followSystemAppearance(source: AppearanceSource, beforeChange?: 
     }
   }
   read()
-  const subscription = source.addOnColorSchemeChangedListener((next) => {
-    if (next === current) return
-    beforeChange?.(next)
-    setScheme(next)
+  let cancel: (() => void) | undefined
+  const subscription = source.addOnColorSchemeChangedListener(() => {
+    cancel?.()
+    cancel = clock.later(() => {
+      cancel = undefined
+      let next: Scheme
+      try {
+        next = source.getColorScheme()
+      } catch {
+        return
+      }
+      if (next === current) return
+      beforeChange?.(next)
+      setScheme(next)
+    }, APPEARANCE_SETTLE_MS)
   })
-  return { read, stop: () => subscription.remove() }
+  return {
+    read,
+    stop: () => {
+      cancel?.()
+      subscription.remove()
+    },
+  }
 }

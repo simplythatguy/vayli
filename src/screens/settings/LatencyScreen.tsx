@@ -1,6 +1,8 @@
 // Latency (settings-06): how far the translation runs behind the speaker, from the engine's rolling
 // summary of recent lines, updated while Ting listens. Plain numbers with units: the median lag as the
 // one big figure, the slowest 5 %, where the time goes, and how often the translated audio has a gap.
+// Then what decides the delivery: the mode playing and why (a guess or not), the phone speaker's tier and
+// how often the output switched (`routeRows`).
 
 import { Text, View } from 'nitro-ui-renderer'
 import { ListRow } from '../../ui'
@@ -9,12 +11,15 @@ import { useColors } from '../../theme/scheme'
 import { useDeps } from '../history/deps'
 import { withDevState, type ScreenProps } from '../history/devState'
 import { CentredStatement } from '../history/rows'
-import { FixedValue, Group, Page, useLatency } from './common'
+import { FixedValue, Group, Page, useAudioRoute, useLatency } from './common'
+import { routeRows } from './model'
 
 function LatencyScreen(_: ScreenProps) {
   const c = useColors()
   const { engine } = useDeps()
   const view = useLatency(engine)
+  const route = useAudioRoute(engine)
+  const rows = routeRows(route, view.playback)
 
   if (!view.measured) {
     return (
@@ -45,6 +50,13 @@ function LatencyScreen(_: ScreenProps) {
       <Group>
         <ListRow title="Gaps in the audio" trailing={<FixedValue text={view.gapsPerMinute} width={112} />} />
       </Group>
+      {rows.length > 0 ? (
+        <Group>
+          {rows.map((row) => (
+            <ListRow key={row.title} title={row.title} value={row.value} {...(row.subtitle === undefined ? {} : { subtitle: row.subtitle })} />
+          ))}
+        </Group>
+      ) : null}
     </Page>
   )
 }

@@ -10,8 +10,14 @@ export const DEV_LAUNCH: { readonly route: string; readonly params?: object } | 
 // Liquid Glass (iOS 26+).
 export const DEV_SURFACE: 'material' | 'flat' | 'glass' = 'material'
 
-// The between-chunk step (docs/MOTION.md, "How text arrives"): 'glide', 'soft' or 'focus'. See src/ui/motion/chunkAdvance.ts.
-export const STEP_STYLE: 'glide' | 'soft' | 'focus' = 'glide'
 
 // Release recordings only: Live opens this fixture (src/screens/live/fixtures.ts) even in a release build. Keep undefined.
 export const RECORD_FIXTURE: string | undefined = undefined
+
+// Release recordings only: Live listens to a recorded clip through the real engine instead of the microphone. The
+// value is the loopback helper that hands over the key and the clip (`GEMINI_API_KEY=… CLIP=<clip> bun
+// tools/live-probe/harness-server.ts`, 127.0.0.1:9877); the key is held in memory only. Keep undefined.
+export const RECORD_REPLAY: string | undefined = undefined
+
+// Release recordings only: open on this route (like `DEV_LAUNCH`, which a release build ignores). Keep undefined.
+export const RECORD_LAUNCH: { readonly route: string; readonly params?: object } | undefined = undefined

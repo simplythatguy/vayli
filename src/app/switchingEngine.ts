@@ -2,7 +2,19 @@
 // the demo conversation when not, and swaps between them when the key changes, so screens can
 // hold `engine` once and never re-subscribe.
 import { LiveListeners } from '../live/listeners'
-import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEngineKind, LiveEvent, OutputMode } from '../live/types'
+import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEngineKind, LiveEvent, MeterEvent, OutputMode } from '../live/types'
+
+/** Development: a recorded clip fed through the real engine in place of the microphone (`startFromFile`). */
+export interface Replay {
+  readonly path: string
+  readonly apiKey: string
+}
+
+type FileEngine = LiveEngine & { startFromFile(path: string, config: LiveConfig): Promise<void> }
+
+function canReplay(engine: LiveEngine): engine is FileEngine {
+  return typeof (engine as Partial<FileEngine>).startFromFile === 'function'
+}
 
 export class SwitchingLiveEngine implements LiveEngine {
   private current: LiveEngine
@@ -12,6 +24,9 @@ export class SwitchingLiveEngine implements LiveEngine {
   private running: LiveConfig | undefined
   private readonly create: (apiKey: string) => LiveEngine
   private readonly swapListeners = new Set<() => void>()
+  private readonly meterListeners = new Set<(event: MeterEvent) => void>()
+  private detachMeter: (() => void) | undefined
+  private replay: Replay | undefined
 
   constructor(apiKey: string, create: (apiKey: string) => LiveEngine) {
     this.create = create
@@ -38,9 +53,12 @@ export class SwitchingLiveEngine implements LiveEngine {
     const wasRunning = this.running
     if (wasRunning !== undefined) await this.current.stop()
     this.detach()
+    this.detachMeter?.()
+    this.detachMeter = undefined
     this.currentKey = apiKey
     this.current = this.create(apiKey)
     this.detach = this.attach(this.current)
+    if (this.meterListeners.size > 0) this.attachMeter()
     for (const listener of [...this.swapListeners]) listener()
     if (wasRunning !== undefined) await this.start({ ...wasRunning, apiKey })
   }
@@ -59,7 +77,36 @@ export class SwitchingLiveEngine implements LiveEngine {
 
   start(config: LiveConfig): Promise<void> {
     this.running = config
+    const replay = this.replay
+    if (replay !== undefined && canReplay(this.current)) return this.current.startFromFile(replay.path, { ...config, apiKey: replay.apiKey })
     return this.current.start(config)
+  }
+
+  /**
+   * Development (`RECORD_REPLAY`): from now on, listening plays this clip through the real engine with this key instead
+   * of the microphone. The key stays in memory; nothing is stored.
+   */
+  async useReplay(replay: Replay): Promise<void> {
+    this.replay = replay
+    await this.useKey(replay.apiKey)
+  }
+
+  /** The listen control's meter feed (docs/live-engine.md §4g), carried across engine swaps. */
+  subscribeMeter(listener: (event: MeterEvent) => void): () => void {
+    this.meterListeners.add(listener)
+    if (this.detachMeter === undefined) this.attachMeter()
+    return () => {
+      this.meterListeners.delete(listener)
+      if (this.meterListeners.size > 0) return
+      this.detachMeter?.()
+      this.detachMeter = undefined
+    }
+  }
+
+  private attachMeter(): void {
+    this.detachMeter = this.current.subscribeMeter?.((event) => {
+      for (const each of this.meterListeners) each(event)
+    })
   }
 
   stop(): Promise<void> {

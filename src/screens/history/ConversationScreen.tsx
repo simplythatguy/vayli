@@ -22,9 +22,10 @@ import {
   type ViewRef,
 } from 'nitro-ui-renderer'
 import type { Utterance } from '../../core/log'
-import { HeaderRow, Menu, SoftEdges, TranscriptTurn, useSoftEdges, type MenuItem } from '../../ui'
+import { HeaderRow, Menu, QuickViewRow, SoftEdges, TranscriptTurn, transcriptView, useSoftEdges, type MenuItem } from '../../ui'
 import type { LineWord, TranscriptLineData } from '../../ui/transcript/types'
-import { size, space } from '../../theme/tokens'
+import { DEFAULT_QUICK_VIEW } from '../../app/settings'
+import { quickView, size, space } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import { WordSheet, type WordSheetTarget } from '../live/WordSheet'
 import { lineText } from '../live/wordSheetModel'
@@ -41,7 +42,8 @@ const MENU: readonly MenuItem[] = [
   { key: 'rename', label: 'Rename' },
   { key: 'delete', label: 'Delete' },
 ]
-const MENU_HEIGHT = 2 * size.menuRow + 2 * size.menuInset
+/** The quick view row (calm transcript 14: the same three toggles as Live, above Rename and Delete), then two rows. */
+const MENU_HEIGHT = quickView.row + 2 * size.menuRow + 2 * size.menuInset
 
 type Types = {
   turn: { readonly u: Utterance; readonly v: number }
@@ -57,6 +59,29 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
   const version = useSyncExternalStore(history.subscribe, () => history.version)
   const mode = useSyncExternalStore(settings.subscribe, () => settings.get().readingAid)
   const names = useSyncExternalStore(settings.subscribe, () => settings.get().speakerNames)
+  // Quick view (14): the same choice as on Live (one stored setting), toggled from this screen's ⋯ menu.
+  const view = transcriptView(useSyncExternalStore(settings.subscribe, () => settings.get().view) ?? DEFAULT_QUICK_VIEW)
+  const toggleQuick = useCallback(
+    (key: string) => {
+      const current = settings.get().view ?? DEFAULT_QUICK_VIEW
+      const name = key as keyof typeof current
+      settings.set({ view: { ...current, [name]: !current[name] } })
+    },
+    [settings],
+  )
+  const quickRow = useMemo(
+    () => (
+      <QuickViewRow
+        toggles={[
+          { key: 'sound', label: 'How it sounds', icon: 'quickSound', on: view.sound },
+          { key: 'marks', label: 'Word marks', icon: 'quickMarks', on: view.marks },
+          { key: 'said', label: 'What was said', icon: 'quickSaid', on: view.said },
+        ]}
+        onToggle={toggleQuick}
+      />
+    ),
+    [view, toggleQuick],
+  )
   const detail = useMemo(() => history.conversation(id), [history, id, version])
   // The English step is decided when a conversation is opened, never while reading it.
   const [stage] = useState(() => calm.readingStage())
@@ -96,7 +121,7 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
   // New lines, the reading-aid mode or a speaker's name change how turns draw; so does a word changing
   // state (a spotlight or a dot may move). A title rename changes only the header.
   const lines = detail?.conversation.utteranceIds.join('\n') ?? ''
-  useEffect(rebuild, [lines, mode, names, rebuild])
+  useEffect(rebuild, [lines, mode, names, view, rebuild])
   useEffect(() => core.onWordStateChange(rebuild), [core, rebuild])
 
   const clipOf = useCallback(
@@ -124,8 +149,8 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
     },
     [sourceOf],
   )
-  const latest = useRef({ mode, names, stage, onWordPress, onSentencePress })
-  latest.current = { mode, names, stage, onWordPress, onSentencePress }
+  const latest = useRef({ mode, names, stage, view, onWordPress, onSentencePress })
+  latest.current = { mode, names, stage, view, onWordPress, onSentencePress }
 
   const renderers = useMemo<ListRenderers<Types>>(
     () => ({
@@ -139,7 +164,7 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
         }
         return (
           <View layout={{ paddingHorizontal: space.margin }}>
-            <TranscriptTurn line={entry.turn} mode={l.mode} onWordPress={l.onWordPress} onSentencePress={l.onSentencePress} />
+            <TranscriptTurn line={entry.turn} mode={l.mode} view={l.view} onWordPress={l.onWordPress} onSentencePress={l.onSentencePress} />
           </View>
         )
       },
@@ -221,6 +246,7 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
       </SoftEdges>
       <Menu
         visible={menuOpen}
+        top={quickRow}
         items={MENU}
         right={space.s8}
         bottom={menuBottom}

@@ -1,4 +1,4 @@
-// Reading aid (settings-07): Sound it out (default), Pinyin, Both. It chooses the spelling wherever an
+// Spelling (settings-07; was Reading aid): Sound it out (default), Pinyin, Both. It chooses the spelling wherever an
 // aid appears (peek, gloss, suggestion, sheet, rows, cards), not when aids appear: the app decides that.
 // Each option shows how 谢谢 reads at its trailing edge. A stored "none" (an older choice) reads as Sound
 // it out.
@@ -51,7 +51,7 @@ function ReadingAidScreen(_: ScreenProps) {
   } as const
 
   return (
-    <Page title="Reading aid">
+    <Page title="Spelling">
       <Group first>
         {READING_AIDS.map((option) => (
           <ListRow

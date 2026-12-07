@@ -25,7 +25,7 @@ import { MotionViewHost } from '../motion/native'
 import { entranceOf, stepOf } from '../motion/timing'
 import { isReducedMotion } from '../settings'
 import type { ViewRef } from 'nitro-ui-renderer'
-import { aidContent, PITCH_ROOM, scaledType, stepInk } from './layout'
+import { aidContent, PITCH_ROOM, scaledType } from './layout'
 import { closePeek } from './peek'
 import { RespelledLine } from './ReadingAid'
 import { EnglishLine, joinEnglish } from './EnglishLine'
@@ -43,11 +43,6 @@ export interface TranscriptTurnProps {
   readonly onPeek?: (word: LineWord | null, line: TranscriptLineData) => void
   /** Tapping the English opens the whole sentence (the sheet's phrase layout). */
   readonly onSentencePress?: (line: TranscriptLineData) => void
-  /**
-   * The focus transcript (10.8): this many of the turn's first chunks are "said" (one ink step down); the rest are
-   * being said. 0 (default) draws everything at full ink; `Infinity` the whole turn said.
-   */
-  readonly saidChunks?: number
   /** Quick view (14): which layers show. Pass a shared object (`transcriptView`); a change re-renders each chunk once. */
   readonly view?: TranscriptView
   /** The word whose sheet is open: its 2 pt underline stays while the sheet is open (13.3). */
@@ -143,26 +138,30 @@ function SpeakerName({ name, onPress }: { readonly name: string; readonly onPres
   )
 }
 
-/** A role's ink (10.17 focus tones): being said, lead `ink` and secondary `inkSecondary`; said, one step down each. */
-function inkOf(role: ChunkRole, said: boolean): ColorRole {
-  return stepInk(chunkLine[role].ink, said ? transcript.said.step : 0)
+/**
+ * A role's ink (10.17): lead `ink`, secondary `inkSecondary`. Every chunk keeps its ink: nothing recedes when the next
+ * chunk opens (owner, 2026-12-07: "the black flash after every block is weird … feels laggy"; measured in
+ * docs/MOTION.md, "Nothing darkens").
+ */
+function inkOf(role: ChunkRole): ColorRole {
+  return chunkLine[role].ink
 }
 
 /** How it sounds (14.2): the respelling of a Chinese line's words, one line under it, with pitch lines. */
-const SoundLine = memo(function SoundLine({ words, mode, said, at }: { readonly words: readonly LineWord[]; readonly mode: ReadingAid; readonly said: boolean; readonly at?: number }) {
+const SoundLine = memo(function SoundLine({ words, mode, at }: { readonly words: readonly LineWord[]; readonly mode: ReadingAid; readonly at?: number }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const entrance = useMemo(() => (at === undefined ? undefined : arrivalAt(at)), [])
-  if (entrance === undefined) return <SoundLineBody words={words} mode={mode} said={said} />
+  if (entrance === undefined) return <SoundLineBody words={words} mode={mode} />
   return (
     <MotionViewHost entrance={entrance}>
-      <SoundLineBody words={words} mode={mode} said={said} />
+      <SoundLineBody words={words} mode={mode} />
     </MotionViewHost>
   )
 })
 
-const SoundLineBody = memo(function SoundLineBody({ words, mode, said }: { readonly words: readonly LineWord[]; readonly mode: ReadingAid; readonly said: boolean }) {
+const SoundLineBody = memo(function SoundLineBody({ words, mode }: { readonly words: readonly LineWord[]; readonly mode: ReadingAid }) {
   const c = useColors()
-  const ink = said ? c.inkQuiet : c.inkTertiary
+  const ink = c.inkTertiary
   const type = scaledType(soundLine.type)
   if (mode === 'pinyin') {
     const text = words.map((w) => (w.aid ?? []).map((s) => s.pinyin).join('')).filter((t) => t.length > 0).join(' ')
@@ -239,24 +238,23 @@ const PressableEnglish = memo(function PressableEnglish({ children, onPress }: {
 })
 
 /** The spotlight word's gloss at the first pause: the word, how it sounds, and its meaning in this sentence. */
-const GlossLine = memo(function GlossLine({ word, meaning, mode, said }: { readonly word: LineWord; readonly meaning: string; readonly mode: ReadingAid; readonly said: boolean }) {
+const GlossLine = memo(function GlossLine({ word, meaning, mode }: { readonly word: LineWord; readonly meaning: string; readonly mode: ReadingAid }) {
   const c = useColors()
   const aid = aidContent(word.aid, mode)
-  const steps = said ? transcript.said.step : 0
   return (
     <Reveal step="gloss" layout={{ marginTop: size.chunk.gloss + PITCH_ROOM }} a11y={{ label: `${word.text}, ${meaning}` }}>
       <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: gloss.partGap }}>
-        <Text fontSize={scaledType(gloss.zh).size} lineHeight={scaledType(gloss.zh).lineHeight} color={c[stepInk('ink', steps)]} numberOfLines={1} iosRenderer="core-text">
+        <Text fontSize={scaledType(gloss.zh).size} lineHeight={scaledType(gloss.zh).lineHeight} color={c.ink} numberOfLines={1} iosRenderer="core-text">
           {word.text}
         </Text>
         {aid.syllables !== null ? (
-          <RespelledLine words={[aid.syllables]} ink={c[stepInk('inkSecondary', steps)]} type={scaledType(gloss.aid)} drawIn drawDelay={stepOf('gloss').duration * 0.4} />
+          <RespelledLine words={[aid.syllables]} ink={c.inkSecondary} type={scaledType(gloss.aid)} drawIn drawDelay={stepOf('gloss').duration * 0.4} />
         ) : aid.pinyin !== null ? (
-          <Text fontSize={scaledType(gloss.aid).size} lineHeight={scaledType(gloss.aid).lineHeight} color={c[stepInk('inkSecondary', steps)]} numberOfLines={1} iosRenderer="core-text">
+          <Text fontSize={scaledType(gloss.aid).size} lineHeight={scaledType(gloss.aid).lineHeight} color={c.inkSecondary} numberOfLines={1} iosRenderer="core-text">
             {aid.pinyin}
           </Text>
         ) : null}
-        <Text fontSize={scaledType(gloss.meaning).size} lineHeight={scaledType(gloss.meaning).lineHeight} color={c[stepInk('inkTertiary', steps)]} iosRenderer="label">
+        <Text fontSize={scaledType(gloss.meaning).size} lineHeight={scaledType(gloss.meaning).lineHeight} color={c.inkTertiary} iosRenderer="label">
           {meaning}
         </Text>
       </View>
@@ -296,7 +294,6 @@ interface ChunkProps {
   readonly chunk: TranscriptChunk
   readonly owner: boolean
   readonly mode: ReadingAid
-  readonly said: boolean
   readonly view: TranscriptView
   readonly pressedWordId?: string
   readonly onWordPress?: (word: LineWord) => void
@@ -315,7 +312,7 @@ interface ChunkProps {
  * said line never moves when it comes. The Chinese line's closing punctuation hangs.
  */
 const Chunk = memo(
-  function Chunk({ chunk, owner, mode, said, view, pressedWordId, onWordPress, onPeek, onEnglishPress, onAckPress, gloss: due, holdWord }: ChunkProps) {
+  function Chunk({ chunk, owner, mode, view, pressedWordId, onWordPress, onPeek, onEnglishPress, onAckPress, gloss: due, holdWord }: ChunkProps) {
     const c = useColors()
     const spoken = chunk.spoken ?? (owner ? 'en' : 'zh')
     const lead = spoken === 'zh' ? 'en' : 'zh'
@@ -329,7 +326,7 @@ const Chunk = memo(
     }, [stage?.said, spoken, chunk.words.length, chunk.english, chunk.englishPartial])
     const draw = (language: 'zh' | 'en', role: ChunkRole) => {
       const type = scaledType(chunkLine[role][language])
-      const ink = inkOf(role, said)
+      const ink = inkOf(role)
       const reveal = stage === undefined ? undefined : role === 'lead' ? stage.lead : saidTimes
       if (stage !== undefined && reveal === undefined) return null
       if (language === 'zh') {
@@ -350,7 +347,7 @@ const Chunk = memo(
                 {...(holdWord === undefined ? {} : { holdWord })}
               />
               {view.sound && (stage === undefined || stage.said !== undefined) ? (
-                <SoundLine words={chunk.words} mode={mode} said={said} {...(stage?.said === undefined ? {} : { at: stage.said.at })} />
+                <SoundLine words={chunk.words} mode={mode} {...(stage?.said === undefined ? {} : { at: stage.said.at })} />
               ) : null}
             </View>
           )
@@ -373,7 +370,7 @@ const Chunk = memo(
           {first}
           {first !== null && second !== null ? <View layout={{ height: size.chunk.inner }} /> : null}
           {second}
-          {due !== undefined && view.marks && (view.said || lead === 'zh') ? <GlossLine word={due.word} meaning={due.meaning} mode={mode} said={said} /> : null}
+          {due !== undefined && view.marks && (view.said || lead === 'zh') ? <GlossLine word={due.word} meaning={due.meaning} mode={mode} /> : null}
         </View>
         {acks !== undefined && acks.length > 0 ? (
           <AckLine acks={acks} {...(onAckPress === undefined ? {} : { onPress: onAckPress })} {...(stage?.said === undefined ? {} : { at: stage.said.at })} />
@@ -385,7 +382,6 @@ const Chunk = memo(
     sameChunk(a.chunk, b.chunk) &&
     a.owner === b.owner &&
     a.mode === b.mode &&
-    a.said === b.said &&
     a.view === b.view &&
     a.pressedWordId === b.pressedWordId &&
     a.onWordPress === b.onWordPress &&
@@ -423,7 +419,6 @@ export const TranscriptTurn = memo(
     onSpeakerPress,
     speakerEditor,
     holdWord,
-    saidChunks = 0,
     view = DEFAULT_VIEW,
     pressedWordId,
     onAckPress,
@@ -490,7 +485,6 @@ export const TranscriptTurn = memo(
         ) : null}
         {chunks.map((chunk, i) => {
           const word = glossWord !== undefined ? chunk.words.find((w) => w.id === glossWord.wordId) : undefined
-          const said = i < saidChunks
           const pressed = pressedWordId !== undefined && chunk.words.some((w) => w.id === pressedWordId) ? pressedWordId : undefined
           return (
             <Chunk
@@ -498,7 +492,6 @@ export const TranscriptTurn = memo(
               chunk={chunk}
               owner={owner}
               mode={mode}
-              said={said}
               view={view}
               {...(pressed === undefined ? {} : { pressedWordId: pressed })}
               {...(press === undefined ? {} : { onWordPress: press })}
@@ -519,7 +512,6 @@ export const TranscriptTurn = memo(
     a.mode === b.mode &&
     a.spacing === b.spacing &&
     a.room === b.room &&
-    a.saidChunks === b.saidChunks &&
     a.view === b.view &&
     a.pressedWordId === b.pressedWordId &&
     a.onWordPress === b.onWordPress &&

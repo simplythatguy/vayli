@@ -335,16 +335,12 @@ export const transcript = {
    * `saidBeatMs`: after the lead line's last word, before the said line resolves (`saidMs`, as one piece).
    */
   cadence: { intervalMs: 330, minIntervalMs: 190, maxIntervalMs: 450, backlog: 3, speedUp: 0.15, wordMs: 320, queueMs: 200, saidBeatMs: 60, saidMs: 340, saidRunMs: 60 },
-  /**
-   * The between-chunk step, three ways (owner to choose; docs/design/built/motion/after2-stream-step-*):
-   * `glide` the column eases up; `soft` the same with the moving column briefly softened; `focus` no travel: the
-   * column goes out of focus, is moved while nothing readable moves, and comes back into focus in its new place.
-   */
-  step: { glideMs: 280, softBlur: 2.5, softOpacity: 0.85, focusOutMs: 150, focusHoldMs: 50, focusInMs: 230, focusBlur: 6, focusOpacity: 0.35 },
+  /** The between-chunk step: the column eases up (`chunkAdvance`, `glide`); nothing dims or softens with it. */
+  step: { glideMs: 280 },
   /** Reserved lead line while the translation has not arrived (10.17). */
   reserve: { en: 35, zh: 46 },
-  /** The focus transcript: every chunk before the focus is `step` tones down this ladder; 0 is the plain list. */
-  said: { step: 1, ladder: ['ink', 'inkSecondary', 'inkTranslation', 'inkTertiary', 'inkQuiet'] as const },
+  /** The ink ladder (`stepInk`). Live no longer steps a said chunk down it (docs/MOTION.md, "Nothing darkens"). */
+  said: { ladder: ['ink', 'inkSecondary', 'inkTranslation', 'inkTertiary', 'inkQuiet'] as const },
   /** Seconds of quiet after which the speaker line carries the time again. */
   speakerTimeAfter: 300,
   /** Seconds without a touch (newest chunk on screen) before the view returns to live by itself. */
@@ -564,7 +560,11 @@ export const motion = {
   fastEffects: { duration: 0.15, dampingRatio: 1 }, // colour, opacity on small things
   defaultEffects: { duration: 0.2, dampingRatio: 1 }, // cross-fades
   slowEffects: { duration: 0.3, dampingRatio: 1 }, // full-screen fades
-  meterRelease: 0.16, // level meter falls over 160 ms, rises on the next frame
+  // The level meter (13.5) follows the engine's meter feed (about 30 a second): each bar eases to its band's newest value
+  // over one feed interval (linear, so consecutive updates join into one continuous movement); when nobody is speaking
+  // the bars settle into five still dots (`meterSettle`, settle curve) and rise again with the first syllable.
+  meterFollow: 0.034,
+  meterSettle: 0.32,
   snackbarAutoDismiss: 6, // seconds, only when it has no action
 } as const
 

@@ -175,6 +175,17 @@ describe('live feed over the demo engine', () => {
     expect(feed.getLines()[0]!.words.some((word) => word.isPartial)).toBeFalse()
   })
 
+  test("a source event with no language is placed by what was said, not by the session it came from (real-key replay)", () => {
+    const feed = new LiveFeed({ core: createCore(), speakerName: () => 'Lin' })
+    const source = (id: string, text: string, session: 'en' | 'zh-Hans'): LiveEvent => ({
+      type: 'transcript',
+      event: { utteranceId: id, role: 'source', session, language: '', text, isFinal: true, timestampMs: 2000, speechStartMs: 1000 },
+    })
+    feed.handle(source('u1', '嘿，你买完菜了吗？', 'en'))
+    feed.handle(source('u2', 'Yes, I did.', 'zh-Hans'))
+    expect(feed.getLines().map((line) => line.source)).toEqual(['roommate', 'owner'])
+  })
+
   test('splitEnglish keeps the last three words as the revising tail', () => {
     expect(splitEnglish('one two three four five', false)).toEqual({ english: 'one two ', englishPartial: 'three four five' })
     expect(splitEnglish('one two', false)).toEqual({ english: '', englishPartial: 'one two' })

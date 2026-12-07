@@ -68,6 +68,9 @@ export interface ChunkLog {
 
 const C = transcript.cadence
 
+/** The share of the said line's resolve after which the next chunk may open. */
+export const SAID_SETTLED = 0.8
+
 /**
  * The word clock: when each word is released. Even by default (the stream's own word rate, eased), faster while a
  * queue builds (each word past `backlog` shortens the gap by `speedUp`, never under `minIntervalMs`), and never sooner
@@ -350,8 +353,9 @@ export class StagedFeed {
           complete = false
           continue
         }
-        // The next chunk opens once this one's said line has mostly resolved (it is legible by then).
-        const saidEnd = state.said.at + state.said.step * Math.max(0, saidCount(line, chunk) - 1) + C.saidMs * 0.45
+        // The next chunk opens once this one's said line has resolved (80% of its time: the resolve curve is all but
+        // done), so the column's step never starts while a line is still coming into focus.
+        const saidEnd = state.said.at + state.said.step * Math.max(0, saidCount(line, chunk) - 1) + C.saidMs * SAID_SETTLED
         freeAt = reduced ? now : saidEnd
       }
       if (shown.length === 0) {

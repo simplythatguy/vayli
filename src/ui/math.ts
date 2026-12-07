@@ -16,6 +16,20 @@ export function meterHeights(levels: readonly number[] | number | undefined): nu
   return heights
 }
 
+/**
+ * What the meter shows (the engine's meter feed, docs/live-engine.md §4g): five band levels 0–1, left to right, and
+ * whether someone is speaking. The engine shapes the levels (fast attack, slower release, gated by voice).
+ */
+export interface MeterFrame {
+  readonly bands: readonly number[]
+  readonly voice: boolean
+}
+
+/** Bar heights for a meter frame: each bar its own band; nobody speaking is five still dots. */
+export function meterTargets(frame: MeterFrame | undefined): number[] {
+  return meterHeights(frame === undefined || !frame.voice ? undefined : frame.bands)
+}
+
 /** Frame of bar `index` with `height`, centred vertically in a box `size.meter.max` tall. */
 export function meterBarFrame(index: number, height: number): { x: number; y: number; width: number; height: number } {
   const { width, gap, max } = size.meter

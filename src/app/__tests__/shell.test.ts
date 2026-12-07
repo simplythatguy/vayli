@@ -4,7 +4,7 @@ import { DemoLiveEngine } from '../../live/demoEngine'
 import { DEFAULT_LIVE_CONFIG, type AudioRouteInfo, type LiveEngine } from '../../live/types'
 import { wordSheetModel } from '../../screens/live/wordSheetModel'
 import { checkGeminiKey, KEY_CHECK_URL, type KeyFetch } from '../geminiKey'
-import { liveView, INITIAL_SNAPSHOT, earMode, meterLevels, type LiveSnapshot } from '../liveStatus'
+import { liveView, INITIAL_SNAPSHOT, earMode, type LiveSnapshot } from '../liveStatus'
 import { createMemorySecureStore } from '../secureStore'
 import { createSettingsStore, DEFAULT_SETTINGS } from '../settings'
 import { renamedSpeakers } from '../speakerNames'
@@ -131,11 +131,6 @@ describe('live status', () => {
     expect(liveView(snap({ state: 'listening', route: { ...guessed, isModeGuess: false } })).budsGuessed).toBeFalse()
     expect(liveView(snap({ state: 'connecting', route: guessed })).budsGuessed).toBeFalse()
     expect(liveView(snap({ kind: 'demo', state: 'listening', route: guessed })).budsGuessed).toBeFalse()
-  })
-
-  test('meter bars follow the real level and are quiet at silence', () => {
-    expect(meterLevels(0)).toEqual([0, 0, 0, 0, 0])
-    expect(Math.max(...meterLevels(0.8))).toBeCloseTo(0.8)
   })
 })
 

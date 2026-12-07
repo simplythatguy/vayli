@@ -10,6 +10,7 @@ import { en, readingAid, size, space, zh } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { IconButton } from './IconButton'
 import { ListenControl, type ListenState } from './ListenControl'
+import type { MeterFrame } from './math'
 import { ListRow } from './ListRow'
 import { Menu, type MenuItem } from './Menu'
 import { stepOut } from './motion/animate'
@@ -173,7 +174,7 @@ function ListenScene() {
   const [state, setState] = useState<ListenState>('connecting')
   const [speaking, setSpeaking] = useState(false)
   const subscribe = useCallback(
-    (set: (levels: readonly number[] | number) => void) => {
+    (set: (frame: MeterFrame) => void) => {
       if (!speaking) return () => {}
       let t = 0
       const id = setInterval(() => {
@@ -181,7 +182,7 @@ function ListenScene() {
         // Syllables at about 5 a second with a slower phrase envelope.
         const envelope = 0.55 + 0.45 * Math.sin(t / 9)
         const syllable = Math.max(0, Math.sin(t / 1.9))
-        set([0, 1, 2, 3, 4].map((i) => Math.max(0, Math.min(1, envelope * syllable * (0.6 + 0.4 * Math.sin(t / 2 + i * 1.3)) + Math.random() * 0.08))))
+        set({ bands: [0, 1, 2, 3, 4].map((i) => Math.max(0, Math.min(1, envelope * syllable * (0.6 + 0.4 * Math.sin(t / 2 + i * 1.3)) + Math.random() * 0.08))), voice: true })
       }, 33)
       return () => clearInterval(id)
     },
@@ -193,7 +194,7 @@ function ListenScene() {
         <IconButton icon="learn" label="Learn" hit={56} badge={12} />
         <ListenControl
           state={state}
-          subscribeLevels={subscribe}
+          subscribeMeter={subscribe}
           actionLabel="Add your key"
           actionIcon="key"
           onPress={() => setState((s) => (s === 'listening' ? 'paused' : 'listening'))}
@@ -596,7 +597,7 @@ function PressScene() {
         <IconButton icon="replay" label="Play" onPress={() => {}} />
       </View>
       <TextButton label="Mark known" tone="escape" onPress={() => {}} />
-      <ListRow title="Reading aid" value="Sound it out" chevron onPress={() => {}} />
+      <ListRow title="Spelling" value="Sound it out" chevron onPress={() => {}} />
     </View>
   )
 }

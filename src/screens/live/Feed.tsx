@@ -7,16 +7,18 @@
 //   chunk's top + the room" tall, so that chunk's top rests on the rest line (272 above the bottom of the area) and
 //   everything it grows (lead words, then the said line) goes down into empty room. The row's height, and so the
 //   column, changes only when a chunk opens.
-// - The step (12.5): when a chunk opens, the column makes room once (`STEP_STYLE`: glide, soft or focus).
+// - The step (12.5): when a chunk opens, the column makes room once: it eases up (`chunkAdvance`), at full ink. The
+//   List reaches `OVERSCAN` above the area (hidden by the area's clip, under the top soft edge), so the rows the jump
+//   carries past the top are still drawn while the column glides: the top row leaves under the soft edge instead of
+//   vanishing in the frame the step starts.
 // - List changes are applied without animation (`replaceData`): an animated update makes UIKit slide rows to their new
 //   places, which is text travelling.
-// - The focus transcript: chunks before the focus take the "said" tone (one ink step down). The focus is the newest
-//   chunk while someone speaks, the last roommate turn onward at a pause, and everything while scrolling.
+// - Nothing darkens: a finished chunk keeps its ink when the next one opens (the owner: "the black flash after every
+//   block is weird … feels laggy"); the step is the only change at a boundary.
 // - Following stops when the owner drags back ("Latest" shows, live-12); the view returns to live by itself 3 s after
 //   the scrolling stops if the newest turn is still on screen.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createListDataSource, List, View, type ListRenderers, type ScrollEvent, type ViewRef } from 'nitro-ui-renderer'
-import { STEP_STYLE } from '../../app/devLaunch'
 import type { LiveSession, SuggestionData } from '../../app/liveSession'
 import { StagedFeed } from '../../app/stage'
 import { size, space, transcript, type ReadingAid } from '../../theme/tokens'
@@ -28,9 +30,6 @@ import {
   MotionViewHost,
   onPeekChange,
   SoftEdges,
-  stepDefocus,
-  stepLeadIn,
-  stepRefocus,
   TranscriptTurn,
   useSoftEdges,
   turnContentEqual,
@@ -46,7 +45,6 @@ interface Rows {
   turn: {
     readonly line: TranscriptLineData
     readonly mode: ReadingAid
-    readonly said: number
     readonly last: boolean
     readonly renaming: boolean
     readonly view: TranscriptView
@@ -62,8 +60,6 @@ type Item = { type: 'turn'; key: string; data: Rows['turn'] } | { type: 'suggest
 export interface FeedProps {
   readonly session: LiveSession
   readonly mode: ReadingAid
-  /** Where the focus is (10.8): the newest chunk while someone speaks, the last roommate turn at a pause, all while scrolling. */
-  readonly focus: Focus
   readonly following: boolean
   readonly onWordPress: (word: LineWord, line: TranscriptLineData) => void
   /** Tapping a turn's English opens the whole sentence. */
@@ -93,22 +89,6 @@ export interface FeedProps {
   readonly onNewChunks?: (count: number) => void
 }
 
-export type Focus = 'speaking' | 'pause' | 'all'
-
-/** How many of turn `index`'s first chunks are said (one ink step down) for `focus`. */
-export function saidChunks(lines: readonly TranscriptLineData[], index: number, focus: Focus): number {
-  if (focus === 'all' || (transcript.said.step as number) === 0) return 0
-  const last = lines.length - 1
-  if (focus === 'speaking') {
-    if (index < last) return Number.POSITIVE_INFINITY
-    return Math.max(0, (lines[index]!.chunks?.length ?? 1) - 1)
-  }
-  // At a pause: the last roommate turn and everything after it are in focus.
-  let from = last
-  while (from > 0 && lines[from]!.source !== 'roommate') from--
-  return index < from ? Number.POSITIVE_INFINITY : 0
-}
-
 /** The room under the newest chunk's top while following: the rest line, less the list's own bottom padding. */
 export const REST_ROOM = transcript.rest.fromBottom - space.s16
 
@@ -117,6 +97,12 @@ function newestKey(lines: readonly TranscriptLineData[]): string | undefined {
   const tail = lines[lines.length - 1]
   return tail === undefined ? undefined : `${tail.id}#${tail.chunks?.[tail.chunks.length - 1]?.id ?? ''}`
 }
+
+/**
+ * How far the List reaches above the area, hidden (points): more than the largest step (a three-line lead, its said
+ * line and a gloss), so the rows a step carries past the top are drawn until they have glided under the soft edge.
+ */
+export const OVERSCAN = 320
 
 /** How long after a row changes the List may still correct its offset (ms), and the smallest real drag (pt). */
 const SETTLE_MS = 500
@@ -132,7 +118,6 @@ export const Feed = memo(function Feed(props: FeedProps) {
       isContentEqualByType: {
         turn: (a, b) =>
           a.data.mode === b.data.mode &&
-          a.data.said === b.data.said &&
           a.data.last === b.data.last &&
           a.data.renaming === b.data.renaming &&
           a.data.view === b.data.view &&
@@ -148,7 +133,7 @@ export const Feed = memo(function Feed(props: FeedProps) {
     () =>
       new StagedFeed(
         { getLines: () => session.feed.getLines(), subscribe: (fn) => session.feed.subscribe(() => fn()) },
-        { stepMs: stepLeadIn(STEP_STYLE), reduced: isReducedMotion },
+        { stepMs: transcript.step.glideMs, reduced: isReducedMotion },
       ),
     [session],
   )
@@ -158,8 +143,6 @@ export const Feed = memo(function Feed(props: FeedProps) {
   const column = useRef<MotionView | null>(null)
   /** When a row last changed (performance.now()), for telling the List's own offset corrections from drags. */
   const lastChange = useRef(0)
-  /** A chunk opened while following: the next upward jump of the List is its step. */
-  const stepArmed = useRef(0)
   const newCount = useRef(0)
   const shownKey = useRef<string | undefined>(undefined)
   const [anchorKey, setAnchorKey] = useState<{ type: 'turn' | 'suggestion'; key: string } | undefined>(undefined)
@@ -179,7 +162,6 @@ export const Feed = memo(function Feed(props: FeedProps) {
         data: {
           line,
           mode: p.mode,
-          said: saidChunks(lines, i, p.focus),
           last,
           renaming: p.renaming?.lineId === line.id,
           view,
@@ -202,14 +184,11 @@ export const Feed = memo(function Feed(props: FeedProps) {
     latest.current.onEmptyChange(items.length === 0)
   }, [build, source])
 
-  // Follow the stager. A chunk opening is the column's step: armed for `glide` and `soft`; for `focus`, the column goes
-  // out of focus first, the change is applied unseen, and the column comes back into focus.
-  const pendingFocus = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // Follow the stager. A chunk opening is the column's step (armed: the List's jump it causes is drawn as the glide).
   useEffect(() => {
     shownKey.current = newestKey(staged.getLines())
     commit()
     const onChange = () => {
-      if (pendingFocus.current !== undefined) return // applied when the defocus is done
       const key = newestKey(staged.getLines())
       const opened = shownKey.current !== undefined && key !== shownKey.current
       shownKey.current = key
@@ -217,19 +196,6 @@ export const Feed = memo(function Feed(props: FeedProps) {
         newCount.current += 1
         latest.current.onNewChunks?.(newCount.current)
       }
-      if (opened && latest.current.following && STEP_STYLE === 'focus' && !isReducedMotion()) {
-        const ms = stepDefocus(column.current)
-        pendingFocus.current = setTimeout(() => {
-          pendingFocus.current = undefined
-          shownKey.current = newestKey(staged.getLines())
-          // The jump this causes is the step, drawn by the defocus: nothing glides.
-          stepArmed.current = performance.now()
-          commit()
-          setTimeout(() => stepRefocus(column.current), transcript.step.focusHoldMs)
-        }, ms)
-        return
-      }
-      if (opened && latest.current.following) stepArmed.current = performance.now()
       commit()
     }
     const stopStaged = staged.subscribe(onChange)
@@ -237,17 +203,15 @@ export const Feed = memo(function Feed(props: FeedProps) {
     return () => {
       stopStaged()
       stopSuggestion()
-      if (pendingFocus.current !== undefined) clearTimeout(pendingFocus.current)
-      pendingFocus.current = undefined
     }
   }, [session, staged, commit])
 
-  // The focus, a rename, the spelling, quick view or the pressed word changed: rebuild (only rows that differ rebind).
+  // A rename, the spelling, quick view or the pressed word changed: rebuild (only rows that differ rebind).
   const renamingLine = props.renaming?.lineId
   const view = props.view ?? DEFAULT_VIEW
   useEffect(() => {
     commit()
-  }, [props.focus, renamingLine, mode, view, props.pressedWordId, following, commit])
+  }, [renamingLine, mode, view, props.pressedWordId, following, commit])
 
   const onWordPress = useCallback((word: LineWord, line: TranscriptLineData) => latest.current.onWordPress(word, line), [])
   const onSentencePress = useCallback((line: TranscriptLineData) => latest.current.onSentencePress(line), [])
@@ -263,7 +227,6 @@ export const Feed = memo(function Feed(props: FeedProps) {
           mode={item.data.mode}
           onWordPress={onWordPress}
           onSentencePress={onSentencePress}
-          saidChunks={item.data.said}
           view={item.data.view}
           {...(item.data.pressedWordId === undefined ? {} : { pressedWordId: item.data.pressedWordId })}
           onAckPress={onAckPress}
@@ -300,10 +263,9 @@ export const Feed = memo(function Feed(props: FeedProps) {
     const settling = performance.now() - lastChange.current < SETTLE_MS
     // The List moved the column up on its own while following (a chunk opened): that jump is the step. Draw it.
     if (latest.current.following && settling && y > lastY.current + 0.5) {
-      // An armed jump is a chunk opening (drawn in the chosen style; `focus` already hid it). Any other jump while
-      // following (the List settling a row's height) glides, so the column never jumps.
-      const armed = performance.now() - stepArmed.current < SETTLE_MS
-      chunkAdvance(column.current, y - lastY.current, armed ? STEP_STYLE : STEP_STYLE === 'focus' ? 'glide' : STEP_STYLE)
+      // An armed jump is a chunk opening; any other jump while following (the List settling a row's height) glides
+      // the same way, so the column never jumps.
+      chunkAdvance(column.current, y - lastY.current)
     }
     if (!settling && y < lastY.current - DRAG_BACK && latest.current.following) latest.current.onScrolledBack()
     // Where the view sits while following: the newest turn is on screen while the offset is within about half a
@@ -348,15 +310,15 @@ export const Feed = memo(function Feed(props: FeedProps) {
 
   return (
     <View ref={box} layout={{ flex: 1 }}>
-      <SoftEdges edges={edges} layout={{ flex: 1 }}>
-        <MotionViewHost ref={column} layout={{ flex: 1 }}>
+      <SoftEdges edges={edges} layout={{ flex: 1, overflow: 'hidden' }}>
+        <MotionViewHost ref={column} layout={{ flex: 1, marginTop: -OVERSCAN }}>
           <List
             dataSource={source}
             renderers={renderers}
             layout={{ flex: 1 }}
             estimatedItemSize={120}
             showsVerticalScrollIndicator={false}
-            contentPadding={{ top: space.s8, bottom: space.s16, left: space.margin, right: space.margin }}
+            contentPadding={{ top: space.s8 + OVERSCAN, bottom: space.s16, left: space.margin, right: space.margin }}
             onScroll={onScroll}
             {...(anchorItem === undefined ? {} : { anchorItem })}
           />

@@ -168,9 +168,3 @@ function baseView(snapshot: LiveSnapshot): LiveView {
   const notice = snapshot.route === undefined ? undefined : routeNotice(relevantWarning(snapshot.route))
   return { page: 'feed', ears, budsGuessed, control: { state: 'listening', action: 'toggle' }, ...(notice ? { notice } : {}) }
 }
-
-/** Five meter bars from the engine's one input level: a fixed centre-high envelope times the real level. */
-const ENVELOPE = [0.55, 0.8, 1, 0.75, 0.5] as const
-export function meterLevels(level: number): number[] {
-  return ENVELOPE.map((weight) => weight * level)
-}

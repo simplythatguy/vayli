@@ -1,16 +1,17 @@
 // Listen control (13.5): the hero control on Live. 64 tall, fills the bar between the two icon buttons.
 // Its look comes from the engine's real state, never from its own toggle (principle 2).
 //
-// The level meter reads the real input level. It can be fed two ways:
-// - `levels` prop: 0–1, one per bar (or one number for all). The bars are moved with native setFrame in a
-//   layout effect, so a level change re-renders only this component, not the bars.
-// - `subscribeLevels`: the engine pushes levels straight to the bars with no React render at all. Prefer
-//   this at display rate.
-// Bars rise on the next frame and fall over 160 ms (`meterRelease`); with Reduce Motion they jump.
+// The meter moves only with what the microphone hears (owner, 2026-12-07: "this should move in response to the souns
+// being made, with amplitude etc, not a constant animation for anytime someone is speaking" and "just be dots when no
+// one is speaking"). Each bar is one frequency band of the engine's meter feed (`MeterFrame`, about 30 a second),
+// pushed straight to the bar views with `subscribeMeter`: no React render, no envelope, no loop. Each update eases
+// the bars to their new heights over one feed interval (`meterFollow`), so the updates join into one continuous
+// movement; when nobody is speaking they settle into five still dots (`meterSettle`) and rise with the first
+// syllable. A fixed `meter` prop draws one frame (Gallery, fixtures). Reduce Motion: the bars jump.
 //
 // Motion (docs/MOTION.md, "Listen control"): one object that changes state, never a swap of controls.
 // The five dots are always the same five views: still while listening in silence, carrying a wave of
-// light while connecting or reconnecting, rising with the real input level while someone speaks. Paused
+// light while connecting or reconnecting, following the voice's bands while someone speaks. Paused
 // re-rounds to 20 and lets go of its fill (critically damped, no bounce). The content refocuses on each
 // state change: the new label resolves out of a soft blur.
 
@@ -21,7 +22,7 @@ import { useColors, useMaterial } from '../theme/scheme'
 import { a11yProps } from './a11y'
 import { transparent, withAlpha } from './color'
 import { Icon, type IconName } from './Icon'
-import { meterBarFrame, meterHeights, meterWidth } from './math'
+import { meterBarFrame, meterHeights, meterTargets, meterWidth, type MeterFrame } from './math'
 import { setWave, stepIn } from './motion/animate'
 import { useChange } from './motion/hooks'
 import { MotionViewHost, type MotionView } from './motion/native'
@@ -34,9 +35,10 @@ export type ListenState = 'listening' | 'paused' | 'connecting' | 'reconnecting'
 
 export interface ListenControlProps {
   readonly state: ListenState
-  readonly levels?: readonly number[] | number
-  /** Push levels without React: called once with a setter; return an unsubscribe. */
-  readonly subscribeLevels?: (setLevels: (levels: readonly number[] | number) => void) => () => void
+  /** One fixed frame (Gallery, fixtures). Live uses `subscribeMeter`. */
+  readonly meter?: MeterFrame
+  /** The engine's meter feed, pushed to the bars without React: called once with a setter; return an unsubscribe. */
+  readonly subscribeMeter?: (set: (frame: MeterFrame) => void) => () => void
   /** For `action`: the fix the control offers ("Add your key", "Allow microphone", "Open Settings"). */
   readonly actionLabel?: string
   readonly actionIcon?: IconName
@@ -81,7 +83,7 @@ const Meter = memo(function Meter({
 
 export const ListenControl = memo(function ListenControl(props: ListenControlProps) {
   const c = useColors()
-  const { state, levels, subscribeLevels, actionLabel, actionIcon, onPress } = props
+  const { state, meter, subscribeMeter, actionLabel, actionIcon, onPress } = props
   const ref = useRef<ViewRef | null>(null)
   const bars = useRef<(ViewSpec | null)[]>([])
   const shown = useRef<number[]>(QUIET.slice())
@@ -90,32 +92,31 @@ export const ListenControl = memo(function ListenControl(props: ListenControlPro
     bars.current[index] = view
   }, [])
 
-  const apply = useCallback((next: readonly number[] | number | undefined) => {
-    const heights = meterHeights(next)
+  const apply = useCallback((next: MeterFrame | undefined) => {
+    const heights = meterTargets(next)
+    const resting = heights.every((h) => h === QUIET[0])
+    const reduced = isReducedMotion()
     for (let i = 0; i < heights.length; i++) {
       const bar = bars.current[i]
       const h = heights[i]!
-      const before = shown.current[i]!
-      if (bar == null || h === before) continue
+      if (bar == null || h === shown.current[i]) continue
       shown.current[i] = h
       const frame = meterBarFrame(i, h)
-      if (h > before || isReducedMotion()) {
-        bar.setFrame(frame)
-      } else {
-        bar.animate(motion.meterRelease, AnimationCurve.EaseOut, () => bar.setFrame(frame)).startAnimation()
-      }
+      if (reduced) bar.setFrame(frame)
+      else if (resting) bar.animate(motion.meterSettle, AnimationCurve.EaseOut, () => bar.setFrame(frame)).startAnimation()
+      else bar.animate(motion.meterFollow, AnimationCurve.Linear, () => bar.setFrame(frame)).startAnimation()
     }
   }, [])
 
   const metering = state === 'listening'
   useLayoutEffect(() => {
-    apply(metering ? levels : undefined)
-  }, [apply, metering, levels])
+    apply(metering ? meter : undefined)
+  }, [apply, metering, meter])
 
   useEffect(() => {
-    if (!metering || subscribeLevels === undefined) return
-    return subscribeLevels(apply)
-  }, [apply, metering, subscribeLevels])
+    if (!metering || subscribeMeter === undefined) return
+    return subscribeMeter(apply)
+  }, [apply, metering, subscribeMeter])
 
   const waiting = state === 'connecting' || state === 'reconnecting'
   const dotsShown = metering || waiting

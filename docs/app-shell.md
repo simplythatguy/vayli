@@ -114,6 +114,10 @@ Fixtures never listen and never write to the conversation log. Ignored in releas
 
 `DEV_SURFACE` (same file, `'material'`): compare surfaces (`docs/design/built/glass/README.md`). New fixtures: `live-29-ack-roommate`, `live-32-view-toggles`, `live-33-sound-on`, `live-34-marks-off`, `live-35-said-off`, and the timed paragraph `live-para`, `live-para-14-ack`, `live-para-menu` (Lin's 16 chunks streamed on the design's timing model). The older route states are now `route-turn-by-turn`, `route-airpod-and-speaker`, `route-buds-guess`.
 
+**Release recordings** (`src/app/devLaunch.ts`, all `undefined` when committed): `RECORD_FIXTURE` opens Live on a fixture with the frame meter; `RECORD_LAUNCH` opens a route like `DEV_LAUNCH`; `RECORD_REPLAY` (`'http://127.0.0.1:9877'`) plays a recorded clip through the real engine with a real key, both handed over by `GEMINI_API_KEY=… CLIP=<clip> bun tools/live-probe/harness-server.ts` on loopback (the key stays in memory; `SwitchingLiveEngine.useReplay` calls `startFromFile`). Recordings: `docs/design/built/motion/after3-*`.
+
+**Appearance at launch.** A reported appearance is followed only if it still holds 250 ms later (`followSystemAppearance`, `APPEARANCE_SETTLE_MS`): at launch the system reported light for a moment and the window cross-faded to white and cut back to black before Live (`after3-launch-dark` before the rule).
+
 ## Leaving the foreground
 
 NitroUI 0.4.0 gives JavaScript no app-lifecycle event. `flushLearning()` writes the core's pending changes wherever the app can tell it may be leaving or going quiet: before opening another app (`openExternal`: Settings, Bluetooth, the key page), when Live loses focus, when the engine stops or fails, and when first run ends. A native "will resign active" event should call it too (platform module).

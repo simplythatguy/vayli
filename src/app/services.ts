@@ -22,6 +22,7 @@ import {
   createPlatformSpeechPlayer,
 } from '../platform'
 import { SwitchingLiveEngine } from './switchingEngine'
+import { RECORD_REPLAY } from './devLaunch'
 
 export type { OutputModeSetting, Settings, SettingsStore } from './settings'
 export { OUTPUT_MODES } from './settings'
@@ -67,6 +68,16 @@ export function liveConfig(current: Settings = settingsStore.get()): LiveConfig 
 }
 
 export const engine = new SwitchingLiveEngine(settingsStore.get().apiKey, createLiveEngine)
+
+// Release recordings (`RECORD_REPLAY`): a real-key run through the replay input. First run is skipped on this install.
+if (RECORD_REPLAY !== undefined) {
+  const server = RECORD_REPLAY
+  void (async () => {
+    const config = (await (await fetch(`${server}/config`)).json()) as { apiKey: string; clip: string }
+    if (!settingsStore.get().firstRunDone) settingsStore.set({ firstRunDone: true })
+    await engine.useReplay({ path: config.clip, apiKey: config.apiKey })
+  })()
+}
 
 let permissionEngine: NativeLiveEngine | undefined
 

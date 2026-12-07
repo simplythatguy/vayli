@@ -55,8 +55,25 @@ describe('calm transcript in the live feed (core-driven)', () => {
     feed.revealGloss('u1')
     const after = feed.getLines()[0]!
     if (spot.length === 1) {
-      expect(after.gloss?.wordId).toBe(spot[0]!.id)
-      expect(after.glossVisible).toBeTrue()
+      // Only under the newest chunk: a gloss under an earlier one would push the chunks after it.
+      const inLast = after.chunks!.at(-1)!.words.some((w) => w.id === spot[0]!.id)
+      expect(after.gloss?.wordId).toBe(inLast ? spot[0]!.id : undefined)
+      expect(after.glossVisible === true).toBe(inLast)
+    }
+  })
+
+  test('a gloss shows only under the newest chunk of the newest turn', () => {
+    const feed = new LiveFeed({ core: freshCore(), speakerName: () => 'Lin' })
+    say(feed, 'u1', 'roommate', '我做了红烧肉。', 'I made braised pork.')
+    const spot = feed.getLines()[0]!.words.find((w) => w.spotlight === true)
+    say(feed, 'u2', 'owner', '好啊，谢谢！', 'Sure, thanks!')
+    feed.revealGloss('u1')
+    expect(feed.getLines()[0]!.gloss).toBeUndefined()
+    if (spot !== undefined) {
+      const fresh = new LiveFeed({ core: freshCore(), speakerName: () => 'Lin' })
+      say(fresh, 'u1', 'roommate', '我做了红烧肉。', 'I made braised pork.')
+      fresh.revealGloss('u1')
+      expect(fresh.getLines()[0]!.gloss?.wordId).toBe(spot.id)
     }
   })
 

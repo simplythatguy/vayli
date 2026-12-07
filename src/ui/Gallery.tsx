@@ -13,6 +13,7 @@ import { HeaderRow } from './HeaderRow'
 import { Icon } from './Icon'
 import { IconButton } from './IconButton'
 import { ListenControl, type ListenState } from './ListenControl'
+import type { MeterFrame } from './math'
 import { ListRow } from './ListRow'
 import { Menu, MenuSurface, type MenuItem } from './Menu'
 import { Pill } from './Pill'
@@ -233,13 +234,13 @@ function Bleed({ children }: { readonly children: ReactNode }) {
 
 function useLevels(active: boolean) {
   return useCallback(
-    (set: (levels: readonly number[]) => void) => {
+    (set: (frame: MeterFrame) => void) => {
       if (!active) return () => {}
       let t = 0
       const id = setInterval(() => {
         t += 1
         const speaking = Math.floor(t / 30) % 2 === 0
-        set([0, 1, 2, 3, 4].map((i) => (speaking ? Math.abs(Math.sin(t / 3 + i * 1.3)) * (0.4 + 0.6 * Math.random()) : 0)))
+        set({ bands: [0, 1, 2, 3, 4].map((i) => (speaking ? Math.abs(Math.sin(t / 3 + i * 1.3)) * (0.4 + 0.6 * Math.random()) : 0)), voice: speaking })
       }, 33)
       return () => clearInterval(id)
     },
@@ -397,21 +398,21 @@ export function Gallery() {
               <IconButton icon="learn" label="Learn" hit={56} badge={12} onPress={() => {}} />
               <ListenControl
                 state={listen}
-                subscribeLevels={liveLevels}
+                subscribeMeter={liveLevels}
                 onPress={() => setListen((s) => (s === 'paused' ? 'listening' : 'paused'))}
               />
               <IconButton icon="more" label="More" hit={56} active={menu} onPress={() => setMenu(true)} />
             </Row>
             <Caption>Static levels, quiet, connecting, reconnecting, paused, add key, allow microphone, pressed</Caption>
             <View layout={{ gap: space.s12 }}>
-              <ListenControl state="listening" levels={[0.2, 0.7, 1, 0.5, 0.1]} />
-              <ListenControl state="listening" levels={0} />
+              <ListenControl state="listening" meter={{ bands: [0.2, 0.7, 1, 0.5, 0.1], voice: true }} />
+              <ListenControl state="listening" />
               <ListenControl state="connecting" />
               <ListenControl state="reconnecting" />
               <ListenControl state="paused" />
               <ListenControl state="action" actionLabel="Add your key" actionIcon="key" />
               <ListenControl state="action" actionLabel="Allow microphone" actionIcon="mic" />
-              <ListenControl state="listening" levels={0} forcePressed />
+              <ListenControl state="listening" forcePressed />
             </View>
           </Section>
 

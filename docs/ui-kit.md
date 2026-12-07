@@ -116,7 +116,7 @@ The app builds these in `src/app/lineWords.ts` and `src/app/liveFeed.ts` (spotli
 
 | Component | What it draws |
 |---|---|
-| `TranscriptTurn` | Speaker name once per turn, then its chunks: each its Chinese and its own English (`size.chunk.inner`), chunks `size.chunk.between` apart, turns `turnGap` apart; the gloss under the chunk holding the spotlight. Props: `line`, `mode` (the peek's spelling), `onWordPress`, `onPeek`, `onSentencePress` (tap on the English), `onSpeakerPress`, `speakerEditor`, `spacing`, `animateArrivals`, `saidChunks` (leading chunks already said: one step down the ink ladder, `stepInk`), `holdWord` (development). Owner turns are inset 32 and lead with English. `turnContentEqual` for `List` |
+| `TranscriptTurn` | Speaker name once per turn, then its chunks: each its Chinese and its own English (`size.chunk.inner`), chunks `size.chunk.between` apart, turns `turnGap` apart; the gloss under the chunk holding the spotlight. Props: `line`, `mode` (the peek's spelling), `onWordPress`, `onPeek`, `onSentencePress` (tap on the English), `onSpeakerPress`, `speakerEditor`, `spacing`, `animateArrivals`, `room` (Live: the empty room under the newest chunk), `holdWord` (development). Owner turns are inset 32 and lead with English. `turnContentEqual` for `List` |
 | `TranscriptLine` | One box per character in a wrapping row; owns the peek band. Props: `words`, `mode`, `variant` (`'live'`, `'suggestion'`, `'sentence'`), `base` (ink for owner or said text), `hangLast` (the chunk's closing punctuation hangs past the edge), `highlightId`, `onWordPress`, `onPeek`, `live`, `holdWord` |
 | `EnglishLine` | English with the partial tail in `inkQuiet`; `ink` and `type` by role and stage |
 | `Suggestion` | Lightbulb and the sound pair on one 48 row; the Chinese at 20 pt, plain; one respelled line under it; the English |
@@ -188,15 +188,15 @@ All take an optional `a11y` unless noted. Sizes are pt.
 | Prop | Type | Notes |
 |---|---|---|
 | `state` | `'listening' \| 'paused' \| 'connecting' \| 'reconnecting' \| 'action'` | From the engine, never from the control's own toggle |
-| `levels` | `number[] \| number` | 0–1 per bar; bars move by native `setFrame`, the bars themselves never re-render |
-| `subscribeLevels` | `(set) => unsubscribe` | Preferred at display rate: the engine pushes levels straight to the bars, no React render |
+| `subscribeMeter` | `(set: (frame: MeterFrame) => void) => unsubscribe` | The engine's meter feed (`MeterFrame`: five band levels 0–1 and `voice`), pushed straight to the bar views: no React render |
+| `meter` | `MeterFrame` | One fixed frame (Gallery, fixtures) |
 | `actionLabel`, `actionIcon` | | `'action'` state: "Add your key" / key, "Allow microphone" / mic |
 | `onPress` | | |
 
-Paused morphs to an outline with radius 20 (`listenMorph`, critically damped). Bars rise at once and fall over 160 ms. Connecting and reconnecting show the five dots carrying the waiting wave (no spinner); each state change refocuses the content (`docs/MOTION.md`, "Listen control").
+Paused morphs to an outline with radius 20 (`listenMorph`, critically damped). Each bar is its own band; each update eases over one feed interval (`meterFollow`); with `voice` false the bars settle into five still dots (`meterSettle`). Connecting and reconnecting show the five dots carrying the waiting wave (no spinner); each state change refocuses the content (`docs/MOTION.md`, "Listen control").
 
 ```tsx
-<ListenControl state={engine.state} subscribeLevels={engine.onLevels} onPress={engine.toggle} />
+<ListenControl state={view.control.state} subscribeMeter={session.subscribeMeter} onPress={onControl} />
 ```
 
 ### EarStatus (13.6)

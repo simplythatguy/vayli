@@ -3,7 +3,7 @@
 // Screens read it through narrow stores so a caption never re-renders anything but its own line.
 import { OWNER_SPEAKER, type ConversationLine, type LearningCore, type Reply } from '../core'
 import type { LiveConfig, LiveEngine, LiveEvent } from '../live/types'
-import { haptic, type LineWord } from '../ui'
+import { haptic, type LineWord, type MeterFrame } from '../ui'
 import { staticLineWords } from './lineWords'
 import { LiveFeed, ROOMMATE_SPEAKER, type FinalTurn } from './liveFeed'
 import { INITIAL_SNAPSHOT, liveView, type LiveSnapshot, type LiveView } from './liveStatus'
@@ -84,8 +84,8 @@ export interface LiveSession {
   readonly ears: Store<EarActivity>
   readonly suggestion: Store<SuggestionData | undefined>
   readonly activity: Store<Activity>
-  /** Pushes the engine's input level (0…1) straight to a meter, with no React render. */
-  subscribeLevel(set: (level: number) => void): () => void
+  /** Pushes the engine's meter feed (five bands, voice present) straight to the listen control, with no React render. */
+  subscribeMeter(set: (frame: MeterFrame) => void): () => void
   /** Starts listening unless paused or not ready. Safe to call again. */
   start(): Promise<void>
   /** Pauses when listening, resumes when paused. */
@@ -113,7 +113,12 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
   /** Roommate turns with a spotlight whose gloss waits for the next pause. */
   const glossDue = new Set<string>()
   let pauseTimer: unknown
-  const levelSetters = new Set<(level: number) => void>()
+  const meterSetters = new Set<(frame: MeterFrame) => void>()
+  /**
+   * The engine's meter feed (docs/live-engine.md §4g, `subscribeMeter`, its own channel). An engine without it: the one
+   * input level stands in, the same height on every bar.
+   */
+  const meterFeed = engine.subscribeMeter !== undefined
   const recent: FinalTurn[] = []
   let pendingSuggestion: { id: string; timer: unknown; ready: boolean; reply: Reply | undefined } | undefined
   let speaking = false
@@ -241,7 +246,11 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
       }
       case 'level': {
         const level = event.event
-        for (const set of levelSetters) set(level.inputLevel)
+        if (!meterFeed) {
+          const l = level.inputLevel
+          const frame: MeterFrame = { bands: [l, l, l, l, l], voice: level.isSpeechDetected }
+          for (const set of meterSetters) set(frame)
+        }
         ears.set({ english: level.isOwnerEarPlaying, chinese: level.isOtherEarPlaying })
         if (level.isSpeechDetected && !speaking && (suggestion.get() !== undefined || pendingSuggestion !== undefined)) clearSuggestion()
         // Silences inside a turn, for the chunk rule's pauses (10.3): the length at a resume (250–449 ms after a
@@ -276,6 +285,10 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
     }
   }
   const unsubscribe = engine.subscribe(onEvent)
+  const stopMeter = engine.subscribeMeter?.((m) => {
+    const frame: MeterFrame = { bands: m.bands, voice: m.isVoice && !m.isPhoneSpeaking }
+    for (const set of meterSetters) set(frame)
+  })
 
   const start = async () => {
     if (!deps.ready() || snapshot.get().paused) return
@@ -290,10 +303,10 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
     ears,
     suggestion,
     activity,
-    subscribeLevel: (set) => {
-      levelSetters.add(set)
+    subscribeMeter: (set) => {
+      meterSetters.add(set)
       return () => {
-        levelSetters.delete(set)
+        meterSetters.delete(set)
       }
     },
     start,
@@ -339,8 +352,9 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
       if (refineTimer !== undefined) clearTimeout(refineTimer)
       clearSuggestion()
       unsubscribe()
+      stopMeter?.()
       feed.dispose()
-      levelSetters.clear()
+      meterSetters.clear()
     },
   }
 }

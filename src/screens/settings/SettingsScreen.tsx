@@ -54,7 +54,7 @@ function SettingsScreen({ route }: ScreenProps) {
       ) : null}
       <Group>
         <ListRow title="Words you know" value={hskLabel(hsk)} chevron onPress={go('SettingsWords')} />
-        <ListRow title="Reading aid" value={readingAidLabel(aid)} chevron onPress={go('SettingsReadingAid')} />
+        <ListRow title="Spelling" value={readingAidLabel(aid)} chevron onPress={go('SettingsReadingAid')} />
       </Group>
       <Group>
         <ListRow title="Data and privacy" value={storageValue} chevron onPress={go('SettingsData')} />

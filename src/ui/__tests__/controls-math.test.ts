@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { colors, size } from '../../theme/tokens'
 import { setScheme } from '../../theme/scheme'
 import { composite, withAlpha } from '../color'
-import { badgeText, meterBarFrame, meterHeights, meterWidth, pressedFill, progressFraction, switchHandle } from '../math'
+import { badgeText, meterBarFrame, meterHeights, meterTargets, meterWidth, pressedFill, progressFraction, switchHandle } from '../math'
 
 describe('press state layers (section 9): the content colour at 10%, in both appearances', () => {
   const dark = colors.dark
@@ -46,6 +46,12 @@ describe('level meter (13.5)', () => {
     expect(meterHeights([0, 0.5, 1, 2, -1])).toEqual([4, 16, 28, 28, 4])
     expect(meterHeights([0.25])).toEqual([10, 4, 4, 4, 4])
     expect(meterHeights([Number.NaN])[0]).toBe(4)
+  })
+
+  test('each bar is its own band; nobody speaking is five still dots whatever the bands say', () => {
+    expect(meterTargets({ bands: [0, 0.5, 1, 0.25, 0], voice: true })).toEqual([4, 16, 28, 10, 4])
+    expect(meterTargets({ bands: [0.9, 0.9, 0.9, 0.9, 0.9], voice: false })).toEqual([4, 4, 4, 4, 4])
+    expect(meterTargets(undefined)).toEqual([4, 4, 4, 4, 4])
   })
 
   test('bars are 4 wide with 4 gaps, centred vertically in the 28 box', () => {

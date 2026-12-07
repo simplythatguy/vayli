@@ -145,6 +145,7 @@ export interface LatencyView {
   readonly stages: readonly { readonly label: string; readonly typical: string; readonly worst: string }[]
   /** Holes in the translated audio, per minute of playback. */
   readonly gapsPerMinute: string
+  readonly playback: LatencySummary['playback']
 }
 
 export function latencyView(summary: LatencySummary): LatencyView {
@@ -159,7 +160,45 @@ export function latencyView(summary: LatencySummary): LatencyView {
       { label: 'Audio to your ear', typical: seconds(summary.playout.p50), worst: seconds(summary.playout.p95) },
     ],
     gapsPerMinute: `${summary.playback.underrunsPerMinute.toFixed(1)} per min`,
+    playback: summary.playback,
   }
+}
+
+/** One row of the route block on the Latency page. */
+export interface RouteRow {
+  readonly title: string
+  readonly value: string
+  readonly subtitle?: string
+}
+
+const TIER: Record<'simultaneous' | 'switching' | 'unavailable', string> = {
+  simultaneous: 'Together',
+  switching: 'Switching',
+  unavailable: 'Not available',
+}
+
+/**
+ * What decides how the audio is delivered, which is most of what the owner can change about the lag: the mode
+ * playing and why (and whether the AirPod count behind it is a guess), how the phone speaker is used, and how often
+ * the output switched between AirPod and speaker (each switch makes the audio wait).
+ */
+export function routeRows(route: AudioRouteInfo | undefined, playback: LatencySummary['playback'] | undefined): RouteRow[] {
+  if (route === undefined) return []
+  const rows: RouteRow[] = []
+  const mode = route.activeMode === 'auto' ? 'auto' : route.activeMode
+  const reason = route.modeReason !== undefined && route.modeReason !== '' ? sentence(route.modeReason) : undefined
+  rows.push({ title: 'Playing', value: `${SHORT[mode]}${route.isModeGuess === true ? ', guessed' : ''}`, ...(reason === undefined ? {} : { subtitle: reason }) })
+  const tier = route.speakerTier
+  if (tier !== undefined && tier !== 'off') {
+    const detail = route.speakerTierDetail !== undefined && route.speakerTierDetail !== '' ? sentence(route.speakerTierDetail) : undefined
+    rows.push({ title: 'Phone speaker', value: TIER[tier], ...(detail === undefined ? {} : { subtitle: detail }) })
+  }
+  const switches = playback?.routeSwitches ?? 0
+  if (tier === 'switching' || switches > 0) {
+    const slowest = playback?.routeSwitchMsMax ?? route.routeSwitchMs ?? 0
+    rows.push({ title: 'Output switches', value: String(switches), ...(slowest > 0 ? { subtitle: `Slowest ${seconds(slowest)}` } : {}) })
+  }
+  return rows
 }
 
 // ---------------------------------------------------------------------------------------------

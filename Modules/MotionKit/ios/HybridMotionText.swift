@@ -30,7 +30,10 @@ final class FlowTextView: UIView {
     super.init(frame: frame)
     isOpaque = false
     backgroundColor = .clear
-    contentMode = .redraw
+    // The text is drawn from the top-left and redrawn whenever the width changes (layoutSubviews). With `.redraw` the
+    // old backing store was stretched to the new bounds for the frame before the redraw landed: a new English line's
+    // one squashed first frame in Release. Pinned, a stale frame can only be the same glyphs at the same size.
+    contentMode = .topLeft
     container.lineFragmentPadding = 0
     container.lineBreakMode = .byWordWrapping
     manager.addTextContainer(container)

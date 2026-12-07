@@ -1,6 +1,6 @@
 // Settled reveal (src/app/stage.ts; docs/MOTION.md "How text arrives"): what shows when, on a fake clock.
 import { describe, expect, test } from 'bun:test'
-import { Cadence, leadWords, StagedFeed, type StageClock } from '../stage'
+import { Cadence, leadWords, SAID_SETTLED, StagedFeed, type StageClock } from '../stage'
 import { transcript } from '../../theme/tokens'
 import type { LineWord, TranscriptChunk, TranscriptLineData } from '../../ui/transcript/types'
 
@@ -149,7 +149,7 @@ describe('settled reveal', () => {
     shown = staged.getLines()[0]!.chunks!
     expect(shown.length).toBe(2)
     const c2 = shown[1]!.stage!
-    expect(c2.lead[0]).toBeGreaterThanOrEqual(c1.said!.at + C.saidMs * 0.45 + 280)
+    expect(c2.lead[0]).toBeGreaterThanOrEqual(c1.said!.at + C.saidMs * SAID_SETTLED + 280)
     expect(c2.said).toBeUndefined()
   })
 

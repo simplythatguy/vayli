@@ -23,7 +23,22 @@
 // within 0.1 s of each other are one event (a whole line resolving, or a Chinese word's characters). The spread of
 // the intervals between consecutive starts (pauses over 1.5 s left out) says how even the cadence is.
 
-type Args = { video: string; from: number; to: number | undefined; fps: number; top: number; bottom: number; json: string | undefined; threshold: number }
+type Args = {
+  video: string
+  from: number
+  to: number | undefined
+  fps: number
+  top: number
+  bottom: number
+  json: string | undefined
+  threshold: number
+  /** Rows above this (points) are in the top soft edge, where position sets their tone: left out of the row check. */
+  edge: number
+  /** A row's own ink may change at most this fraction per second (a slow recede passes; a 0.2 s tone step does not). */
+  rowRate: number
+  /** A dip (or flash) of the whole area's ink this deep, recovered within 0.6 s, counts. */
+  dip: number
+}
 
 function parseArgs(argv: string[]): Args {
   const video = argv.find((a) => !a.startsWith('--') && !/^-?\d/.test(a))
@@ -42,6 +57,9 @@ function parseArgs(argv: string[]): Args {
     bottom: num('bottom', 700)!,
     json: i >= 0 ? argv[i + 1] : undefined,
     threshold: num('threshold', 48)!,
+    edge: num('edge', 180)!,
+    rowRate: num('row-rate', 1.0)!,
+    dip: num('dip', 0.04)!,
   }
 }
 
@@ -64,7 +82,8 @@ async function readFrames(args: Args): Promise<{ frames: Uint8Array[]; h: number
 
 /** Ink: distance from the page colour (black in dark appearance, white in light). */
 function inkOf(frames: Uint8Array[]): Uint8Array[] {
-  const sample = frames[0]!
+  // The page colour: the commonest value in the middle frame (the first can still be the home screen).
+  const sample = frames[Math.floor(frames.length / 2)]!
   const hist = new Uint32Array(256)
   for (let i = 0; i < sample.length; i += 7) hist[sample[i]!]!++
   let bg = 0
@@ -216,6 +235,203 @@ function columnInk(ink: Uint8Array, band: { y0: number; y1: number }, x0: number
   const out = new Float64Array(x1 - x0)
   for (let y = band.y0; y < band.y1; y++) for (let x = x0; x < x1; x++) out[x - x0] += ink[y * W + x]!
   return out
+}
+
+
+const dilatedCache = new WeakMap<Uint8Array, Uint8Array>()
+function dilatedOf(ink: Uint8Array, h: number, t: number): Uint8Array {
+  let d = dilatedCache.get(ink)
+  if (d === undefined) {
+    d = dilate(maskOf(ink, t), h)
+    dilatedCache.set(ink, d)
+  }
+  return d
+}
+
+/** p75 of the ink of `pixels` (shifted by `dy` rows), each taken as the brightest of its 3×3 neighbourhood. */
+function rowInk(ink: Uint8Array, pixels: readonly number[], dy: number, h: number): number {
+  const vals: number[] = []
+  const off = dy * W
+  for (const p of pixels) {
+    const q = p + off
+    if (q < 0 || q >= W * h) continue
+    const y = Math.floor(q / W)
+    const x = q - y * W
+    let m = 0
+    for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) {
+      for (let xx = Math.max(0, x - 1); xx <= Math.min(W - 1, x + 1); xx++) {
+        const v = ink[yy * W + xx]!
+        if (v > m) m = v
+      }
+    }
+    vals.push(m)
+  }
+  if (vals.length === 0) return 0
+  vals.sort((a, b) => a - b)
+  return vals[Math.floor(vals.length * 0.75)]!
+}
+
+interface Luminance {
+  /** Mean ink (distance from the page colour) of the whole area, per frame. */
+  readonly area: number[]
+  /** A row's own ink stepping faster than `rowRate` (a tone change, a row redrawn, a re-blur), not a word arriving. */
+  readonly rowSteps: Event[]
+  /** The whole area dipping (or flashing) and recovering within 0.6 s. */
+  readonly areaDips: Event[]
+  /** Of the row steps, those in a column step's window (they coincide with the step). */
+  readonly rowStepsAtColumnStep: number
+}
+
+/**
+ * How bright the transcript is, frame by frame (owner, 2026-12-07: "the black flash after every block is weird … feels
+ * laggy"). Ink is the distance from the page colour, so a darkening in the dark appearance and a whitening in the light
+ * one are the same number. Per row: the settled ink of each row at frame t, followed into t + 1 (by its move when the
+ * column steps), its p75 compared; new ink (a word resolving next to it) is not part of the row yet and does not count.
+ */
+function luminance(
+  args: Args,
+  ink: Uint8Array[],
+  h: number,
+  pairs: readonly { verdicts: readonly { band: Band; v: Verdict }[] }[],
+  inStep: readonly boolean[],
+  stillBands: (t: number) => Band[],
+): Luminance {
+  const n = ink.length
+  const dt = 1 / args.fps
+  const edgeRows = Math.max(0, args.edge - args.top)
+  // How bright the text is (not how much of it there is): p75 of the ink of every text pixel below the top soft edge.
+  // A row arriving or gliding away under the edge barely moves it; the whole column dimming or flashing does.
+  const textPixels: number[] = []
+  const area = ink.map((f) => {
+    const hist = new Uint32Array(256)
+    let count = 0
+    for (let i = edgeRows * W; i < f.length; i++) {
+      const v = f[i]!
+      if (v > args.threshold) {
+        hist[v]!++
+        count++
+      }
+    }
+    textPixels.push(count)
+    if (count < 1500) return 0 // a few words on an empty page: one resolving word is most of it
+    let seen = 0
+    for (let v = 0; v < 256; v++) {
+      seen += hist[v]!
+      if (seen >= count * 0.75) return v
+    }
+    return 255
+  })
+  const rowSteps: Event[] = []
+  let rowStepsAtColumnStep = 0
+  let open: { y: number; dy: number; i: number; event: { t: number; y: number; from: number; to: number; frames: number; step: boolean } }[] = []
+  const all: { t: number; y: number; from: number; to: number; frames: number; step: boolean }[] = []
+  const perFrame = args.rowRate * dt
+  pairs.forEach((p, i) => {
+    const next: typeof open = []
+    // Pairs inside a column step are compared across the whole step instead (below): a row in mid-glide is not still
+    // for long enough to be matched frame to frame.
+    if (inStep[i]) {
+      open = next
+      return
+    }
+    for (const { band, v } of p.verdicts) {
+      if (v.kind === 'changed') continue
+      if (band.y0 < edgeRows) continue
+      const dy = v.kind === 'moved' ? v.dy : 0
+      if (band.y0 + dy < edgeRows) continue
+      const a = rowInk(ink[i]!, band.pixels, 0, h)
+      const b = rowInk(ink[i + 1]!, band.pixels, dy, h)
+      if (a < 24) continue
+      const change = (b - a) / a
+      if (Math.abs(change) <= perFrame) continue
+      const prior = open.find((o) => o.i === i - 1 && Math.abs(o.y + o.dy - band.y0) <= 3)
+      if (prior !== undefined && Math.sign(prior.event.to - prior.event.from) === Math.sign(b - a)) {
+        prior.event.to = b
+        prior.event.frames++
+        prior.event.step ||= inStep[i]!
+        next.push({ y: band.y0, dy, i, event: prior.event })
+      } else {
+        const event = { t: args.from + i * dt, y: band.y0 + args.top, from: a, to: b, frames: 1, step: inStep[i]! }
+        all.push(event)
+        next.push({ y: band.y0, dy, i, event })
+      }
+    }
+    open = next
+  })
+  // Across each column step: every row still on the frame before the step is found on the first still frame after it
+  // (anywhere: it glided), and its ink compared. A block must look the same before and after, apart from the glide.
+  for (let i = 0; i < inStep.length; i++) {
+    if (!inStep[i] || (i > 0 && inStep[i - 1])) continue
+    let j = i
+    while (j < inStep.length && inStep[j]) j++
+    const a = Math.max(0, i - 1)
+    const b = Math.min(n - 1, j + 1)
+    for (const band of stillBands(a)) {
+      if (band.y0 < edgeRows) continue
+      let best = 0
+      let bestMiss = 1
+      for (let dy = -320; dy <= 40; dy++) {
+        const m = missing(band.pixels, dilatedOf(ink[b]!, h, args.threshold), dy, h)
+        if (m < bestMiss) {
+          bestMiss = m
+          best = dy
+        }
+      }
+      if (bestMiss > 0.08 || band.y0 + best < edgeRows) continue
+      const x = rowInk(ink[a]!, band.pixels, 0, h)
+      const y = rowInk(ink[b]!, band.pixels, best, h)
+      if (x < 24) continue
+      const change = (y - x) / x
+      // Allowed: 4% (compression noise). A tone change at the step, or a slow recede still running through it, is more.
+      if (Math.abs(change) <= 0.04) continue
+      all.push({ t: args.from + a * dt, y: band.y0 + args.top, from: x, to: y, frames: b - a, step: true })
+    }
+  }
+  all.sort((p, q) => p.t - q.t)
+  for (const e of all) {
+    if (e.step) rowStepsAtColumnStep++
+    const pct = ((e.to - e.from) / e.from) * 100
+    rowSteps.push({
+      t: e.t,
+      y: e.y,
+      detail: `row at y ${e.y}: ink ${e.from}→${e.to} (${pct > 0 ? '+' : ''}${pct.toFixed(0)}%) over ${(e.frames * dt).toFixed(2)} s${e.step ? ', with the column step' : ''}`,
+    })
+  }
+  // Dip and recover: the area's ink falls under both the level 0.15–0.3 s before and the best level within 0.6 s after.
+  const areaDips: Event[] = []
+  const pre0 = Math.round(0.3 * args.fps)
+  const pre1 = Math.max(1, Math.round(0.15 * args.fps))
+  const post = Math.round(0.6 * args.fps)
+  let last = -99
+  for (let t = pre0; t + 1 < n; t++) {
+    let before = 0
+    for (let k = t - pre0; k <= t - pre1; k++) before += area[k]!
+    before /= pre0 - pre1 + 1
+    let afterMax = 0
+    let afterMin = Number.POSITIVE_INFINITY
+    for (let k = t + 1; k <= Math.min(n - 1, t + post); k++) {
+      afterMax = Math.max(afterMax, area[k]!)
+      afterMin = Math.min(afterMin, area[k]!)
+    }
+    if (before <= 0 || area[t]! <= 0) continue
+    // Down and back (to within a third of the depth), or up and back.
+    const dipDepth = (before - area[t]!) / before
+    const flash = (area[t]! - before) / before
+    const recovered = dipDepth > args.dip ? afterMax >= before * (1 - dipDepth / 3) : flash > args.dip ? afterMin <= before * (1 + flash / 3) : false
+    const depth = Math.max(dipDepth, flash)
+    if (depth <= args.dip || !recovered) continue
+    // Words arriving add text, still resolving (dimmer than settled text): that is arrival, not a dim. A dim or a
+    // flash of what is there never adds text.
+    let pixelsBefore = 0
+    for (let k = t - pre0; k <= t - pre1; k++) pixelsBefore += textPixels[k]!
+    pixelsBefore /= pre0 - pre1 + 1
+    if (textPixels[t]! > pixelsBefore * 1.03) continue
+    if (t - last > Math.round(0.3 * args.fps)) {
+      areaDips.push({ t: args.from + t * dt, y: 0, detail: `${dipDepth >= flash ? 'dip' : 'flash'} of ${(depth * 100).toFixed(0)}% of the text's brightness${inStep[Math.min(t, inStep.length - 1)] ? ', with the column step' : ''}` })
+    }
+    last = t
+  }
+  return { area, rowSteps, areaDips, rowStepsAtColumnStep }
 }
 
 async function main() {
@@ -415,7 +631,29 @@ async function main() {
     if (d <= 1.5) intervals.push(Math.round(d * 1000))
   }
 
+  // Rows for the brightness check: ink settled now and 0.3 s ago (a word still finishing its resolve is not a row yet).
+  const k = Math.round(0.3 * args.fps)
+  const lumPairs = pairs.map((_, t) => {
+    if (t < k + 2) return { verdicts: [] }
+    const now = settledOf(t)
+    const then = settledOf(t - k)
+    for (let i = 0; i < now.length; i++) now[i] = now[i]! & then[i]!
+    return { verdicts: bandsOf(now, h).map((band) => ({ band, v: judge(band, dilated[t + 1]!, h) })) }
+  })
+  const stillBands = (t: number): Band[] => {
+    if (t < k + 2) return bandsOf(settledOf(t), h)
+    const now = settledOf(t)
+    const then = settledOf(t - k)
+    for (let i = 0; i < now.length; i++) now[i] = now[i]! & then[i]!
+    return bandsOf(now, h)
+  }
+  const lum = luminance(args, ink, h, lumPairs, inStep, stillBands)
   const report = {
+    luminance: {
+      rowSteps: { count: lum.rowSteps.length, withColumnStep: lum.rowStepsAtColumnStep, events: lum.rowSteps.map((e) => `${e.t.toFixed(2)} s: ${e.detail}`) },
+      areaDips: { count: lum.areaDips.length, events: lum.areaDips.map((e) => `${e.t.toFixed(2)} s: ${e.detail}`) },
+      area: lum.area.map((v) => Math.round(v * 100) / 100),
+    },
     video: args.video,
     window: { from: args.from, to: args.from + n * dt, fps: args.fps, frames: n, area: { top: args.top, bottom: args.bottom } },
     steps: { count: steps.length, jumps: jumps.length, list: steps.map((s) => `${s.t0.toFixed(2)}–${s.t1.toFixed(2)} s: ${s.travel > 0 ? 'down' : 'up'} ${Math.abs(s.travel)} pt over ${s.moving} frame(s)${s.defocused > 0 ? `, ${s.defocused} defocused` : ''}`) },
@@ -437,6 +675,10 @@ async function main() {
   for (const e of shortList(report.revealedTextChanges.events)) console.log(`  ${e}`)
   console.log(`partly revealed words: ${partial.length} (of ${checkedWordFrames} word-frames caught mid-arrival)`)
   for (const e of shortList(report.partlyRevealedWords.events)) console.log(`  ${e}`)
+  console.log(`row brightness steps (faster than ${(args.rowRate * 100).toFixed(0)}%/s): ${lum.rowSteps.length} (with the column step: ${lum.rowStepsAtColumnStep})`)
+  for (const e of shortList(report.luminance.rowSteps.events)) console.log(`  ${e}`)
+  console.log(`area dips or flashes (over ${(args.dip * 100).toFixed(0)}%, recovered within 0.6 s): ${lum.areaDips.length}`)
+  for (const e of shortList(report.luminance.areaDips.events)) console.log(`  ${e}`)
   const q = report.wordStartIntervalsMs
   console.log(`word-start intervals (ms): n ${q.n}, p10 ${q.p10}, p50 ${q.p50}, p90 ${q.p90}, mean ${q.mean.toFixed(0)}, sd ${q.sd.toFixed(0)}, cv ${q.cv.toFixed(2)}`)
   const r = report.wordStartIntervalsInRunMs

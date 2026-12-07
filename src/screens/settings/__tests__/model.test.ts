@@ -7,6 +7,7 @@ import {
   cumulative,
   keyHint,
   latencyView,
+  routeRows,
   forgetPerson,
   listSpeakers,
   looksLikeKey,
@@ -129,6 +130,17 @@ describe('latency readout', () => {
     expect(view.gapsPerMinute).toBe('0.4 per min')
     expect(seconds(12_345)).toBe('12.3 s')
     expect(latencyView({ ...summary, samples: 0 }).measured).toBe(false)
+  })
+
+  test('the route block: mode and why, a guess, the speaker tier, switches', () => {
+    const route = { ...AIRPODS, activeMode: 'earsAndSpeaker' as const, isModeGuess: true, modeReason: 'AirPods connected; how many are in is unknown, so one is assumed', speakerTier: 'switching' as const, speakerTierDetail: 'iOS 26.2 is needed to play both at once', routeSwitchMs: 240 }
+    expect(routeRows(route, { ...summary.playback, routeSwitches: 12, routeSwitchMsMax: 410 })).toEqual([
+      { title: 'Playing', value: 'AirPods and speaker, guessed', subtitle: 'AirPods connected; how many are in is unknown, so one is assumed.' },
+      { title: 'Phone speaker', value: 'Switching', subtitle: 'iOS 26.2 is needed to play both at once.' },
+      { title: 'Output switches', value: '12', subtitle: 'Slowest 0.41 s' },
+    ])
+    expect(routeRows({ ...AIRPODS, activeMode: 'splitEars', speakerTier: 'off' }, summary.playback)).toEqual([{ title: 'Playing', value: 'One AirPod each' }])
+    expect(routeRows(undefined, undefined)).toEqual([])
   })
 })
 

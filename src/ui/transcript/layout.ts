@@ -247,7 +247,15 @@ export interface CharCell {
 }
 
 export function charCells(word: Pick<LineWord, 'text' | 'trailing'>): CharCell[] {
-  const glyphs = [...word.text]
+  // Chinese breaks between any two characters, so each Han character is its own box; a run of anything else (an
+  // English word or name inside the Chinese, "Costco", digits) is one box, so it never breaks inside itself.
+  const glyphs: string[] = []
+  for (const ch of word.text) {
+    const latin = !isFullWidth(ch.codePointAt(0)!)
+    const prev = glyphs.length > 0 ? glyphs[glyphs.length - 1]! : undefined
+    if (latin && prev !== undefined && !isFullWidth([...prev].at(-1)!.codePointAt(0)!)) glyphs[glyphs.length - 1] = prev + ch
+    else glyphs.push(ch)
+  }
   const trailing = word.trailing ?? ''
   if (glyphs.length === 0) return trailing === '' ? [] : [{ text: trailing, glyph: '', first: true, last: true }]
   return glyphs.map((glyph, i) => {

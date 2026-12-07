@@ -215,7 +215,7 @@ function pushesFor(_: string): string {
 describe('Settings screens mount with every fixture state', () => {
   test('settings-01 main list: the one-AirPod case has no ear choices', async () => {
     const text = await mount('Settings', { devState: 'populated' })
-    for (const s of ['Gemini key', '•••• 7Qx', 'Speakers', 'Words you know', 'HSK 2', 'Reading aid', 'Sound it out', 'Data and privacy', 'Latency', '0.62 s behind', 'About']) {
+    for (const s of ['Gemini key', '•••• 7Qx', 'Speakers', 'Words you know', 'HSK 2', 'Spelling', 'Sound it out', 'Data and privacy', 'Latency', '0.62 s behind', 'About']) {
       expect(text).toContain(s)
     }
     expect(text).toMatch(/Speakers \| 2/)

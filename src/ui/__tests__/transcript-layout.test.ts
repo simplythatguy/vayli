@@ -61,6 +61,10 @@ describe('characters: one box each, punctuation in the last', () => {
   })
   test('a one-character word is first and last', () => {
     expect(charCells({ text: '吃' })).toEqual([{ text: '吃', glyph: '吃', first: true, last: true }])
+    // A Latin run inside Chinese is one box (it never breaks inside itself); each Han character is its own.
+    expect(charCells({ text: '去Costco' }).map((c) => c.glyph)).toEqual(['去', 'Costco'])
+    expect(charCells({ text: 'iPhone 16', trailing: '。' }).map((c) => c.text)).toEqual(['iPhone 16。'])
+    expect(charCells({ text: '𠀀a' }).map((c) => c.glyph)).toEqual(['𠀀', 'a'])
   })
 })
 

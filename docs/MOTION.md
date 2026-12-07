@@ -116,11 +116,9 @@ The owner, on the first live version: "the animation as the text is generating i
 
 **The column moves only between chunks.** While following, the newest turn row is at least "its newest chunk's top + the room" tall (`TranscriptTurn` `room`, `REST_ROOM` = 256), and bottom-anchored, so the newest chunk's top sits on the rest line and its growth stays inside the row: the List never re-lays out while a chunk grows. The row grows, and the column steps, only when a chunk opens. List changes are applied without row animation (`replaceData`): an animated update made UIKit slide rows into their new places, which read as text travelling down.
 
-**The step** (three ways, `STEP_STYLE` in `src/app/devLaunch.ts`; recordings `after2-stream-step-*`):
-- `glide` (shipped): the column eases up 280 ms on `glide`; everything stays legible.
-- `soft`: the same, with the moving column softened (blur 2.5, 85% opacity) and resolving as it lands.
-- `focus`: no travel: the column goes out of focus (blur 6, 35%, 150 ms), is moved while nothing is readable, and comes back into focus (230 ms) in its new place; the next word starts after it (430 ms).
-Until this pass the glide never played: it animated from the presentation layer, which in the frame of the jump still shows the old transform, so it ran from rest to rest and the column jumped. `chunkAdvance` now passes the start look.
+**The step:** the column eases up 280 ms on `glide`, at full ink (the owner chose it: "I want Glide"; the softened and the defocusing variants are gone, recordings `after2-stream-step-*`). The List reaches 320 pt above the transcript area (`OVERSCAN` in `src/screens/live/Feed.tsx`; the area clips it, under the top soft edge), so the rows the List's jump carries past the top are still drawn while the column glides: the top row leaves under the soft edge instead of vanishing in the step's first frame. The next chunk opens only when the said line before it has resolved (80% of its 340 ms), so the step never starts while a line is still coming into focus.
+
+**Nothing darkens** (owner: "the black flash after every block is weird, i dont like it, feels laggy"). Stepping through `after2-stream-step-glide` frame by frame at a boundary showed three things changing in the same one or two frames: the chunk just finished dropped from white to the said tone (a 0.2 s ink cross-fade), the turn at the top vanished (the List clipped it at its new offset), and the column began its step; the said line had resolved 130 ms before. Together they read as the whole column blinking darker once per chunk. Now a finished chunk keeps its ink (calm transcript 10.8, superseded), the top row glides away under the edge, and the step is the only change at a boundary. A slow recession (1.6 s, 0.9 s after the next chunk opens) was built and recorded as the alternative; it still overlapped the next step whenever chunks came under 2.5 s apart, so the plain list won.
 
 **Nothing shown changes.** A word whose time has not come can change unseen. If a word already on screen is rewritten, only that word goes out (140 ms) and comes back with its new text; a word that only gains the space before the next word is not a change. Revisions after release on the scripted paragraph and back-and-forth: 0.
 
@@ -150,13 +148,25 @@ Delays (the real feed, core and stager on the fixtures' timing model, fake clock
 | Said line behind its chunk closing, p50 / p95 | 623 / 1,180 ms | 612 / 800 ms |
 | Shown words revised | 0 | 0 |
 
+**Brightness** (the luminance check in `tools/reveal-check/measure.ts`: each still row's own ink, p75, followed across every frame pair and across every column step, a change faster than 100% a second or of more than 4% over a step counted; and the brightness of the text below the top edge, a dip or flash of more than 4% that recovers within 0.6 s without new text arriving):
+
+| | Paragraph, dark | Paragraph, light | Back-and-forth, dark | Back-and-forth, light |
+| --- | --- | --- | --- | --- |
+| Row brightness steps, before (`after2-stream-*`) | 28 (25 with the step) | 26 (23) | 11 (9) | 11 (9) |
+| Row brightness steps, after (`after3-stream-*`) | 0 | 0 | 0 | 0 |
+| Area dips or flashes, before | 1 | 3 | 1 | 1 |
+| Area dips or flashes, after | 0 | 1* | 0 | 0 |
+| Layout shifts outside steps / shown text changed / partly revealed words, after | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 3† | 0 / 0 / 3† |
+
+The rejected `focus` step measures 22 row steps and 13 area dips (down to 20% of the text's brightness), so the check sees a blink when there is one. \* A 4% shift at 35.1 s, during a step, from the mix of text changing as a three-line lead glides out of the measured region; frame by frame no row changes tone. † As before: two adjacent Chinese words, one in and one arriving, read as one half-in word.
+
 Frame pacing, Release, the paragraph (48 s): 2,873 frames, 0 hitches, 0 dropped, p99 16.7 ms. With the ⋯ menu's material open over the stream: 7 hitches, 9 dropped, p99 16.7 ms, max 59.5 ms.
 
 The one large lever left is the settle wait: a stable-prefix signal for the translation (which words will stay over which chunk) from the core would remove most of it.
 
 ### The calm transcript
 
-- **The gloss** at a pause (1.5 s of silence after a turn with a spotlight) resolves under its chunk's English (`gloss`, blur 6 → sharp, 420 ms); its pitch lines then draw left to right. The rows above make room at once (a layout change, not an animation); nothing slides.
+- **The gloss** at a pause (1.5 s of silence after a turn with a spotlight) resolves under its chunk's English (`gloss`, blur 6 → sharp, 420 ms); its pitch lines then draw left to right. Live shows it only when the spotlight is in the newest chunk of the newest turn, where it grows into the empty room below; under any earlier chunk it would push the chunks after it, so there it is left to the sheet and History (`LiveFeed.revealGloss`).
 - **A chunk opening** (12.5): the column steps up once (`chunkAdvance`, 280 ms, `glide`). NitroUI 0.4.0 has no programmatic scroll and its List moves its anchor at once, so the step is drawn by putting the list's container back down by the jump, on the same main-thread pass, and letting it glide to rest. Between openings nothing moves (section 3).
 - **Holding a word** opens a 64 pt band above its row at once (layout, 13.1), and the peek resolves in it (`aid`); its pitch lines draw in. The soft edges stand down while a peek is open, so a peek near an edge is never faded. NitroUI 0.4.0 cannot animate a layout height, so the band itself does not grow; nothing slides either way. Holding another word: the old peek goes out (`peekOut`, 140 ms) and only then does the new one resolve. Closing: the peek goes out (`aidLeave`), then the band closes.
 - **Quick view** (14.3): a toggle re-lays out the transcript at once, behind the open menu, with the newest said line held where it is. A layout change the owner asked for; nothing animates.
@@ -169,8 +179,9 @@ One object that changes state; the five dots are always the same five views.
 
 | State | Look | Motion |
 |---|---|---|
-| Listening, silence | white pill, five still dots | none |
-| Listening, speech | bars follow the real input level | rise on the next frame, fall over 160 ms |
+| Listening, nobody speaking | white pill, five still dots (whatever the room noise) | none |
+| Listening, speech | each bar follows its own frequency band of the engine's meter feed (about 30 a second, engine-shaped attack and release) | each update eases over one feed interval (34 ms, linear), so updates join into one movement; no envelope, no loop |
+| Listening, voice stops | the bars settle into five still dots | 320 ms, ease-out; they rise again with the first syllable |
 | Connecting / reconnecting | the dots carry the waiting wave, label beside them | wave of light, 1.4 s |
 | Paused | outlined, radius 20, mic-slash and "Paused" | radius and fill change in place (critically damped; no scale) |
 | Action | white, icon and label ("Add your key") | |

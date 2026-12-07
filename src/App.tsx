@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useState } from 'react'
 import { createStackNavigator, NavigationContainer } from 'nitro-ui-navigation'
 import { isLiquidGlassSupported, LiquidGlassView } from 'nitro-ui-glass'
 import { Appearance } from 'nitro-ui-renderer'
-import { DEV_LAUNCH, DEV_SURFACE } from './app/devLaunch'
+import { DEV_LAUNCH, DEV_SURFACE, RECORD_LAUNCH } from './app/devLaunch'
 import { onFirstRunFinished } from './app/firstRun'
 import { registerRouteNames, type AppRoutes, type ScreenRoute } from './app/navigation'
 import { settings } from './app/services'
@@ -66,7 +66,7 @@ if (__DEV__ && DEV_SURFACE !== 'material') {
 export function App() {
   // iOS reports the appearance only once the first window exists: read it before the first frame is drawn.
   useLayoutEffect(appearance.read, [])
-  const launch = __DEV__ ? DEV_LAUNCH : undefined
+  const launch = __DEV__ ? DEV_LAUNCH : RECORD_LAUNCH
   const launchable = launch !== undefined && ROUTES.some((route) => route.name === launch.route) ? launch : undefined
   // Two navigators: first run alone, then the app with Live as its root. Finishing first run swaps them
   // (a fresh native stack), because resetting a one-route native stack leaves the old screen showing.

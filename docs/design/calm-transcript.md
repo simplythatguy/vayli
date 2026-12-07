@@ -401,6 +401,8 @@ Owner: "vision is concentrated in the important text in the center and the butto
 
 ### 10.8 The focus transcript
 
+> **Superseded 2026-12-07: Live is the plain chunked list.** The owner, watching the Release recordings: "the black flash after every block is weird, i dont like it, feels laggy". That is condition (a) below. Measured on `after2-stream-*` (`tools/reveal-check/measure.ts`, luminance check): at every chunk boundary the finished chunk stepped from white to the said tone within about two frames, in the same frames as the column's step (26–28 row brightness steps on the paragraph, 11 on the back-and-forth, in both appearances). A slow recession (opacity to about one step down over 1.6 s, starting 0.9 s after the next chunk opened) was built and recorded too: it still ran through the next step whenever chunks came faster than 2.5 s apart (29 steps on the paragraph). With no tone change both counts are 0 (`after3-stream-*`). So every chunk keeps its ink; the newest chunk is found by its place (the rest line, the last thing in the column), and the soft top edge still takes old text away. Everything below is kept as the record of the choice.
+
 The owner's idea: "showing only one block of text at a time but still being able to scroll to read previous messages". Two layouts were mocked on the same conversation in the same four moments. Both use the chunks, the rest line and the soft edges; they differ only in whether earlier chunks recede.
 
 | Moment | Focus transcript (chosen) | Plain chunked list |
