@@ -169,7 +169,11 @@ Band reserved above every Chinese transcript line, by mode:
 | Both (respelling over pinyin) | 34 | 74 |
 | None | 8 | 48, so word targets stay at least 48 |
 
-The reading aid is never below 13 pt, so the tone marks stay distinct (BA rule 22; Atkinson Hyperlegible's diacritic lessons). It is never set in a light weight. The learning core returns `{ pinyin, respelling, tone }` per syllable. The UI places the tone mark on the respelling's first vowel letter (a, e, i, o, u) unless the core already supplies it marked.
+The reading aid is never below 13 pt and never set in a light weight. The learning core returns `{ pinyin, respelling, tone }` per syllable.
+
+**Sound-it-out spellings carry no accent marks** (owner, 2026-12-07: "i dont really know accents other than the accent french e like clarte, so i read this as jeyow diz"). They are plain letters a–z with hyphens between syllables, written the way a travel phrasebook spells for an English reader. The UI never adds a tone accent to a respelling.
+
+**Tone is a drawn pitch line, not a letter mark.** Above each respelled syllable sits a small stroke that shows what the voice does: flat high line (tone 1), line rising left to right (tone 2), a dip (tone 3), line falling left to right (tone 4), nothing (neutral). Size: 10 wide × 5 high in the transcript ruby (stroke 1.5, in the aid's own colour), centred over its syllable, 2 above the letters; 16 × 8 on speaking cards and in the word sheet. The band above a transcript line grows by 7 to make room: Sound it out 25 (line box 65), Both 41 (line box 81). Pinyin mode keeps standard pinyin with its own marks and no pitch line. The pitch lines are the same shapes the speaking card already uses for tone feedback, so the owner learns one sign.
 
 ### Latin
 
