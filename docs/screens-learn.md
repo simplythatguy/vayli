@@ -1,0 +1,178 @@
+# Learn, Phrases and Search screens
+
+The learning side of Ting: Learn (today's queue), the review session (listening and speaking cards, tone feedback, the session end), Phrases, and Search. Built against `docs/DESIGN-SYSTEM.md` at commit `4bddd84` (sections 7, 13.19–13.22, 14.3, 14.5, 14.6, 14.11) and the mockups of that commit.
+
+Code: `src/screens/learn/`, `src/screens/phrases/`, `src/screens/search/`. Each exports its routes from `routes.ts`: `Learn`, `ReviewSession`, `Phrases`, `Search`.
+
+## Contents
+
+1. [Screens and states](#screens-and-states)
+2. [How the session works](#how-the-session-works)
+3. [What the native tone recorder must provide](#what-the-native-tone-recorder-must-provide)
+4. [Asks of the learning core](#asks-of-the-learning-core)
+5. [Deviations from the design system](#deviations-from-the-design-system)
+6. [Components built here](#components-built-here)
+7. [Tests](#tests)
+8. [What to check first on a device](#what-to-check-first-on-a-device)
+
+## Screens and states
+
+Every state can be forced in a development build with a `fixture` route parameter. Fixtures run on an in-memory learning core holding one evening's conversation (`src/screens/learn/fixtures.ts`), so they never touch the owner's data. Release builds ignore the parameter.
+
+| Mockup | Component | Force it with |
+|---|---|---|
+| `learn-01-queue` | `LearnScreen` (queue) | `navigate('Learn', { fixture: 'queue' })` |
+| `learn-02-empty` | `LearnScreen` (nothing due) | `{ fixture: 'empty' }`; with nothing to practise: `{ fixture: 'emptyNothingToPractise' }` |
+| `learn-03-listen-card` | `ListenCard` (front) | `navigate('ReviewSession', { fixture: 'listen' })` |
+| `learn-04-listen-revealed` | `ListenCard` (revealed) + `GradeBar` | `{ fixture: 'listenRevealed' }` |
+| `learn-05-speak-card` | `SpeakCard` (ready) | `{ fixture: 'speak' }` |
+| `learn-06-speak-recording` | `SpeakCard` (recording, fake traces arriving) | `{ fixture: 'speakRecording' }` |
+| `learn-07-speak-result` | `SpeakCard` (result) | `{ fixture: 'speakResult' }` |
+| (no mockup) | `SpeakCard` listen-and-self-grade, used when no tone recorder exists | `{ fixture: 'speakSelfGrade' }` |
+| `learn-08-done` | `SessionEnd` | `{ fixture: 'done' }` |
+| `phrases-01-list` | `PhrasesScreen` | `navigate('Phrases', { fixture: 'list' })` |
+| `phrases-02-empty` | `PhrasesScreen` (empty) | `{ fixture: 'empty' }` |
+| phrase sheet (14.6) | `ItemSheet` with "Practise" | `{ fixture: 'sheet' }` |
+| `search-01-recent` | `SearchScreen` | `navigate('Search', { fixture: 'recent' })` |
+| `search-02-english` | `SearchScreen` | `{ fixture: 'english' }` |
+| `search-03-chinese` | `SearchScreen` | `{ fixture: 'chinese' }` |
+| `search-04-sound` | `SearchScreen` | `{ fixture: 'sound' }` |
+| `search-05-sentence` | `SearchScreen` (translated row first) | `{ fixture: 'sentence' }` |
+| `search-06-no-result` | `SearchScreen` (centred "No match") | `{ fixture: 'noResult' }` |
+| `search-07-offline` | `SearchScreen` (connection notice) | `{ fixture: 'offline' }` |
+| `search-08-word-sheet` | `ItemSheet` → the shared `WordSheet` over results | `{ fixture: 'wordSheet' }` |
+| `search-09-phrase-saved` | `ItemSheet` (translated sentence, saved) | `{ fixture: 'phraseSaved' }` |
+
+Search also has a "needs your Gemini key" notice (no key set, a sentence typed) that has no mockup; it uses the offline notice's layout.
+
+### Where the data comes from
+
+- **Learn queue:** `core.dueCards()` in the scheduler's order. The wall shows each text once; "Review N" counts cards (a word has a listen and a speak card). The line under the wall counts words and phrases and adds "from this week" only when every due card was created in the last 7 days.
+- **Listening card:** the newest logged Chinese line containing the card's text, preferring a roommate's line (`shared/context.ts`). Its clip plays once when the card appears; "Lin, Tuesday" is that line's speaker and day.
+- **Speaking card:** the same line, and the line just before it from a different speaker within two minutes: that is what the roommate asked ("Lin asked" for a question, "Lin said" otherwise). The reply's syllables, spoken tones and respellings come from `core.view(text)` (`reply.ts`).
+- **Phrases:** saved phrases first, then `core.topPhrases(60)` in the core's ranking. "Heard from Lin, Tuesday" is the newest logged line the phrase was heard in.
+- **Search:** `createSearch` from `src/core/search.ts`, one instance per core (`search/searchService.ts`), recent searches in their own MMKV store (`ting-search`). `searchModel.ts` drives it.
+
+## How the session works
+
+`src/screens/learn/session.ts`, pure and tested against the real scheduler:
+
+- The session is the core's due cards in the scheduler's order. One change: a card never directly follows the other card of the same text (the scheduler lists both new cards of a text together); the second moves back one place.
+- Every grade calls `core.review` at once. Leaving mid-session keeps every grade given.
+- When the queue runs out, cards that came due again during the session (Again is due a minute later) are appended, so a session ends with nothing due.
+- A listening card is graded with the four-cell bar. A speaking card is graded from its tone result when the owner taps Next: every tone right is Good, at least half is Hard, less is Again (`gradeFromFeedback`). Easy is never given automatically. Without a recorder the speaking card uses the grade bar.
+- "Practise speaking" (nothing due) builds a session of speaking items from `core.topPhrases(8)`. Practice never calls the scheduler.
+- The session end lists the words whose state was not Known when they entered the session and is Known now, each once.
+
+## What the native tone recorder must provide
+
+Today there is no native recorder. `src/screens/learn/tone.ts` defines the interface; `getToneRecorder()` returns:
+
+1. the native recorder once startup code calls `setToneRecorder(recorder)`;
+2. otherwise, in development builds only, `createFakeToneRecorder()` (plausible, deterministic results: it mixes up the tone pairs learners mix up and streams one syllable every 320 ms);
+3. otherwise `null`, and the speaking card is listen-and-self-grade. A release build never shows a made-up tone result.
+
+The native side (a Nitro module, Swift on iOS, Kotlin on Android) must implement:
+
+```ts
+type Tone = 1 | 2 | 3 | 4 | 5            // 5 = neutral
+interface ExpectedSyllable { text: string; pinyin: string; tone: Tone }   // "你", "nǐ", 3 (spoken tone, after tone changes)
+type Contour = readonly number[]         // pitch heights over one syllable, start to end; 0 = the owner's lowest, 1 = highest
+interface SyllableTrace { index: number; contour: Contour }
+interface SyllableResult { detected: Tone | null; contour: Contour; confidence: number }   // null: nothing usable heard
+interface AttemptResult { syllables: SyllableResult[]; score: number }                    // one result per expected syllable, 0–1 score
+
+interface ToneRecorder {
+  readonly kind: 'native'
+  recordAttempt(expected: ExpectedSyllable[], onTrace?: (trace: SyllableTrace) => void): {
+    finish(): Promise<AttemptResult>   // stop recording, analyse, resolve; reject if recording failed
+    cancel(): void                     // stop and discard (the card left the screen)
+  }
+}
+```
+
+Requirements:
+
+- **Audio:** the built-in microphone, 16 kHz mono, while live translation is paused or not running. The recorder must not start while the live engine holds the microphone; reject `finish()` instead.
+- **Segmentation:** split the recording into exactly `expected.length` syllables. Forced alignment against the expected pinyin is best; energy and voicing onsets are acceptable for 1–6 syllables.
+- **Pitch:** track F0 (YIN or pYIN), convert to semitones relative to the owner's median voiced pitch for the attempt, and normalise each syllable to 0–1 over the owner's range. Unvoiced frames are skipped. Return about 8–16 points per syllable.
+- **Classification:** per syllable, the tone the contour shows: 1 high level, 2 rising, 3 low dipping (a low flat syllable counts as 3 in connected speech), 4 falling, 5 short and weak. `null` when a syllable had no voiced frames.
+- **Live trace:** call `onTrace` for each syllable as soon as its contour is known while recording, at most once per syllable per update, on the JS thread, never more than about 20 times a second. The card redraws only that syllable.
+- **Latency:** `finish()` resolves within 300 ms of the tap for a 4-syllable reply.
+- **Score:** 0–1, the recogniser's own pronunciation confidence; the UI does not show it yet.
+
+Register it once at startup: `setToneRecorder(nativeRecorder)`.
+
+## Asks of the learning core
+
+The screens work without these, with the fallback named. Each is a one-line wrapper over code the core already has.
+
+| Ask | Why | Fallback until then |
+|---|---|---|
+| `nextReview(): { at: number; count: number } \| null` — the earliest due time after now, and how many cards are due on that local day | "Next review on Tuesday, 9 words" on Learn's empty state, and the session end | Session end: the earliest due time among the cards graded this session (it cannot see cards not due today). Learn's empty state: the line is left out |
+| `isPhraseSaved(text)` and `savedPhrases()` (the PhraseBank's `isSaved` and `saved()`) | The sheet's Saved/Practising state for a phrase; Phrases lists saved phrases first; the core's search needs `isSaved` | Phrases saved during this run of the app are remembered in memory (`shared/phraseSaved.ts`); after a restart, saved phrases are not listed and show "Save" |
+| `deletePhrase(text)` | Phrases' long-press Delete | The phrase is hidden until the app restarts, and unsaved |
+| Search ranking for sound-it-out spellings | `search-04` shows 谢谢 first for "sheeyeh"; the core returns only single syllables (谢 写 些 鞋 …) | None in the screen: rows show what the core returns |
+| Dictionary search for an English sentence | "where is the charger" returns no rows from `search()`; `search-07` shows 充电器, 在, 哪里 | `searchModel.dictionaryResponse` looks up each content word and keeps its best result |
+
+`src/screens/learn/session.ts` (`coreNextReview`) and `shared/phraseSaved.ts` already call these methods when they exist, so adding them to `LearningCore` needs no screen change.
+
+## Deviations from the design system
+
+| Spec | What the screens do | Why |
+|---|---|---|
+| 14.5 speaking card, "you: née" under a wrong syllable | "you" followed by a small pitch line of the tone the owner made | Respellings carry no accents (owner, 2026-12-07); the tone is drawn. A respelling alone would say nothing about the tone |
+| 14.5 speaking card, ready: pitch lines on the respelling | Each syllable's large pitch line (16 × 8) sits in the 22 pt slot where the 40 × 22 contour appears when recording starts | One slot, so the reply never moves between ready, recording and result (principle 3) |
+| 13.19 large sound pair, 72 × 72 hit areas | Each glyph is a kit `IconButton` (hit 56) centred in a 72 × 72 box | `IconButton` offers hits of 48 or 56 only; the kit is not this unit's to change. The 72 boxes keep the spacing |
+| 13.19 regular sound pair, hit 52 × 48, no gap | The Live builder's `SoundPair` (48 hits, 4 apart) everywhere except the large and disabled pairs | One sound pair in the app. The 52 hit belongs in that shared component |
+| 13.21 return key "search" | System default return key; the query is remembered when a result is opened or a recent search is run | NitroUI 0.4.0 `TextInput` has no return-key type or submit event |
+| 13.21 query text `en.body` `ink`, placeholder `inkQuiet` | System colours in dark appearance | `TextInput` has no colour props (docs/ui-kit.md) |
+| 14.6 "every phrase here is saved" | Saved phrases first, then the core's phrase bank from real conversations | The brief asks for "the phrase bank from real conversations, ranked by the core"; until `savedPhrases()` exists, a list of saved phrases alone would be empty after every restart |
+| 14.5 Learn: "Review 18" equals the wall | "Review N" is the number of cards; the wall shows each text once | A new word has a listen and a speak card; both are due |
+| 14.11 "Search with no match" for a sentence offline | A single word that matches nothing says "No match for “…”"; a sentence says why it cannot be translated | Offline or keyless, a sentence still has an answer later; "No match" would be wrong |
+| Learn queue limited to 20 new cards a day | The core's `dueCards()` default (`newLimit 20`) | The core's rule |
+
+## Components built here
+
+The kit lacked these; they live in `src/screens/learn/shared/` and are used by all three areas.
+
+| Component | Spec |
+|---|---|
+| `ResultRow` | 13.20 result row: the Chinese in its word mark (with the dotted underline for saved), reading aid with pitch lines lifted 3, meaning, literal, one fact |
+| `ReadingAidText` | Reading aid of a whole word or phrase by mode, with pitch lines (13.22) |
+| `CenteredHeader` | 13.17 header on a centred screen: title on the screen's centre line, chevron at the edge, optional trailing icon |
+| `Statement` | Section 7 "one statement sits in the centre" |
+| `BottomBar` | Section 7 bottom bar |
+| `GradeBar` | 14.5 four equal cells, Good as the pill, every cell a full-size target |
+| `MicButton` | 14.5 96 microphone circle morphing to radius 28 with `listenMorph` |
+| `ToneContour` | 14.5 40 × 22 contour: dotted target, solid voice |
+| `SoundPair` | Large (listening card front) and disabled (while recording) forms of 13.19; the regular form is the Live builder's |
+| `ItemSheet` | 14.3 sheet: opens the shared `WordSheet` for a Save sheet on the owner's data; draws the same layout itself for "Practise" (Phrases), a translated sentence, and fixtures |
+| `useRowMenu` | 13.9 long-press menu anchored above a row (Delete, Remove) |
+| `DottedUnderline` | Section 5 Practising mark outside the transcript |
+
+## Tests
+
+```sh
+bun test --isolate src/screens/learn src/screens/phrases src/screens/search
+```
+
+- `session.test.ts`: session order against the real FSRS scheduler (siblings spread, nothing lost), each grade reaching the scheduler at once, Again cards coming back, the end-of-session summary naming exactly the words that crossed into Known (and not one already Known), the next-review fallback and the core's own `nextReview` winning, practice never grading.
+- `tone.test.ts`: reply columns and spoken tones, the summary line ("3 of 4 tones. 你 dips, then rises."), the grade from a result, contours, release builds getting no recorder, the fake's stability and streaming.
+- `views.test.ts`: the Learn home view, the end copy, day and time wording, where a card came from, contour geometry.
+- `searchModel.test.ts`: debounce (400 ms, only the last query asked, cancelled on dispose), result mapping (marks, readings, "Heard from Speaker 2, today"), the translated row first with its words after it, a late answer for an old query dropped, saved state after refresh, recent searches, no match, offline.
+- `phrasesModel.test.ts`: rows, who said it, saved first, deleted hidden, empty.
+- `screens-mount.test.tsx`: mounts all 22 fixture states above under React's reconciler with NitroUI's native modules stubbed, and checks each shows its mockup's words. It proves the states render without throwing; it does not prove layout or pixels.
+
+Use `--isolate`: without it, bun shares one module registry across files, and another file's stub of `nitro-ui-renderer` (without `Keyboard`) breaks this file's imports.
+
+## What to check first on a device
+
+1. **Speaking card columns:** the 52 pt columns, the 22 pt contour slot and the pitch line over each syllable; punctuation columns lining up on the glyph baseline (they are padded by the slot and aid heights).
+2. **The listening card's large sound pair:** 72 boxes with 56 hits; "Lin, Tuesday" placed 14 under the glyphs by a negative margin.
+3. **Card slide-in:** `setTranslation` to the card's width in a layout effect, then `defaultSpatial` back. Check it does not flash the new card in place for one frame.
+4. **Search field:** focus on mount, the clear button, the system text colour on black, the keyboard dismissing on scroll (`onScroll` offset over 8 pt).
+5. **Result rows:** the reading aid's 3 pt lift onto the Chinese baseline; long phrases wrapping the aid under the Chinese.
+6. **Menus from a long press:** `getFrameInWindow` of the row against the screen container to anchor the menu above the row.
+7. **Session end stagger:** opacity and 12 pt rise per word, 100 ms apart; under Reduce Motion one fade.
+8. **Wall on Learn:** `zh.wall` words wrapping with a 24 column gap and the ink steps.
