@@ -2,8 +2,8 @@ internal import NitroModules
 internal import NitroUIRenderer
 internal import UIKit
 
-/// The UIView behind `MotionBackdrop`: a backdrop layer that blurs what is drawn behind it, and a black
-/// layer over that which dims it. Both animate in the render server. The blur filter is only installed
+/// The UIView behind `MotionBackdrop`: a backdrop layer that blurs what is drawn behind it, and a layer of the
+/// page colour over that which dims it (black in dark, white in light: `dimColor`). Both animate in the render server. The blur filter is only installed
 /// while the radius is above zero, so a resting backdrop costs one dim layer.
 final class BackdropView: UIView {
   override class var layerClass: AnyClass { LayerBlur.backdropLayerClass }
@@ -18,6 +18,13 @@ final class BackdropView: UIView {
     dim.backgroundColor = UIColor.black.cgColor
     dim.opacity = 0
     layer.addSublayer(dim)
+  }
+
+  func setDimColor(_ rgba: UInt32) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    dim.backgroundColor = UIColor(rgba: rgba | 0xff).cgColor
+    CATransaction.commit()
   }
 
   required init?(coder: NSCoder) {
@@ -80,6 +87,10 @@ final class HybridMotionBackdrop: HybridMotionBackdropSpec {
   let layoutNode = LayoutNode()
   var parentReference: (any HybridViewSpec)?
   var gestureRecognizers: [any HybridGestureRecognizerSpec] = []
+
+  var dimColor: Double = 0x000000ff {
+    didSet { view.setDimColor(UInt32(clamping: Int64(max(0, min(dimColor, 4294967295))))) }
+  }
 
   func setDepth(blur: Double, dim: Double, timing: MotionTiming?) throws {
     view.setDepth(blur: blur, dim: dim, timing: timing)

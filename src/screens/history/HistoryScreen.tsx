@@ -17,7 +17,8 @@ import {
   type TextInputRef,
 } from 'nitro-ui-renderer'
 import { HeaderRow, Icon, Reveal, SoftEdges, TextButton, useSoftEdges } from '../../ui'
-import { color, en, size, space } from '../../theme/tokens'
+import { en, size, space } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { ConfirmSheet } from './ConfirmSheet'
 import { useDeps, type DataDeps } from './deps'
 import { devStateOf, withDevState, type ScreenProps } from './devState'
@@ -128,6 +129,7 @@ function useLiveRefresh(deps: DataDeps) {
 }
 
 function HistoryScreen({ route }: ScreenProps) {
+  const c = useColors()
   const deps = useDeps()
   const devState = devStateOf(route)
   const navigation = useStack()
@@ -162,7 +164,7 @@ function HistoryScreen({ route }: ScreenProps) {
 
   if (searching) {
     return (
-      <View layout={{ flex: 1 }} style={{ background: color.page }}>
+      <View layout={{ flex: 1 }} style={{ background: c.page }}>
         <HistorySearch
           deps={deps}
           initialQuery={devState === 'search' ? '牛奶' : devState === 'searchNoResults' ? '饺子' : ''}
@@ -174,7 +176,7 @@ function HistoryScreen({ route }: ScreenProps) {
   }
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: color.page }}>
+    <View layout={{ flex: 1 }} style={{ background: c.page }}>
       {status === 'empty' ? (
         <>
           <CenteredHeader title="History" onBack={goBack} />
@@ -248,6 +250,7 @@ function HistorySearch({
   readonly onCancel: () => void
   readonly onOpen: (conversationId: string, focusUtteranceId: string) => void
 }) {
+  const c = useColors()
   const { core, history, now } = deps
   const insets = useSafeAreaInsets()
   const keyboard = useKeyboardInset()
@@ -351,7 +354,7 @@ function HistorySearch({
       >
         <View layout={{ flex: 1 }}>
           <View layout={{ height: size.field.height - size.field.focusedHairline, flexDirection: 'row', alignItems: 'center', gap: space.s12 }}>
-            <Icon name="search" size={size.iconSmall} color={color.ink} />
+            <Icon name="search" size={size.iconSmall} color={c.ink} />
             <TextInput
               ref={input}
               defaultValue={initialQuery}
@@ -360,7 +363,7 @@ function HistorySearch({
               onTextChanged={(change) => setQuery(change.text)}
             />
           </View>
-          <View layout={{ height: size.field.focusedHairline }} style={{ background: color.ink }} />
+          <View layout={{ height: size.field.focusedHairline }} style={{ background: c.ink }} />
         </View>
         <TextButton label="Cancel" onPress={onCancel} />
       </View>

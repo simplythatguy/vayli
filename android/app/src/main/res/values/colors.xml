@@ -1,0 +1,4 @@
+<resources>
+  <!-- The page colour per appearance (docs/design/light-appearance.md): white in light, black in dark (values-night). -->
+  <color name="page">#FFFFFFFF</color>
+</resources>

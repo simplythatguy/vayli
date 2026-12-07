@@ -10,7 +10,8 @@
 import { memo, useMemo, useRef } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
 import { Platform } from 'nitro-ui-core'
-import { color, en, type TypeStyle } from '../../theme/tokens'
+import { en, type TypeStyle } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { crossfade, stepIn } from '../motion/animate'
 import { useChange } from '../motion/hooks'
 import { MotionTextHost, MotionViewHost, type MotionView } from '../motion/native'
@@ -81,11 +82,14 @@ export interface EnglishLineProps {
 export const EnglishLine = memo(function EnglishLine({
   text,
   partial,
-  ink = color.inkTranslation,
-  partialInk = color.inkQuiet,
+  ink: inkProp,
+  partialInk: partialInkProp,
   type = en.translation,
   live = false,
 }: EnglishLineProps) {
+  const c = useColors()
+  const ink = inkProp ?? c.inkTranslation
+  const partialInk = partialInkProp ?? c.inkQuiet
   const whole = partial !== undefined && partial.length > 0 && text.length > 0 && !/\s$/.test(text) ? `${text} ${partial}` : `${text}${partial ?? ''}`
   // How text arrives (docs/MOTION.md): the translation only grows (it is not revised), so everything up to the last
   // complete word is stable; a last word that may still be cut short waits.

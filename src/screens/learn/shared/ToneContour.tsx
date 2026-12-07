@@ -6,7 +6,7 @@
 
 import { memo, useMemo } from 'react'
 import { View } from 'nitro-ui-renderer'
-import { color } from '../../../theme/tokens'
+import { useColors } from '../../../theme/scheme'
 import { entranceOf, isReducedMotion, MotionViewHost } from '../../../ui'
 import { contourPoints, polylineDots, polylineStrokes } from './contourGeometry'
 
@@ -26,6 +26,7 @@ export interface ToneContourProps {
 }
 
 export const ToneContour = memo(function ToneContour({ target, voice, showTarget, order = 0 }: ToneContourProps) {
+  const c = useColors()
   const { width, height, stroke, dot, pitch } = CONTOUR
   const dots = useMemo(
     () => (showTarget ? polylineDots(contourPoints(target, width, height, dot), pitch) : []),
@@ -44,7 +45,7 @@ export const ToneContour = memo(function ToneContour({ target, voice, showTarget
         <View
           key={`d${i}`}
           layout={{ position: 'absolute', left: x - dot / 2, top: y - dot / 2, width: dot, height: dot }}
-          style={{ background: color.inkQuiet, cornerRadius: dot / 2 }}
+          style={{ background: c.inkQuiet, cornerRadius: dot / 2 }}
         />
       ))}
       {trace !== undefined ? (
@@ -53,7 +54,7 @@ export const ToneContour = memo(function ToneContour({ target, voice, showTarget
             <View
               key={`s${i}`}
               layout={{ position: 'absolute', left: s.left, top: s.top, width: s.width, height: s.height }}
-              style={{ background: color.ink, cornerRadius: stroke / 2, rotate: s.rotate }}
+              style={{ background: c.ink, cornerRadius: stroke / 2, rotate: s.rotate }}
             />
           ))}
         </MotionViewHost>

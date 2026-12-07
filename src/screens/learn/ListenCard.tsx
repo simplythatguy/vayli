@@ -10,7 +10,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
 import { toLineWords } from '../../app/lineWords'
-import { color, en, space, type ReadingAid } from '../../theme/tokens'
+import { en, space, type ReadingAid } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { Pill, Reveal, stepOut, TranscriptTurn, type LineWord, type MotionView, type TranscriptLineData } from '../../ui'
 import type { SessionItem } from './session'
 import { BottomBar } from './shared/BottomBar'
@@ -35,6 +36,7 @@ export interface ListenCardProps {
 }
 
 export const ListenCard = memo(function ListenCard({ item, mode, onOpenWord, revealed: forced = false, grades }: ListenCardProps) {
+  const c = useColors()
   const { core, speech, now, speakerName } = useDeps()
   const [revealed, setRevealed] = useState(forced)
   const content = useMemo(() => {
@@ -88,7 +90,7 @@ export const ListenCard = memo(function ListenCard({ item, mode, onOpenWord, rev
             <SoundPair target={content.target} size="large" label={content.label ?? item.text} />
           </View>
           {content.label !== undefined ? (
-            <Text layout={{ marginTop: LABEL_UNDER_GLYPHS }} fontSize={en.meta.size} lineHeight={en.meta.lineHeight} fontWeight={en.meta.weight} color={color.inkTertiary} textAlign="center" numberOfLines={1} iosRenderer="core-text">
+            <Text layout={{ marginTop: LABEL_UNDER_GLYPHS }} fontSize={en.meta.size} lineHeight={en.meta.lineHeight} fontWeight={en.meta.weight} color={c.inkTertiary} textAlign="center" numberOfLines={1} iosRenderer="core-text">
               {content.label}
             </Text>
           ) : null}

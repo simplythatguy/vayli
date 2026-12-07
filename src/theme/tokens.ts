@@ -3,74 +3,139 @@
 // Colours are NitroUI packed numbers in 0xRRGGBBAA order. Sizes are iOS points.
 // Contrast ratios in comments are WCAG 2 ratios against #000000 unless stated.
 
-/** Reference palette: raw values. Nothing outside this block may hold a literal colour. */
+/** The two appearances. Ting follows the phone's (docs/design/light-appearance.md); it never forces one. */
+export type Scheme = 'dark' | 'light'
+
+/**
+ * Reference palettes: raw values per appearance. Nothing outside src/theme may hold a literal colour, and nothing
+ * outside it may read `ref` (a test in src/theme/__tests__ enforces both).
+ */
 export const ref = {
-  black: 0x000000ff,
-  white: 0xffffffff,
-  // Neutral greys at M3 tones, chroma 0 (M3's own neutrals are faintly tinted).
-  grey10: 0x1b1b1bff, // T10, M3 dark surface-container-low
-  grey17: 0x2a2a2aff, // T17, M3 dark surface-container-high
-  grey22: 0x353535ff, // T22, M3 dark surface-container-highest
-  grey38: 0x616161ff, // white at 38%, M3 disabled content. 3.39:1
-  grey50: 0x777777ff, // T50. 4.69:1
-  grey60: 0x919191ff, // T60, M3 dark outline. 6.66:1
-  grey70: 0xabababff, // T70. 9.14:1
-  grey80: 0xc6c6c6ff, // T80, M3 dark on-surface-variant. 12.29:1
-  marigold: 0xe9a23bff, // the one accent. 9.70:1, 2.17:1 against white, greyscale #B0B0B0
-  coral: 0xff6b5eff, // error only. 7.52:1
-} as const
-
-/** System roles. Components use these, never `ref`. */
-export const color = {
-  page: ref.black,
-  /** Sheets, menus and the snackbar sit on this lighter tone. Never a shadow. */
-  raised: ref.grey10,
-  /** A menu or field that sits on a sheet. */
-  raisedHigh: ref.grey17,
-  /** Black over content behind a sheet: white text under it becomes #666666. */
-  scrim: 0x00000099,
-
-  ink: ref.white, // 21:1. Chinese, titles, primary labels
-  inkSecondary: ref.grey80, // 12.29:1. Meanings, values
-  inkTranslation: ref.grey70, // 9.14:1. English under the Chinese line
-  inkTertiary: ref.grey60, // 6.66:1. Speaker names, times, quiet pinyin, partial text
-  inkQuiet: ref.grey50, // 4.69:1. Unselected options, silent ear, placeholders. Lowest text tone
-  inkDisabled: ref.grey38, // 3.39:1. Exempt from contrast
-
-  /** Strokes that mark a control's edge (outlined button, switch off, field hairline). 3:1 or more. */
-  outline: ref.grey50,
-  /** Decorative only, never a control's edge. */
-  track: ref.grey22,
-
-  onPrimary: ref.black, // glyphs on the white primary fill
-  primary: ref.white, // the one filled control on a screen
-
-  accent: ref.marigold, // the turn's spotlight word, and the respelling in a held New or Heard word's peek
-  error: ref.coral, // blocked states and errors, always with an icon and text
-
-  /** Pressed state layer: content colour at M3's 10%. Never the only pressed cue. */
-  pressedOnPage: 0xffffff1a,
-  pressedOnPrimary: 0x0000001a,
+  /** Contrast ratios against #000000. */
+  dark: {
+    black: 0x000000ff,
+    white: 0xffffffff,
+    // Neutral greys at M3 tones, chroma 0 (M3's own neutrals are faintly tinted).
+    grey10: 0x1b1b1bff, // T10, M3 dark surface-container-low
+    grey17: 0x2a2a2aff, // T17, M3 dark surface-container-high
+    grey22: 0x353535ff, // T22, M3 dark surface-container-highest
+    grey38: 0x616161ff, // white at 38%, M3 disabled content. 3.39:1
+    grey50: 0x777777ff, // T50. 4.69:1
+    grey60: 0x919191ff, // T60, M3 dark outline. 6.66:1
+    grey70: 0xabababff, // T70. 9.14:1
+    grey80: 0xc6c6c6ff, // T80, M3 dark on-surface-variant. 12.29:1
+    marigold: 0xe9a23bff, // the one accent. 9.70:1, greyscale #B0B0B0
+    coral: 0xff6b5eff, // error only. 7.52:1
+  },
+  /** Contrast ratios against #FFFFFF. Re-derived for a white page, not inverted (light-appearance.md section 2). */
+  light: {
+    white: 0xffffffff,
+    black: 0x000000ff,
+    grey94: 0xefefefff, // raised: 1.15:1
+    grey92: 0xe9e9e9ff, // raisedHigh
+    grey84: 0xd6d6d6ff, // track: 1.45:1, decorative
+    grey28: 0x474747ff, // 9.29:1. The first step is wider than dark's (2.1: no halation to lose on white)
+    grey36: 0x5a5a5aff, // 6.90:1
+    grey42: 0x666666ff, // 5.74:1
+    grey48: 0x737373ff, // 4.74:1. The floor: the lightest grey that keeps 4.5:1 on white with margin
+    grey58: 0x8b8b8bff, // 3.41:1. Disabled (exempt)
+    amber: 0x9d5d03ff, // marigold leaned 7° toward orange, darkened to text contrast. 5.25:1
+    red: 0xc5372fff, // the same coral, darkened at constant hue. 5.30:1
+  },
 } as const
 
 /**
- * Word marks in the Chinese transcript (DESIGN-SYSTEM section 5, calm transcript). A beginner's transcript is
- * plain white: only the turn's spotlight word is coloured, and a practising word is dotted on its first
+ * System roles, one value per appearance (light-appearance.md section 1). Components read the active scheme's
+ * roles through `useColors()` (src/theme/scheme.ts), never `ref` and never a literal.
+ */
+export const colors = {
+  dark: {
+    page: ref.dark.black,
+    /** The tone a surface takes off the page (here lighter), and the material's solid fallback. Never a shadow. */
+    raised: ref.dark.grey10,
+    /** A menu or field that sits on a sheet; the control material's tint. */
+    raisedHigh: ref.dark.grey17,
+    /** The page colour at 60% over content behind a sheet: white text under it becomes #666666. */
+    scrim: 0x00000099,
+
+    ink: ref.dark.white, // 21:1. Chinese, titles, primary labels
+    inkSecondary: ref.dark.grey80, // 12.29:1. Meanings, values
+    inkTranslation: ref.dark.grey70, // 9.14:1. English under the Chinese line
+    inkTertiary: ref.dark.grey60, // 6.66:1. Speaker names, times, quiet pinyin, partial text
+    inkQuiet: ref.dark.grey50, // 4.69:1. Unselected options, silent ear, placeholders. Lowest text tone
+    inkDisabled: ref.dark.grey38, // 3.39:1. Exempt from contrast
+
+    /** Strokes that mark a control's edge (outlined button, switch off, field hairline). 3:1 or more. */
+    outline: ref.dark.grey50,
+    /** Decorative only, never a control's edge. */
+    track: ref.dark.grey22,
+
+    /** The one filled control on a screen (the strongest contrast on the page), and its content. */
+    primary: ref.dark.white,
+    onPrimary: ref.dark.black,
+
+    accent: ref.dark.marigold, // the turn's spotlight word, and the respelling in a held New or Heard word's peek
+    error: ref.dark.coral, // blocked states and errors, always with an icon and text
+
+    /** Pressed state layer: `ink` at M3's 10% on the page, `onPrimary` at 10% on the primary. Never the only cue. */
+    pressedOnPage: 0xffffff1a,
+    pressedOnPrimary: 0x0000001a,
+  },
+  light: {
+    page: ref.light.white,
+    /** Here a tone darker than the page: "raised" means a tone step from the page. */
+    raised: ref.light.grey94,
+    raisedHigh: ref.light.grey92,
+    /** The page colour at 60%: content behind a sheet fades toward white (#999999), never a grey fog. */
+    scrim: 0xffffff99,
+
+    ink: ref.light.black, // 21:1
+    inkSecondary: ref.light.grey28, // 9.29:1
+    inkTranslation: ref.light.grey36, // 6.90:1
+    inkTertiary: ref.light.grey42, // 5.74:1
+    inkQuiet: ref.light.grey48, // 4.74:1
+    inkDisabled: ref.light.grey58, // 3.41:1
+
+    outline: ref.light.grey48, // 4.74:1 on the page, 4.12:1 on a solid sheet
+    track: ref.light.grey84,
+
+    /** On white the primary is the black fill. */
+    primary: ref.light.black,
+    onPrimary: ref.light.white,
+
+    accent: ref.light.amber,
+    error: ref.light.red, // white on it is 5.30:1 (the Delete pill)
+
+    pressedOnPage: 0x0000001a,
+    pressedOnPrimary: 0xffffff1a,
+  },
+} as const satisfies Record<Scheme, Record<string, number>>
+
+export type ColorRole = keyof (typeof colors)['dark']
+/** One appearance's roles. */
+export type Colors = Readonly<Record<ColorRole, number>>
+// Both appearances carry exactly the same roles.
+const _sameRoles: Record<keyof (typeof colors)['light'], number> = colors.dark
+void _sameRoles
+
+/**
+ * Word marks in the Chinese transcript (DESIGN-SYSTEM section 5, calm transcript), by role. A beginner's transcript
+ * is plain `ink`: only the turn's spotlight word is coloured, and a practising word is dotted on its first
  * appearance in a conversation. The running text carries no reading aid.
  */
 export const wordMark = {
-  new: { ink: color.ink, readingAid: false, underline: 'none' },
-  heard: { ink: color.ink, readingAid: false, underline: 'none' },
-  practising: { ink: color.ink, readingAid: false, underline: 'dotted' },
-  known: { ink: color.ink, readingAid: false, underline: 'none' },
+  new: { ink: 'ink', readingAid: false, underline: 'none' },
+  heard: { ink: 'ink', readingAid: false, underline: 'none' },
+  practising: { ink: 'ink', readingAid: false, underline: 'dotted' },
+  known: { ink: 'ink', readingAid: false, underline: 'none' },
   /** At most one word per roommate turn: the word most worth learning now. */
-  spotlight: { ink: color.accent, readingAid: false, underline: 'none' },
+  spotlight: { ink: 'accent', readingAid: false, underline: 'none' },
   /** Text still being revised by the recogniser. Marks arrive when it is final. */
-  partial: { ink: color.inkTertiary, readingAid: false, underline: 'none' },
-} as const
+  partial: { ink: 'inkTertiary', readingAid: false, underline: 'none' },
+} as const satisfies Record<string, { ink: ColorRole; readingAid: boolean; underline: string }>
 
 export const dottedUnderline = {
-  color: color.ink,
+  color: 'ink' as ColorRole,
   dot: 2, // diameter
   pitch: 5, // centre to centre
   offset: 4, // gap between glyph box bottom and dot top
@@ -155,35 +220,39 @@ export const en = {
 export const chunkLine = {
   lead: { zh: t(34, 46, 'semibold'), en: t(28, 35, 'semibold'), ink: 'ink' },
   secondary: { zh: t(24, 34), en: t(20, 26), ink: 'inkSecondary' },
-} as const satisfies Record<'lead' | 'secondary', { zh: TypeStyle; en: TypeStyle; ink: keyof typeof color }>
+} as const satisfies Record<'lead' | 'secondary', { zh: TypeStyle; en: TypeStyle; ink: ColorRole }>
 export type ChunkRole = keyof typeof chunkLine
 
 /**
  * The app's material (owner, 2026-12-07: "give buttons and menus like a transparent + blur effect but not too strong,
  * very subtle"): a low-opacity tint of the surface colour over a light blur of what is behind. What is behind is
- * softened, not smeared. No shine, no gradient, no refraction. Alphas are set so text on the surface stays legible
- * with bright transcript text underneath, counted with solid white behind and no credit for the blur:
- * menu rows (white) 11.2:1; sheet text 14.2:1 white, 8.3:1 `inkSecondary`, 4.49:1 `inkTertiary`; controls (white
- * glyphs and labels) 7.0:1. Solid (alpha 1) where blur is unavailable (Android, iOS Reduce Transparency).
- * `edge`: a hairline only on controls, which otherwise lose their shape over black. Per appearance; `light` is a
- * placeholder until the light scheme is specified.
+ * softened, not smeared. No shine, no gradient, no refraction, no saturation boost. In each appearance the tint is
+ * that scheme's `raised` or `raisedHigh`, so over a blank page the material looks like the flat surface it replaces
+ * and the solid fallback (alpha 1, no blur: Android before 12, iOS Reduce Transparency) is the same colour.
+ * Text on it, worst case with full-ink content behind and no credit for the blur (light-appearance.md section 6):
+ * menu rows `ink`, quieter glyphs `inkTertiary` (never `inkQuiet`); sheets down to `inkTertiary`; controls `ink`
+ * only; error text never on the material.
+ * `edge`: a 0.5 pt hairline. Dark draws it on controls only (a white line around a dark panel would glow; the tone
+ * step is a surface's edge). Light draws it on every material shape (a pale panel over white has no edge where
+ * nothing is behind it); the sheet takes it on its top edge only.
  */
 export const material = {
   dark: {
-    surface: { tint: ref.grey10, alpha: 0.86, blur: 6 }, // the ⋯ menu
-    sheet: { tint: ref.grey10, alpha: 0.93, blur: 6 }, // word, sentence and confirm sheets
-    control: { tint: ref.grey17, alpha: 0.78, blur: 6 }, // "Latest", Learn, ⋯, icon buttons over content
-    primary: { tint: ref.white, alpha: 1, blur: 0 }, // the listen control and pills: solid (see glass/README)
-    edge: { color: 0xffffff14, width: 0.5 },
+    surface: { tint: ref.dark.grey10, alpha: 0.86, blur: 6 }, // the ⋯ menu, the snackbar
+    sheet: { tint: ref.dark.grey10, alpha: 0.93, blur: 6 }, // word, sentence and confirm sheets
+    control: { tint: ref.dark.grey17, alpha: 0.78, blur: 6 }, // "Latest", Learn, ⋯, icon buttons over content
+    primary: { tint: ref.dark.white, alpha: 1, blur: 0 }, // the listen control and pills: solid (see glass/README)
+    edge: { color: 0xffffff14, width: 0.5, on: 'controls' },
   },
   light: {
-    surface: { tint: ref.white, alpha: 0.86, blur: 6 },
-    sheet: { tint: ref.white, alpha: 0.9, blur: 6 },
-    control: { tint: ref.white, alpha: 0.78, blur: 6 },
-    primary: { tint: ref.black, alpha: 1, blur: 0 },
-    edge: { color: 0x00000014, width: 0.5 },
+    surface: { tint: ref.light.grey94, alpha: 0.86, blur: 6 },
+    sheet: { tint: ref.light.grey94, alpha: 0.9, blur: 6 },
+    control: { tint: ref.light.grey92, alpha: 0.78, blur: 6 },
+    primary: { tint: ref.light.black, alpha: 1, blur: 0 },
+    edge: { color: 0x00000014, width: 0.5, on: 'all' },
   },
-} as const
+} as const satisfies Record<Scheme, Record<string, unknown>>
+export type MaterialTokens = (typeof material)[Scheme]
 export type MaterialKind = Exclude<keyof (typeof material)['dark'], 'edge'>
 
 /** The held word's peek (calm transcript 13.1): a 64 band above the held line, 8 + the row 32 + 24 over the line. */
@@ -232,7 +301,7 @@ export const gloss = {
 
 /**
  * Soft scroll edges (calm transcript 10.9): where a scrolling area has content beyond an edge, that content goes out
- * of focus and into the black over a band. Opacity follows smoothstep (3t² − 2t³, t = 0 at the edge); the blur is
+ * of focus and into the page colour over a band. Opacity follows smoothstep (3t² − 2t³, t = 0 at the edge); the blur is
  * 8·(1−t)² pt, drawn as four strips (8, 4.5, 2, 0.5 from the edge in). An edge's strength is min(1, overflow / band).
  */
 export const softEdge = {
@@ -342,7 +411,7 @@ export const size = {
 /**
  * Motion. docs/MOTION.md is the spec: principles, every choreography and its Reduce Motion form.
  *
- * Ting's motion is optical: light resolving out of black. Things arrive by coming into focus (blur and
+ * Ting's motion is optical: content resolving out of the page (black in dark, white in light). Things arrive by coming into focus (blur and
  * opacity together), recede by defocusing, and change state by cross-fading in place. Nothing bounces,
  * overshoots, pops from nothing, slides in from the side or spins. Every curve below settles without
  * overshoot. Durations are seconds; blur radii and distances are points.
@@ -419,7 +488,10 @@ export const choreo = {
   // Surfaces
   sheet: step({ opacity: 0, blur: 10 }, 0.36, 'resolve'), // the sheet resolving in place (no slide)
   sheetLeave: step({ opacity: 0, blur: 10 }, 0.24, 'depart'), // the sheet going out of focus
-  depth: step({ blur: 5, opacity: 0.4 }, 0.44, 'glide'), // what is behind a sheet: blur 5, black 40%
+  // What is behind a sheet: blur 5 and the page colour at 40%, in both appearances. Light was compared at 40% and 60% on
+  // the simulator (docs/design/built/light/README.md): with the blur, 60% of white leaves the transcript at 1.56:1,
+  // near gone; 40% leaves it at 2.01:1, closest to dark's 2.48:1.
+  depth: step({ blur: 5, opacity: 0.4 }, 0.44, 'glide'),
   menuDepth: step({ blur: 0, opacity: 0 }, 0.3, 'glide'), // the menu has no scrim (13.9, live-11): the page stays sharp
   sheetContent: step({ opacity: 0, blur: 8 }, 0.4, 'resolve', 0.1), // the sheet's content, all at once
   menu: step({ opacity: 0, blur: 8 }, 0.28, 'resolve'), // the menu resolving in place, rows with it
@@ -526,5 +598,10 @@ export const icon = {
   paste: 'doc.on.clipboard',
 } as const
 
-export const theme = { ref, color, wordMark, dottedUnderline, zh, readingAid, en, gloss, softEdge, transcript, space, radius, size, motion, ease, choreo, press, wave, haptic, icon } as const
+/**
+ * Everything, for docs/design/mockups/build.mjs. `color` is the dark scheme under its old name and
+ * `dottedUnderline.color` its dark number, as the mockup builder still reads them (it pins its own light values);
+ * the app reads `useColors()`.
+ */
+export const theme = { ref, colors, color: colors.dark, material, wordMark, dottedUnderline: { ...dottedUnderline, color: colors.dark.ink }, zh, readingAid, en, gloss, softEdge, transcript, space, radius, size, motion, ease, choreo, press, wave, haptic, icon } as const
 export type Theme = typeof theme

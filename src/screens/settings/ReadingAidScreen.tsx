@@ -6,7 +6,8 @@
 import { useMemo } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
 import { ListRow, RespelledSyllables } from '../../ui'
-import { color, readingAid } from '../../theme/tokens'
+import { readingAid } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { useDeps } from '../history/deps'
 import { withDevState, type ScreenProps } from '../history/devState'
 import { Group, Page, useSetting } from './common'
@@ -15,14 +16,16 @@ import { READING_AIDS } from './model'
 const EXAMPLE = '谢谢'
 
 function Pinyin({ text }: { readonly text: string }) {
+  const c = useColors()
   return (
-    <Text fontSize={readingAid.row.size} lineHeight={readingAid.row.lineHeight} color={color.inkQuiet} numberOfLines={1} iosRenderer="core-text">
+    <Text fontSize={readingAid.row.size} lineHeight={readingAid.row.lineHeight} color={c.inkQuiet} numberOfLines={1} iosRenderer="core-text">
       {text}
     </Text>
   )
 }
 
 function ReadingAidScreen(_: ScreenProps) {
+  const c = useColors()
   const { core, settings } = useDeps()
   const stored = useSetting(settings, 'readingAid')
   const mode = stored === 'none' ? 'soundItOut' : stored
@@ -35,7 +38,7 @@ function ReadingAidScreen(_: ScreenProps) {
     }
   }, [core])
 
-  const respelled = <RespelledSyllables syllables={example.syllables} ink={color.inkQuiet} type={readingAid.row} />
+  const respelled = <RespelledSyllables syllables={example.syllables} ink={c.inkQuiet} type={readingAid.row} />
   const trailing = {
     soundItOut: respelled,
     pinyin: <Pinyin text={example.pinyin} />,

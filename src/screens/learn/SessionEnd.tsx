@@ -8,7 +8,8 @@
 import { memo, useEffect, useMemo, useRef, type Ref } from 'react'
 import { ScrollView, ScrollViewContent, Text, View, useSafeAreaInsets, type ViewProps } from 'nitro-ui-renderer'
 import type { Label } from 'nitro-ui-renderer/hybrids'
-import { choreo, color, en, readingAid, space, zh, type ReadingAid, type TypeStyle } from '../../theme/tokens'
+import { choreo, en, readingAid, space, zh, type ReadingAid, type TypeStyle } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { a11yProps, haptic, Pill, Reveal, useCountUp, withAlpha } from '../../ui'
 import type { SessionSummary } from './session'
 import { endCopy } from './endCopy'
@@ -60,16 +61,17 @@ function CountingLine({ before, number, after, type, ink, delayMs }: { readonly 
 }
 
 const KnownWordView = memo(function KnownWordView({ text, mode, order }: { readonly text: string; readonly mode: ReadingAid; readonly order: number }) {
+  const c = useColors()
   const { core } = useDeps()
   const reading = useMemo(() => readingOf(core.view(text)), [core, text])
   const meaning = useMemo(() => core.describeWord(text).gloss, [core, text])
   return (
     <Reveal step="wordInOrder" order={order} layout={{ width: '50%', alignItems: 'center', paddingHorizontal: space.s8 }}>
-      <ReadingAidText reading={reading} mode={mode === 'none' ? 'soundItOut' : mode} ink={color.inkTertiary} type={readingAid.ruby} align="center" />
-      <Text fontSize={zh.wall.size} lineHeight={zh.wall.lineHeight} color={color.ink} textAlign="center" numberOfLines={1} iosRenderer="core-text">
+      <ReadingAidText reading={reading} mode={mode === 'none' ? 'soundItOut' : mode} ink={c.inkTertiary} type={readingAid.ruby} align="center" />
+      <Text fontSize={zh.wall.size} lineHeight={zh.wall.lineHeight} color={c.ink} textAlign="center" numberOfLines={1} iosRenderer="core-text">
         {text}
       </Text>
-      <Text fontSize={en.body.size} lineHeight={en.body.lineHeight} color={color.inkSecondary} textAlign="center" iosRenderer="label">
+      <Text fontSize={en.body.size} lineHeight={en.body.lineHeight} color={c.inkSecondary} textAlign="center" iosRenderer="label">
         {meaning}
       </Text>
     </Reveal>
@@ -83,6 +85,7 @@ export interface SessionEndProps {
 }
 
 export function SessionEnd({ summary, mode, onDone }: SessionEndProps) {
+  const c = useColors()
   const { now } = useDeps()
   const insets = useSafeAreaInsets()
   const copy = useMemo(() => endCopy(summary, now()), [summary, now])
@@ -108,10 +111,10 @@ export function SessionEnd({ summary, mode, onDone }: SessionEndProps) {
     )
 
   return (
-    <View layout={{ flex: 1, paddingTop: insets.top }} style={{ background: color.page }}>
+    <View layout={{ flex: 1, paddingTop: insets.top }} style={{ background: c.page }}>
       <View layout={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: space.margin }}>
         <Reveal step="message">
-          <CountingLine {...copy.title} type={en.title} ink={color.ink} delayMs={150} />
+          <CountingLine {...copy.title} type={en.title} ink={c.ink} delayMs={150} />
         </Reveal>
         {words.length > GRID_SCROLLS_AFTER ? (
           <ScrollView layout={{ flexGrow: 0, flexShrink: 1, alignSelf: 'stretch' }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
@@ -124,9 +127,9 @@ export function SessionEnd({ summary, mode, onDone }: SessionEndProps) {
           // The line follows the words.
           <Reveal step="wordInOrder" order={words.length} layout={{ marginTop: words.length > 0 ? space.s40 : 6 }}>
             {line.number !== undefined ? (
-              <CountingLine before="" number={line.number} after={line.after} type={en.secondary} ink={color.inkTertiary} delayMs={lineDelayMs} />
+              <CountingLine before="" number={line.number} after={line.after} type={en.secondary} ink={c.inkTertiary} delayMs={lineDelayMs} />
             ) : (
-              <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} textAlign="center" iosRenderer="label">
+              <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} textAlign="center" iosRenderer="label">
                 {line.after}
               </Text>
             )}

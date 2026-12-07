@@ -4,7 +4,8 @@
 
 import { memo } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
-import { color, en, size, space } from '../theme/tokens'
+import { en, size, space } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
 import { progressFraction } from './math'
 
@@ -18,6 +19,7 @@ export interface ProgressProps {
 const COUNT_WIDTH = 56
 
 export const Progress = memo(function Progress({ done, total, label = 'Progress' }: ProgressProps) {
+  const c = useColors()
   const f = progressFraction(done, total)
   const { thickness, gap, stop } = size.progress
   const count = `${done} of ${total}`
@@ -27,12 +29,12 @@ export const Progress = memo(function Progress({ done, total, label = 'Progress'
       {...a11yProps({ label, role: 'progress', value: count })}
     >
       <View layout={{ flex: 1, height: thickness, flexDirection: 'row' }}>
-        <View layout={{ flex: f, height: thickness }} style={{ background: color.primary, cornerRadius: thickness / 2 }} />
+        <View layout={{ flex: f, height: thickness }} style={{ background: c.primary, cornerRadius: thickness / 2 }} />
         {f > 0 && f < 1 ? <View layout={{ width: gap }} /> : null}
-        <View layout={{ flex: 1 - f, height: thickness }} style={{ background: color.track, cornerRadius: thickness / 2 }} />
+        <View layout={{ flex: 1 - f, height: thickness }} style={{ background: c.track, cornerRadius: thickness / 2 }} />
         <View
           layout={{ position: 'absolute', right: 0, top: (thickness - stop) / 2, width: stop, height: stop }}
-          style={{ background: color.primary, cornerRadius: stop / 2 }}
+          style={{ background: c.primary, cornerRadius: stop / 2 }}
         />
       </View>
       <View layout={{ width: COUNT_WIDTH, alignItems: 'flex-end' }}>
@@ -40,7 +42,7 @@ export const Progress = memo(function Progress({ done, total, label = 'Progress'
           fontSize={en.meta.size}
           lineHeight={en.meta.lineHeight}
           fontWeight={en.meta.weight}
-          color={color.inkTertiary}
+          color={c.inkTertiary}
           numberOfLines={1}
           iosRenderer="core-text"
         >

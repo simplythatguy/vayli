@@ -3,7 +3,8 @@
 
 import { memo, useRef } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
-import { color, en, material, size } from '../theme/tokens'
+import { en, size } from '../theme/tokens'
+import { useColors, useMaterial } from '../theme/scheme'
 import { surfaceMode } from './Glass'
 import { MaterialFill } from './Material'
 import { a11yProps, type A11y } from './a11y'
@@ -31,6 +32,8 @@ const CAPSULE_PAD = 12
 const CAPSULE_HEIGHT = 40
 
 export const TextButton = memo(function TextButton(props: TextButtonProps) {
+  const c = useColors()
+  const m = useMaterial()
   const { label, icon, iconSize = 20, onPress, tone = 'action', disabled = false } = props
   const press = { onPress, disabled, mode: props.pressMode }
   // Pressed (13.3): a capsule, the label's bounds + 12 each side and 40 tall, centred in the 48 hit area.
@@ -39,7 +42,7 @@ export const TextButton = memo(function TextButton(props: TextButtonProps) {
   const onSurface = props.surface === true && surfaceMode() !== 'flat'
   const recognizers = usePress({ ...press, layer })
   const forced = props.forcePressed === true ? forcedPressStyle(press) : undefined
-  const ink = disabled ? color.inkDisabled : tone === 'escape' ? color.inkSecondary : color.ink
+  const ink = disabled ? c.inkDisabled : tone === 'escape' ? c.inkSecondary : c.ink
 
   return (
     <View
@@ -54,7 +57,7 @@ export const TextButton = memo(function TextButton(props: TextButtonProps) {
     >
       <View
         layout={{ height: CAPSULE_HEIGHT, paddingHorizontal: CAPSULE_PAD, flexDirection: 'row', alignItems: 'center', gap: 6, ...(onSurface ? { overflow: 'hidden' as const } : {}) }}
-        style={{ cornerRadius: CAPSULE_HEIGHT / 2, ...(onSurface ? { borderColor: material.dark.edge.color, borderWidth: material.dark.edge.width } : {}) }}
+        style={{ cornerRadius: CAPSULE_HEIGHT / 2, ...(onSurface ? { borderColor: m.edge.color, borderWidth: m.edge.width } : {}) }}
       >
         {onSurface ? <MaterialFill kind="control" /> : null}
         <View

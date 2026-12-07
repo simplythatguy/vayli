@@ -1,7 +1,7 @@
 // Pure layout and style math for the transcript. No native imports, so `bun test` runs it.
 // docs/DESIGN-SYSTEM.md sections 2, 5, 6, 7, 13.7.
 
-import { color, dottedUnderline, transcript, zh, type ReadingAid, type TypeStyle } from '../../theme/tokens'
+import { dottedUnderline, transcript, zh, type ColorRole, type ReadingAid, type TypeStyle } from '../../theme/tokens'
 import type { AidSyllable, LineVariant, LineWord } from './types'
 
 // ---------------------------------------------------------------------------------------------
@@ -143,10 +143,13 @@ export function lineMetrics(variant: LineVariant = 'live'): LineMetrics {
   return out
 }
 
-/** One step down the transcript's ink ladder per `steps` (calm transcript 10.8: "said" text). */
-export function stepInk(ink: number, steps: number): number {
+/**
+ * One step down the transcript's ink ladder per `steps` (calm transcript 10.8: "said" text). Roles, not numbers: the
+ * ladder is the same in both appearances, and in light two roles of different ladders can share a number.
+ */
+export function stepInk(ink: ColorRole, steps: number): ColorRole {
   if (steps <= 0) return ink
-  const ladder: readonly number[] = transcript.said.ladder.map((name) => color[name])
+  const ladder: readonly ColorRole[] = transcript.said.ladder
   const at = ladder.indexOf(ink)
   if (at < 0) return ink
   return ladder[Math.min(ladder.length - 1, at + steps)]!
@@ -191,8 +194,9 @@ export function aidContent(aid: readonly AidSyllable[] | undefined, mode: Readin
 /** `accent`: the spotlight's 1.5 pt marigold underline, its cue in greyscale (calm transcript 10.17, checked on the simulator). */
 export type Underline = 'none' | 'dotted' | 'solid' | 'accent'
 
+/** By role: the word resolves it with the colours it renders with, so nothing here depends on the appearance. */
 export interface WordAppearance {
-  readonly ink: number
+  readonly ink: ColorRole
   readonly underline: Underline
 }
 
@@ -202,21 +206,21 @@ export interface AppearanceInput {
   /** The word sheet's sentence highlights its target word; the transcript underlines a held word. */
   readonly highlighted?: boolean
   /** The plain ink of this line (the owner's Chinese is quieter; "said" chunks step down). Default `ink`. */
-  readonly base?: number
+  readonly base?: ColorRole
   /** Word highlighting switched off (a quick view toggle): no spotlight colour, no dots. */
   readonly plain?: boolean
 }
 
-const PARTIAL: WordAppearance = { ink: color.inkTertiary, underline: 'none' }
-const PLAIN: WordAppearance = { ink: color.ink, underline: 'none' }
-const SPOTLIGHT: WordAppearance = { ink: color.accent, underline: 'accent' }
-const DOTTED: WordAppearance = { ink: color.ink, underline: 'dotted' }
-const HELD: WordAppearance = { ink: color.ink, underline: 'solid' }
-const SENTENCE: WordAppearance = { ink: color.inkSecondary, underline: 'none' }
-const SUGGESTION: WordAppearance = { ink: color.inkSecondary, underline: 'none' }
+const PARTIAL: WordAppearance = { ink: 'inkTertiary', underline: 'none' }
+const PLAIN: WordAppearance = { ink: 'ink', underline: 'none' }
+const SPOTLIGHT: WordAppearance = { ink: 'accent', underline: 'accent' }
+const DOTTED: WordAppearance = { ink: 'ink', underline: 'dotted' }
+const HELD: WordAppearance = { ink: 'ink', underline: 'solid' }
+const SENTENCE: WordAppearance = { ink: 'inkSecondary', underline: 'none' }
+const SUGGESTION: WordAppearance = { ink: 'inkSecondary', underline: 'none' }
 
 /** Shared objects, so a word's appearance compares by identity. */
-export function wordAppearance({ word: marked, variant, highlighted = false, base = color.ink, plain = false }: AppearanceInput): WordAppearance {
+export function wordAppearance({ word: marked, variant, highlighted = false, base = 'ink', plain = false }: AppearanceInput): WordAppearance {
   const word = plain ? { isPartial: marked.isPartial } : marked
   if (variant === 'sentence') return highlighted ? HELD : SENTENCE
   if (variant === 'suggestion') return SUGGESTION
@@ -224,8 +228,8 @@ export function wordAppearance({ word: marked, variant, highlighted = false, bas
   // said text; everything else takes the line's ink.
   if (word.isPartial) return PARTIAL
   if (word.spotlight === true) return highlighted ? { ...SPOTLIGHT, underline: 'solid' } : SPOTLIGHT
-  if (highlighted) return base === color.ink ? HELD : { ink: base, underline: 'solid' }
-  if (base !== color.ink) return { ink: base, underline: word.dots === true ? 'dotted' : 'none' }
+  if (highlighted) return base === 'ink' ? HELD : { ink: base, underline: 'solid' }
+  if (base !== 'ink') return { ink: base, underline: word.dots === true ? 'dotted' : 'none' }
   return word.dots === true ? DOTTED : PLAIN
 }
 

@@ -14,7 +14,8 @@
 
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { View, type ViewRef } from 'nitro-ui-renderer'
-import { color, peek as peekToken, readingAid, type ReadingAid, type TypeStyle } from '../../theme/tokens'
+import { peek as peekToken, readingAid, type ReadingAid, type TypeStyle } from '../../theme/tokens'
+import { useColors, type ColorRole } from '../../theme/scheme'
 import { haptic } from '../haptics'
 import { stepOut } from '../motion/animate'
 import { MotionRevealHost, MotionViewHost, type MotionView } from '../motion/native'
@@ -43,7 +44,7 @@ export interface TranscriptLineProps {
    */
   readonly live?: boolean
   /** The plain ink of the line: the owner's quieter Chinese, or a "said" chunk one step down. Default `ink`. */
-  readonly base?: number
+  readonly base?: ColorRole
   /** The last word's punctuation hangs past its character into the margin (a chunk's closing punctuation). */
   readonly hangLast?: boolean
   /** Draw the characters at this type (a chunk's Chinese at its role's size) instead of the variant's. */
@@ -104,6 +105,7 @@ function anchorOf(peek: Peek): { left: number } | { right: number } {
 }
 
 export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLineProps) {
+  const c = useColors()
   const { words, mode, variant = 'live', highlightId, base, hangLast = false, glyph, plain = false } = props
   const latest = useRef(props)
   latest.current = props
@@ -252,8 +254,8 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
           <MotionViewHost key={peek.word.id} ref={content} entrance={entranceOf('aid', 0, 0, reduced)}>
             <PeekContent
               content={aidContent(peek.word.aid, mode)}
-              ink={peek.word.state === 'new' || peek.word.state === 'heard' ? color.accent : color.ink}
-              meaningInk={color.inkSecondary}
+              ink={peek.word.state === 'new' || peek.word.state === 'heard' ? c.accent : c.ink}
+              meaningInk={c.inkSecondary}
               drawIn
               {...(peek.word.meaning === undefined ? {} : { meaning: peek.word.meaning })}
             />

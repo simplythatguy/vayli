@@ -69,6 +69,9 @@ class HybridMotionKit : HybridMotionKitSpec() {
     Choreographer.getInstance().postFrameCallback(frame)
   }
 
+  /** The system recreates the activity in the new appearance, so there is no old window left to fade out. */
+  override fun crossfadeWindow(timing: MotionTiming) {}
+
   override fun stopFrameMeter(): FrameStats {
     metering = false
     @Suppress("DEPRECATION")

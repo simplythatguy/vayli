@@ -5,7 +5,7 @@
 
 import { memo, useEffect, useState } from 'react'
 import { View } from 'nitro-ui-renderer'
-import { color as tokens } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { a11yProps, type A11y } from './a11y'
 import { WaveDots } from './motion/WaveDots'
 
@@ -13,14 +13,16 @@ export interface SpinnerProps {
   readonly color?: number
   /** Box size, pt. Default 20. */
   readonly size?: number
-  /** Dot diameter, pt. Default 2.5 (drawn at 4: the smallest dot that reads on black). */
+  /** Dot diameter, pt. Default 2.5 (drawn at 4: the smallest dot that reads on the page). */
   readonly stroke?: number
   /** Wait before showing, ms. Default 200 (CB wait-time ladder). */
   readonly delayMs?: number
   readonly a11y?: A11y
 }
 
-export const Spinner = memo(function Spinner({ color = tokens.ink, size = 20, stroke = 2.5, delayMs = 200, a11y }: SpinnerProps) {
+export const Spinner = memo(function Spinner({ color: colorProp, size = 20, stroke = 2.5, delayMs = 200, a11y }: SpinnerProps) {
+  const c = useColors()
+  const color = colorProp ?? c.ink
   const [shown, setShown] = useState(delayMs <= 0)
 
   useEffect(() => {

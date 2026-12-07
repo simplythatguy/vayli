@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ScrollView, ScrollViewContent, View, useSafeAreaInsets, type ViewRef } from 'nitro-ui-renderer'
 import { useSetting } from '../../app/services'
 import { openRoute, useAppNavigation } from '../../app/navigation'
-import { color, space } from '../../theme/tokens'
+import { space } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { HeaderRow, Reveal, SoftEdges } from '../../ui'
 import { useScrollEdges } from '../learn/shared/scrollEdges'
 import { blankDeps, conversationDeps } from '../learn/fixtures'
@@ -45,6 +46,7 @@ export function PhrasesScreen({ route }: { readonly route?: { readonly params?: 
 }
 
 function PhrasesBody({ openFirst }: { readonly openFirst: boolean }) {
+  const c = useColors()
   const { core } = useDeps()
   const navigation = useAppNavigation()
   const mode = useSetting('readingAid')
@@ -72,7 +74,7 @@ function PhrasesBody({ openFirst }: { readonly openFirst: boolean }) {
 
   if (rows.length === 0) {
     return (
-      <View layout={{ flex: 1, paddingBottom: insets.bottom }} style={{ background: color.page }}>
+      <View layout={{ flex: 1, paddingBottom: insets.bottom }} style={{ background: c.page }}>
         <CenteredHeader title="Phrases" onBack={back} />
         <Statement title="No phrases yet" />
       </View>
@@ -80,7 +82,7 @@ function PhrasesBody({ openFirst }: { readonly openFirst: boolean }) {
   }
 
   return (
-    <View ref={container} layout={{ flex: 1 }} style={{ background: color.page }}>
+    <View ref={container} layout={{ flex: 1 }} style={{ background: c.page }}>
       <HeaderRow title="Phrases" onBack={back} trailing={search} />
       <SoftEdges edges={soft.edges} layout={{ flex: 1 }}>
       <ScrollView ref={soft.scroll} onScroll={soft.edges.onScroll} layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>

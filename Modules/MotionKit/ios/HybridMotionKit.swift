@@ -55,6 +55,34 @@ final class HybridMotionKit: HybridMotionKitSpec {
     }
   }
 
+  func crossfadeWindow(timing: MotionTiming) throws {
+    // Runs inside the appearance change, before React re-renders: the snapshot is the window as last drawn, in
+    // the old colours. It is removed when its fade ends, and never takes touches.
+    guard timing.duration > 0 else { return }
+    for scene in UIApplication.shared.connectedScenes {
+      guard let scene = scene as? UIWindowScene, scene.activationState != .background else { continue }
+      for window in scene.windows where !window.isHidden {
+        guard let snapshot = window.snapshotView(afterScreenUpdates: false) else { continue }
+        snapshot.frame = window.bounds
+        snapshot.isUserInteractionEnabled = false
+        snapshot.accessibilityElementsHidden = true
+        window.addSubview(snapshot)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { snapshot.removeFromSuperview() }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = timing.duration
+        fade.timingFunction = timing.timingFunction
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = false
+        snapshot.layer.add(fade, forKey: "motion.appearance")
+        snapshot.layer.opacity = 0
+        CATransaction.commit()
+      }
+    }
+  }
+
   deinit {
     if let observer = reduceMotionObserver { NotificationCenter.default.removeObserver(observer) }
     if let observer = reduceTransparencyObserver { NotificationCenter.default.removeObserver(observer) }

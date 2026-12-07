@@ -9,7 +9,7 @@ import com.margelo.nitro.renderer.NitroViewGroup
 import com.margelo.nitro.renderer.ViewOperations
 import com.margelo.nitro.renderer.ViewState
 
-/** Android cannot blur what is drawn behind a view, so the backdrop dims only. */
+/** Android cannot blur what is drawn behind a view, so the backdrop dims only, toward the page colour. */
 internal class BackdropGroup(context: Context) : NitroViewGroup(context) {
   private var running: ValueAnimator? = null
   private var dim = 0f
@@ -46,6 +46,14 @@ private constructor(
   init {
     nativeState.bind(this)
   }
+
+  /** 0xRRGGBBAA; the alpha is ignored (the dim is the view's own alpha). */
+  override var dimColor: Double = 0x000000ff.toDouble()
+    set(value) {
+      field = value
+      val rgba = value.toLong()
+      group.setBackgroundColor(Color.rgb(((rgba shr 24) and 0xff).toInt(), ((rgba shr 16) and 0xff).toInt(), ((rgba shr 8) and 0xff).toInt()))
+    }
 
   override fun setDepth(blur: Double, dim: Double, timing: MotionTiming?) {
     group.setDim(dim.coerceIn(0.0, 1.0).toFloat(), timing)

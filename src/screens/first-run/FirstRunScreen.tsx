@@ -12,7 +12,8 @@ import { clipboardReader } from '../settings/clipboard'
 import { firstRunFinished } from '../../app/firstRun'
 import { flushLearning, openExternal, requestMicrophonePermission, settings } from '../../app/services'
 import type { Ear } from '../../live/types'
-import { color, en, size, space } from '../../theme/tokens'
+import { en, size, space } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { haptic, Icon, Pill, Reveal, stepOut, TextButton, TextField, usePress, type MotionView } from '../../ui'
 
 export type FirstRunStep = 'key' | 'mic' | 'ear'
@@ -23,9 +24,10 @@ const GET_A_KEY = 'https://aistudio.google.com/apikey'
 const COPY = { ...KEY_CHECK_COPY, empty: 'Paste your key into the field.' } as const
 
 function Title({ text }: { text: string }) {
+  const c = useColors()
   return (
     <Reveal step="message">
-      <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink} textAlign="center" iosRenderer="label">
+      <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink} textAlign="center" iosRenderer="label">
         {text}
       </Text>
     </Reveal>
@@ -71,6 +73,7 @@ function useFinish() {
 }
 
 function KeyStep({ onDone, fixture }: { onDone: () => void; fixture?: FirstRunFixture }) {
+  const c = useColors()
   const insets = useSafeAreaInsets()
   const keyboard = useKeyboardInset()
   const finish = useFinish()
@@ -131,11 +134,11 @@ function KeyStep({ onDone, fixture }: { onDone: () => void; fixture?: FirstRunFi
           <TextField placeholder="API key" defaultValue={text.current} onChangeText={onChangeText} inputRef={input} textAlign="center" invalid={error !== undefined && error !== COPY.offline} {...(checking ? { focused: true } : {})} />
         </View>
         <Reveal step="message" order={1} layout={{ marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-          {error !== undefined && error !== COPY.offline ? <Icon name="alert" size={18} color={color.error} /> : null}
+          {error !== undefined && error !== COPY.offline ? <Icon name="alert" size={18} color={c.error} /> : null}
           <Text
             fontSize={en.secondary.size}
             lineHeight={en.secondary.lineHeight}
-            color={error === undefined ? color.inkTertiary : error === COPY.offline ? color.inkSecondary : color.error}
+            color={error === undefined ? c.inkTertiary : error === COPY.offline ? c.inkSecondary : c.error}
             textAlign="center"
             iosRenderer="label"
           >
@@ -182,14 +185,15 @@ const EAR_TARGET = 176
 const EAR_ICON = 64
 
 function EarTarget({ ear, onChoose }: { ear: Ear; onChoose: (ear: Ear) => void }) {
+  const c = useColors()
   const recognizers = usePress({ onPress: () => onChoose(ear) })
   return (
     <View
       gestureRecognizers={recognizers}
       layout={{ flex: 1, height: EAR_TARGET, alignItems: 'center', justifyContent: 'center', gap: space.s16 }}
     >
-      <Icon name={ear === 'left' ? 'earLeft' : 'earRight'} size={EAR_ICON} color={color.ink} rendering="hierarchical" />
-      <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink} numberOfLines={1} iosRenderer="core-text">
+      <Icon name={ear === 'left' ? 'earLeft' : 'earRight'} size={EAR_ICON} color={c.ink} rendering="hierarchical" />
+      <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink} numberOfLines={1} iosRenderer="core-text">
         {ear === 'left' ? 'Left' : 'Right'}
       </Text>
     </View>
@@ -228,6 +232,7 @@ export interface FirstRunScreenProps {
 }
 
 export function FirstRunScreen({ route }: FirstRunScreenProps) {
+  const c = useColors()
   const insets = useSafeAreaInsets()
   const requested = __DEV__ ? (route?.params?.step as FirstRunFixture | undefined) : undefined
   const initial: FirstRunStep = requested === 'mic' || requested === 'ear' ? requested : 'key'
@@ -241,7 +246,7 @@ export function FirstRunScreen({ route }: FirstRunScreenProps) {
   const block = useRef<MotionView | null>(null)
   return (
     <BlockContext.Provider value={block}>
-      <View layout={{ flex: 1, paddingTop: insets.top }} style={{ background: color.page }}>
+      <View layout={{ flex: 1, paddingTop: insets.top }} style={{ background: c.page }}>
         {step === 'key' ? <KeyStep key="key" onDone={toMic} {...(requested === undefined ? {} : { fixture: requested })} /> : null}
         {step === 'mic' ? <MicStep key="mic" onDone={afterMic} /> : null}
         {step === 'ear' ? <EarStep key="ear" /> : null}

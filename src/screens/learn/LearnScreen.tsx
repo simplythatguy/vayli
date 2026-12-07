@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ScrollView, ScrollViewContent, Text, View } from 'nitro-ui-renderer'
 import { openRoute, useAppNavigation } from '../../app/navigation'
-import { color, space, zh } from '../../theme/tokens'
+import { space, zh } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { HeaderRow, Pill, Reveal, SoftEdges } from '../../ui'
 import { useScrollEdges } from './shared/scrollEdges'
 import { blankDeps, queueDeps, scheduledDeps } from './fixtures'
@@ -42,6 +43,7 @@ function useLearnView(): LearnView {
 }
 
 function LearnBody() {
+  const c = useColors()
   const navigation = useAppNavigation()
   const view = useLearnView()
   // Content beyond the top or bottom fades into the page (the kit's soft edges).
@@ -53,7 +55,7 @@ function LearnBody() {
 
   if (view.kind === 'empty') {
     return (
-      <View layout={{ flex: 1 }} style={{ background: color.page }}>
+      <View layout={{ flex: 1 }} style={{ background: c.page }}>
         <CenteredHeader title="Learn" onBack={back} trailing={search} />
         <Statement title="Nothing due" line={view.line} />
         <BottomBar>{view.canPractise ? <Pill label="Practise speaking" icon="mic" onPress={practise} /> : null}</BottomBar>
@@ -62,7 +64,7 @@ function LearnBody() {
   }
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: color.page }}>
+    <View layout={{ flex: 1 }} style={{ background: c.page }}>
       <HeaderRow title="Learn" onBack={back} trailing={search} />
       <SoftEdges edges={soft.edges} layout={{ flex: 1 }}>
       <ScrollView ref={soft.scroll} onScroll={soft.edges.onScroll} layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
@@ -71,7 +73,7 @@ function LearnBody() {
           <Reveal step="screenContent">
             <View layout={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.s24, rowGap: space.s4 }}>
               {view.wall.map((item) => (
-                <Text key={item.text} fontSize={zh.wall.size} lineHeight={zh.wall.lineHeight} color={item.ink} numberOfLines={1} iosRenderer="core-text">
+                <Text key={item.text} fontSize={zh.wall.size} lineHeight={zh.wall.lineHeight} color={c[item.ink]} numberOfLines={1} iosRenderer="core-text">
                   {item.text}
                 </Text>
               ))}

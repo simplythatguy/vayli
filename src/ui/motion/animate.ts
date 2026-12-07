@@ -26,7 +26,7 @@ export function setWave(target: Ref<MotionView>, on: boolean): void {
   native(target)?.setWave(on ? { period: waveToken.period, low: waveToken.low } : undefined)
 }
 
-/** Set a backdrop's depth (blur radius and black dim). */
+/** Set a backdrop's depth (blur radius, and the dim toward its `dimColor`, the page colour). */
 export function setDepth(target: Ref<MotionBackdrop>, blur: number, dim: number, timing?: Timing): void {
   if (target == null || typeof (target as Partial<MotionBackdrop>).setDepth !== 'function') return
   target.setDepth(blur, dim, timing)

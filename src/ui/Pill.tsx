@@ -1,11 +1,12 @@
 // Primary pill (13.1), outlined toggle pill (13.2) and the destructive pill (14.8 delete sheet).
-// At most one per screen. It is the only white fill in the app.
+// At most one per screen. It is the only `primary` fill in the app (white in dark, black in light).
 // Motion (docs/MOTION.md, "Saving"): the shape re-rounds and the fill lets go (critically damped), and
 // the label and icon refocus in place ("Save" → "✓ Saved"). Nothing pops.
 
 import { memo, useRef } from 'react'
 import { Text, View, type LayoutLength, type ViewRef } from 'nitro-ui-renderer'
-import { color, en, motion, radius, size, space } from '../theme/tokens'
+import { en, motion, radius, size, space } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { a11yProps, type A11y } from './a11y'
 import { transparent } from './color'
 import { Icon, type IconName } from './Icon'
@@ -37,13 +38,14 @@ export interface PillProps {
 }
 
 export const Pill = memo(function Pill(props: PillProps) {
+  const c = useColors()
   const { label, icon, onPress, toggled = false, destructive = false, loading = false, disabled = false, width } = props
   const ref = useRef<ViewRef | null>(null)
 
   const filled = !toggled && !disabled
-  const fill = !filled ? transparent : destructive ? color.error : color.primary
-  const border = disabled ? color.track : toggled ? color.outline : fill
-  const ink = disabled ? color.inkDisabled : filled ? color.onPrimary : color.ink
+  const fill = !filled ? transparent : destructive ? c.error : c.primary
+  const border = disabled ? c.track : toggled ? c.outline : fill
+  const ink = disabled ? c.inkDisabled : filled ? c.onPrimary : c.ink
   const cornerRadius = toggled ? radius.large : size.pill / 2
 
   useMorph(ref, { radius: cornerRadius, fill }, motion.fastSpatial, motion.fastEffects)

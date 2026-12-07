@@ -12,6 +12,7 @@ export const MotionRevealHost = 'MotionReveal' as unknown as typeof import('./co
 export const MotionTextHost = 'MotionText' as unknown as typeof import('./components').MotionTextHost
 export type { MotionTextProps } from './components'
 export type { MotionViewProps } from './components'
+export type { MotionBackdropProps } from './components'
 export type MotionView = import('./MotionView.nitro').MotionView
 export type MotionBackdrop = import('./MotionBackdrop.nitro').MotionBackdrop
 export type MotionReveal = import('./MotionReveal.nitro').MotionReveal
@@ -33,4 +34,5 @@ export class MotionKit {
     return { frames: 0, durationMs: 0, expectedMs: 0, hitches: 0, droppedFrames: 0, longestMs: 0, p50Ms: 0, p95Ms: 0, p99Ms: 0 }
   }
   setAnimationSpeed(): void {}
+  crossfadeWindow(): void {}
 }

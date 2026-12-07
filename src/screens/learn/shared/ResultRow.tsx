@@ -9,7 +9,8 @@
 
 import { memo, useRef } from 'react'
 import { Text, View, type ViewRef } from 'nitro-ui-renderer'
-import { color, en, space, zh, type ReadingAid } from '../../../theme/tokens'
+import { en, space, zh, type ReadingAid } from '../../../theme/tokens'
+import { useColors } from '../../../theme/scheme'
 import { a11yProps, crossfade, MotionViewHost, useChange, usePress, type MotionView } from '../../../ui'
 import { DottedUnderline } from './DottedUnderline'
 import { ReadingAidText } from './ReadingAidText'
@@ -37,6 +38,7 @@ export interface ResultRowProps {
 }
 
 export const ResultRow = memo(function ResultRow({ row, mode, onPress, onLongPress }: ResultRowProps) {
+  const c = useColors()
   const ref = useRef<ViewRef | null>(null)
   const markView = useRef<MotionView | null>(null)
   useChange(row.dots, () => crossfade(markView.current, 'mark'))
@@ -58,25 +60,25 @@ export const ResultRow = memo(function ResultRow({ row, mode, onPress, onLongPre
     >
       <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: space.s12 }}>
         <MotionViewHost ref={markView}>
-          <Text fontSize={zh.row.size} lineHeight={zh.row.lineHeight} color={color.ink} iosRenderer="label">
+          <Text fontSize={zh.row.size} lineHeight={zh.row.lineHeight} color={c.ink} iosRenderer="label">
             {row.text}
           </Text>
           {row.dots ? <DottedUnderline text={row.text} fontSize={zh.row.size} /> : null}
         </MotionViewHost>
         <View layout={{ marginBottom: AID_LIFT }}>
-          <ReadingAidText reading={row.reading} mode={mode} ink={color.inkTertiary} />
+          <ReadingAidText reading={row.reading} mode={mode} ink={c.inkTertiary} />
         </View>
       </View>
-      <Text fontSize={en.body.size} lineHeight={en.body.lineHeight} color={color.inkSecondary} iosRenderer="label">
+      <Text fontSize={en.body.size} lineHeight={en.body.lineHeight} color={c.inkSecondary} iosRenderer="label">
         {row.meaning}
       </Text>
       {row.literal !== undefined ? (
-        <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} iosRenderer="label">
+        <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} iosRenderer="label">
           {`literally “${row.literal}”`}
         </Text>
       ) : null}
       {row.fact !== undefined ? (
-        <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} iosRenderer="label">
+        <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} iosRenderer="label">
           {row.fact}
         </Text>
       ) : null}

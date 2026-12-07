@@ -1,5 +1,6 @@
-// Ting's shell: one native stack, no native header (each screen draws the kit's header row), dark
-// appearance forced, Live as the root. First run shows before Live until it is done.
+// Ting's shell: one native stack, no native header (each screen draws the kit's header row), Live as the root.
+// First run shows before Live until it is done. The app follows the phone's appearance and never forces one
+// (docs/design/light-appearance.md): src/theme/scheme.ts holds it, fed here by NitroUI's one listener.
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { createStackNavigator, NavigationContainer } from 'nitro-ui-navigation'
 import { isLiquidGlassSupported, LiquidGlassView } from 'nitro-ui-glass'
@@ -18,7 +19,10 @@ import liveRoutes from './screens/live/routes'
 import phrasesRoutes from './screens/phrases/routes'
 import searchRoutes from './screens/search/routes'
 import settingsRoutes from './screens/settings/routes'
-import { setSurfaceMode, startGlassTrial } from './ui'
+import { followSystemAppearance } from './theme/scheme'
+import { choreo } from './theme/tokens'
+import { motionKit, setSurfaceMode, startGlassTrial } from './ui'
+import { timingOf } from './ui/motion/timing'
 
 const Stack = createStackNavigator<AppRoutes>()
 
@@ -45,14 +49,13 @@ registerRouteNames(ROUTES.map((route) => route.name))
 const FIRST_RUN = ROUTES.filter((route) => route.name === 'FirstRun')
 const MAIN = ROUTES.filter((route) => route.name !== 'FirstRun')
 
-function forceDark(): void {
-  try {
-    Appearance.setColorScheme('dark')
-  } catch {
-    // Before the first window exists on iOS; the layout effect below sets it again.
-  }
-}
-forceDark()
+// When the appearance changes while the app is open (Automatic at sunset, Control Centre), the window is
+// snapshotted in the old colours and faded out over the re-render: one 360 ms colour cross-fade, nothing re-lays out.
+// NitroUI keeps a forced scheme for the life of the process and applies it to every window it creates. Clear any
+// left by earlier code in this process (a development reload of a build that forced dark), so the window follows the
+// phone. This is the only call to setColorScheme the guard allows.
+Appearance.setColorScheme('auto')
+const appearance = followSystemAppearance(Appearance, () => motionKit.crossfadeWindow(timingOf(choreo.mark)))
 
 if (__DEV__ && DEV_SURFACE !== 'material') {
   // Development comparison only (docs/design/built/glass/README.md).
@@ -61,7 +64,8 @@ if (__DEV__ && DEV_SURFACE !== 'material') {
 }
 
 export function App() {
-  useLayoutEffect(forceDark, [])
+  // iOS reports the appearance only once the first window exists: read it before the first frame is drawn.
+  useLayoutEffect(appearance.read, [])
   const launch = __DEV__ ? DEV_LAUNCH : undefined
   const launchable = launch !== undefined && ROUTES.some((route) => route.name === launch.route) ? launch : undefined
   // Two navigators: first run alone, then the app with Live as its root. Finishing first run swaps them

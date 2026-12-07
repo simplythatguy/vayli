@@ -1,5 +1,5 @@
 // Soft scroll edges: where a scrolling area has content beyond its top or bottom, that content fades into the
-// black page over a short band, and on iOS goes progressively out of focus as it nears the edge, instead of a
+// page colour (black in dark, white in light) over a short band, and on iOS goes progressively out of focus as it nears the edge, instead of a
 // hard cut. Only an edge with content beyond it shows the effect. Owner, 2026-12-07: "blur/fade on the top and
 // bottom where text overflows so that vision is concentrated in the important text in the center".
 //
@@ -16,15 +16,16 @@
 //
 // Cost: the scroll callback computes two numbers and sets the edges' opacity natively (`setLook`), no React render
 // per frame and nothing on the caption path. Two deviations from the spec's build note, both measured choices:
-// the fade is an overlay from the page's black to clear (on a true-black page it is the same alpha ramp a
+// the fade is an overlay from the page colour to clear (on a true-black page it is the same alpha ramp a
 // `MaskedView` would give, without an offscreen render pass every scrolled frame), and the strengths are set from
 // the scroll callback in JavaScript rather than by native KVO on the content offset (NitroUI exposes no native
 // scroll-view handle to a Nitro module). The bottom controls and the status bar are outside the area, so they are
 // never dimmed or blurred.
 
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { View, type ScrollEvent, type ViewProps } from 'nitro-ui-renderer'
-import { color, softEdge } from '../theme/tokens'
+import { softEdge } from '../theme/tokens'
+import { useColors, useScheme } from '../theme/scheme'
 import { withAlpha } from './color'
 import { setDepth, setLook, stepTo } from './motion/animate'
 import { MotionBackdropHost, MotionViewHost, motionKit, type MotionBackdrop, type MotionView } from './motion/native'
@@ -125,26 +126,36 @@ const BlurStrips = memo(function BlurStrips({ edge, height }: { readonly edge: '
   )
 })
 
-/** One edge: blur strips under a fade from the page's black to clear. Starts hidden. */
+/** One edge: blur strips under a fade from the page colour to clear. Starts hidden. */
 const Edge = memo(function Edge({ edge, height, control }: { readonly edge: 'top' | 'bottom'; readonly height: number; readonly control: SoftEdgesControl }) {
+  const c = useColors()
+  const scheme = useScheme()
   const blur = motionKit.backdropBlurSupported && !isReducedMotion()
-  const opaque = color.page
+  const opaque = c.page
+  // Stable, so a re-render (an appearance change recolours the fade) never detaches the view: an inline ref would be
+  // called again with the same view and reset an edge that is showing back to hidden.
+  const attach = useCallback(
+    (view: MotionView | null) => {
+      control.views[edge] = view
+      setLook(view, { opacity: 0 })
+    },
+    [control, edge],
+  )
   return (
     <MotionViewHost
-      ref={(view: MotionView | null) => {
-        control.views[edge] = view
-        setLook(view, { opacity: 0 })
-      }}
+      ref={attach}
       isUserInteractionEnabled={false}
       layout={{ position: 'absolute', left: 0, right: 0, height, ...(edge === 'top' ? { top: 0 } : { bottom: 0 }) }}
     >
-      {blur ? <BlurStrips edge={edge} height={height} /> : null}
+      {/* New strips per appearance: backdrop strips that live through an appearance change come back with their
+          edges drawn as hairlines across the band (seen on the simulator, both directions). */}
+      {blur ? <BlurStrips key={scheme} edge={edge} height={height} /> : null}
       <View
         layout={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
         style={{
           background: {
             type: 'linear-gradient',
-            // The page's black covering the content by 1 − smoothstep(t), t from the edge (0) to the band's end (1).
+            // The page colour covering the content by 1 − smoothstep(t), t from the edge (0) to the band's end (1).
             // Locations run top to bottom; t is the distance from the band's own edge (the top band's top, the bottom band's bottom).
             colors: RAMP.map((at) => withAlpha(opaque, 1 - smoothstep(edge === 'top' ? at : 1 - at))),
             locations: RAMP,

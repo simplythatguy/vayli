@@ -1,13 +1,14 @@
 // What Learn shows: today's queue as a wall of words, or nothing due. Pure; `bun test` runs it.
 
 import type { LearningCore, NextReview } from '../../core'
-import { color } from '../../theme/tokens'
+import type { ColorRole } from '../../theme/tokens'
 import { count, nextReviewWhen } from './shared/when'
 
 export interface WallItem {
   readonly text: string
-  /** Ink steps every four items so the wall fades toward the end of the queue (DESIGN-SYSTEM 14.5). */
-  readonly ink: number
+  /** Ink steps every four items so the wall fades toward the end of the queue (DESIGN-SYSTEM 14.5). A role: the
+   * screen resolves it, so a cached view survives a change of appearance. */
+  readonly ink: ColorRole
 }
 
 export type LearnView =
@@ -25,9 +26,9 @@ export type LearnView =
       readonly canPractise: boolean
     }
 
-const INK_STEPS = [color.ink, color.inkSecondary, color.inkTranslation, color.inkTertiary] as const
+const INK_STEPS = ['ink', 'inkSecondary', 'inkTranslation', 'inkTertiary'] as const satisfies readonly ColorRole[]
 
-export function wallInk(position: number): number {
+export function wallInk(position: number): ColorRole {
   return INK_STEPS[Math.min(INK_STEPS.length - 1, Math.floor(position / 4))]!
 }
 

@@ -5,8 +5,8 @@
 //
 // NitroUI 0.4.0 TextInput limits (docs/ui-kit.md, deviations): no focus/blur events, no text colour,
 // font or placeholder colour props. Focus is inferred from the first selection change and cleared when
-// the keyboard goes away; pass `focused` to control it. The text and placeholder colours follow the
-// system appearance, so the app must run in dark appearance (Appearance.setColorScheme('dark')).
+// the keyboard goes away; pass `focused` to control it. The text, placeholder and keyboard follow the
+// system appearance, which the app also follows (never forced), so they match the page in both appearances.
 //
 // `textAlign="center"` centres the value and the placeholder on the field's centre line (section 7, "One
 // statement sits in the centre"). NitroUI 0.4.0 TextInput has no alignment prop, so the input sizes to its
@@ -16,7 +16,8 @@
 
 import { memo, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { TapGestureRecognizer, Text, TextInput, View, useKeyboardInset, type TextInputRef } from 'nitro-ui-renderer'
-import { color, en, size, space } from '../theme/tokens'
+import { en, size, space } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
 import { Icon, type IconName } from './Icon'
 import { IconButton } from './IconButton'
@@ -45,6 +46,7 @@ export interface TextFieldProps {
 const ERROR_ICON = 18
 
 export const TextField = memo(function TextField(props: TextFieldProps) {
+  const c = useColors()
   const { label, placeholder, defaultValue, onChangeText, error, supporting, trailingIcon, onTrailingPress } = props
   const centred = props.textAlign === 'center'
   const [inferredFocus, setInferredFocus] = useState(false)
@@ -71,7 +73,7 @@ export const TextField = memo(function TextField(props: TextFieldProps) {
   const focused = props.focused ?? inferredFocus
   const hasError = error !== undefined && error.length > 0
   const red = hasError || props.invalid === true
-  const hairline = red ? color.error : focused ? color.ink : color.outline
+  const hairline = red ? c.error : focused ? c.ink : c.outline
   const hairlineWidth = red || focused ? size.field.focusedHairline : size.field.hairline
 
   return (
@@ -81,7 +83,7 @@ export const TextField = memo(function TextField(props: TextFieldProps) {
           fontSize={en.meta.size}
           lineHeight={en.meta.lineHeight}
           fontWeight={en.meta.weight}
-          color={color.inkTertiary}
+          color={c.inkTertiary}
           numberOfLines={1}
           iosRenderer="core-text"
         >
@@ -122,11 +124,11 @@ export const TextField = memo(function TextField(props: TextFieldProps) {
           layout={{ marginTop: space.s8, flexDirection: 'row', alignItems: 'center', justifyContent: centred ? 'center' : 'flex-start', gap: 6 }}
           {...a11yProps({ label: error, live: 'polite' })}
         >
-          <Icon name="alert" size={ERROR_ICON} color={color.error} />
+          <Icon name="alert" size={ERROR_ICON} color={c.error} />
           <Text
             fontSize={en.secondary.size}
             lineHeight={en.secondary.lineHeight}
-            color={color.error}
+            color={c.error}
             textAlign={centred ? 'center' : 'start'}
             layout={centred ? { flexShrink: 1 } : { flex: 1 }}
           >
@@ -137,7 +139,7 @@ export const TextField = memo(function TextField(props: TextFieldProps) {
         <Text
           fontSize={en.secondary.size}
           lineHeight={en.secondary.lineHeight}
-          color={color.inkTertiary}
+          color={c.inkTertiary}
           textAlign={centred ? 'center' : 'start'}
           layout={{ marginTop: space.s8 }}
         >

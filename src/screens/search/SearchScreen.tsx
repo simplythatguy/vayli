@@ -18,7 +18,8 @@ import {
 import { useSetting } from '../../app/services'
 import { useAppNavigation } from '../../app/navigation'
 import type { Search } from '../../core/search'
-import { color, en, size, space } from '../../theme/tokens'
+import { en, size, space } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { a11yProps, Icon, Reveal, SoftEdges, usePress } from '../../ui'
 import { useScrollEdges } from '../learn/shared/scrollEdges'
 import { DepsProvider, useDeps } from '../learn/shared/deps'
@@ -49,6 +50,7 @@ export function SearchScreen({ route }: { readonly route?: { readonly params?: S
 }
 
 function SearchBody({ setup }: { readonly setup?: SearchFixtureSetup }) {
+  const c = useColors()
   const deps = useDeps()
   const navigation = useAppNavigation()
   const mode = useSetting('readingAid')
@@ -122,7 +124,7 @@ function SearchBody({ setup }: { readonly setup?: SearchFixtureSetup }) {
   const soft = useScrollEdges([results, view.recents, view.notice, keyboard])
 
   return (
-    <View ref={container} layout={{ flex: 1 }} style={{ background: color.page }}>
+    <View ref={container} layout={{ flex: 1 }} style={{ background: c.page }}>
       <SearchField
         inputRef={input}
         defaultValue={initial}
@@ -175,6 +177,7 @@ function SearchBody({ setup }: { readonly setup?: SearchFixtureSetup }) {
 }
 
 function RecentRow({ query, onRun, onLongPress }: { readonly query: string; readonly onRun: (q: string) => void; readonly onLongPress: (q: string, view: ViewRef | null) => void }) {
+  const c = useColors()
   const ref = useRef<ViewRef | null>(null)
   const recognizers = usePress({ onPress: () => onRun(query), onLongPress: () => onLongPress(query, ref.current), scale: false, mode: 'tap' })
   return (
@@ -184,8 +187,8 @@ function RecentRow({ query, onRun, onLongPress }: { readonly query: string; read
       layout={{ height: size.rowOne, paddingHorizontal: space.margin, flexDirection: 'row', alignItems: 'center', gap: 14 }}
       {...a11yProps({ label: query, role: 'button', hint: 'Recent search' })}
     >
-      <Icon name="recentSearch" size={RECENT_ICON} color={color.inkQuiet} />
-      <Text layout={{ flex: 1 }} fontSize={en.body.size} lineHeight={en.body.lineHeight} color={color.inkSecondary} numberOfLines={1} iosRenderer="core-text">
+      <Icon name="recentSearch" size={RECENT_ICON} color={c.inkQuiet} />
+      <Text layout={{ flex: 1 }} fontSize={en.body.size} lineHeight={en.body.lineHeight} color={c.inkSecondary} numberOfLines={1} iosRenderer="core-text">
         {query}
       </Text>
     </View>
@@ -198,10 +201,11 @@ const NOTICE_TEXT = {
 } as const
 
 function Notice({ kind }: { readonly kind: keyof typeof NOTICE_TEXT }) {
+  const c = useColors()
   return (
     <View layout={{ paddingHorizontal: space.margin, paddingVertical: space.s12, flexDirection: 'row', alignItems: 'center', gap: space.s12 }} {...a11yProps({ label: NOTICE_TEXT[kind], live: 'polite' })}>
-      <Icon name="offline" size={NOTICE_ICON} color={color.inkTertiary} />
-      <Text layout={{ flex: 1 }} fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkSecondary} iosRenderer="label">
+      <Icon name="offline" size={NOTICE_ICON} color={c.inkTertiary} />
+      <Text layout={{ flex: 1 }} fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkSecondary} iosRenderer="label">
         {NOTICE_TEXT[kind]}
       </Text>
     </View>

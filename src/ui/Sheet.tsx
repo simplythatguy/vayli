@@ -2,7 +2,7 @@
 // inset 24, bottom padding = safe area + 16. Hugs its content up to 90% of the screen; put a ScrollView
 // inside for longer content.
 //
-// Motion (docs/MOTION.md, "Word sheet"): the page behind recedes by defocus and dim only (blur 5, black 40%),
+// Motion (docs/MOTION.md, "Word sheet"): the page behind recedes by defocus and dim only (blur 5, the page colour at 40%),
 // never by shrinking, so the transcript is still there, further away. The panel comes into focus where it
 // rests: no slide, no scale. Leaving, it goes out of focus while the page refocuses.
 // Close: a downward swipe past 25% of its height or faster than 800 pt/s, a tap on the page behind, or the
@@ -16,7 +16,8 @@ import {
   View,
   useSafeAreaInsets,
 } from 'nitro-ui-renderer'
-import { choreo, color, radius, size, space } from '../theme/tokens'
+import { choreo, radius, size, space } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
 import { GlassSurface } from './Glass'
 import { stepIn, stepOut } from './motion/animate'
@@ -37,6 +38,7 @@ export interface SheetSurfaceProps {
 
 /** The sheet panel alone, without overlay or motion. The Gallery shows it in place. */
 export const SheetSurface = memo(function SheetSurface({ children, onHandlePress, bottomInset = 0 }: SheetSurfaceProps) {
+  const c = useColors()
   const handleTap = useMemo(() => new TapGestureRecognizer(), [])
   handleTap.onTap = () => onHandlePress?.()
   return (
@@ -53,7 +55,7 @@ export const SheetSurface = memo(function SheetSurface({ children, onHandlePress
       >
         <View
           layout={{ width: size.sheetHandle.width, height: size.sheetHandle.height }}
-          style={{ background: color.inkQuiet, cornerRadius: size.sheetHandle.height / 2 }}
+          style={{ background: c.inkQuiet, cornerRadius: size.sheetHandle.height / 2 }}
         />
       </View>
       {children}

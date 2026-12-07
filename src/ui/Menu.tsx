@@ -1,5 +1,5 @@
 // Menu (13.9): 232 wide, `raised`, radius 20, inset 8. Rows 52 with 12 side padding, a 24 icon, a 14 gap
-// and an `en.body` label; a pressed row fills white 10% at radius 12 (20 − 8, concentric).
+// and an `en.body` label; a pressed row fills `ink` at 10% at radius 12 (20 − 8, concentric).
 // Anchored above its trigger with 8 between, end-aligned. Closes on choice or outside tap.
 //
 // An optional top row (the quick view on Live and History, calm transcript 14.3) sits above the rows; tapping it
@@ -8,7 +8,8 @@
 
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { TapGestureRecognizer, Text, View, type LayoutLength } from 'nitro-ui-renderer'
-import { choreo, color, en, radius, size } from '../theme/tokens'
+import { choreo, en, radius, size } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
 import { GlassSurface } from './Glass'
 import { Icon, type IconName } from './Icon'
@@ -37,10 +38,11 @@ const MenuRow = memo(function MenuRow({
   readonly onChoose: (key: string) => void
   readonly forcePressed?: boolean
 }) {
+  const c = useColors()
   const press = { onPress: () => onChoose(item.key), scale: false }
   const recognizers = usePress(press)
   const forced = forcePressed === true ? forcedPressStyle(press) : undefined
-  const ink = item.destructive === true ? color.error : color.ink
+  const ink = item.destructive === true ? c.error : c.ink
   return (
     <View
       gestureRecognizers={recognizers}

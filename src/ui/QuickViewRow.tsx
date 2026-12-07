@@ -5,7 +5,8 @@
 
 import { memo, useRef } from 'react'
 import { View } from 'nitro-ui-renderer'
-import { color, press, quickView } from '../theme/tokens'
+import { press, quickView } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
 import { haptic } from './haptics'
 import { Icon, type IconName } from './Icon'
@@ -19,6 +20,7 @@ export interface QuickViewToggle {
 }
 
 const Toggle = memo(function Toggle({ toggle, onToggle }: { readonly toggle: QuickViewToggle; readonly onToggle: (key: string) => void }) {
+  const c = useColors()
   const latest = useRef(onToggle)
   latest.current = onToggle
   const key = toggle.key
@@ -30,7 +32,7 @@ const Toggle = memo(function Toggle({ toggle, onToggle }: { readonly toggle: Qui
     },
     layer,
   })
-  const ink = toggle.on ? color.ink : color.inkQuiet
+  const ink = toggle.on ? c.ink : c.inkQuiet
   return (
     <View
       gestureRecognizers={recognizers}
@@ -53,7 +55,7 @@ const Toggle = memo(function Toggle({ toggle, onToggle }: { readonly toggle: Qui
             width: quickView.bar.width,
             height: quickView.bar.height,
           }}
-          style={{ background: color.ink, cornerRadius: quickView.bar.height / 2 }}
+          style={{ background: c.ink, cornerRadius: quickView.bar.height / 2 }}
         />
       ) : null}
     </View>

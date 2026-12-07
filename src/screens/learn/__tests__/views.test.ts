@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test'
 import { createTestCore } from '../../../core/__tests__/helpers'
-import { color } from '../../../theme/tokens'
 import { endCopy, titleText, type EndCopy } from '../endCopy'
 import { emptyLine, learnView, wallInk } from '../queue'
 import { findHeardContext, isQuestion, meaningOf } from '../shared/context'
@@ -22,14 +21,14 @@ describe('Learn home', () => {
     // The scheduler's order, one item per text.
     expect(view.wall.map((i) => i.text)).toEqual([...new Set(core.dueCards().map((c) => c.text))])
     expect(view.wall).toHaveLength(6)
-    expect(view.wall.map((i) => i.ink)).toEqual([color.ink, color.ink, color.ink, color.ink, color.inkSecondary, color.inkSecondary])
+    expect(view.wall.map((i) => i.ink)).toEqual(['ink', 'ink', 'ink', 'ink', 'inkSecondary', 'inkSecondary'])
     expect(view.reviews).toBe(12)
   })
 
   test('ink steps stop at the quietest step', () => {
-    expect(wallInk(0)).toBe(color.ink)
-    expect(wallInk(12)).toBe(color.inkTertiary)
-    expect(wallInk(40)).toBe(color.inkTertiary)
+    expect(wallInk(0)).toBe('ink')
+    expect(wallInk(12)).toBe('inkTertiary')
+    expect(wallInk(40)).toBe('inkTertiary')
   })
 
   test('nothing due: practise is offered only when there are phrases to practise', () => {

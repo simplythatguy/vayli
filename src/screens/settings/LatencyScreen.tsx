@@ -4,13 +4,15 @@
 
 import { Text, View } from 'nitro-ui-renderer'
 import { ListRow } from '../../ui'
-import { color, en, space } from '../../theme/tokens'
+import { en, space } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { useDeps } from '../history/deps'
 import { withDevState, type ScreenProps } from '../history/devState'
 import { CentredStatement } from '../history/rows'
 import { FixedValue, Group, Page, useLatency } from './common'
 
 function LatencyScreen(_: ScreenProps) {
+  const c = useColors()
   const { engine } = useDeps()
   const view = useLatency(engine)
 
@@ -25,10 +27,10 @@ function LatencyScreen(_: ScreenProps) {
   return (
     <Page title="Latency">
       <View layout={{ paddingHorizontal: space.margin, paddingTop: space.s24 }}>
-        <Text fontSize={en.display.size} lineHeight={en.display.lineHeight} color={color.ink} numberOfLines={1} iosRenderer="core-text">
+        <Text fontSize={en.display.size} lineHeight={en.display.lineHeight} color={c.ink} numberOfLines={1} iosRenderer="core-text">
           {view.lag}
         </Text>
-        <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary}>
+        <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary}>
           {`behind the speaker, last ${view.samples} ${view.samples === 1 ? 'line' : 'lines'}`}
         </Text>
       </View>

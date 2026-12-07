@@ -3,7 +3,8 @@
 // when Done is tapped or the keyboard goes away. An empty name, or "Speaker N" again, removes the custom name.
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { TextInput, View, useKeyboardInset, type TextInputRef } from 'nitro-ui-renderer'
-import { color, size } from '../../theme/tokens'
+import { size } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { TextButton } from '../../ui'
 
 export interface SpeakerRenameProps {
@@ -15,6 +16,7 @@ export interface SpeakerRenameProps {
 const FIELD_WIDTH = 200
 
 export const SpeakerRename = memo(function SpeakerRename({ name, onDone }: SpeakerRenameProps) {
+  const c = useColors()
   const input = useRef<TextInputRef | null>(null)
   const text = useRef(name)
   const done = useRef(false)
@@ -47,7 +49,7 @@ export const SpeakerRename = memo(function SpeakerRename({ name, onDone }: Speak
             text.current = change.text
           }}
         />
-        <View layout={{ height: size.field.focusedHairline }} style={{ background: color.ink }} />
+        <View layout={{ height: size.field.focusedHairline }} style={{ background: c.ink }} />
       </View>
       <TextButton label="Done" onPress={finish} />
     </View>

@@ -9,7 +9,8 @@
 
 import { memo, useCallback } from 'react'
 import { View } from 'nitro-ui-renderer'
-import { color, size as tokens } from '../theme/tokens'
+import { size as tokens } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { iconDrawnWidth } from './Icon'
 import { IconButton } from './IconButton'
 
@@ -39,7 +40,9 @@ export interface SoundPairProps {
 const REGULAR = { width: 52, height: 48, glyph: tokens.icon } as const
 const LARGE = { width: 72, height: 72, glyph: 32 } as const
 
-export const SoundPair = memo(function SoundPair({ onPlay, playing, ink = color.ink, size = 'regular', align, label, disabled = false }: SoundPairProps) {
+export const SoundPair = memo(function SoundPair({ onPlay, playing, ink: inkProp, size = 'regular', align, label, disabled = false }: SoundPairProps) {
+  const c = useColors()
+  const ink = inkProp ?? c.ink
   const box = size === 'large' ? LARGE : REGULAR
   // The glyph at the edge, not its hit area, lines up with the text edge: play at the start, the tortoise at the end.
   const slack = (box.width - iconDrawnWidth(align === 'end' ? 'slower' : 'replay', box.glyph)) / 2

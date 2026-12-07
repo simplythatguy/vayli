@@ -4,7 +4,8 @@
 
 import { memo, type ReactNode } from 'react'
 import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
-import { color, en, size, space } from '../theme/tokens'
+import { en, size, space } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
 import { IconButton } from './IconButton'
 import type { IconName } from './Icon'
@@ -23,6 +24,7 @@ export interface HeaderRowProps {
 }
 
 export const HeaderRow = memo(function HeaderRow({ title, onBack, trailing, insetTop = true, children }: HeaderRowProps) {
+  const c = useColors()
   const insets = useSafeAreaInsets()
   return (
     <View
@@ -42,7 +44,7 @@ export const HeaderRow = memo(function HeaderRow({ title, onBack, trailing, inse
             fontSize={en.title.size}
             lineHeight={en.title.lineHeight}
             fontWeight={en.title.weight}
-            color={color.ink}
+            color={c.ink}
             numberOfLines={1}
             iosRenderer="core-text"
             {...a11yProps({ label: title, role: 'header' })}

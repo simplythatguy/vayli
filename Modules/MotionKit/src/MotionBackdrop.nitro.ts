@@ -6,15 +6,18 @@ export * from '#nitro/MotionBackdrop'
 
 /**
  * Defocuses and dims whatever is drawn behind it: the content behind a sheet or menu recedes into depth
- * instead of disappearing under a flat scrim. iOS blurs the backdrop; Android and any iOS where the
+ * instead of disappearing under a flat scrim. The dim is the page colour (`dimColor`: black in dark, white in
+ * light), so what is behind recedes toward the page and never into a grey fog. iOS blurs the backdrop; Android and any iOS where the
  * backdrop blur is unavailable dim only.
  */
 @iOS({ language: 'swift', implementation: { className: 'HybridMotionBackdrop' } })
 @Android({ language: 'kotlin', implementation: { className: 'HybridMotionBackdrop' } })
 export declare class MotionBackdrop extends View {
   public constructor()
+  /** The colour the content recedes toward, 0xRRGGBBAA (alpha ignored): the page colour. Default black. */
+  dimColor: number
   /**
-   * Set the depth: `blur` radius in points and `dim` as the opacity of black over the content (0–1).
+   * Set the depth: `blur` radius in points and `dim` as the opacity of `dimColor` over the content (0–1).
    * Animated when `timing` is given.
    */
   setDepth(blur: number, dim: number, timing?: MotionTiming): void

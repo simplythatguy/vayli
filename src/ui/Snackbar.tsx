@@ -6,7 +6,8 @@
 
 import { memo, useEffect, useLayoutEffect, useRef } from 'react'
 import { Text } from 'nitro-ui-renderer'
-import { color, en, motion, radius, size, space } from '../theme/tokens'
+import { en, motion, radius, size, space } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
 import { stepIn } from './motion/animate'
 import { MotionViewHost, type MotionView } from './motion/native'
@@ -23,6 +24,7 @@ export interface SnackbarProps {
 }
 
 export const Snackbar = memo(function Snackbar({ message, actionLabel, onAction, onTimeout, static: still = false }: SnackbarProps) {
+  const c = useColors()
   const ref = useRef<MotionView | null>(null)
   const timeoutRef = useRef(onTimeout)
   timeoutRef.current = onTimeout
@@ -50,13 +52,13 @@ export const Snackbar = memo(function Snackbar({ message, actionLabel, onAction,
         alignItems: 'center',
         gap: space.s12,
       }}
-      style={{ background: color.raisedHigh, cornerRadius: radius.large, cornerCurve: 'continuous' }}
+      style={{ background: c.raisedHigh, cornerRadius: radius.large, cornerCurve: 'continuous' }}
       {...a11yProps({ label: message, live: 'polite' })}
     >
       <Text
         fontSize={en.secondary.size}
         lineHeight={en.secondary.lineHeight}
-        color={color.inkSecondary}
+        color={c.inkSecondary}
         numberOfLines={2}
         layout={{ flex: 1, paddingVertical: space.s4 }}
       >

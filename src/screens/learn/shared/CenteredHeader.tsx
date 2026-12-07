@@ -3,7 +3,8 @@
 // beside the chevron, which is right for running screens only, so the centred form lives here.
 
 import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
-import { color, en, size, space } from '../../../theme/tokens'
+import { en, size, space } from '../../../theme/tokens'
+import { useColors } from '../../../theme/scheme'
 import { IconButton, a11yProps, type IconName } from '../../../ui'
 
 const BACK_INSET = 6
@@ -16,6 +17,7 @@ export interface CenteredHeaderProps {
 }
 
 export function CenteredHeader({ title, onBack, trailing }: CenteredHeaderProps) {
+  const c = useColors()
   const insets = useSafeAreaInsets()
   return (
     <View layout={{ paddingTop: insets.top, height: size.headerHeight + insets.top, justifyContent: 'center' }}>
@@ -27,7 +29,7 @@ export function CenteredHeader({ title, onBack, trailing }: CenteredHeaderProps)
           fontSize={en.title.size}
           lineHeight={en.title.lineHeight}
           fontWeight={en.title.weight}
-          color={color.ink}
+          color={c.ink}
           textAlign="center"
           numberOfLines={1}
           iosRenderer="core-text"

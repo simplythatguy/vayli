@@ -1,13 +1,14 @@
 // List row (13.10): one line 56, two lines 72. Label `en.body` (or `zh.row`) in `ink`; second line
 // `en.secondary` in `inkTranslation`; trailing value `en.body` `inkSecondary` with a 16 chevron in
-// `inkQuiet` for rows that open a screen. No dividers, no fills; pressed = white 10% across the full width.
+// `inkQuiet` for rows that open a screen. No dividers, no fills; pressed = `ink` at 10% across the full width.
 //
 // Option rows (`selected` set, settings-04 / settings-07): selected is `ink` medium with a trailing check;
 // unselected is `inkQuiet`, with its trailing value also `inkQuiet`.
 
 import { memo, type ReactNode } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
-import { color, en, size, space, zh } from '../theme/tokens'
+import { en, size, space, zh } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { a11yProps, type A11y } from './a11y'
 import { Icon, type IconName } from './Icon'
 import { forcedPressStyle, usePress } from './press'
@@ -35,14 +36,15 @@ export interface ListRowProps {
 const CHEVRON = 16
 
 export const ListRow = memo(function ListRow(props: ListRowProps) {
+  const c = useColors()
   const { title, titleLang = 'en', subtitle, value, chevron = false, selected, leadingIcon, trailing, disabled = false } = props
   const option = selected !== undefined
   const press = { onPress: props.onPress, onLongPress: props.onLongPress, disabled, scale: false, mode: 'tap' as const }
   const recognizers = usePress(press)
   const forced = props.forcePressed === true ? forcedPressStyle(press) : undefined
 
-  const titleInk = disabled ? color.inkDisabled : option && selected !== true ? color.inkQuiet : color.ink
-  const valueInk = disabled ? color.inkDisabled : option ? color.inkQuiet : color.inkSecondary
+  const titleInk = disabled ? c.inkDisabled : option && selected !== true ? c.inkQuiet : c.ink
+  const valueInk = disabled ? c.inkDisabled : option ? c.inkQuiet : c.inkSecondary
   const titleType = titleLang === 'zh' ? zh.row : en.body
   const titleWeight = option && selected === true ? 'medium' : titleType.weight
   const spokenValue = [subtitle, value].filter((v) => v !== undefined && v.length > 0).join(', ')
@@ -83,7 +85,7 @@ export const ListRow = memo(function ListRow(props: ListRowProps) {
           <Text
             fontSize={en.secondary.size}
             lineHeight={en.secondary.lineHeight}
-            color={disabled ? color.inkDisabled : color.inkTranslation}
+            color={disabled ? c.inkDisabled : c.inkTranslation}
             numberOfLines={1}
             iosRenderer="core-text"
           >
@@ -97,10 +99,10 @@ export const ListRow = memo(function ListRow(props: ListRowProps) {
         </Text>
       ) : null}
       {trailing}
-      {chevron ? <Icon name="forward" size={CHEVRON} color={color.inkQuiet} /> : null}
+      {chevron ? <Icon name="forward" size={CHEVRON} color={c.inkQuiet} /> : null}
       {option ? (
         <View layout={{ width: 20, alignItems: 'center' }}>
-          {selected === true ? <Icon name="check" size={CHEVRON} color={color.ink} /> : null}
+          {selected === true ? <Icon name="check" size={CHEVRON} color={c.ink} /> : null}
         </View>
       ) : null}
     </View>

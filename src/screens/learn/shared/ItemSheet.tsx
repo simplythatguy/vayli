@@ -16,7 +16,8 @@ import { Text, View } from 'nitro-ui-renderer'
 import { toLineWords } from '../../../app/lineWords'
 import type { LearningCore } from '../../../core'
 import { OWNER_SPEAKER } from '../../../core/replies'
-import { color, en, readingAid, space, zh, type ReadingAid } from '../../../theme/tokens'
+import { en, readingAid, space, zh, type ReadingAid } from '../../../theme/tokens'
+import { useColors } from '../../../theme/scheme'
 import { haptic, Pill, Sheet, TextButton, TranscriptLine, type LineWord } from '../../../ui'
 import { WordSheet, type WordSheetTarget } from '../../live/WordSheet'
 import { findHeardContext, meaningOf } from './context'
@@ -113,6 +114,7 @@ const SheetContent = memo(function SheetContent(props: {
   readonly onChanged?: () => void
   readonly onRetarget: (item: SheetItem) => void
 }) {
+  const c = useColors()
   const { item, primary, mode, onClose, onChanged, onRetarget } = props
   const { core, now, speakerName } = useDeps()
   const words = useMemo(() => core.view(item.text), [core, item.text])
@@ -162,7 +164,7 @@ const SheetContent = memo(function SheetContent(props: {
   return (
     <View>
       <View layout={{ flexDirection: 'row', alignItems: 'center', gap: space.s12 }}>
-        <Text layout={{ flex: 1 }} fontSize={big.size} lineHeight={big.lineHeight} color={color.ink} iosRenderer="label">
+        <Text layout={{ flex: 1 }} fontSize={big.size} lineHeight={big.lineHeight} color={c.ink} iosRenderer="label">
           {item.text}
         </Text>
         <SoundPair target={target} align="end" label={item.text} />
@@ -171,33 +173,33 @@ const SheetContent = memo(function SheetContent(props: {
         <ReadingAidText
           reading={reading}
           mode={mode === 'pinyin' ? 'pinyin' : 'soundItOut'}
-          ink={color.inkSecondary}
+          ink={c.inkSecondary}
           type={readingAid.inline}
           pitch="large"
         />
         <ReadingAidText
           reading={reading}
           mode={mode === 'pinyin' ? 'soundItOut' : 'pinyin'}
-          ink={color.inkTertiary}
+          ink={c.inkTertiary}
           type={readingAid.inlineSecond}
         />
       </View>
-      <Text layout={{ marginTop: space.s16 }} fontSize={en.meaning.size} lineHeight={en.meaning.lineHeight} color={color.ink} iosRenderer="label">
+      <Text layout={{ marginTop: space.s16 }} fontSize={en.meaning.size} lineHeight={en.meaning.lineHeight} color={c.ink} iosRenderer="label">
         {meaning.meaning}
       </Text>
       {meaning.literal !== undefined ? (
-        <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} iosRenderer="label">
+        <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} iosRenderer="label">
           {`literally “${meaning.literal}”`}
         </Text>
       ) : null}
       {source !== undefined ? (
         <View layout={{ marginTop: 28, gap: space.s4 }}>
-          <Text fontSize={en.meta.size} lineHeight={en.meta.lineHeight} fontWeight={en.meta.weight} color={color.inkTertiary} numberOfLines={1} iosRenderer="core-text">
+          <Text fontSize={en.meta.size} lineHeight={en.meta.lineHeight} fontWeight={en.meta.weight} color={c.inkTertiary} numberOfLines={1} iosRenderer="core-text">
             {`${speakerName(source.speaker)}, ${heardDay(source.time, now())}`}
           </Text>
           <TranscriptLine words={sentence} mode="none" variant="sentence" highlightId={highlightId} onWordPress={retarget} />
           {source.translation !== '' ? (
-            <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTranslation} iosRenderer="label">
+            <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTranslation} iosRenderer="label">
               {source.translation}
             </Text>
           ) : null}

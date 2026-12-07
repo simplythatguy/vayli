@@ -9,7 +9,8 @@
 import type { ReactNode } from 'react'
 import { View, type ViewProps } from 'nitro-ui-renderer'
 import type { LiquidGlassView as LiquidGlassViewType } from 'nitro-ui-glass'
-import { material, type MaterialKind } from '../theme/tokens'
+import type { MaterialKind } from '../theme/tokens'
+import { useMaterial } from '../theme/scheme'
 import { Material } from './Material'
 
 type GlassView = typeof LiquidGlassViewType
@@ -46,7 +47,7 @@ export interface GlassSurfaceProps {
   readonly gestureRecognizers?: ViewProps['gestureRecognizers']
   /** Round only these corners (the sheet's top). */
   readonly maskedCorners?: readonly ('topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight')[]
-  /** The material's hairline edge (controls over black). */
+  /** The material's hairline edge (controls; light draws it on every material shape). */
   readonly edge?: boolean
 }
 
@@ -55,6 +56,7 @@ export function GlassSurface({ children, layout, kind, cornerRadius, gestureReco
   const corners = maskedCorners === undefined ? {} : { maskedCorners: [...maskedCorners] }
   const touch = gestureRecognizers === undefined ? {} : { gestureRecognizers }
   const current = surfaceMode()
+  const material = useMaterial()
   if (current === 'glass' && LiquidGlassView !== undefined) {
     return (
       <LiquidGlassView effect="regular" colorScheme="system" layout={layout} style={{ cornerRadius, cornerCurve: 'continuous', ...corners }} {...touch}>
@@ -64,7 +66,7 @@ export function GlassSurface({ children, layout, kind, cornerRadius, gestureReco
   }
   if (current === 'flat') {
     return (
-      <View layout={layout} style={{ background: material.dark[kind].tint, cornerRadius, cornerCurve: 'continuous', ...corners }} {...touch}>
+      <View layout={layout} style={{ background: material[kind].tint, cornerRadius, cornerCurve: 'continuous', ...corners }} {...touch}>
         {children}
       </View>
     )

@@ -12,7 +12,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
 import type { ReviewRating } from '../../core'
-import { choreo, color, en, readingAid, size, space, zh, type ReadingAid } from '../../theme/tokens'
+import { choreo, en, readingAid, size, space, zh, type ReadingAid } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { haptic, IconButton, Pill, PitchLine, Reveal } from '../../ui'
 import { expectedOf, replyColumns, type ReplyColumn } from './reply'
 import type { SessionItem } from './session'
@@ -55,6 +56,7 @@ export interface SpeakCardProps {
 }
 
 export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
+  const c = useColors()
   const { item, mode, onGrade, grades, forcePhase, forceNoRecorder = false } = props
   const { core, speakerName } = useDeps()
   const insets = useSafeAreaInsets()
@@ -135,14 +137,14 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
     <View layout={{ flex: 1 }}>
       {content.prompt !== undefined ? (
         <View layout={{ paddingHorizontal: space.margin, paddingTop: space.s48 }}>
-          <Text fontSize={en.meta.size} lineHeight={en.meta.lineHeight} fontWeight={en.meta.weight} color={color.inkTertiary} numberOfLines={1} iosRenderer="core-text">
+          <Text fontSize={en.meta.size} lineHeight={en.meta.lineHeight} fontWeight={en.meta.weight} color={c.inkTertiary} numberOfLines={1} iosRenderer="core-text">
             {content.promptLabel ?? ''}
           </Text>
-          <Text layout={{ marginTop: space.s4 }} fontSize={zh.row.size} lineHeight={zh.row.lineHeight} color={color.inkSecondary} iosRenderer="label">
+          <Text layout={{ marginTop: space.s4 }} fontSize={zh.row.size} lineHeight={zh.row.lineHeight} color={c.inkSecondary} iosRenderer="label">
             {content.prompt.text}
           </Text>
           {content.prompt.translation !== '' ? (
-            <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} iosRenderer="label">
+            <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} iosRenderer="label">
               {content.prompt.translation}
             </Text>
           ) : null}
@@ -163,7 +165,7 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
             />
           ))}
         </View>
-        <Text layout={{ marginTop: space.s8 }} fontSize={en.translation.size} lineHeight={en.translation.lineHeight} color={color.inkTranslation} iosRenderer="label">
+        <Text layout={{ marginTop: space.s8 }} fontSize={en.translation.size} lineHeight={en.translation.lineHeight} color={c.inkTranslation} iosRenderer="label">
           {content.english}
         </Text>
         <View layout={{ marginTop: space.s16 }}>
@@ -173,7 +175,7 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
         <View layout={{ marginTop: space.s16, minHeight: en.secondary.lineHeight }}>
           {line !== undefined ? (
             <Reveal key={line} step="answer" delay={failure !== null ? 0 : traceDone(content.expected.length)}>
-              <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} iosRenderer="label">
+              <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} iosRenderer="label">
                 {line}
               </Text>
             </Reveal>
@@ -207,12 +209,13 @@ const Column = memo(function Column(props: {
   readonly wrong: boolean
   readonly heardTone: number | null
 }) {
+  const c = useColors()
   const { column, mode, phase, target, voice, wrong, heardTone } = props
   const aidHeight = readingAid.syllable.lineHeight
   if (column.kind === 'plain') {
     return (
       <View layout={{ paddingHorizontal: 2, paddingTop: SLOT + aidHeight, paddingBottom: YOU_LINE }}>
-        <Text fontSize={zh.live.size} lineHeight={zh.live.lineHeight} color={color.ink} iosRenderer="label">
+        <Text fontSize={zh.live.size} lineHeight={zh.live.lineHeight} color={c.ink} iosRenderer="label">
           {column.text}
         </Text>
       </View>
@@ -224,25 +227,25 @@ const Column = memo(function Column(props: {
       <View layout={{ height: SLOT, justifyContent: 'flex-end', alignItems: 'center' }}>
         {phase === 'ready' ? (
           <View layout={{ marginBottom: 3 }}>
-            <PitchLine tone={column.tone} size="large" color={color.inkSecondary} />
+            <PitchLine tone={column.tone} size="large" color={c.inkSecondary} />
           </View>
         ) : (
           <ToneContour target={target ?? []} voice={voice} showTarget order={phase === 'result' ? column.index : 0} />
         )}
       </View>
-      <Text fontSize={readingAid.syllable.size} lineHeight={aidHeight} color={color.inkSecondary} numberOfLines={1} iosRenderer="core-text">
+      <Text fontSize={readingAid.syllable.size} lineHeight={aidHeight} color={c.inkSecondary} numberOfLines={1} iosRenderer="core-text">
         {aid}
       </Text>
-      <Text fontSize={zh.live.size} lineHeight={zh.live.lineHeight} color={color.ink} numberOfLines={1} iosRenderer="core-text">
+      <Text fontSize={zh.live.size} lineHeight={zh.live.lineHeight} color={c.ink} numberOfLines={1} iosRenderer="core-text">
         {column.text}
       </Text>
       <View layout={{ height: YOU_LINE, flexDirection: 'row', alignItems: 'center', gap: space.s4 }}>
         {wrong && heardTone !== null ? (
           <Reveal step="answer" delay={traceDone(column.index)} layout={{ flexDirection: 'row', alignItems: 'center', gap: space.s4 }}>
-            <Text fontSize={en.meta.size} lineHeight={YOU_LINE} fontWeight={en.meta.weight} color={color.inkTertiary} numberOfLines={1} iosRenderer="core-text">
+            <Text fontSize={en.meta.size} lineHeight={YOU_LINE} fontWeight={en.meta.weight} color={c.inkTertiary} numberOfLines={1} iosRenderer="core-text">
               you
             </Text>
-            <PitchLine tone={heardTone} color={color.inkTertiary} />
+            <PitchLine tone={heardTone} color={c.inkTertiary} />
           </Reveal>
         ) : null}
       </View>

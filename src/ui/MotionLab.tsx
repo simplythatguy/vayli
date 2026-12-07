@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
 import type { Label } from 'nitro-ui-renderer/hybrids'
-import { color, en, readingAid, size, space, zh } from '../theme/tokens'
+import { en, readingAid, size, space, zh } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { IconButton } from './IconButton'
 import { ListenControl, type ListenState } from './ListenControl'
 import { ListRow } from './ListRow'
@@ -37,10 +38,11 @@ type Scene = (typeof SCENES)[number]
 // Lab chrome
 
 function Chip({ label, on, onPress }: { readonly label: string; readonly on?: boolean; readonly onPress: () => void }) {
+  const c = useColors()
   const recognizers = usePress({ onPress, scale: false })
   return (
     <View gestureRecognizers={recognizers} layout={{ paddingHorizontal: 8, paddingVertical: 6 }} style={{ cornerRadius: 8 }}>
-      <Text fontSize={en.meta.size} lineHeight={en.meta.lineHeight} fontWeight="semibold" color={on === true ? color.ink : color.inkQuiet} numberOfLines={1} iosRenderer="core-text">
+      <Text fontSize={en.meta.size} lineHeight={en.meta.lineHeight} fontWeight="semibold" color={on === true ? c.ink : c.inkQuiet} numberOfLines={1} iosRenderer="core-text">
         {label}
       </Text>
     </View>
@@ -48,8 +50,9 @@ function Chip({ label, on, onPress }: { readonly label: string; readonly on?: bo
 }
 
 function Note({ children }: { readonly children: string }) {
+  const c = useColors()
   return (
-    <Text iosRenderer="label" fontSize={en.meta.size} lineHeight={en.meta.lineHeight} color={color.inkQuiet} layout={{ marginTop: space.s8 }}>
+    <Text iosRenderer="label" fontSize={en.meta.size} lineHeight={en.meta.lineHeight} color={c.inkQuiet} layout={{ marginTop: space.s8 }}>
       {children}
     </Text>
   )
@@ -221,6 +224,7 @@ const MENU: MenuItem[] = [
 ]
 
 function SheetScene({ snack }: { readonly snack: (message: string) => void }) {
+  const c = useColors()
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -243,7 +247,7 @@ function SheetScene({ snack }: { readonly snack: (message: string) => void }) {
       <Menu visible={menu} items={MENU} onChoose={(k) => snack(`Chose ${k}`)} onClose={() => setMenu(false)} right={space.margin} bottom={124} />
       <Sheet visible={open} onClose={() => setOpen(false)} label="红烧肉">
         <View layout={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Text iosRenderer="label" fontSize={zh.word.size} lineHeight={zh.word.lineHeight} color={color.ink} layout={{ flex: 1 }}>
+          <Text iosRenderer="label" fontSize={zh.word.size} lineHeight={zh.word.lineHeight} color={c.ink} layout={{ flex: 1 }}>
             红烧肉
           </Text>
           <IconButton icon="replay" label="Play" />
@@ -252,20 +256,20 @@ function SheetScene({ snack }: { readonly snack: (message: string) => void }) {
         <View layout={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12, marginTop: 4 }}>
           <RespelledSyllables
             syllables={LAB_TURNS[1]!.words[2]!.aid!.map((s) => ({ text: s.respelling, tone: s.tone }))}
-            ink={color.inkSecondary}
+            ink={c.inkSecondary}
             size="large"
             type={readingAid.inline}
             drawIn
             drawDelay={0.25}
           />
-          <Text iosRenderer="label" fontSize={readingAid.inlineSecond.size} lineHeight={readingAid.inlineSecond.lineHeight} color={color.inkTertiary}>
+          <Text iosRenderer="label" fontSize={readingAid.inlineSecond.size} lineHeight={readingAid.inlineSecond.lineHeight} color={c.inkTertiary}>
             hóngshāoròu
           </Text>
         </View>
-        <Text iosRenderer="label" fontSize={en.meaning.size} lineHeight={en.meaning.lineHeight} color={color.ink} layout={{ marginTop: 16 }}>
+        <Text iosRenderer="label" fontSize={en.meaning.size} lineHeight={en.meaning.lineHeight} color={c.ink} layout={{ marginTop: 16 }}>
           braised pork
         </Text>
-        <Text iosRenderer="label" fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary}>
+        <Text iosRenderer="label" fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary}>
           literally “red-cooked meat”
         </Text>
         <View layout={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 32 }}>
@@ -288,6 +292,7 @@ const STEPS = [
 ] as const
 
 function MessageScene({ run }: { readonly run: number }) {
+  const c = useColors()
   const [index, setIndex] = useState(0)
   const [shown, setShown] = useState(0)
   const block = useRef<MotionView | null>(null)
@@ -308,13 +313,13 @@ function MessageScene({ run }: { readonly run: number }) {
       <View layout={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
         <Reveal key={shown} ref={block} play={false} layout={{ alignItems: 'center' }}>
           <Reveal step="message" order={0}>
-            <Text iosRenderer="label" fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink} textAlign="center">
+            <Text iosRenderer="label" fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink} textAlign="center">
               {step.title}
             </Text>
           </Reveal>
           {step.line !== undefined ? (
             <Reveal step="message" order={1} layout={{ marginTop: 6 }}>
-              <Text iosRenderer="label" fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} textAlign="center">
+              <Text iosRenderer="label" fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} textAlign="center">
                 {step.line}
               </Text>
             </Reveal>
@@ -330,6 +335,7 @@ function MessageScene({ run }: { readonly run: number }) {
 // Review: answer revealed, next card, tone trace, session end
 
 function ReviewScene({ run }: { readonly run: number }) {
+  const c = useColors()
   const [phase, setPhase] = useState<'front' | 'answer' | 'tone' | 'done'>('front')
   const [card, setCard] = useState(0)
   const cardView = useRef<MotionView | null>(null)
@@ -354,10 +360,10 @@ function ReviewScene({ run }: { readonly run: number }) {
       <Reveal key={`${card}-${phase}`} ref={cardView} step={phase === 'answer' ? { look: {}, duration: 0, ease: 'settle' } : card === 1 ? 'message' : 'advance'} layout={{ flex: 1 }}>
         {phase === 'front' ? (
           <View layout={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-            <View layout={{ width: 96, height: 96, borderWidth: 2, alignItems: 'center', justifyContent: 'center' }} style={{ borderColor: color.outline, cornerRadius: 48 }}>
+            <View layout={{ width: 96, height: 96, borderWidth: 2, alignItems: 'center', justifyContent: 'center' }} style={{ borderColor: c.outline, cornerRadius: 48 }}>
               <IconButton icon="replay" label="Play" glyph={32} />
             </View>
-            <Text iosRenderer="label" fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} layout={{ marginTop: 14 }}>
+            <Text iosRenderer="label" fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} layout={{ marginTop: 14 }}>
               Speaker 2, Tuesday
             </Text>
           </View>
@@ -365,7 +371,7 @@ function ReviewScene({ run }: { readonly run: number }) {
         {phase === 'answer' ? (
           <View>
             <Reveal step="answer" order={0}>
-              <Text iosRenderer="label" fontSize={en.meta.size} lineHeight={en.meta.lineHeight} fontWeight="semibold" color={color.inkTertiary}>
+              <Text iosRenderer="label" fontSize={en.meta.size} lineHeight={en.meta.lineHeight} fontWeight="semibold" color={c.inkTertiary}>
                 Speaker 2, Tuesday
               </Text>
             </Reveal>
@@ -407,6 +413,7 @@ const TONE = [
 ]
 
 function ToneResult() {
+  const c = useColors()
   return (
     <View layout={{ flex: 1, justifyContent: 'center' }}>
       <View layout={{ flexDirection: 'row', gap: 4 }}>
@@ -414,21 +421,21 @@ function ToneResult() {
           <View key={i} layout={{ width: 52, alignItems: 'center', gap: 6 }}>
             <View layout={{ width: 40, height: 22, alignItems: 'center', justifyContent: 'center' }}>
               <View layout={{ position: 'absolute' }} style={{ opacity: 0.45 }}>
-                <PitchLine tone={t.target} size="large" color={color.inkQuiet} />
+                <PitchLine tone={t.target} size="large" color={c.inkQuiet} />
               </View>
               <Reveal step="trace" order={i} delay={0.2}>
-                <PitchLine tone={t.said} size="large" color={color.ink} />
+                <PitchLine tone={t.said} size="large" color={c.ink} />
               </Reveal>
             </View>
-            <Text iosRenderer="label" fontSize={readingAid.syllable.size} lineHeight={readingAid.syllable.lineHeight} color={color.inkSecondary}>
+            <Text iosRenderer="label" fontSize={readingAid.syllable.size} lineHeight={readingAid.syllable.lineHeight} color={c.inkSecondary}>
               {t.aid}
             </Text>
-            <Text iosRenderer="label" fontSize={zh.live.size} lineHeight={zh.live.lineHeight} color={color.ink}>
+            <Text iosRenderer="label" fontSize={zh.live.size} lineHeight={zh.live.lineHeight} color={c.ink}>
               {t.glyph}
             </Text>
             <Reveal step="trace" order={i} delay={0.45} layout={{ height: 18 }}>
               {t.said !== t.target ? (
-                <Text iosRenderer="label" fontSize={13} lineHeight={18} color={color.inkTertiary}>
+                <Text iosRenderer="label" fontSize={13} lineHeight={18} color={c.inkTertiary}>
                   you: nee
                 </Text>
               ) : null}
@@ -437,7 +444,7 @@ function ToneResult() {
         ))}
       </View>
       <Reveal step="answer" delay={0.9} layout={{ marginTop: 24 }}>
-        <Text iosRenderer="label" fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkSecondary}>
+        <Text iosRenderer="label" fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkSecondary}>
           3 of 4 tones. 你 dips, then rises.
         </Text>
       </Reveal>
@@ -453,6 +460,7 @@ const LEARNED = [
 ]
 
 function SessionEnd() {
+  const c = useColors()
   const count = useRef<Label | null>(null)
   const reviewed = useRef<Label | null>(null)
   useCountUp(count, 4, { delayMs: 150 })
@@ -460,36 +468,36 @@ function SessionEnd() {
   return (
     <View layout={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
       <Reveal step="message" layout={{ flexDirection: 'row' }}>
-        <Text iosRenderer="label" fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink}>
+        <Text iosRenderer="label" fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink}>
           You know{' '}
         </Text>
-        <Text iosRenderer="label" ref={count} fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink} layout={{ minWidth: 16 }} textAlign="center">
+        <Text iosRenderer="label" ref={count} fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink} layout={{ minWidth: 16 }} textAlign="center">
           4
         </Text>
-        <Text iosRenderer="label" fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink}>
+        <Text iosRenderer="label" fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink}>
           {' '}more words
         </Text>
       </Reveal>
       <View layout={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 20, rowGap: 32, marginTop: 40, width: 300 }}>
         {LEARNED.map((w, i) => (
           <Reveal key={w.glyph} step="wordInOrder" order={i} layout={{ width: 140, alignItems: 'center' }}>
-            <Text iosRenderer="label" fontSize={readingAid.ruby.size} lineHeight={readingAid.ruby.lineHeight} color={color.inkTertiary}>
+            <Text iosRenderer="label" fontSize={readingAid.ruby.size} lineHeight={readingAid.ruby.lineHeight} color={c.inkTertiary}>
               {w.aid}
             </Text>
-            <Text iosRenderer="label" fontSize={zh.wall.size} lineHeight={zh.wall.lineHeight} color={color.ink}>
+            <Text iosRenderer="label" fontSize={zh.wall.size} lineHeight={zh.wall.lineHeight} color={c.ink}>
               {w.glyph}
             </Text>
-            <Text iosRenderer="label" fontSize={en.body.size} lineHeight={en.body.lineHeight} color={color.inkSecondary}>
+            <Text iosRenderer="label" fontSize={en.body.size} lineHeight={en.body.lineHeight} color={c.inkSecondary}>
               {w.meaning}
             </Text>
           </Reveal>
         ))}
       </View>
       <Reveal step="answer" delay={0.8} layout={{ flexDirection: 'row', marginTop: 40 }}>
-        <Text iosRenderer="label" ref={reviewed} fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} layout={{ minWidth: 18 }} textAlign="end">
+        <Text iosRenderer="label" ref={reviewed} fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} layout={{ minWidth: 18 }} textAlign="end">
           14
         </Text>
-        <Text iosRenderer="label" fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary}>
+        <Text iosRenderer="label" fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary}>
           {' '}more reviewed. Next review on Tuesday.
         </Text>
       </Reveal>
@@ -508,6 +516,7 @@ const RESULTS = [
 ]
 
 function SearchScene({ run }: { readonly run: number }) {
+  const c = useColors()
   const query = 'kitchen'
   const [typed, setTyped] = useState(0)
   const [saved, setSaved] = useState<string | null>(null)
@@ -535,23 +544,23 @@ function SearchScene({ run }: { readonly run: number }) {
   return (
     <View>
       <View layout={{ height: 56, justifyContent: 'center', borderWidth: 0 }}>
-        <Text iosRenderer="label" fontSize={en.body.size} lineHeight={en.body.lineHeight} color={text.length > 0 ? color.ink : color.inkQuiet}>
+        <Text iosRenderer="label" fontSize={en.body.size} lineHeight={en.body.lineHeight} color={text.length > 0 ? c.ink : c.inkQuiet}>
           {text.length > 0 ? text : 'Search'}
         </Text>
-        <View layout={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 2 }} style={{ background: color.ink }} />
+        <View layout={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 2 }} style={{ background: c.ink }} />
       </View>
       {results.map((r, i) => (
         <Reveal key={r.id} step="row" order={i} layout={{ flexDirection: 'row', alignItems: 'center', height: 72 }}>
           <View layout={{ flex: 1 }}>
             <View layout={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
-              <Text iosRenderer="label" fontSize={zh.row.size} lineHeight={zh.row.lineHeight} color={color.ink}>
+              <Text iosRenderer="label" fontSize={zh.row.size} lineHeight={zh.row.lineHeight} color={c.ink}>
                 {r.zh}
               </Text>
-              <Text iosRenderer="label" fontSize={readingAid.row.size} lineHeight={readingAid.row.lineHeight} color={color.inkTertiary}>
+              <Text iosRenderer="label" fontSize={readingAid.row.size} lineHeight={readingAid.row.lineHeight} color={c.inkTertiary}>
                 {r.aid}
               </Text>
             </View>
-            <Text iosRenderer="label" fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTranslation}>
+            <Text iosRenderer="label" fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTranslation}>
               {r.en}
             </Text>
           </View>
@@ -560,7 +569,7 @@ function SearchScene({ run }: { readonly run: number }) {
               <IconButton icon="check" label="Saved" onPress={() => setSaved(null)} />
             </Reveal>
           ) : (
-            <IconButton icon="phrases" label="Save" color={color.inkQuiet} onPress={() => setSaved(r.id)} />
+            <IconButton icon="phrases" label="Save" color={c.inkQuiet} onPress={() => setSaved(r.id)} />
           )}
         </Reveal>
       ))}
@@ -596,6 +605,7 @@ function PressScene() {
 // The lab
 
 export function MotionLab() {
+  const c = useColors()
   const insets = useSafeAreaInsets()
   const [scene, setScene] = useState<Scene>('Caption')
   const [run, setRun] = useState(0)
@@ -620,7 +630,7 @@ export function MotionLab() {
   }
 
   return (
-    <View layout={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom + space.s12 }} style={{ background: color.page }}>
+    <View layout={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom + space.s12 }} style={{ background: c.page }}>
       <View layout={{ flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 12 }}>
         {SCENES.map((s) => (
           <Chip

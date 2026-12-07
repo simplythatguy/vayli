@@ -9,7 +9,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Text, View, useKeyboardInset, type TextInputRef, type ViewRef } from 'nitro-ui-renderer'
 import { ListRow, Sheet, TextField, type MenuItem } from '../../ui'
-import { color, en, size, space } from '../../theme/tokens'
+import { en, size, space } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { ConfirmSheet } from '../history/ConfirmSheet'
 import { useDeps } from '../history/deps'
 import { withDevState, type ScreenProps } from '../history/devState'
@@ -23,6 +24,7 @@ const MERGE: MenuItem = { key: 'merge', label: 'Merge with…' }
 const FORGET: MenuItem = { key: 'forget', label: 'Forget', icon: 'trash', destructive: true }
 
 function SpeakersScreen(_: ScreenProps) {
+  const c = useColors()
   const { core, settings, history, now } = useDeps()
   const names = useSetting(settings, 'speakerNames')
   const version = useSyncExternalStore(history.subscribe, () => history.version)
@@ -93,7 +95,7 @@ function SpeakersScreen(_: ScreenProps) {
       <Sheet visible={merging !== null} onClose={() => setMerging(null)} label={merging === null ? undefined : `Merge ${merging.name} with`}>
         {merging !== null ? (
           <View>
-            <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink} numberOfLines={1} iosRenderer="label">
+            <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink} numberOfLines={1} iosRenderer="label">
               {`Merge ${merging.name} with`}
             </Text>
             <View layout={{ marginTop: space.s16, marginHorizontal: -space.margin }}>

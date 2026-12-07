@@ -1,12 +1,14 @@
 // The app's material (owner, 2026-12-07: "transparent + blur effect but not too strong, very subtle"): a backdrop
 // that softens what is behind (MotionKit's `MotionBackdrop`, a light gaussian blur) under a low-opacity tint of the
-// surface colour (`material` tokens). No shine, no gradient, no refraction. Where blur is unavailable (Android,
-// iOS Reduce Transparency) the tint is solid. Used by the ⋯ menu, the sheets, "Latest" and the floating icon
+// surface colour (`material` tokens, one set per appearance). No shine, no gradient, no refraction. Where blur is
+// unavailable (Android, iOS Reduce Transparency) the tint is solid: the scheme's `raised` or `raisedHigh`. Light draws
+// the 0.5 pt edge on every material shape (a pale panel over white has no edge otherwise); dark only on controls. Used by the ⋯ menu, the sheets, "Latest" and the floating icon
 // buttons. Performance: one backdrop per visible surface, and the blur filter is installed only while it shows.
 
 import { memo, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { View, type ViewProps } from 'nitro-ui-renderer'
-import { material, type MaterialKind } from '../theme/tokens'
+import type { MaterialKind } from '../theme/tokens'
+import { useMaterial } from '../theme/scheme'
 import { withAlpha } from './color'
 import { setDepth } from './motion/animate'
 import { MotionBackdropHost, motionKit, type MotionBackdrop } from './motion/native'
@@ -18,14 +20,9 @@ export interface MaterialProps {
   readonly maskedCorners?: ('topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight')[]
   readonly layout?: ViewProps['layout']
   readonly gestureRecognizers?: ViewProps['gestureRecognizers']
-  /** Draw the hairline edge (controls over black; surfaces keep their shape without it). */
+  /** Draw the hairline edge (controls). Light draws it on every material shape whatever this says. */
   readonly edge?: boolean
   readonly children?: ReactNode
-}
-
-/** The tokens for the current appearance (dark until the light scheme lands). */
-export function materialOf(kind: MaterialKind) {
-  return material.dark[kind]
 }
 
 /** True when the material can blur what is behind (iOS backdrop blur, Reduce Transparency off). */
@@ -45,7 +42,7 @@ const Backdrop = memo(function Backdrop({ blur }: { readonly blur: number }) {
  */
 export const MaterialFill = memo(function MaterialFill({ kind }: { readonly kind: MaterialKind }) {
   useReducedTransparency()
-  const m = materialOf(kind)
+  const m = useMaterial()[kind]
   const blur = canBlurBehind() && m.blur > 0
   return (
     <>
@@ -57,10 +54,12 @@ export const MaterialFill = memo(function MaterialFill({ kind }: { readonly kind
 
 export const Material = memo(function Material({ kind, cornerRadius, maskedCorners, layout, gestureRecognizers, edge = false, children }: MaterialProps) {
   useReducedTransparency()
-  const m = materialOf(kind)
+  const scheme = useMaterial()
+  const m = scheme[kind]
   const blur = canBlurBehind() && m.blur > 0
   const tint = blur ? withAlpha(m.tint, m.alpha) : m.tint
-  const e = material.dark.edge
+  const e = scheme.edge
+  const drawEdge = edge || e.on === 'all'
   return (
     <View
       layout={{ ...layout, overflow: 'hidden' }}
@@ -68,7 +67,7 @@ export const Material = memo(function Material({ kind, cornerRadius, maskedCorne
         cornerRadius,
         cornerCurve: 'continuous',
         ...(maskedCorners === undefined ? {} : { maskedCorners }),
-        ...(edge ? { borderColor: e.color, borderWidth: e.width } : {}),
+        ...(drawEdge ? { borderColor: e.color, borderWidth: e.width } : {}),
       }}
       {...(gestureRecognizers === undefined ? {} : { gestureRecognizers })}
     >

@@ -16,7 +16,8 @@
 
 import { memo, useMemo, useRef } from 'react'
 import { GestureRecognizerState, LongPressGestureRecognizer, TapGestureRecognizer, Text, View } from 'nitro-ui-renderer'
-import { color, dottedUnderline, type TypeStyle } from '../../theme/tokens'
+import { dottedUnderline, type TypeStyle } from '../../theme/tokens'
+import { useColors, type ColorRole, type Colors } from '../../theme/scheme'
 import { a11yProps } from '../a11y'
 import { crossfade, stepIn } from '../motion/animate'
 import { useChange } from '../motion/hooks'
@@ -50,8 +51,8 @@ export interface WordProps {
   readonly band?: number
   /** The word is arriving in a live turn: its characters resolve into focus as they mount. Read at mount. */
   readonly arrive?: boolean
-  /** The line's plain ink (owner, said). */
-  readonly base?: number
+  /** The line's plain ink (owner, said), by role. */
+  readonly base?: ColorRole
   /** Its punctuation hangs past the last character into the margin (it closes a chunk). */
   readonly hang?: boolean
   /** Word highlighting off (quick view toggle): no spotlight colour, no dots. */
@@ -102,7 +103,7 @@ function sameLift(a: readonly number[] | undefined, b: readonly number[] | undef
 }
 
 /** Dots under one character: 2 pt at a 5 pt pitch, inset at the word's two ends. Never re-render. */
-const Dots = memo(function Dots({ width, left, drawIn }: { readonly width: number; readonly left: number; readonly drawIn: boolean }) {
+const Dots = memo(function Dots({ width, left, drawIn, color }: { readonly width: number; readonly left: number; readonly drawIn: boolean; readonly color: number }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const entrance = useMemo(() => (drawIn ? entranceOf('underline', 0, 0, isReducedMotion()) : undefined), [])
   return (
@@ -115,7 +116,7 @@ const Dots = memo(function Dots({ width, left, drawIn }: { readonly width: numbe
         <View
           key={i}
           layout={{ position: 'absolute', left: x, top: 0, width: dottedUnderline.dot, height: dottedUnderline.dot }}
-          style={{ background: dottedUnderline.color, cornerRadius: dottedUnderline.dot / 2 }}
+          style={{ background: color, cornerRadius: dottedUnderline.dot / 2 }}
         />
       ))}
     </MotionViewHost>
@@ -127,9 +128,12 @@ interface CharBoxProps {
   readonly index: number
   readonly wordId: string
   readonly glyph: TypeStyle
-  readonly ink: number
+  /** By role, so a change of appearance (same roles, new numbers) is not mistaken for a mark arriving. */
+  readonly ink: ColorRole
   /** The punctuation keeps its own ink: it is never spotlit or dotted. */
-  readonly punctInk: number
+  readonly punctInk: ColorRole
+  /** The appearance's colours, from the word (one subscription per word, not per character box). */
+  readonly colors: Colors
   readonly underline: Underline
   readonly lifted: number
   /** The punctuation is drawn outside the box, so it never wraps alone or pulls its character down. */
@@ -142,7 +146,7 @@ interface CharBoxProps {
 }
 
 const CharBox = memo(function CharBox(props: CharBoxProps) {
-  const { cell, glyph, ink, underline, lifted } = props
+  const { cell, glyph, ink, underline, lifted, colors: c } = props
   const ref = useRef<MotionView | null>(null)
   const mounted = useRef(false)
   const propsRef = useRef(props)
@@ -155,11 +159,11 @@ const CharBox = memo(function CharBox(props: CharBoxProps) {
   const rewritten = textBefore.current !== cell.text
   textBefore.current = cell.text
   useChange(cell.text, () => stepIn(ref.current, 'revise')) // the recogniser rewrote it: refocus in place
-  const wasPartial = useRef(ink === color.inkTertiary)
+  const wasPartial = useRef(ink === 'inkTertiary')
   useChange(`${ink}|${underline}`, () => {
     // Partial grey settling to its final ink, or a mark arriving (the spotlight, the dots, a held underline).
     if (!rewritten) crossfade(ref.current, wasPartial.current ? 'final' : 'mark')
-    wasPartial.current = ink === color.inkTertiary
+    wasPartial.current = ink === 'inkTertiary'
   })
 
   // Recognizers: created once, at mount. Callbacks read the latest word and index.
@@ -202,7 +206,7 @@ const CharBox = memo(function CharBox(props: CharBoxProps) {
       layout={{ flexDirection: 'row', height: glyph.lineHeight, ...(lifted > 0 ? { marginTop: lifted } : {}) }}
       {...a11yProps(props.label === undefined ? { hidden: true } : { label: props.label, role: 'button' })}
     >
-      <Text fontSize={glyph.size} lineHeight={glyph.lineHeight} fontWeight={glyph.weight} color={ink} numberOfLines={1} iosRenderer="core-text">
+      <Text fontSize={glyph.size} lineHeight={glyph.lineHeight} fontWeight={glyph.weight} color={c[ink]} numberOfLines={1} iosRenderer="core-text">
         {cell.glyph}
       </Text>
       {punct.length > 0 ? (
@@ -210,7 +214,7 @@ const CharBox = memo(function CharBox(props: CharBoxProps) {
           fontSize={glyph.size}
           lineHeight={glyph.lineHeight}
           fontWeight={glyph.weight}
-          color={props.punctInk}
+          color={c[props.punctInk]}
           numberOfLines={1}
           iosRenderer="core-text"
           // Hanging: outside the box, so it needs its own width (an absolute child of a box this wide gets none).
@@ -219,11 +223,11 @@ const CharBox = memo(function CharBox(props: CharBoxProps) {
           {punct}
         </Text>
       ) : null}
-      {underline === 'dotted' && dotWidth > 0 ? <Dots width={dotWidth} left={dotLeft} drawIn={drawDots} /> : null}
+      {underline === 'dotted' && dotWidth > 0 ? <Dots width={dotWidth} left={dotLeft} drawIn={drawDots} color={c[dottedUnderline.color]} /> : null}
       {underline === 'solid' || underline === 'accent' ? (
         <View
           layout={{ position: 'absolute', left: 0, width, bottom: 0, height: underline === 'accent' ? ACCENT_UNDERLINE : SOLID_UNDERLINE }}
-          style={{ background: underline === 'accent' ? color.accent : color.ink }}
+          style={{ background: underline === 'accent' ? c.accent : c.ink }}
           isUserInteractionEnabled={false}
         />
       ) : null}
@@ -245,6 +249,7 @@ function semibold(type: TypeStyle): TypeStyle {
 
 export const Word = memo(
   function Word({ word, variant, metrics, events, highlighted, lift, band = 0, arrive = false, base, hang = false, plain = false, steady = false }: WordProps) {
+    const c = useColors()
     const latest = useRef(word)
     latest.current = word
     // Fixed at mount: characters arriving in a live turn resolve from a soft blur. One shared object.
@@ -252,7 +257,7 @@ export const Word = memo(
     const arrival = useMemo(() => (arrive && variant === 'live' ? entranceOf('caption', 0, 0, isReducedMotion()) : undefined), [])
     const cells = useMemo(() => charCells(word), [word.text, word.trailing])
     const look = wordAppearance({ word: steady && word.isPartial ? { isPartial: false, spotlight: word.spotlight, dots: word.dots } : word, variant, highlighted, plain, ...(base === undefined ? {} : { base }) })
-    const punctInk = word.isPartial && !steady ? color.inkTertiary : variant === 'live' ? (base ?? color.ink) : look.ink
+    const punctInk: ColorRole = word.isPartial && !steady ? 'inkTertiary' : variant === 'live' ? (base ?? 'ink') : look.ink
     // Spoken once, on the first character's box: the word, its pinyin and its state.
     const pinyin = word.aid !== undefined ? `, ${word.aid.map((s) => s.pinyin).join(' ')}` : ''
     const state = word.state !== null && variant === 'live' ? `, ${STATE_NAMES[word.state]}` : ''
@@ -265,9 +270,10 @@ export const Word = memo(
             cell={cell}
             index={i}
             wordId={word.id}
-            glyph={look.ink === color.accent ? semibold(metrics.glyph) : metrics.glyph}
+            glyph={look.ink === 'accent' ? semibold(metrics.glyph) : metrics.glyph}
             ink={look.ink}
             punctInk={punctInk}
+            colors={c}
             underline={look.underline}
             lifted={lift !== undefined && lift.includes(i) ? band : 0}
             hang={hang && cell.last}

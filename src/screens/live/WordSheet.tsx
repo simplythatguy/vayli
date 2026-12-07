@@ -15,7 +15,8 @@ import { ScrollView, ScrollViewContent, Text, View } from 'nitro-ui-renderer'
 import { core, speakerName, useSetting } from '../../app/services'
 import { ROOMMATE_SPEAKER } from '../../app/liveFeed'
 import { formatClock } from '../../core/time'
-import { color, en, readingAid, space, zh, type TypeStyle } from '../../theme/tokens'
+import { en, readingAid, space, zh, type TypeStyle } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { EnglishLine, haptic, Pill, RespelledSyllables, Sheet, Swap, TextButton, TranscriptLine, type LineWord, type TranscriptLineData } from '../../ui'
 import { SoundPair } from './SoundPair'
 import { wordSheetModel, type WordSheetTarget } from './wordSheetModel'
@@ -51,6 +52,7 @@ function WordSheetBody({
   onClose: () => void
   forceSaved: boolean
 }) {
+  const c = useColors()
   const model = useMemo(() => wordSheetModel(core, target), [target])
   const mode = useSetting('readingAid')
   const state = useWordState(model.text)
@@ -100,33 +102,33 @@ function WordSheetBody({
         <ScrollViewContent>
           <View layout={{ flexDirection: 'row', alignItems: 'center' }}>
             <View layout={{ flex: 1 }}>
-              <Label text={model.text} type={isWord ? zh.word : zh.live} ink={color.ink} wrap={!isWord} />
+              <Label text={model.text} type={isWord ? zh.word : zh.live} ink={c.ink} wrap={!isWord} />
             </View>
             <SoundPair target={{ text: model.text }} align="end" />
           </View>
 
           <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: space.s12, marginTop: space.s4 }}>
             {pinyinFirst || model.syllables.length === 0 ? (
-              <Label text={model.pinyin} type={readingAid.inline} ink={color.inkSecondary} />
+              <Label text={model.pinyin} type={readingAid.inline} ink={c.inkSecondary} />
             ) : (
               <RespelledSyllables
                 syllables={model.syllables.map((syllable) => ({ text: syllable.respelling, tone: syllable.tone }))}
-                ink={color.inkSecondary}
+                ink={c.inkSecondary}
                 size="large"
                 type={readingAid.inline}
               />
             )}
-            {quiet !== '' ? <Label text={quiet} type={readingAid.inlineSecond} ink={color.inkTertiary} /> : null}
+            {quiet !== '' ? <Label text={quiet} type={readingAid.inlineSecond} ink={c.inkTertiary} /> : null}
           </View>
 
-          {model.meaning !== '' ? <Label text={model.meaning} type={en.meaning} ink={color.ink} wrap layout={{ marginTop: space.s16 }} /> : null}
-          {model.literal !== undefined ? <Label text={`literally “${model.literal}”`} type={en.secondary} ink={color.inkTertiary} wrap /> : null}
+          {model.meaning !== '' ? <Label text={model.meaning} type={en.meaning} ink={c.ink} wrap layout={{ marginTop: space.s16 }} /> : null}
+          {model.literal !== undefined ? <Label text={`literally “${model.literal}”`} type={en.secondary} ink={c.inkTertiary} wrap /> : null}
 
           {source !== undefined ? (
             <View layout={{ marginTop: 28 }}>
-              <Label text={`${source.speaker}, ${formatClock(source.line.startedAt)}`} type={en.meta} ink={color.inkTertiary} />
+              <Label text={`${source.speaker}, ${formatClock(source.line.startedAt)}`} type={en.meta} ink={c.inkTertiary} />
               <TranscriptLine words={source.line.words} mode="none" variant="sentence" highlightId={target.word?.id} onWordPress={retarget} />
-              {english !== '' ? <EnglishLine text={english} ink={color.inkTranslation} type={en.secondary} /> : null}
+              {english !== '' ? <EnglishLine text={english} ink={c.inkTranslation} type={en.secondary} /> : null}
             </View>
           ) : null}
         </ScrollViewContent>

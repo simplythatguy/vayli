@@ -17,7 +17,8 @@ import { DEFAULT_QUICK_VIEW } from '../../app/settings'
 import { renamedSpeakers } from '../../app/speakerNames'
 import type { LearningCore } from '../../core'
 import { appEvents, core, flushLearning, live, openExternal, settings, speakerName, useSetting } from '../../app/services'
-import { color, en, size, space } from '../../theme/tokens'
+import { en, size, space } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import {
   EarStatus,
   Icon,
@@ -83,12 +84,13 @@ function openSystemSettings(): void {
 /** One centred line above the bar: a route or connection problem, with its fix (live-08). */
 function Notice({ message, fix, onFix }: { message: string; fix?: string; onFix: () => void }) {
   // Keyed by its message where it is used, so a new problem resolves in rather than swapping text in place.
+  const c = useColors()
   return (
     <Reveal step="message" layout={{ alignSelf: 'stretch', paddingHorizontal: space.margin, marginBottom: space.s8 }}>
       <View layout={{ alignItems: 'center' }}>
         <View layout={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-          <Icon name="alert" size={18} color={color.error} />
-          <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.ink} textAlign="center" iosRenderer="label">
+          <Icon name="alert" size={18} color={c.error} />
+          <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.ink} textAlign="center" iosRenderer="label">
             {message}
           </Text>
         </View>
@@ -100,15 +102,16 @@ function Notice({ message, fix, onFix }: { message: string; fix?: string; onFix:
 
 /** The feed replaced by one centred statement when the microphone is off (live-09). */
 function MicrophoneNeeded() {
+  const c = useColors()
   return (
     <View layout={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: space.margin, gap: 6 }}>
       <Reveal step="message">
-        <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink} textAlign="center" iosRenderer="label">
+        <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink} textAlign="center" iosRenderer="label">
           Ting can’t hear the room
         </Text>
       </Reveal>
       <Reveal step="message" order={1}>
-        <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} textAlign="center" iosRenderer="label">
+        <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} textAlign="center" iosRenderer="label">
           Microphone access is off for Ting.
         </Text>
       </Reveal>
@@ -118,13 +121,14 @@ function MicrophoneNeeded() {
 
 /** "Listening", centred in the feed until the first line arrives (live-01). */
 function ListeningPlaceholder() {
+  const c = useColors()
   return (
     <View
       isUserInteractionEnabled={false}
       layout={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'center', alignItems: 'center' }}
     >
       <Reveal step="message">
-        <Text fontSize={en.translation.size} lineHeight={en.translation.lineHeight} color={color.inkQuiet} numberOfLines={1} iosRenderer="core-text">
+        <Text fontSize={en.translation.size} lineHeight={en.translation.lineHeight} color={c.inkQuiet} numberOfLines={1} iosRenderer="core-text">
           Listening
         </Text>
       </Reveal>
@@ -210,6 +214,7 @@ export function LiveScreen({ route }: LiveScreenProps) {
 }
 
 function Live({ session, learning, fixture }: { session: LiveSession; learning: LearningCore; fixture: FixtureScreen | undefined }) {
+  const c = useColors()
   const navigation = useAppNavigation()
   const insets = useSafeAreaInsets()
   const view = useStore(session.view)
@@ -363,7 +368,7 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
   const notice = view.notice
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: color.page }}>
+    <View layout={{ flex: 1 }} style={{ background: c.page }}>
       {/* Live comes into focus once, when it first shows (after first run, at launch); never again on return. */}
       <Reveal step="screenContent" layout={{ flex: 1, paddingTop: insets.top }}>
       {micNeeded ? (

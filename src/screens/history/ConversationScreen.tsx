@@ -24,7 +24,8 @@ import {
 import type { Utterance } from '../../core/log'
 import { HeaderRow, Menu, SoftEdges, TranscriptTurn, useSoftEdges, type MenuItem } from '../../ui'
 import type { LineWord, TranscriptLineData } from '../../ui/transcript/types'
-import { color, size, space } from '../../theme/tokens'
+import { size, space } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { WordSheet, type WordSheetTarget } from '../live/WordSheet'
 import { lineText } from '../live/wordSheetModel'
 import { conversationMarks, type LineMarks } from './calmMarks'
@@ -47,6 +48,7 @@ type Types = {
 }
 
 function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
+  const c = useColors()
   const { core, history, settings, clipFiles, calm, now } = useDeps()
   const navigation = useStack()
   const insets = useSafeAreaInsets()
@@ -166,7 +168,7 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
 
   if (detail === undefined) {
     return (
-      <View layout={{ flex: 1, paddingBottom: insets.bottom }} style={{ background: color.page }}>
+      <View layout={{ flex: 1, paddingBottom: insets.bottom }} style={{ background: c.page }}>
         <HeaderRow title="" onBack={() => navigation.goBack()} />
         <CentredStatement text="This conversation was deleted" />
       </View>
@@ -175,7 +177,7 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
 
   const focus = params?.focusUtteranceId
   return (
-    <View ref={root} layout={{ flex: 1 }} style={{ background: color.page }}>
+    <View ref={root} layout={{ flex: 1 }} style={{ background: c.page }}>
       <HeaderRow
         title={title}
         onBack={() => navigation.goBack()}
@@ -202,7 +204,7 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
               layout={{ height: size.field.height - size.field.focusedHairline }}
               onTextChanged={(change) => history.rename(id, change.text)}
             />
-            <View layout={{ height: size.field.focusedHairline }} style={{ background: color.ink }} />
+            <View layout={{ height: size.field.focusedHairline }} style={{ background: c.ink }} />
           </View>
         ) : undefined}
       </HeaderRow>

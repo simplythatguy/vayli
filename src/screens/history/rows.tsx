@@ -5,7 +5,8 @@
 import { memo } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
 import { HeaderRow, Reveal, usePress } from '../../ui'
-import { color, en, size, space, zh, type TypeStyle } from '../../theme/tokens'
+import { en, size, space, zh, type TypeStyle } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import type { ConversationRowData } from './model'
 import type { Segment } from './search'
 
@@ -17,13 +18,14 @@ const CENTRE_BALANCE = 6 + size.minTarget - space.margin
 const UNDERLINE = 2
 
 export const DayHeader = memo(function DayHeader({ label, first }: { readonly label: string; readonly first: boolean }) {
+  const c = useColors()
   return (
     <View layout={{ paddingHorizontal: space.margin, paddingTop: first ? space.s16 : DAY_HEADER.top, paddingBottom: DAY_HEADER.bottom }}>
       <Text
         fontSize={en.meta.size}
         lineHeight={en.meta.lineHeight}
         fontWeight={en.meta.weight}
-        color={color.inkTertiary}
+        color={c.inkTertiary}
         numberOfLines={1}
         iosRenderer="core-text"
       >
@@ -40,6 +42,7 @@ export interface ConversationRowProps {
 }
 
 export const ConversationRow = memo(function ConversationRow({ row, onOpen, onLongPress }: ConversationRowProps) {
+  const c = useColors()
   const recognizers = usePress({
     mode: 'tap',
     scale: false,
@@ -55,7 +58,7 @@ export const ConversationRow = memo(function ConversationRow({ row, onOpen, onLo
       <Text
         fontSize={en.secondary.size}
         lineHeight={en.secondary.lineHeight}
-        color={color.inkTertiary}
+        color={c.inkTertiary}
         numberOfLines={2}
         layout={{ width: TIME_COLUMN, marginTop: (titleType.lineHeight - en.secondary.lineHeight) / 2 }}
       >
@@ -65,7 +68,7 @@ export const ConversationRow = memo(function ConversationRow({ row, onOpen, onLo
         <Text
           fontSize={titleType.size}
           lineHeight={titleType.lineHeight}
-          color={color.ink}
+          color={c.ink}
           numberOfLines={1}
           ellipsizeMode="tail"
           iosRenderer="core-text"
@@ -75,7 +78,7 @@ export const ConversationRow = memo(function ConversationRow({ row, onOpen, onLo
         <Text
           fontSize={en.secondary.size}
           lineHeight={en.secondary.lineHeight}
-          color={color.inkTranslation}
+          color={c.inkTranslation}
           numberOfLines={1}
           iosRenderer="core-text"
         >
@@ -98,18 +101,19 @@ const Run = memo(function Run({
   readonly type: TypeStyle
   readonly ink: number
 }) {
+  const c = useColors()
   return (
     <View>
       <Text
         fontSize={type.size}
         lineHeight={type.lineHeight}
-        color={match ? color.ink : ink}
+        color={match ? c.ink : ink}
         numberOfLines={1}
         iosRenderer="core-text"
       >
         {text}
       </Text>
-      <View layout={{ height: UNDERLINE }} style={{ background: match ? color.ink : undefined }} />
+      <View layout={{ height: UNDERLINE }} style={{ background: match ? c.ink : undefined }} />
     </View>
   )
 })
@@ -142,6 +146,7 @@ export interface SearchHitRowProps {
 }
 
 export const SearchHitRow = memo(function SearchHitRow({ id, label, chinese, english, onOpen }: SearchHitRowProps) {
+  const c = useColors()
   const recognizers = usePress({ mode: 'tap', scale: false, onPress: () => onOpen(id) })
   return (
     <View gestureRecognizers={recognizers} layout={{ paddingHorizontal: space.margin, paddingVertical: space.s8 }}>
@@ -149,27 +154,28 @@ export const SearchHitRow = memo(function SearchHitRow({ id, label, chinese, eng
         fontSize={en.meta.size}
         lineHeight={en.meta.lineHeight}
         fontWeight={en.meta.weight}
-        color={color.inkTertiary}
+        color={c.inkTertiary}
         numberOfLines={1}
         iosRenderer="core-text"
       >
         {label}
       </Text>
-      <EmphasisText segments={chinese} type={zh.row} ink={color.inkSecondary} />
-      <EmphasisText segments={english} type={en.secondary} ink={color.inkTranslation} />
+      <EmphasisText segments={chinese} type={zh.row} ink={c.inkSecondary} />
+      <EmphasisText segments={english} type={en.secondary} ink={c.inkTranslation} />
     </View>
   )
 })
 
 /** A header whose title sits on the screen's centre line while the back chevron stays at the edge. */
 export function CenteredHeader({ title, onBack }: { readonly title: string; readonly onBack: () => void }) {
+  const c = useColors()
   return (
     <HeaderRow title={title} onBack={onBack}>
       <Text
         fontSize={en.title.size}
         lineHeight={en.title.lineHeight}
         fontWeight={en.title.weight}
-        color={color.ink}
+        color={c.ink}
         textAlign="center"
         numberOfLines={1}
         iosRenderer="core-text"
@@ -183,10 +189,11 @@ export function CenteredHeader({ title, onBack }: { readonly title: string; read
 
 /** One statement in the centre of the space it is given (section 7), coming into focus where it sits. */
 export function CentredStatement({ text, type = en.title }: { readonly text: string; readonly type?: TypeStyle }) {
+  const c = useColors()
   return (
     <View layout={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: space.margin }}>
       <Reveal step="message">
-        <Text fontSize={type.size} lineHeight={type.lineHeight} fontWeight={type.weight} color={color.ink} textAlign="center">
+        <Text fontSize={type.size} lineHeight={type.lineHeight} fontWeight={type.weight} color={c.ink} textAlign="center">
           {text}
         </Text>
       </Reveal>

@@ -8,7 +8,8 @@
 
 import { memo } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
-import { color, en, peek, readingAid, type TypeStyle } from '../../theme/tokens'
+import { en, peek, readingAid, type TypeStyle } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { MotionViewHost, type MotionView } from '../motion/native'
 import { entranceOf, stepOf } from '../motion/timing'
 import { isReducedMotion } from '../settings'
@@ -122,13 +123,14 @@ export interface PeekContentProps {
  * beside it in Both mode at 17/25, 12, and the meaning in this sentence at 20/25. One row in the band.
  */
 export const PeekContent = memo(function PeekContent({ content, ink, meaning, meaningInk, drawIn = false }: PeekContentProps) {
+  const c = useColors()
   const { syllables, pinyin } = content
   return (
     <View layout={{ flexDirection: 'row', alignItems: 'flex-end', columnGap: peek.gap }}>
       {syllables !== null ? (
         <RespelledSyllables syllables={syllables} ink={ink} type={peek.text} drawIn={drawIn} drawDelay={stepOf('aid').delay ?? 0} />
       ) : null}
-      {pinyin !== null ? <Line text={pinyin} style={syllables !== null ? peek.pinyin : peek.text} ink={syllables !== null ? color.inkTertiary : ink} /> : null}
+      {pinyin !== null ? <Line text={pinyin} style={syllables !== null ? peek.pinyin : peek.text} ink={syllables !== null ? c.inkTertiary : ink} /> : null}
       {meaning !== undefined && meaning !== '' ? <Line text={meaning} style={peek.text} ink={meaningInk} /> : null}
     </View>
   )

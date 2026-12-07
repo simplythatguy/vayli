@@ -33,7 +33,7 @@ export interface PressOptions {
   readonly disabled?: boolean
   /** The view's resting fill, restored on release. Omit for no fill. */
   readonly rest?: number
-  /** The resting fill is light (white primary, destructive pill): darken with black instead of white. */
+  /** The resting fill is the primary (or the destructive pill): the layer is `onPrimary` at 10%, not `ink`. */
   readonly lightFill?: boolean
   /** Ignored: presses never scale. Kept so existing callers compile. */
   readonly scale?: boolean

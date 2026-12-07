@@ -16,7 +16,8 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { AnimationCurve, Text, View, type ViewRef, type ViewSpec } from 'nitro-ui-renderer'
-import { color, en, material, motion, size, space } from '../theme/tokens'
+import { en, motion, size, space } from '../theme/tokens'
+import { useColors, useMaterial } from '../theme/scheme'
 import { a11yProps } from './a11y'
 import { transparent, withAlpha } from './color'
 import { Icon, type IconName } from './Icon'
@@ -56,6 +57,7 @@ const Meter = memo(function Meter({
   readonly register: (index: number, view: ViewSpec | null) => void
   readonly waiting: boolean
 }) {
+  const c = useColors()
   const ref = useRef<MotionView | null>(null)
   useLayoutEffect(() => {
     setWave(ref.current, waiting)
@@ -69,7 +71,7 @@ const Meter = memo(function Meter({
             key={i}
             ref={(v: ViewSpec | null) => register(i, v)}
             layout={{ position: 'absolute', left: f.x, top: f.y, width: f.width, height: f.height }}
-            style={{ background: color.onPrimary, cornerRadius: size.meter.width / 2 }}
+            style={{ background: c.onPrimary, cornerRadius: size.meter.width / 2 }}
           />
         )
       })}
@@ -78,6 +80,7 @@ const Meter = memo(function Meter({
 })
 
 export const ListenControl = memo(function ListenControl(props: ListenControlProps) {
+  const c = useColors()
   const { state, levels, subscribeLevels, actionLabel, actionIcon, onPress } = props
   const ref = useRef<ViewRef | null>(null)
   const bars = useRef<(ViewSpec | null)[]>([])
@@ -124,11 +127,11 @@ export const ListenControl = memo(function ListenControl(props: ListenControlPro
   })
 
   const paused = state === 'paused'
-  // The primary keeps its solid white (`material.dark.primary.alpha` 1): the one filled control stays unmistakable.
+  // The primary stays solid (`material.<scheme>.primary.alpha` 1): the one filled control stays unmistakable.
   // A value under 1 tries a trace of translucency where the material can blur (docs/design/built/glass/README.md).
   useReducedTransparency()
-  const primaryAlpha = material.dark.primary.alpha
-  const primary = primaryAlpha < 1 && canBlurBehind() ? withAlpha(color.primary, primaryAlpha) : color.primary
+  const primaryAlpha = useMaterial().primary.alpha
+  const primary = primaryAlpha < 1 && canBlurBehind() ? withAlpha(c.primary, primaryAlpha) : c.primary
   const fill = paused ? transparent : primary
   const cornerRadius = paused ? PAUSED_RADIUS : size.listenControl / 2
   useMorph(ref, { radius: cornerRadius, fill }, motion.listenMorph, motion.fastEffects)
@@ -136,7 +139,7 @@ export const ListenControl = memo(function ListenControl(props: ListenControlPro
   const press = { onPress, rest: fill, lightFill: !paused }
   const recognizers = usePress(press)
   const forced = props.forcePressed === true ? forcedPressStyle(press) : undefined
-  const ink = paused ? color.ink : color.onPrimary
+  const ink = paused ? c.ink : c.onPrimary
 
   const label =
     state === 'paused'
@@ -166,7 +169,7 @@ export const ListenControl = memo(function ListenControl(props: ListenControlPro
       }}
       style={{
         background: forced?.background ?? fill,
-        borderColor: paused ? color.outline : primary,
+        borderColor: paused ? c.outline : primary,
         cornerRadius,
         cornerCurve: 'continuous',
         scale: forced?.scale,

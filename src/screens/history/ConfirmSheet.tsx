@@ -5,7 +5,8 @@
 
 import { Text, View } from 'nitro-ui-renderer'
 import { Pill, Sheet, TextButton } from '../../ui'
-import { color, en, space } from '../../theme/tokens'
+import { en, space } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 
 export interface ConfirmSheetProps {
   readonly visible: boolean
@@ -18,14 +19,15 @@ export interface ConfirmSheetProps {
 }
 
 export function ConfirmSheet({ visible, title, message, action = 'Delete', onConfirm, onClose }: ConfirmSheetProps) {
+  const c = useColors()
   return (
     <Sheet visible={visible} onClose={onClose} label={title}>
       <View layout={{ paddingTop: space.s24, alignItems: 'center', gap: space.s8 }}>
-        <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink} textAlign="center">
+        <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink} textAlign="center">
           {title}
         </Text>
         {message !== undefined ? (
-          <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary} textAlign="center">
+          <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} textAlign="center">
             {message}
           </Text>
         ) : null}

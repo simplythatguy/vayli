@@ -16,7 +16,8 @@
 
 import { memo, useMemo, useRef, type ReactNode } from 'react'
 import { TapGestureRecognizer, Text, View } from 'nitro-ui-renderer'
-import { ack as ackStyle, chunkLine, color, gloss, size, soundLine, speakerLine, transcript, type ChunkRole, type ReadingAid } from '../../theme/tokens'
+import { ack as ackStyle, chunkLine, gloss, size, soundLine, speakerLine, transcript, type ChunkRole, type ReadingAid } from '../../theme/tokens'
+import { useColors, type ColorRole } from '../../theme/scheme'
 import { a11yProps } from '../a11y'
 import { press } from '../../theme/tokens'
 import { Reveal } from '../motion/Reveal'
@@ -95,6 +96,7 @@ const NAME_SLACK = 12
 
 function SpeakerName({ name, onPress }: { readonly name: string; readonly onPress?: () => void }) {
   // One recognizer for the life of the name; it calls the latest handler (the line changes per caption).
+  const c = useColors()
   const latest = useRef(onPress)
   latest.current = onPress
   const pressable = onPress !== undefined
@@ -109,7 +111,7 @@ function SpeakerName({ name, onPress }: { readonly name: string; readonly onPres
       fontSize={speakerLine.type.size}
       lineHeight={speakerLine.type.lineHeight}
       fontWeight={speakerLine.type.weight}
-      color={color.inkTertiary}
+      color={c.inkTertiary}
       numberOfLines={1}
       iosRenderer="core-text"
       layout={tap === undefined ? { marginBottom: speakerLine.gap } : undefined}
@@ -137,13 +139,14 @@ function SpeakerName({ name, onPress }: { readonly name: string; readonly onPres
 }
 
 /** A role's ink (10.17 focus tones): being said, lead `ink` and secondary `inkSecondary`; said, one step down each. */
-function inkOf(role: ChunkRole, said: boolean): number {
-  return stepInk(color[chunkLine[role].ink], said ? transcript.said.step : 0)
+function inkOf(role: ChunkRole, said: boolean): ColorRole {
+  return stepInk(chunkLine[role].ink, said ? transcript.said.step : 0)
 }
 
 /** How it sounds (14.2): the respelling of a Chinese line's words, one line under it, with pitch lines. */
 const SoundLine = memo(function SoundLine({ words, mode, said }: { readonly words: readonly LineWord[]; readonly mode: ReadingAid; readonly said: boolean }) {
-  const ink = said ? color.inkQuiet : color.inkTertiary
+  const c = useColors()
+  const ink = said ? c.inkQuiet : c.inkTertiary
   const type = scaledType(soundLine.type)
   if (mode === 'pinyin') {
     const text = words.map((w) => (w.aid ?? []).map((s) => s.pinyin).join('')).filter((t) => t.length > 0).join(' ')
@@ -163,9 +166,10 @@ const SoundLine = memo(function SoundLine({ words, mode, said }: { readonly word
 
 /** An acknowledgement (11.11): one quiet line, 12 under the chunk it fell in and 16 above the next. */
 const AckLine = memo(function AckLine({ acks, onPress }: { readonly acks: readonly TranscriptAck[]; readonly onPress?: (ack: TranscriptAck) => void }) {
+  const c = useColors()
   const first = acks[0]!
   const type = scaledType(first.language === 'zh' ? ackStyle.zh : ackStyle.en)
-  const ink = first.language === 'zh' ? color.inkTertiary : color.inkQuiet
+  const ink = first.language === 'zh' ? c.inkTertiary : c.inkQuiet
   const latest = useRef(onPress)
   latest.current = onPress
   const recognizers = usePress({ mode: 'tap', onPress: () => latest.current?.(acks.at(-1)!) })
@@ -202,22 +206,23 @@ const PressableEnglish = memo(function PressableEnglish({ children, onPress }: {
 
 /** The spotlight word's gloss at the first pause: the word, how it sounds, and its meaning in this sentence. */
 const GlossLine = memo(function GlossLine({ word, meaning, mode, said }: { readonly word: LineWord; readonly meaning: string; readonly mode: ReadingAid; readonly said: boolean }) {
+  const c = useColors()
   const aid = aidContent(word.aid, mode)
   const steps = said ? transcript.said.step : 0
   return (
     <Reveal step="gloss" layout={{ marginTop: size.chunk.gloss + PITCH_ROOM }} a11y={{ label: `${word.text}, ${meaning}` }}>
       <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: gloss.partGap }}>
-        <Text fontSize={scaledType(gloss.zh).size} lineHeight={scaledType(gloss.zh).lineHeight} color={stepInk(color.ink, steps)} numberOfLines={1} iosRenderer="core-text">
+        <Text fontSize={scaledType(gloss.zh).size} lineHeight={scaledType(gloss.zh).lineHeight} color={c[stepInk('ink', steps)]} numberOfLines={1} iosRenderer="core-text">
           {word.text}
         </Text>
         {aid.syllables !== null ? (
-          <RespelledLine words={[aid.syllables]} ink={stepInk(color.inkSecondary, steps)} type={scaledType(gloss.aid)} drawIn drawDelay={stepOf('gloss').duration * 0.4} />
+          <RespelledLine words={[aid.syllables]} ink={c[stepInk('inkSecondary', steps)]} type={scaledType(gloss.aid)} drawIn drawDelay={stepOf('gloss').duration * 0.4} />
         ) : aid.pinyin !== null ? (
-          <Text fontSize={scaledType(gloss.aid).size} lineHeight={scaledType(gloss.aid).lineHeight} color={stepInk(color.inkSecondary, steps)} numberOfLines={1} iosRenderer="core-text">
+          <Text fontSize={scaledType(gloss.aid).size} lineHeight={scaledType(gloss.aid).lineHeight} color={c[stepInk('inkSecondary', steps)]} numberOfLines={1} iosRenderer="core-text">
             {aid.pinyin}
           </Text>
         ) : null}
-        <Text fontSize={scaledType(gloss.meaning).size} lineHeight={scaledType(gloss.meaning).lineHeight} color={stepInk(color.inkTertiary, steps)} iosRenderer="label">
+        <Text fontSize={scaledType(gloss.meaning).size} lineHeight={scaledType(gloss.meaning).lineHeight} color={c[stepInk('inkTertiary', steps)]} iosRenderer="label">
           {meaning}
         </Text>
       </View>
@@ -277,6 +282,7 @@ interface ChunkProps {
  */
 const Chunk = memo(
   function Chunk({ chunk, owner, mode, said, live, view, pressedWordId, onWordPress, onPeek, onEnglishPress, onAckPress, gloss: due, holdWord }: ChunkProps) {
+    const c = useColors()
     const spoken = chunk.spoken ?? (owner ? 'en' : 'zh')
     const lead = spoken === 'zh' ? 'en' : 'zh'
     const open = live && !chunk.closed
@@ -307,7 +313,7 @@ const Chunk = memo(
       } else if (chunk.english.length > 0 || (chunk.englishPartial ?? '').length > 0) {
         return (
           <PressableEnglish key={`${chunk.id}:en`} {...(onEnglishPress === undefined ? {} : { onPress: onEnglishPress })}>
-            <EnglishLine text={chunk.english} partial={chunk.englishPartial} live={open} ink={ink} partialInk={color.inkTertiary} type={type} />
+            <EnglishLine text={chunk.english} partial={chunk.englishPartial} live={open} ink={c[ink]} partialInk={c.inkTertiary} type={type} />
           </PressableEnglish>
         )
       }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { color, peek, readingAid, wordMark, zh } from '../../theme/tokens'
+import { colors, peek, readingAid, wordMark, zh } from '../../theme/tokens'
 import {
   aidContent,
   charCells,
@@ -25,13 +25,19 @@ describe('line metrics (calm transcript: no band, one box per character)', () =>
     expect([zh.transcript.size, zh.transcript.lineHeight, zh.transcript.weight]).toEqual([34, 46, 'semibold'])
     expect(Object.keys(lineMetrics('live'))).toEqual(['glyph'])
   })
+  test('the said ladder is roles, and each step is a distinct, quieter tone in both appearances', () => {
+    for (const c of [colors.dark, colors.light]) {
+      const tones = ['ink', 'inkSecondary', 'inkTranslation', 'inkTertiary', 'inkQuiet'].map((r) => c[r as keyof typeof c])
+      expect(new Set(tones).size).toBe(tones.length)
+    }
+  })
   test('said text is one step down the ink ladder; the end of the ladder holds', () => {
-    expect(stepInk(color.ink, 1)).toBe(color.inkSecondary)
-    expect(stepInk(color.inkSecondary, 1)).toBe(color.inkTranslation)
-    expect(stepInk(color.inkTertiary, 1)).toBe(color.inkQuiet)
-    expect(stepInk(color.inkQuiet, 1)).toBe(color.inkQuiet)
-    expect(stepInk(color.accent, 1)).toBe(color.accent)
-    expect(stepInk(color.ink, 0)).toBe(color.ink)
+    expect(stepInk('ink', 1)).toBe('inkSecondary')
+    expect(stepInk('inkSecondary', 1)).toBe('inkTranslation')
+    expect(stepInk('inkTertiary', 1)).toBe('inkQuiet')
+    expect(stepInk('inkQuiet', 1)).toBe('inkQuiet')
+    expect(stepInk('accent', 1)).toBe('accent')
+    expect(stepInk('ink', 0)).toBe('ink')
   })
   test('suggestion and sentence variants use their own glyph sizes', () => {
     expect(lineMetrics('suggestion').glyph).toBe(zh.suggestion)
@@ -80,29 +86,29 @@ describe('aid content by mode (peek, gloss, suggestion line)', () => {
 
 describe('word appearance (section 5): spotlight, dots, plain, partial', () => {
   const final = { isPartial: false }
-  test('every word is plain white whatever its state, unless it is the spotlight or dotted', () => {
-    expect(wordAppearance({ word: final, variant: 'live' })).toEqual({ ink: color.ink, underline: 'none' })
-    expect(wordMark.new.ink).toBe(color.ink)
-    expect(wordMark.heard.ink).toBe(color.ink)
+  test('every word is plain ink whatever its state, unless it is the spotlight or dotted', () => {
+    expect(wordAppearance({ word: final, variant: 'live' })).toEqual({ ink: 'ink', underline: 'none' })
+    expect(wordMark.new.ink).toBe('ink')
+    expect(wordMark.heard.ink).toBe('ink')
   })
   test('the spotlight is the only accent', () => {
-    expect(wordAppearance({ word: { ...final, spotlight: true }, variant: 'live' }).ink).toBe(color.accent)
-    expect(wordMark.spotlight.ink).toBe(color.accent)
+    expect(wordAppearance({ word: { ...final, spotlight: true }, variant: 'live' }).ink).toBe('accent')
+    expect(wordMark.spotlight.ink).toBe('accent')
   })
-  test('a practising word on first appearance is white with dots', () => {
-    expect(wordAppearance({ word: { ...final, dots: true }, variant: 'live' })).toEqual({ ink: color.ink, underline: 'dotted' })
+  test('a practising word on first appearance is ink with dots', () => {
+    expect(wordAppearance({ word: { ...final, dots: true }, variant: 'live' })).toEqual({ ink: 'ink', underline: 'dotted' })
   })
   test('partial text is tertiary with no marks, even a spotlight or dotted word', () => {
-    expect(wordAppearance({ word: { isPartial: true, spotlight: true, dots: true }, variant: 'live' })).toEqual({ ink: color.inkTertiary, underline: 'none' })
+    expect(wordAppearance({ word: { isPartial: true, spotlight: true, dots: true }, variant: 'live' })).toEqual({ ink: 'inkTertiary', underline: 'none' })
   })
   test('a held word takes a solid underline; the spotlight keeps its colour', () => {
     expect(wordAppearance({ word: final, variant: 'live', highlighted: true }).underline).toBe('solid')
-    expect(wordAppearance({ word: { ...final, spotlight: true }, variant: 'live', highlighted: true })).toEqual({ ink: color.accent, underline: 'solid' })
+    expect(wordAppearance({ word: { ...final, spotlight: true }, variant: 'live', highlighted: true })).toEqual({ ink: 'accent', underline: 'solid' })
   })
   test('suggestion is secondary; the sentence highlights its target', () => {
-    expect(wordAppearance({ word: { ...final, spotlight: true }, variant: 'suggestion' }).ink).toBe(color.inkSecondary)
-    expect(wordAppearance({ word: final, variant: 'sentence', highlighted: true })).toEqual({ ink: color.ink, underline: 'solid' })
-    expect(wordAppearance({ word: final, variant: 'sentence' }).ink).toBe(color.inkSecondary)
+    expect(wordAppearance({ word: { ...final, spotlight: true }, variant: 'suggestion' }).ink).toBe('inkSecondary')
+    expect(wordAppearance({ word: final, variant: 'sentence', highlighted: true })).toEqual({ ink: 'ink', underline: 'solid' })
+    expect(wordAppearance({ word: final, variant: 'sentence' }).ink).toBe('inkSecondary')
   })
   test('appearances are shared objects, so a word compares by identity', () => {
     expect(wordAppearance({ word: final, variant: 'live' })).toBe(wordAppearance({ word: { isPartial: false }, variant: 'live' }))

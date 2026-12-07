@@ -8,7 +8,8 @@ import type { Settings, SettingsStore } from '../../app/settings'
 import type { AudioRouteInfo } from '../../live/types'
 import { HeaderRow, Reveal, SoftEdges } from '../../ui'
 import { useScrollEdges } from '../learn/shared/scrollEdges'
-import { color, en, size, space } from '../../theme/tokens'
+import { en, size, space } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import type { EngineLike } from '../history/deps'
 import type { ClipFiles, HistoryStats, HistoryStore } from '../history/store'
 import { CenteredHeader } from '../history/rows'
@@ -34,6 +35,7 @@ export interface PageProps {
 }
 
 export function Page({ title, children, footer, centred = false }: PageProps) {
+  const c = useColors()
   const navigation = useStack()
   const insets = useSafeAreaInsets()
   const keyboard = useKeyboardInset()
@@ -41,7 +43,7 @@ export function Page({ title, children, footer, centred = false }: PageProps) {
   // Content beyond the top or bottom fades into the page (the kit's soft edges).
   const soft = useScrollEdges([children])
   return (
-    <View layout={{ flex: 1 }} style={{ background: color.page }}>
+    <View layout={{ flex: 1 }} style={{ background: c.page }}>
       {centred ? <CenteredHeader title={title} onBack={back} /> : <HeaderRow title={title} onBack={back} />}
       {centred ? (
         <View layout={{ flex: 1, paddingBottom: insets.bottom }}>{children}</View>
@@ -74,11 +76,12 @@ export function Page({ title, children, footer, centred = false }: PageProps) {
 
 /** Quiet running text on the 20 pt edge: a boundary line, a notice. */
 export function Note({ text, top = space.s16 }: { readonly text: string; readonly top?: number }) {
+  const c = useColors()
   return (
     <Text
       fontSize={en.secondary.size}
       lineHeight={en.secondary.lineHeight}
-      color={color.inkTertiary}
+      color={c.inkTertiary}
       layout={{ marginTop: top, paddingHorizontal: space.margin }}
     >
       {text}
@@ -88,11 +91,12 @@ export function Note({ text, top = space.s16 }: { readonly text: string; readonl
 
 /** A value in a fixed-width, end-aligned frame so changing numbers never move the row. */
 export function FixedValue({ text, width = 96 }: { readonly text: string; readonly width?: number }) {
+  const c = useColors()
   return (
     <Text
       fontSize={en.body.size}
       lineHeight={en.body.lineHeight}
-      color={color.inkSecondary}
+      color={c.inkSecondary}
       textAlign="end"
       numberOfLines={1}
       iosRenderer="core-text"

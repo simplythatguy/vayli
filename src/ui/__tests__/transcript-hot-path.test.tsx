@@ -175,6 +175,11 @@ function makeRenderer() {
       reconciler.updateContainerSync(element, container, null, null)
       reconciler.flushSyncWork()
     },
+    /** Runs updates React scheduled on its own (a store subscription such as the appearance). */
+    async flush() {
+      await Promise.resolve()
+      reconciler.flushSyncWork()
+    },
   }
 }
 
@@ -352,6 +357,102 @@ describe('caption hot path (calm transcript: one box per character)', () => {
     expect(log.motion.some((m) => m.call === 'crossfade' && tail().has(m.host))).toBe(true)
     expect(log.motion.filter((m) => others.has(m.host)).length).toBe(0)
   })
+  test('the next caption after a flip touches only the tail again', async () => {
+    const { setScheme } = await import('../../theme/scheme')
+    const r = makeRenderer()
+    r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut', live: true }))
+    setScheme('light')
+    await r.flush()
+    const earlier = hostsOf(r.root, EARLIER)
+    log.updated = []
+    log.created = 0
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '谁', 'practising', true)], mode: 'soundItOut', live: true }))
+    expect(log.updated.filter((h) => earlier.has(h)).length).toBe(0)
+    expect(log.created).toBe(2)
+    setScheme('dark')
+    await r.flush()
+  })
+})
+
+describe('appearance flip (docs/design/light-appearance.md): every colour changes once, in place, with no re-render in normal use', () => {
+  let TranscriptTurn: ComponentType<Record<string, unknown>>
+  let scheme: typeof import('../../theme/scheme')
+  let tokens: typeof import('../../theme/tokens')
+  beforeAll(async () => {
+    ;({ TranscriptTurn } = (await import('../transcript/TranscriptTurn')) as never)
+    scheme = await import('../../theme/scheme')
+    tokens = await import('../../theme/tokens')
+  })
+  const SAID = [w('s1', '冰箱', 'new', false, { spotlight: true }), w('s2', '里', 'known'), w('s3', '是', 'practising', false, { dots: true, trailing: '。' })]
+  const OPEN = [w('o1', '牛奶', 'known'), w('o2', '谁', 'new', true)]
+  const line = {
+    id: 't1',
+    source: 'roommate',
+    words: [...SAID, ...OPEN],
+    english: '',
+    startedAt: 0,
+    chunks: [
+      { id: 'c1', words: SAID, english: 'The fridge is.', closed: true },
+      { id: 'c2', words: OPEN, english: 'Whose milk', closed: false },
+    ],
+  }
+  const glyphColor = (root: Host, glyph: string) => wordBoxes(root, glyph)[0]!.children[0]!.props.color as number
+
+  test('a flip re-renders the closed chunk once with the light roles, creates and remounts nothing, and animates no character', async () => {
+    const r = makeRenderer()
+    r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut', live: true }))
+    const boxes = hostsOf(r.root, ['冰箱', '里', '是', '牛奶'])
+    const dark = tokens.colors.dark
+    const light = tokens.colors.light
+    expect(glyphColor(r.root, '冰')).toBe(dark.accent)
+    // A roommate's Chinese is the secondary line (the English leads).
+    expect(glyphColor(r.root, '里')).toBe(dark.inkSecondary)
+    const dot = [...hostsOf(r.root, ['是'])].find((h) => h.type === 'View' && (h.props.style as { cornerRadius?: number } | undefined)?.cornerRadius === 1)!
+    expect((dot.props.style as { background: number }).background).toBe(dark.ink)
+
+    log.created = 0
+    log.updated = []
+    log.motion = []
+    scheme.setScheme('light')
+    await r.flush()
+    // The same native views, recoloured: nothing was created, nothing remounted.
+    expect(log.created).toBe(0)
+    expect(hostsOf(r.root, ['冰箱', '里', '是', '牛奶'])).toEqual(boxes)
+    expect(glyphColor(r.root, '冰')).toBe(light.accent)
+    expect(glyphColor(r.root, '里')).toBe(light.inkSecondary)
+    expect(glyphColor(r.root, '谁')).toBe(light.inkSecondary) // still arriving: already in its final ink
+    expect((dot.props.style as { background: number }).background).toBe(light.ink)
+    const english = texts(r.root).find((t) => t.props.children === 'The fridge is.')!
+    expect(english.props.color).toBe(light.ink)
+    // A colour change of unchanged glyphs: the window cross-fades it (MotionKit). No character box runs its own
+    // mark or final cross-fade, which a role-blind comparison would have triggered on every box.
+    expect(log.motion.length).toBe(0)
+    // Each recoloured view is updated once.
+    const counts = new Map<Host, number>()
+    for (const h of log.updated) counts.set(h, (counts.get(h) ?? 0) + 1)
+    expect(Math.max(...counts.values())).toBe(1)
+
+    // Normal use afterwards: rendering the same turn again updates nothing.
+    log.updated = []
+    r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut', live: true }))
+    expect(log.updated.length).toBe(0)
+
+    // And back: the dark numbers return exactly.
+    scheme.setScheme('dark')
+    await r.flush()
+    expect(glyphColor(r.root, '冰')).toBe(dark.accent)
+    expect(glyphColor(r.root, '里')).toBe(dark.inkSecondary)
+  })
+
+  test('setting the same appearance again re-renders nothing', async () => {
+    scheme.setScheme('dark')
+    const r = makeRenderer()
+    r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut', live: true }))
+    log.updated = []
+    scheme.setScheme('dark')
+    await r.flush()
+    expect(log.updated.length).toBe(0)
+  })
 })
 
 describe('Swap: strictly out, then in', () => {
@@ -443,12 +544,12 @@ describe('chunk roles (owner, 2026-12-07): the translation leads, what was said 
     const line = turn('roommate', [chunk('c1', MILK, 'Whose milk is it?'), chunk('c2', YES, 'Yes.')])
     r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut', view: types.DEFAULT_VIEW }))
     const spot = wordBoxes(r.root, '牛')[0]!.children[0]!
-    expect(spot.props.color).toBe(tokens.color.accent)
+    expect(spot.props.color).toBe(tokens.colors.dark.accent)
 
     const plain = types.transcriptView({ sound: false, marks: false, said: true })
     log.updated.length = 0
     r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut', view: plain }))
-    expect(wordBoxes(r.root, '牛')[0]!.children[0]!.props.color).not.toBe(tokens.color.accent)
+    expect(wordBoxes(r.root, '牛')[0]!.children[0]!.props.color).not.toBe(tokens.colors.dark.accent)
     // Only the marked words changed: the spotlight and the dotted word; nothing in the second chunk.
     const touched = new Set(log.updated)
     for (const host of hostsOf(r.root, ['对', '我', '在家'])) expect(touched.has(host)).toBe(false)

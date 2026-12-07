@@ -5,7 +5,8 @@
 
 import { memo } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
-import { color, en, size } from '../theme/tokens'
+import { en, size } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
 import { haptic } from './haptics'
 import { Icon } from './Icon'
@@ -36,6 +37,7 @@ const Option = memo(function Option({
   readonly selected: boolean
   readonly onPress: () => void
 }) {
+  const c = useColors()
   const recognizers = usePress({ onPress, scale: false })
   return (
     <View
@@ -45,14 +47,14 @@ const Option = memo(function Option({
     >
       {selected ? (
         <Reveal step="stateChange" layout={{ position: 'absolute', left: 0, top: (size.minTarget - CHECK) / 2 }} isUserInteractionEnabled={false}>
-          <Icon name="check" size={CHECK} color={color.ink} />
+          <Icon name="check" size={CHECK} color={c.ink} />
         </Reveal>
       ) : null}
       <Text
         fontSize={en.body.size}
         lineHeight={en.body.lineHeight}
         fontWeight={selected ? 'medium' : 'regular'}
-        color={selected ? color.ink : color.inkQuiet}
+        color={selected ? c.ink : c.inkQuiet}
         numberOfLines={1}
         iosRenderer="core-text"
       >

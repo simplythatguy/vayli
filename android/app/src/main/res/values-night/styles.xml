@@ -1,5 +1,15 @@
 <resources>
+  <!--
+    Ting draws every control itself (no stock Material components or colours, docs/ui-kit.md). The theme only
+    paints the window in the page colour before the first frame, so launching shows no flash of the wrong colour,
+    and sets the system-bar icons for the page: dark icons on white, light icons on black. The system recreates
+    the activity when the appearance changes, so these follow it.
+  -->
   <style name="NitroUITheme" parent="Theme.Material3.DayNight.NoActionBar">
+    <item name="android:windowBackground">@color/page</item>
+    <item name="android:colorBackground">@color/page</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@color/page</item>
     <item name="android:windowLightStatusBar">false</item>
     <item name="android:windowLightNavigationBar">false</item>
   </style>

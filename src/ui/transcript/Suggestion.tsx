@@ -6,7 +6,8 @@
 
 import { memo, useMemo } from 'react'
 import { View } from 'nitro-ui-renderer'
-import { color, en, gloss, space, type ReadingAid } from '../../theme/tokens'
+import { en, gloss, space, type ReadingAid } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { Icon } from '../Icon'
 import { Reveal } from '../motion/Reveal'
 import { SoundPair, type SoundPairPlaying } from '../SoundPair'
@@ -33,6 +34,7 @@ const FIRST_ROW = 48
 
 export const Suggestion = memo(function Suggestion({ words, english, mode, onPlay, playing, onWordPress }: SuggestionProps) {
   // The owner is about to say it, so how to say it shows, on its own line under the Chinese.
+  const c = useColors()
   const sound = useMemo(() => {
     const spelling: ReadingAid = mode === 'pinyin' ? 'pinyin' : 'soundItOut'
     const out: { text: string; tone: number }[][] = []
@@ -46,18 +48,18 @@ export const Suggestion = memo(function Suggestion({ words, english, mode, onPla
   return (
     <Reveal step="suggestion" a11y={{ label: 'Suggested reply' }}>
       <View layout={{ height: FIRST_ROW, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Icon name="suggestion" size={LIGHTBULB} color={color.inkTertiary} />
+        <Icon name="suggestion" size={LIGHTBULB} color={c.inkTertiary} />
         {onPlay !== undefined ? (
-          <SoundPair onPlay={onPlay} ink={color.inkSecondary} align="end" label="suggested reply" {...(playing === undefined ? {} : { playing })} />
+          <SoundPair onPlay={onPlay} ink={c.inkSecondary} align="end" label="suggested reply" {...(playing === undefined ? {} : { playing })} />
         ) : null}
       </View>
       <TranscriptLine words={words} mode={mode} variant="suggestion" {...(onWordPress === undefined ? {} : { onWordPress })} />
       {sound.length > 0 ? (
         <View layout={{ marginTop: space.s4 }}>
-          <RespelledLine words={sound} ink={color.inkTertiary} type={gloss.aid} />
+          <RespelledLine words={sound} ink={c.inkTertiary} type={gloss.aid} />
         </View>
       ) : null}
-      <EnglishLine text={english} ink={color.inkTertiary} type={en.secondary} />
+      <EnglishLine text={english} ink={c.inkTertiary} type={en.secondary} />
     </Reveal>
   )
 })

@@ -1,6 +1,6 @@
 # Ting UI kit
 
-The shared components every Ting screen is built from. Source: `src/ui/`. Spec: `docs/DESIGN-SYSTEM.md` (sections 4–13). Values come from `src/theme/tokens.ts`; the kit writes no colour of its own.
+The shared components every Ting screen is built from. Source: `src/ui/`. Spec: `docs/DESIGN-SYSTEM.md` (sections 4–13). Values come from `src/theme/tokens.ts`; the kit writes no colour of its own. Colours follow the phone's appearance (`docs/design/light-appearance.md`): see "Appearance" under [Rules every component follows](#rules-every-component-follows).
 
 ```ts
 import { Pill, ListenControl, TranscriptTurn, Sheet } from '../ui'
@@ -22,6 +22,21 @@ import { Gallery } from '../ui/Gallery' // development screen, not in the barrel
 ---
 
 ## Rules every component follows
+
+**Appearance.** Ting follows the phone's Light / Dark / Automatic setting and never forces one. Every colour is a role with one value per appearance (`colors.dark`, `colors.light`, `material.dark`, `material.light` in `src/theme/tokens.ts`), and a component reads the active one with a hook from `src/theme/scheme.ts`:
+
+```ts
+const c = useColors()      // c.page, c.ink, c.inkSecondary … c.primary, c.onPrimary, c.accent, c.error
+const m = useMaterial()    // m.surface, m.sheet, m.control, m.primary, m.edge
+const scheme = useScheme() // 'dark' | 'light', for the rare value that is not a colour (sheetDepth)
+```
+
+- **How it works.** One JavaScript value, fed by NitroUI's one appearance listener (`followSystemAppearance`, called once in `App.tsx`; iOS reports the appearance only once the first window exists, so App reads it again in its first layout effect, before any frame is drawn). The hooks are `useSyncExternalStore` over that value: the snapshot is a variable read (no native call per render) and it changes only on a flip, so in normal use nothing re-renders because of it. On a flip every component that read a colour re-renders once, memoised ones included, on the same native views. The hot-path test proves it on the transcript: nothing created or remounted, each view updated once, no character's own cross-fade, and the next caption touches only the tail again.
+- **The flip is one 360 ms cross-fade** (`choreo.mark`): just before React re-renders, `motionKit.crossfadeWindow` lays a snapshot of the window in the old colours over it and fades it out (iOS). Glyphs do not change, so this is the colour cross-fade `MOTION.md` rule 4 allows. Android recreates the activity in the new appearance (NitroUI keeps the React tree), so there is nothing to fade there.
+- **Layout code speaks in roles, not numbers.** `wordAppearance()`, `stepInk()`, a turn's `base` ink, `wordMark`, `dottedUnderline.color`, `chunkLine.*.ink` and Learn's wall (`wallInk`) are `ColorRole` names; the component that draws resolves them with the colours it rendered with (`c[role]`). So nothing colour-dependent is computed at module load or cached across a flip, and a word's character box can tell a new appearance (same roles) from a mark arriving (new role), so a flip never sets off the per-character cross-fade. In light two roles can share a number (`ink` and `primary` are both black), which is another reason never to compare colours by number.
+- **Code outside React** (gesture callbacks) reads the appearance at the moment it runs: `pressedFill()` takes the colours or reads `currentScheme()`. Native views get the resolved number as a prop: `MotionBackdrop` dims toward `dimColor` (the page colour), never a built-in black.
+- **The guard.** `src/theme/__tests__/no-literal-colours.test.ts` fails on a literal colour (`0xRRGGBB[AA]`, `'#RRGGBB'`), a direct read of `ref` / `colors` / `material` or their `.dark` / `.light`, a role-valued token used without `c[…]` (colour props also accept strings, so the typechecker cannot catch a role name), or `setColorScheme`, anywhere in `src/ui`, `src/screens`, `src/app`, `App.tsx` and `index.tsx` outside tests. The one allowed file is `src/ui/color.ts` (channel masks and `transparent`). It also checks both appearances carry the same roles and that every role pair in the design's contrast table meets its minimum.
+- **The codemod** that moved the app from the old single `color` export is `tools/theme-codemod/codemod.ts` (dry run by default, `--write` to apply, idempotent).
 
 **Press feedback (section 9).** Every pressable control shows a 10% state layer (`color.pressedOnPage`, `color.pressedOnPrimary`) and nothing else: no scale (owner, 2026-12-07: no zoom anywhere). It is applied to the native view from the gesture callback, so a press never re-renders React. `src/ui/press.ts`:
 
@@ -190,7 +205,7 @@ Paused morphs to an outline with radius 20 (`listenMorph`, critically damped). B
 
 ### Sheet, SheetSurface (13.8)
 
-`Sheet`: `visible`, `onClose`, `children`, `label`. Render it last inside a full-screen container. The panel resolves in place and goes out of focus to leave (no slide); the page behind recedes by defocus and dim. Closes on a downward swipe past 25% or faster than 800 pt/s (the panel does not follow the finger), a tap on the page behind, or the handle. `SheetSurface` is the panel alone.
+`Sheet`: `visible`, `onClose`, `children`, `label`. Render it last inside a full-screen container. The panel resolves in place and goes out of focus to leave (no slide); the page behind recedes by defocus and by fading toward the page colour (`Depth`: blur 5 and the page colour at 40% in both appearances; light was chosen on the simulator against 60%, `docs/design/built/light/README.md`), never into a grey layer. Closes on a downward swipe past 25% or faster than 800 pt/s (the panel does not follow the finger), a tap on the page behind, or the handle. `SheetSurface` is the panel alone.
 
 ```tsx
 <View layout={{ flex: 1 }}>
@@ -242,7 +257,7 @@ Content taller than the sheet: wrap it in a `ScrollView` and keep the actions ro
 
 ### SoftEdges, useSoftEdges
 
-Soft scroll edges (owner, 2026-12-07): where a scrolling area has content beyond its top or bottom, that content fades into the page colour (`color.page`) over a band (`softEdge.top`/`bottom`) and, on iOS, goes progressively out of focus (three backdrop strips). Only an edge with content beyond it shows. `const edges = useSoftEdges()`, wrap the scroller in `<SoftEdges edges={edges}>`, pass `edges.onScroll` to its `onScroll` (top edge from the offset), and either `edges.setBottom(beyond)` (a List that knows, like the following transcript) or `edges.setExtent(content, viewport)` (a ScrollView that measured itself). No React render per scroll frame: an edge animates its opacity natively only when it changes. Never wrap the bottom bar or the status bar area.
+Soft scroll edges (owner, 2026-12-07): where a scrolling area has content beyond its top or bottom, that content fades into the page colour (`color.page`) over a band (`softEdge.top`/`bottom`) and, on iOS, goes progressively out of focus (three backdrop strips). Only an edge with content beyond it shows. `const edges = useSoftEdges()`, wrap the scroller in `<SoftEdges edges={edges}>`, pass `edges.onScroll` to its `onScroll` (top edge from the offset), and either `edges.setBottom(beyond)` (a List that knows, like the following transcript) or `edges.setExtent(content, viewport)` (a ScrollView that measured itself). No React render per scroll frame: an edge animates its opacity natively only when it changes. Never wrap the bottom bar or the status bar area. On an appearance change the fade is recoloured to the new page colour, the edge keeps its strength (its native view is attached through a stable ref), and the blur strips are replaced (keyed by appearance: strips that live through a trait change draw their edges as hairlines).
 
 ### Swap, Reveal (motion)
 
@@ -250,7 +265,7 @@ Soft scroll edges (owner, 2026-12-07): where a scrolling area has content beyond
 
 ### Material, MaterialFill, GlassSurface (surfaces)
 
-The app's material (owner, 2026-12-07: "transparent + blur effect but not too strong, very subtle"): a light backdrop blur under a low-opacity tint, from the `material` tokens (`surface` for the menu, `sheet` for sheets, `control` for floating buttons; `primary` stays solid). `Material` is a surface with its content; `MaterialFill` is the layers alone, for a control that puts its own content and pressed layer above them. Solid where blur is unavailable (Android) or Reduce Transparency is on (`useReducedTransparency`). `GlassSurface` is the switch menus and sheets use: the material, or in development `flat` or Liquid Glass (`DEV_SURFACE`, `docs/design/built/glass/README.md`). `IconButton` and `TextButton` take `surface` to float over content in the `control` material ("Latest", Learn, ⋯).
+The app's material (owner, 2026-12-07: "transparent + blur effect but not too strong, very subtle"): a light backdrop blur under a low-opacity tint, from the active appearance's `material` tokens (`useMaterial()`; the tint is that scheme's `raised` / `raisedHigh`, so the solid fallback is the same colour). The 0.5 pt edge: dark draws it on controls only; light on every material shape (a pale panel over white has no edge otherwise; on the sheet only its top shows, the rest is at the screen's edges) (`surface` for the menu, `sheet` for sheets, `control` for floating buttons; `primary` stays solid). `Material` is a surface with its content; `MaterialFill` is the layers alone, for a control that puts its own content and pressed layer above them. Solid where blur is unavailable (Android) or Reduce Transparency is on (`useReducedTransparency`). `GlassSurface` is the switch menus and sheets use: the material, or in development `flat` or Liquid Glass (`DEV_SURFACE`, `docs/design/built/glass/README.md`). `IconButton` and `TextButton` take `surface` to float over content in the `control` material ("Latest", Learn, ⋯).
 
 ### QuickViewRow (calm transcript 14)
 
@@ -321,6 +336,8 @@ Labels the kit already produces: words "红烧肉, hóng shāo ròu, new word" (
 
 Section 11: every icon is a real SF Symbol on iOS and the matching Material Symbol on Android. No hand-drawn or approximated glyphs.
 
+**Appearance.** Symbols are templates tinted with an ink role (default `ink`), so they follow the appearance; nothing ships pre-coloured.
+
 **Today (iOS).** `Icon` loads `ImageFactory.loadFromSymbol(name)` (Swift: `UIImage(systemName:)`) once per symbol, caches it, and draws it in an `Image` with `resizeMode="contain"` and `style.tintColor`. These are real SF Symbols. The tint makes `CustomImageView` render the image `.alwaysTemplate`, which is **monochrome**: the earbuds (`airpod.gen3.left`, `airpod.gen3.right`, `airpods.gen4`) draw in one colour instead of hierarchical (white body, grey detail). The `rendering="hierarchical"` prop is already passed by `EarStatus`.
 
 **Today (Android).** `loadFromSymbol` throws on Android. `Icon` reserves the icon's box and draws nothing. No stand-in glyph is drawn anywhere.
@@ -379,7 +396,7 @@ Wire it once at startup: `setHapticDriver((k) => feedback.haptic(k))`. Reduce Mo
 | 13.2 outline colour change | The border colour switches in one frame while the fill and radius animate | `UIView` animation blocks do not animate `layer.borderColor` |
 | 13.12 Switch pressed state | Handle grows to 28 (the spec's cue); no separate 10% state layer | The spec's own pressed cue for the switch |
 | 13.13 focused field | Focus is inferred from the first selection change and cleared when the keyboard hides; `focused` prop overrides | `TextInput` has no focus or blur events in 0.4.0 |
-| 13.13 `en.body` `ink` text, `inkQuiet` placeholder | Text and placeholder use the system label colours | `TextInput` has no colour, font or placeholder-colour props. Run the app in dark appearance (`Appearance.setColorScheme('dark')` in `App.tsx`) so text is white; the placeholder is then the system's tertiary label, close to but not exactly `inkQuiet`. Font size is UIKit's default 17, which equals `en.body` |
+| 13.13 `en.body` `ink` text, `inkQuiet` placeholder | Text, placeholder and keyboard use the system's label colours and keyboard appearance | `TextInput` has no colour, font, placeholder-colour or keyboard-appearance props. The app follows the system appearance, so the text is black on white and white on black and the keyboard matches the page; the placeholder is the system's tertiary label, close to but not exactly `inkQuiet`. Font size is UIKit's default 17, which equals `en.body` |
 | 13.18 spinner "rotating once per 0.8 s" | Three dots carrying a wave of light | The motion language forbids spinning (`docs/MOTION.md`) |
 | 14.2 English partial tail in `inkQuiet` mid-line | One `Text` per English word in a wrapping row | `Text` takes one colour. Line breaks fall between words as before; letter spacing is unchanged |
 | 13.8 sheet drag | The pan is attached to the whole panel and begins only for a downward drag | A sheet whose content scrolls should keep the scroll view's own pan; check on device |
@@ -420,5 +437,5 @@ Wire it once at startup: `setHapticDriver((k) => feedback.haptic(k))`. Reduce Mo
 7. **Spinner** (MaskedView quarter cut) and its rotation smoothness between the 120° steps.
 8. **Press in scroll views.** Rows use tap mode and should scroll when dragged; fixed controls use the zero-duration long press, which may block a scroll that starts on them.
 9. **Sheet and menu entrances**, scrim darkness (#666 text behind), and sheet drag versus inner scrolling.
-10. **TextField** text colour on black (needs dark appearance).
+10. **TextField** text colour and keyboard: follow the system appearance (checked in both, `docs/design/built/light/`).
 11. **Performance:** profile a Release build with Instruments (Time Profiler + Animation Hitches) while the caption simulator runs, per the `nitro-ui-performance` skill.

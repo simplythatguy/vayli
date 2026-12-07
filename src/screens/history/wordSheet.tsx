@@ -9,7 +9,8 @@ import { useState, type ComponentType } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
 import { Pill, RespelledSyllables, Sheet } from '../../ui'
 import type { LineWord, TranscriptLineData } from '../../ui/transcript/types'
-import { color, en, readingAid, space, zh } from '../../theme/tokens'
+import { en, readingAid, space, zh } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { useDeps } from './deps'
 
 export interface WordSheetProps {
@@ -31,6 +32,7 @@ export function WordSheetHost(props: WordSheetProps) {
 }
 
 function StandInWordSheet({ visible, word, onClose }: WordSheetProps) {
+  const c = useColors()
   const { core } = useDeps()
   const [, bump] = useState(0)
   const text = word?.text ?? ''
@@ -40,18 +42,18 @@ function StandInWordSheet({ visible, word, onClose }: WordSheetProps) {
     <Sheet visible={visible} onClose={onClose} label={text}>
       {word !== null && details !== undefined ? (
         <View layout={{ gap: space.s8 }}>
-          <Text fontSize={zh.word.size} lineHeight={zh.word.lineHeight} color={color.ink} numberOfLines={1} iosRenderer="core-text">
+          <Text fontSize={zh.word.size} lineHeight={zh.word.lineHeight} color={c.ink} numberOfLines={1} iosRenderer="core-text">
             {word.text}
           </Text>
           {word.aid !== undefined ? (
             <RespelledSyllables
               syllables={word.aid.map((s) => ({ text: s.respelling, tone: s.tone }))}
-              ink={color.inkSecondary}
+              ink={c.inkSecondary}
               size="large"
               type={readingAid.inline}
             />
           ) : null}
-          <Text fontSize={en.meaning.size} lineHeight={en.meaning.lineHeight} color={color.ink} layout={{ marginTop: space.s8 }}>
+          <Text fontSize={en.meaning.size} lineHeight={en.meaning.lineHeight} color={c.ink} layout={{ marginTop: space.s8 }}>
             {details.gloss}
           </Text>
           <View layout={{ marginTop: space.s32, flexDirection: 'row' }}>

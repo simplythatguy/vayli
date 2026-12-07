@@ -2,7 +2,7 @@
 //
 // iOS: NitroUI 0.4.0 loads a system symbol with `ImageFactory.loadFromSymbol(name)` (UIImage(systemName:))
 // and tints it through `style.tintColor`, which renders it as a template: one colour. Hierarchical
-// rendering (the earbuds' white body and grey tip) needs a small native addition; until it lands, a
+// rendering (the earbuds' `ink` body and grey tip) needs a small native addition; until it lands, a
 // `hierarchical` icon draws as a monochrome real symbol. docs/ui-kit.md, "Icons", specifies the addition.
 // Android: SF Symbols do not exist; the matching Material Symbols must be bundled (docs/ui-kit.md).
 // Until then an Android icon reserves its space and draws nothing, never a stand-in.
@@ -11,7 +11,8 @@ import { memo } from 'react'
 import { Platform } from 'nitro-ui-core'
 import { Image, View } from 'nitro-ui-renderer'
 import { ImageFactory, type Image as NativeImage } from 'nitro-ui-renderer/hybrids'
-import { color as tokens, icon as iconNames } from '../theme/tokens'
+import { icon as iconNames } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { a11yProps, type A11y } from './a11y'
 
 /**
@@ -81,7 +82,8 @@ function drawnSize(image: NativeImage, size: number): { width: number; height: n
   return { width, height }
 }
 
-export const Icon = memo(function Icon({ name, size = 24, color = tokens.ink, a11y = HIDDEN }: IconProps) {
+export const Icon = memo(function Icon({ name, size = 24, color, a11y = HIDDEN }: IconProps) {
+  const c = useColors()
   const image = symbolImage(allIcons[name])
   if (image === null) {
     return <View layout={{ width: size, height: size }} {...a11yProps(a11y)} />
@@ -93,7 +95,7 @@ export const Icon = memo(function Icon({ name, size = 24, color = tokens.ink, a1
         image={image}
         resizeMode="contain"
         layout={{ position: 'absolute', width: drawn.width, height: drawn.height, left: (size - drawn.width) / 2, top: (size - drawn.height) / 2 }}
-        style={{ tintColor: color }}
+        style={{ tintColor: color ?? c.ink }}
       />
     </View>
   )

@@ -11,7 +11,8 @@ import { View, useSafeAreaInsets } from 'nitro-ui-renderer'
 import { useSetting } from '../../app/services'
 import { useAppNavigation } from '../../app/navigation'
 import type { ReviewRating } from '../../core'
-import { color, size, space } from '../../theme/tokens'
+import { size, space } from '../../theme/tokens'
+import { useColors } from '../../theme/scheme'
 import { IconButton, Progress, Reveal, stepOut, type LineWord, type MotionView } from '../../ui'
 import { doneFixture, queueDeps, sessionFixture } from './fixtures'
 import { ListenCard } from './ListenCard'
@@ -43,6 +44,7 @@ export function ReviewSessionScreen({ route }: { readonly route?: { readonly par
 }
 
 function SessionBody({ mode, fixture }: { readonly mode: 'review' | 'practice'; readonly fixture?: NonNullable<ReviewSessionParams>['fixture'] }) {
+  const c = useColors()
   const deps = useDeps()
   const { core, now } = deps
   const navigation = useAppNavigation()
@@ -94,7 +96,7 @@ function SessionBody({ mode, fixture }: { readonly mode: 'review' | 'practice'; 
   if (item === undefined) return null
 
   return (
-    <View layout={{ flex: 1, paddingTop: insets.top }} style={{ background: color.page }}>
+    <View layout={{ flex: 1, paddingTop: insets.top }} style={{ background: c.page }}>
       <View layout={{ height: size.headerHeight, paddingLeft: BACK_INSET, paddingRight: space.margin, flexDirection: 'row', alignItems: 'center', gap: space.s12 }}>
         <IconButton icon="back" label="Back" glyph={22} onPress={back} />
         <Progress done={state.index + 1} total={state.items.length} label="Review progress" />

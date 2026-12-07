@@ -1,6 +1,7 @@
 // Pure helpers for the controls. No native imports, so `bun test` runs them.
 
-import { color, size } from '../theme/tokens'
+import { size, type Colors } from '../theme/tokens'
+import { colorsOf, currentScheme } from '../theme/scheme'
 import { composite, transparent } from './color'
 
 /** Level meter (13.5): bar heights 4 + 24 × level, clamped, one per bar. Missing levels count as quiet. */
@@ -28,12 +29,12 @@ export function meterWidth(): number {
 }
 
 /** Switch handle (13.12): diameter, centre x within the track, and fill. */
-export function switchHandle(on: boolean, pressed: boolean): { diameter: number; centerX: number; fill: number } {
+export function switchHandle(on: boolean, pressed: boolean, c: Colors): { diameter: number; centerX: number; fill: number } {
   const { width, height } = size.switchTrack
   const diameter = pressed ? size.switchHandle.pressed : on ? size.switchHandle.on : size.switchHandle.off
   // The handle centre sits half a track-height in from each end.
   const centerX = on ? width - height / 2 : height / 2
-  return { diameter, centerX, fill: on ? color.onPrimary : color.outline }
+  return { diameter, centerX, fill: on ? c.onPrimary : c.outline }
 }
 
 /** Badge (13.16): text to show, or null to hide (zero or less). */
@@ -49,9 +50,10 @@ export function progressFraction(done: number, total: number): number {
 }
 
 /**
- * The pressed fill of a control (section 9: content colour at 10%). A light fill (the white primary,
- * the destructive pill) darkens with black; anything on the page or a raised surface lightens with white.
+ * The pressed fill of a control (section 9: the content colour at 10%). On the primary fill (and the destructive
+ * pill) the layer is `onPrimary` at 10%; on the page or a raised surface it is `ink` at 10%. Gesture callbacks call
+ * this at the moment of the touch, so it reads the appearance then.
  */
-export function pressedFill(rest: number | undefined, lightFill: boolean): number {
-  return composite(rest ?? transparent, lightFill ? color.pressedOnPrimary : color.pressedOnPage)
+export function pressedFill(rest: number | undefined, onPrimary: boolean, c: Colors = colorsOf(currentScheme())): number {
+  return composite(rest ?? transparent, onPrimary ? c.pressedOnPrimary : c.pressedOnPage)
 }

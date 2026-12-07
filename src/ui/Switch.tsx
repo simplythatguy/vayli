@@ -1,11 +1,12 @@
 // Switch (13.12): track 52 × 32, fully round, 2 outline. Off: transparent track, `outline` edge, a 16
-// `outline` handle on the left. On: white track, a 24 black handle on the right. Pressed: handle 28.
+// `outline` handle on the left. On: `primary` track, a 24 `onPrimary` handle on the right. Pressed: handle 28.
 // Hit area 52 × 48. The row's title is its name. Handle moves and grows with `fastSpatial`.
 // The handle is one 28 pt circle scaled to 16 / 24 / 28, so it stays round while it grows.
 
 import { memo, useLayoutEffect, useMemo, useRef } from 'react'
 import { GestureRecognizerState, LongPressGestureRecognizer, View, type ViewRef } from 'nitro-ui-renderer'
-import { color, motion, size } from '../theme/tokens'
+import { motion, size } from '../theme/tokens'
+import { colorsOf, currentScheme, useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
 import { transparent } from './color'
 import { haptic } from './haptics'
@@ -26,18 +27,19 @@ const BASE = size.switchHandle.pressed
 const { width: TRACK_W, height: TRACK_H, outline: EDGE } = size.switchTrack
 
 function handleTransform(on: boolean, pressed: boolean): { x: number; scale: number } {
-  const h = switchHandle(on, pressed)
+  const h = switchHandle(on, pressed, colorsOf(currentScheme()))
   // The handle view sits inside the border box; translate its centre to the track position.
   return { x: h.centerX - EDGE - BASE / 2, scale: h.diameter / BASE }
 }
 
 export const Switch = memo(function Switch({ value, onChange, label, disabled = false, forcePressed = false }: SwitchProps) {
+  const c = useColors()
   const track = useRef<ViewRef | null>(null)
   const handle = useRef<ViewRef | null>(null)
   const latest = useRef({ value, onChange, disabled })
   latest.current = { value, onChange, disabled }
 
-  useMorph(track, { radius: TRACK_H / 2, fill: value ? color.primary : transparent }, motion.fastSpatial, motion.fastEffects)
+  useMorph(track, { radius: TRACK_H / 2, fill: value ? c.primary : transparent }, motion.fastSpatial, motion.fastEffects)
 
   const previous = useRef(value)
   useLayoutEffect(() => {
@@ -76,7 +78,7 @@ export const Switch = memo(function Switch({ value, onChange, label, disabled = 
   }, [])
 
   const t = handleTransform(value, forcePressed)
-  const h = switchHandle(value, forcePressed)
+  const h = switchHandle(value, forcePressed, c)
   return (
     <View
       gestureRecognizers={[press]}
@@ -87,8 +89,8 @@ export const Switch = memo(function Switch({ value, onChange, label, disabled = 
         ref={track}
         layout={{ width: TRACK_W, height: TRACK_H, borderWidth: EDGE, justifyContent: 'center' }}
         style={{
-          background: value ? color.primary : transparent,
-          borderColor: disabled ? color.track : value ? color.primary : color.outline,
+          background: value ? c.primary : transparent,
+          borderColor: disabled ? c.track : value ? c.primary : c.outline,
           cornerRadius: TRACK_H / 2,
           opacity: disabled ? 0.38 : 1,
         }}

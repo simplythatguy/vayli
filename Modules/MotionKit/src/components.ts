@@ -18,6 +18,11 @@ export interface MotionTextProps extends SharedViewProps {
   quietColor?: number
 }
 
+/** Props of the `MotionBackdrop` host: the shared view props and the colour it dims toward (the page). */
+export interface MotionBackdropProps extends SharedViewProps {
+  dimColor?: number
+}
+
 /** Props of the `MotionView` host: the shared view props and the entrance it plays once on screen. */
 export interface MotionViewProps extends SharedViewProps {
   entrance?: MotionEntrance
@@ -26,7 +31,7 @@ export interface MotionViewProps extends SharedViewProps {
 declare module 'nitro-ui-renderer' {
   interface ViewDefinitionMap {
     MotionView: { view: MotionView; props: MotionViewProps }
-    MotionBackdrop: { view: MotionBackdrop; props: SharedViewProps }
+    MotionBackdrop: { view: MotionBackdrop; props: MotionBackdropProps }
     MotionReveal: { view: MotionReveal; props: SharedViewProps }
     MotionText: { view: MotionText; props: MotionTextProps }
   }
@@ -43,6 +48,9 @@ export const MotionViewHost = registerView('MotionView', () => new MotionView(),
 /** Defocuses and dims what is drawn behind it. */
 export const MotionBackdropHost = registerView('MotionBackdrop', () => new MotionBackdrop(), {
   ...viewPropsSetters,
+  dimColor: (view, value) => {
+    view.dimColor = value ?? 0x000000ff
+  },
 })
 
 /** A row of text boxes shown behind one flowing front (docs/MOTION.md, "How text arrives"). */

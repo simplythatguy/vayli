@@ -6,7 +6,8 @@
 
 import { memo, useMemo, useRef } from 'react'
 import { View } from 'nitro-ui-renderer'
-import { color, material, press as sizeToken, size } from '../theme/tokens'
+import { press as sizeToken, size } from '../theme/tokens'
+import { useColors, useMaterial } from '../theme/scheme'
 import { surfaceMode } from './Glass'
 import { MaterialFill } from './Material'
 import { a11yProps } from './a11y'
@@ -59,9 +60,11 @@ const PlaybackLine = memo(function PlaybackLine({ durationMs, width, top, ink }:
 })
 
 export const IconButton = memo(function IconButton(props: IconButtonProps) {
+  const c = useColors()
+  const m = useMaterial()
   const { icon, label, onPress, hit = 48, glyph = size.icon, badge, disabled = false, toggles = false, active = false } = props
   const width = props.hitWidth ?? hit
-  const rest = active ? color.pressedOnPage : undefined
+  const rest = active ? c.pressedOnPage : undefined
   const press = {
     onPress:
       onPress === undefined
@@ -79,7 +82,7 @@ export const IconButton = memo(function IconButton(props: IconButtonProps) {
   const circle = hit === 48 ? sizeToken.circle : hit - 8
   // Floating over content (the bottom bar, over the transcript): the circle is the app's material (owner, 2026-12-07).
   const onSurface = props.surface === true && surfaceMode() !== 'flat'
-  const ink = disabled ? color.inkDisabled : props.color ?? color.ink
+  const ink = disabled ? c.inkDisabled : props.color ?? c.ink
   const spoken = badge !== undefined && badge > 0 ? `${label}, ${badge} due` : label
 
   return (
@@ -90,7 +93,7 @@ export const IconButton = memo(function IconButton(props: IconButtonProps) {
     >
       <View
         layout={{ width: circle, height: circle, alignItems: 'center', justifyContent: 'center', ...(onSurface ? { overflow: 'hidden' as const } : {}) }}
-        style={{ cornerRadius: circle / 2, ...(onSurface ? { borderColor: material.dark.edge.color, borderWidth: material.dark.edge.width } : {}) }}
+        style={{ cornerRadius: circle / 2, ...(onSurface ? { borderColor: m.edge.color, borderWidth: m.edge.width } : {}) }}
       >
         {onSurface ? <MaterialFill kind="control" /> : null}
         <View

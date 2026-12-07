@@ -5,7 +5,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ScrollView, ScrollViewContent, Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
-import { color, en, readingAid, size, space, zh, type ReadingAid } from '../theme/tokens'
+import { en, readingAid, size, space, zh, type ReadingAid } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { Badge } from './Badge'
 import { EarStatus } from './EarStatus'
 import { HeaderRow } from './HeaderRow'
@@ -192,12 +193,13 @@ const SCRIPT: readonly LineWord[] = [
 // Gallery chrome
 
 function Caption({ children }: { readonly children: string }) {
+  const c = useColors()
   return (
     <Text
       fontSize={en.meta.size}
       lineHeight={en.meta.lineHeight}
       fontWeight={en.meta.weight}
-      color={color.inkQuiet}
+      color={c.inkQuiet}
       layout={{ marginTop: space.s24, marginBottom: space.s8 }}
     >
       {children}
@@ -206,9 +208,10 @@ function Caption({ children }: { readonly children: string }) {
 }
 
 function Section({ title, children }: { readonly title: string; readonly children: ReactNode }) {
+  const c = useColors()
   return (
     <View layout={{ marginTop: space.s40 }}>
-      <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={color.ink}>
+      <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink}>
         {title}
       </Text>
       {children}
@@ -277,6 +280,7 @@ function CaptionSimulator({ mode }: { readonly mode: ReadingAid }) {
 // ---------------------------------------------------------------------------------------------
 
 export function Gallery() {
+  const c = useColors()
   const insets = useSafeAreaInsets()
   const [toggled, setToggled] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -303,7 +307,7 @@ export function Gallery() {
   const interactive = useMemo<TranscriptLineData>(() => ({ ...LONG_AID, id: 'tap', words: LONG_AID.words.map((x) => (x.text === '红烧肉' ? { ...x, meaning: 'braised pork' } : x)) }), [])
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: color.page }}>
+    <View layout={{ flex: 1 }} style={{ background: c.page }}>
       <ScrollView layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never">
         <ScrollViewContent
           layout={{ paddingTop: insets.top, paddingBottom: insets.bottom + space.s64, paddingHorizontal: space.margin }}
@@ -322,7 +326,7 @@ export function Gallery() {
             <TranscriptTurn line={OWNER} mode="soundItOut" />
             <Caption>Tap a word; hold one (0.35 s) for its peek: 红烧肉 held</Caption>
             <TranscriptTurn line={interactive} mode="soundItOut" onWordPress={onWordPress} onPeek={onPeek} holdWord="红烧肉" />
-            <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary}>
+            <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary}>
               {lastTap}
             </Text>
             {MODES.map(({ mode, label }) => (
@@ -364,23 +368,23 @@ export function Gallery() {
             <Row gap={space.s24}>
               {[1, 2, 3, 4, 5].map((tone) => (
                 <View key={tone} layout={{ alignItems: 'center', gap: space.s4 }}>
-                  <PitchLine tone={tone} color={color.accent} />
-                  <PitchLine tone={tone} color={color.inkTertiary} />
+                  <PitchLine tone={tone} color={c.accent} />
+                  <PitchLine tone={tone} color={c.inkTertiary} />
                 </View>
               ))}
             </Row>
             <Caption>Large 16 × 8 (speaking cards, word sheet): tones 1, 2, 3, 4, neutral</Caption>
             <Row gap={space.s24}>
               {[1, 2, 3, 4, 5].map((tone) => (
-                <PitchLine key={tone} tone={tone} size="large" color={color.inkSecondary} />
+                <PitchLine key={tone} tone={tone} size="large" color={c.inkSecondary} />
               ))}
             </Row>
             <Caption>Respelling with pitch lines, ruby and large</Caption>
-            <RespelledSyllables syllables={A.hongshaorou.map((s) => ({ text: s.respelling, tone: s.tone }))} ink={color.accent} />
+            <RespelledSyllables syllables={A.hongshaorou.map((s) => ({ text: s.respelling, tone: s.tone }))} ink={c.accent} />
             <View layout={{ height: space.s12 }} />
             <RespelledSyllables
               syllables={A.xiexie.map((s) => ({ text: s.respelling, tone: s.tone }))}
-              ink={color.inkSecondary}
+              ink={c.inkSecondary}
               size="large"
               type={readingAid.inline}
             />
@@ -478,7 +482,7 @@ export function Gallery() {
             <Row gap={space.s16}>
               <SoundPair label="饺子" onPlay={playPair} {...(pairPlaying === undefined ? {} : { playing: pairPlaying })} />
               <SoundPair label="饺子" playing={{ slow: true, durationMs: 60000, id: 'gallery' }} />
-              <SoundPair label="饺子" ink={color.inkSecondary} />
+              <SoundPair label="饺子" ink={c.inkSecondary} />
               <SoundPair label="饺子" disabled />
             </Row>
             <SoundPair label="饺子" size="large" onPlay={playPair} />
@@ -503,7 +507,7 @@ export function Gallery() {
                 <View layout={{ paddingHorizontal: space.margin, paddingVertical: space.s16 }}>
                   <TranscriptTurn line={LONG_AID} mode="soundItOut" spacing={space.s16} />
                 </View>
-                <View layout={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} style={{ background: color.scrim }} />
+                <View layout={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} style={{ background: c.scrim }} />
                 <SheetSurface>
                   <WordSheetSample onWordPress={onWordPress} toggled={toggled} onSave={() => setToggled((t) => !t)} />
                 </SheetSurface>
@@ -609,7 +613,7 @@ export function Gallery() {
               <Badge count={120} />
               <Badge count={0} />
             </Row>
-            <Caption>Spinner on black, in a pill</Caption>
+            <Caption>Spinner on the page, in a pill</Caption>
             <Row gap={space.s24}>
               <Spinner delayMs={0} />
               <View layout={{ width: 200 }}>
@@ -628,7 +632,7 @@ export function Gallery() {
                   'alert', 'key', 'trash', 'latest', 'reveal', 'conceal', 'paste', 'forward',
                 ] as const
               ).map((name) => (
-                <Icon key={name} name={name} color={name === 'alert' ? color.error : color.ink} />
+                <Icon key={name} name={name} color={name === 'alert' ? c.error : c.ink} />
               ))}
             </Row>
           </Section>
@@ -653,10 +657,11 @@ function WordSheetSample({
   readonly toggled: boolean
   readonly onSave: () => void
 }) {
+  const c = useColors()
   return (
     <View>
       <View layout={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Text fontSize={zh.word.size} lineHeight={zh.word.lineHeight} color={color.ink} layout={{ flex: 1 }}>
+        <Text fontSize={zh.word.size} lineHeight={zh.word.lineHeight} color={c.ink} layout={{ flex: 1 }}>
           红烧肉
         </Text>
         <IconButton icon="replay" label="Play Lin saying it" />
@@ -664,31 +669,31 @@ function WordSheetSample({
       <View layout={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.s12, flexWrap: 'wrap' }}>
         <RespelledSyllables
           syllables={A.hongshaorou.map((s) => ({ text: s.respelling, tone: s.tone }))}
-          ink={color.inkSecondary}
+          ink={c.inkSecondary}
           size="large"
           type={readingAid.inline}
         />
-        <Text fontSize={readingAid.inlineSecond.size} lineHeight={readingAid.inlineSecond.lineHeight} color={color.inkTertiary}>
+        <Text fontSize={readingAid.inlineSecond.size} lineHeight={readingAid.inlineSecond.lineHeight} color={c.inkTertiary}>
           hóngshāoròu
         </Text>
       </View>
-      <Text fontSize={en.meaning.size} lineHeight={en.meaning.lineHeight} color={color.ink} layout={{ marginTop: space.s16 }}>
+      <Text fontSize={en.meaning.size} lineHeight={en.meaning.lineHeight} color={c.ink} layout={{ marginTop: space.s16 }}>
         braised pork
       </Text>
-      <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTertiary}>
+      <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary}>
         literally “red-cooked meat”
       </Text>
       <Text
         fontSize={en.meta.size}
         lineHeight={en.meta.lineHeight}
         fontWeight={en.meta.weight}
-        color={color.inkTertiary}
+        color={c.inkTertiary}
         layout={{ marginTop: size.turnGap, marginBottom: space.s4 }}
       >
         Lin, 21:40
       </Text>
       <TranscriptLine words={SENTENCE} mode="none" variant="sentence" highlightId="c" onWordPress={onWordPress} />
-      <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={color.inkTranslation}>
+      <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTranslation}>
         I made braised pork, and made too much.
       </Text>
       <View layout={{ flexDirection: 'row', alignItems: 'center', gap: space.s16, marginTop: space.s32 }}>

@@ -1,5 +1,5 @@
 // Ear status (13.6): a 32 pt row under the status bar. Each side names a language and where it plays (an
-// AirPod or the phone), and turns white while audio actually plays there (the engine's per-output activity),
+// AirPod or the phone), and turns `ink` while audio actually plays there (the engine's per-output activity),
 // `inkQuiet` while silent. So the row also says which output mode is active:
 //   split    [◖ English            中文 ◗]   one AirPod each
 //   speaker  [◖ English          中文 iPhone]  English in the AirPod, Chinese from the phone speaker
@@ -10,7 +10,8 @@
 
 import { memo, type ReactNode } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
-import { color, en, size, space } from '../theme/tokens'
+import { en, size, space } from '../theme/tokens'
+import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
 import { Icon, type IconName } from './Icon'
 import { IconButton } from './IconButton'
@@ -56,7 +57,8 @@ function Side({
   readonly active: boolean
   readonly iconFirst: boolean
 }) {
-  const ink = active ? color.ink : color.inkQuiet
+  const c = useColors()
+  const ink = active ? c.ink : c.inkQuiet
   const glyph = <Icon name={icon} size={ICON} color={ink} rendering="hierarchical" />
   return (
     <View layout={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -76,13 +78,14 @@ function Side({
 }
 
 export const EarStatus = memo(function EarStatus(props: EarStatusProps) {
+  const c = useColors()
   const { mode, ownerEar, englishActive, chineseActive, onPress, onCorrect } = props
   const recognizers = usePress({ onPress, scale: false })
 
   const correction =
     onCorrect !== undefined ? (
       <View layout={{ position: 'absolute', top: (size.earStatusHeight - CORRECT_HIT) / 2, left: '50%', marginLeft: -CORRECT_HIT / 2 }}>
-        <IconButton icon="budsBoth" label="Both AirPods are in" glyph={ICON + 4} color={color.inkSecondary} onPress={onCorrect} />
+        <IconButton icon="budsBoth" label="Both AirPods are in" glyph={ICON + 4} color={c.inkSecondary} onPress={onCorrect} />
       </View>
     ) : null
 
@@ -109,7 +112,7 @@ export const EarStatus = memo(function EarStatus(props: EarStatusProps) {
         fontSize={en.meta.size}
         lineHeight={en.meta.lineHeight}
         fontWeight={en.meta.weight}
-        color={color.inkTertiary}
+        color={c.inkTertiary}
         numberOfLines={1}
         iosRenderer="core-text"
       >
