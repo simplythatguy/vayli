@@ -1,7 +1,9 @@
 import type { Analyzer } from './analyzer'
 import { annotate, type AnnotatedToken } from './annotate'
-import { Chunker, CHUNK_RULES, TranslationAligner, type AlignTiming, type ChunkEnd, type ChunkRange } from './chunks'
+import { Chunker, CHUNK_RULES, chunkIndexAt, TranslationAligner, type AlignTiming, type ChunkEnd, type ChunkRange } from './chunks'
 import { toSimplified } from './hant'
+import { ReadBackFilter, type HeardSource, type RecentSaid } from './readback'
+import { splitReactions, type ReactionRun, type SaidSegment } from './reactions'
 import type { Knowledge, WordState } from './knowledge'
 import type { Language } from './log'
 import type { Token } from './segment'
@@ -35,6 +37,12 @@ export interface ChunkLine {
   /** This line will not change again. */
   readonly done: boolean
   /**
+   * How much of the line (`text + partial`, UTF-16 length) is final for this chunk: whole words, with their marks, that
+   * will never change or move to another chunk, whatever arrives next. It only grows, and equals the whole line once
+   * `done`. Show a line word by word up to here (`displayWords` marks those words `settled`).
+   */
+  readonly settled: number
+  /**
    * Chinese line: its words, with spotlight, dots and hold data. English line:
    * the Chinese words said inside it (tappable, 11.4), otherwise empty. Offsets
    * are into `stream`'s text.
@@ -42,6 +50,8 @@ export interface ChunkLine {
   readonly words: readonly WordView[]
   /** The text the words' offsets point into: what was said, or a translation stream. */
   readonly stream: 'said' | Language
+  /** Offset into `stream`'s text of the line's first character (`text + partial` starts there). */
+  readonly offset: number
 }
 
 /** When things happened to a chunk, on the caller's clock (the `at` of the updates), and its reading time (section 12). */
@@ -74,7 +84,8 @@ export interface AckLine {
   readonly text: string
   /** The newest reaction's language. */
   readonly language: Language
-  readonly parts: readonly { readonly id: string; readonly text: string; readonly language: Language }[]
+  /** `atMs`: when it arrived (engine clock), for a reaction placed from the engine's events. */
+  readonly parts: readonly { readonly id: string; readonly text: string; readonly language: Language; readonly atMs?: number }[]
   /** One of them grew into a turn after it was placed (the line stays exactly as it is; the turn opens under it). */
   readonly grew: boolean
 }
@@ -144,12 +155,22 @@ export interface LiveLineOptions {
   readonly side?: TurnSide
   readonly now?: () => number
   readonly lag?: LagSource
+  /** What was said lately, by anyone: translation text that reads it back in the same language is dropped (read-back). */
+  readonly recent?: RecentSaid
+  /** Set once the engine has sent reaction events: a short run of the other language waits for its decision. */
+  readonly runs?: { readonly seen: boolean }
 }
 
 export interface UpdateOptions {
   readonly final?: boolean
   /** When this text arrived, on one clock for the whole turn (the engine's `timestampMs`). Turns on the time rules (10.4, 12.5). */
   readonly at?: number
+  /**
+   * `updateSaid` only: the source event's `segments` (the text by spoken language). With the engine's reaction events
+   * (`line.reaction`, or `learning.acks.reaction`), a reaction said inside this turn is taken out of what was said and
+   * shown as the acknowledgement line after the chunk it fell in.
+   */
+  readonly segments?: readonly SaidSegment[]
 }
 
 /**
@@ -230,6 +251,11 @@ class TextStream {
   readonly arrivals = new Arrivals()
   /** Offsets before this did not change in the last update. */
   changedFrom = 0
+  /** Tokens before this index are the same objects as before the last update (not re-split). */
+  kept = 0
+  /** The tokens annotated last, and their annotation (reused up to the last clause boundary before what changed). */
+  annotatedFor: readonly Token[] = []
+  annotated: readonly AnnotatedToken[] = []
 
   /** Returns true when the text changed. */
   set(text: string, at: number, analyzer: Analyzer | undefined): boolean {
@@ -248,6 +274,7 @@ class TextStream {
       const tokens = this.tokens.slice(0, keep)
       analyzer.segmenter.segmentFrom(text, keep === 0 ? 0 : tokens[keep - 1]!.end, tokens)
       this.tokens = tokens
+      this.kept = Math.min(this.kept, keep)
     }
     return true
   }
@@ -302,6 +329,7 @@ interface PendingAck {
   readonly text: string
   readonly language: Language
   readonly chunk: number
+  readonly atMs?: number
   grew: boolean
 }
 
@@ -344,6 +372,15 @@ export class LiveLine {
   private readonly listeners = new Set<() => void>()
   private readonly settledListeners = new Set<() => void>()
   private settledBefore = false
+  private readonly recent: RecentSaid | undefined
+  /** Source text as the engine gave it, its segments, and the engine's runs of the other language in it (reactions). */
+  private rawSaid = ''
+  private segments: readonly SaidSegment[] | undefined
+  private readonly runs = new Map<string, ReactionRun>()
+  private readonly runsSeen: { readonly seen: boolean } | undefined
+  private readonly filters: { readonly en: ReadBackFilter; readonly zh: ReadBackFilter } | undefined
+  private static sources = 0
+  private readonly sourceKey = `line:${++LiveLine.sources}`
 
   constructor(analyzer: Analyzer, knowledge: Knowledge, onDispose: (line: LiveLine) => void, options: LiveLineOptions = {}) {
     this.analyzer = analyzer
@@ -356,6 +393,22 @@ export class LiveLine {
     this.now = options.now ?? (() => Date.now())
     this.lag = options.lag
     this.chunker = new Chunker(this.mode)
+    this.recent = options.recent
+    this.runsSeen = options.runs
+    this.filters = options.recent === undefined ? undefined : { en: new ReadBackFilter('en', options.recent, (at, before) => this.owed('en', at, before), this.sourceKey), zh: new ReadBackFilter('zh', options.recent, (at, before) => this.owed('zh', at, before), this.sourceKey) }
+  }
+
+  /**
+   * A translation stream as the line keeps it: the engine's text minus what read back the speaker's own words in the
+   * same language (see `readBack`). This is what the chunks show and what is logged as the translation.
+   */
+  translationText(language: Language): string {
+    return (language === 'en' ? this.en : this.zh).text
+  }
+
+  /** Text of a translation stream that was dropped as read-back (the speaker's own words in the same language). */
+  readBack(language: Language): string {
+    return this.filters?.[language].readBack ?? ''
   }
 
   /** What `update()` carries: 'zh' when it is what was said (the default), 'en' when `updateEnglish()` is. */
@@ -393,11 +446,42 @@ export class LiveLine {
   updateSaid(text: string, options?: UpdateOptions): LineSnapshot {
     const at = this.stamp(options)
     const final = options?.final ?? this.said.final
-    const simplified = this.simplify(text, 'said')
+    if (options?.segments !== undefined) this.segments = options.segments
+    else if (text !== this.rawSaid) this.segments = undefined
+    this.rawSaid = text
+    return this.applySaid(final, at)
+  }
+
+  /**
+   * The engine's decision about a run of the other language inside this turn (`ReactionEvent`, sent when it appears
+   * and each time it changes). A `reaction` is taken out of what was said and placed as the acknowledgement line after
+   * the chunk it fell in (once that chunk closes); `pending` holds back what was said from that run on until decided;
+   * a `turn` or an `embedded` word stays where it was said. `learning.acks.reaction` calls this with the decision.
+   */
+  reaction(run: ReactionRun): LineSnapshot {
+    const before = this.runs.get(run.reactionId)
+    if (before !== undefined && before.decision === run.decision && before.text === run.text) return this.snapshot
+    this.runs.set(run.reactionId, run)
+    return this.applySaid(this.said.final, this.lastAt)
+  }
+
+  /** What was said, with reactions taken out (when segments and the engine's runs say where they are). */
+  private applySaid(final: boolean, at: number): LineSnapshot {
+    const holder: Language = this.side === null ? this.mode : this.side === 'roommate' ? 'zh' : 'en'
+    const split = this.segments === undefined ? undefined : splitReactions(this.rawSaid, this.segments, [...this.runs.values()], holder, this.runsSeen?.seen === true, at, final)
+    const simplified = this.simplify(split === undefined ? this.rawSaid : split.said, 'said')
     const changed = this.said.set(simplified, at, this.analyzer)
-    if (!changed && final === this.said.final) return this.snapshot
+    if (changed) this.noteSaid(at)
+    const fresh = split === undefined ? [] : split.reactions.filter((item) => !this.acks.some((ack) => ack.id === item.id))
+    if (!changed && final === this.said.final && fresh.length === 0) return this.snapshot
     this.said.final = final
     this.chunker.update(this.said.text, this.said.tokens, final, this.said.text.length - STABLE_LOOKBACK, this.timed ? this.speechTime : undefined)
+    if (fresh.length > 0) {
+      // Each falls after the chunk holding the text said before it.
+      const ranges = this.chunker.ranges()
+      for (const item of fresh) this.acks.push({ id: item.id, text: item.text, language: item.language, chunk: item.offset === 0 ? 0 : chunkIndexAt(ranges, item.offset - 1), atMs: item.atMs, grew: false })
+      this.generation++
+    }
     this.rebuild(at)
     return this.snapshot
   }
@@ -407,7 +491,9 @@ export class LiveLine {
     const at = this.stamp(options)
     const stream = language === 'en' ? this.en : this.zh
     const final = options?.final ?? (language === 'en' && this.mode === 'zh' ? false : stream.final)
-    const changed = stream.set(language === 'zh' ? this.simplify(text, 'zh') : text, at, language === 'zh' ? this.analyzer : undefined)
+    const given = language === 'zh' ? this.simplify(text, 'zh') : text
+    const kept = this.filters === undefined ? given : this.filters[language].update(given, at, final)
+    const changed = stream.set(kept, at, language === 'zh' ? this.analyzer : undefined)
     if (!changed && final === stream.final) return this.snapshot
     stream.final = final
     if (!this.lagSeen[language] && stream.text.length > 0) {
@@ -486,6 +572,11 @@ export class LiveLine {
     return placed
   }
 
+  /** The chunk a reaction is held for (it shows as that chunk's `ack` once the chunk closes); undefined when none. */
+  heldAck(id: string): number | undefined {
+    return this.acks.find((ack) => ack.id === id)?.chunk
+  }
+
   /** The chunk an acknowledgement starting now falls in: the open chunk, or the last one. -1 before any text. */
   currentChunk(): number {
     return this.ranges.length - 1
@@ -535,6 +626,32 @@ export class LiveLine {
 
   private readonly speechTime = (offset: number): number | undefined => this.said.arrivals.speech(offset, this.said.text)
 
+  /**
+   * Expected length of the `language` translation of what this line said in the other language before offset
+   * `before`, or by `at`: Han characters for ZH (English letters ÷ 4), letters for EN (Han characters × 3.3).
+   */
+  private owed(language: Language, at: number, before?: number): number {
+    const text = this.said.text
+    let han = 0
+    let latin = 0
+    const end = before ?? text.length
+    for (let i = 0; i < end; i++) {
+      if (before === undefined && (this.said.arrivals.at(i) ?? at) > at) break
+      const code = text.charCodeAt(i)
+      if (code >= 0x3400 && code <= 0x9fff) han++
+      else if ((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a)) latin++
+    }
+    return language === 'zh' ? latin / 4 : han * 3.3
+  }
+
+  private saidAt = 0
+  /** This line's said text as `RecentSaid` reads it (made once). */
+  private readonly heard: HeardSource = { key: this.sourceKey, text: () => this.said.text, at: (offset) => this.said.arrivals.at(offset), lastAt: () => this.saidAt }
+  private noteSaid(at: number): void {
+    this.saidAt = at
+    this.recent?.note(this.heard)
+  }
+
   private isPlaced(chunk: number): boolean {
     const range = this.ranges[chunk]
     return range !== undefined && (range.endsWith !== 'open' || this.said.final)
@@ -562,8 +679,10 @@ export class LiveLine {
           }
         : undefined
     const enTiming = timing(this.en, zhIndex)
+    const openKeeps = this.chunker.settledEnd()
     this.enAligner.update(this.said.text, pick(zhIndex), this.en.text, this.en.final, this.said.final, {
       moreAfter: zhIndex.length > 0 && zhIndex[zhIndex.length - 1]! < ranges.length - 1,
+      openKeeps,
       ...(enTiming === undefined ? {} : { timing: enTiming }),
     })
     if (!englishOnly && (enIndex.length > 0 || this.zh.text.length > 0)) {
@@ -579,6 +698,8 @@ export class LiveLine {
       this.zhAligner.update(this.said.text, pick(enIndex), this.zh.text, this.zh.final, this.said.final, {
         moreAfter: enIndex.length > 0 && enIndex[enIndex.length - 1]! < ranges.length - 1,
         wordEnds,
+        stableEnd: this.zh.text.length - STABLE_LOOKBACK,
+        openKeeps,
         ...(zhTiming === undefined ? {} : { timing: zhTiming }),
       })
     }
@@ -637,9 +758,28 @@ export class LiveLine {
     return enIndex.length - 1
   }
 
+  /**
+   * The stream's tokens annotated. Tone changes never cross a mark, a Latin word or a symbol, and a word's reading
+   * looks only at its neighbours, so annotation restarts at the last such boundary before the first re-split token;
+   * everything before it is reused as it was.
+   */
+  private annotated(stream: TextStream): readonly AnnotatedToken[] {
+    const tokens = stream.tokens
+    if (stream.annotatedFor === tokens) return stream.annotated
+    const old = stream.annotated
+    // The boundary token and the one after it must both be unchanged.
+    let boundary = Math.min(stream.kept, old.length) - 2
+    while (boundary >= 0 && !isClauseBoundary(tokens[boundary]!)) boundary--
+    const annotated = boundary < 0 ? annotate(this.analyzer.dictionary, tokens) : old.slice(0, boundary + 1).concat(annotate(this.analyzer.dictionary, tokens.slice(boundary)).slice(1))
+    stream.annotatedFor = tokens
+    stream.annotated = annotated
+    stream.kept = tokens.length
+    return annotated
+  }
+
   private buildWords(stream: TextStream, chunkOf: (start: number) => number, spotlights: boolean, dottedBefore?: readonly WordView[]): readonly WordView[] {
     if (stream.tokens.length === 0) return EMPTY_WORDS
-    const annotated = annotate(this.analyzer.dictionary, stream.tokens)
+    const annotated = this.annotated(stream)
     const old = stream.words
     const words: WordView[] = new Array(annotated.length)
     let dotted: Set<string> | undefined
@@ -689,7 +829,8 @@ export class LiveLine {
       const stableAt = closed ? saidText.length : Math.max(0, this.said.text.length - STABLE_LOOKBACK - range.start)
       const priorSaid = previous === undefined ? undefined : previous.lead.said ? previous.lead : previous.secondary
       const saidWords = this.wordsIn(this.said.words, range.start, range.end, said === 'zh' ? priorSaid?.words : undefined)
-      const saidLine = this.line(previous, said, true, saidText.slice(0, stableAt), saidText.slice(stableAt), false, closed, said === 'zh' ? saidWords : saidWords.filter(isHanWord), 'said')
+      const saidSettled = closed ? saidText.length : Math.max(0, Math.min(stableAt, this.chunker.settledEnd() - range.start))
+      const saidLine = this.line(previous, said, true, saidText.slice(0, stableAt), saidText.slice(stableAt), false, closed, said === 'zh' ? saidWords : saidWords.filter(isHanWord), 'said', saidSettled, range.start)
       // The translation over it.
       const translated = aligner.englishOf(i)
       const partial = aligner.partialOf(i)
@@ -703,7 +844,7 @@ export class LiveLine {
         otherWords = span.end > span.start ? this.wordsIn(this.zh.words, span.start, span.end, prior?.words) : EMPTY_WORDS
       }
       const waiting = translated.length === 0 && partial.length === 0 && !joined && !(translationStream.final && this.said.final)
-      const translationLine = this.line(previous, other, false, translated, partial, waiting, done, otherWords, other)
+      const translationLine = this.line(previous, other, false, translated, partial, waiting, done, otherWords, other, done ? translated.length + partial.length : aligner.settledOf(i), aligner.lineStart(i))
       const leadLanguage = side === 'roommate' ? 'en' : 'zh'
       const lead = leadLanguage === said ? saidLine : translationLine
       const secondary = leadLanguage === said ? translationLine : saidLine
@@ -781,12 +922,12 @@ export class LiveLine {
     return words.slice(from, to)
   }
 
-  private line(previous: Chunk | undefined, language: Language, said: boolean, text: string, partial: string, waiting: boolean, done: boolean, words: readonly WordView[], stream: ChunkLine['stream']): ChunkLine {
+  private line(previous: Chunk | undefined, language: Language, said: boolean, text: string, partial: string, waiting: boolean, done: boolean, words: readonly WordView[], stream: ChunkLine['stream'], settled: number, offset: number): ChunkLine {
     if (previous !== undefined) {
       const before = previous.lead.language === language ? previous.lead : previous.secondary
-      if (before.said === said && before.text === text && before.partial === partial && before.waiting === waiting && before.done === done && before.stream === stream && (before.words === words || sameWords(before.words, words))) return before
+      if (before.said === said && before.text === text && before.partial === partial && before.waiting === waiting && before.done === done && before.stream === stream && before.settled === settled && before.offset === offset && (before.words === words || sameWords(before.words, words))) return before
     }
-    return { language, said, text, partial, waiting, done, words, stream }
+    return { language, said, text, partial, waiting, done, settled, words, stream, offset }
   }
 
   /** `arrived`: when the lead's first and last characters arrived (a translation lead), so the times are the text's, not when it was noticed. */
@@ -838,7 +979,7 @@ export class LiveLine {
       const key = ack.text.trim().toLowerCase()
       const same = parts.findIndex((part) => part.text.trim().toLowerCase() === key)
       if (same >= 0) parts.splice(same, 1)
-      parts.push({ id: ack.id, text: ack.text.trim(), language: ack.language })
+      parts.push({ id: ack.id, text: ack.text.trim(), language: ack.language, ...(ack.atMs === undefined ? {} : { atMs: ack.atMs }) })
     }
     const shown = parts.slice(-3)
     const fresh: AckLine = { text: shown.map((part) => part.text).join(' · '), language: shown[shown.length - 1]!.language, parts: shown, grew: mine.some((ack) => ack.grew) }
@@ -861,6 +1002,8 @@ export class LiveLine {
 }
 
 const isHanWord = (word: WordView) => word.kind === 'word' || word.kind === 'unknown'
+/** Tone changes stop at these (annotate's `sameClause`). */
+const isClauseBoundary = (token: Token) => token.kind === 'punct' || token.kind === 'latin' || token.kind === 'other'
 
 
 
@@ -883,8 +1026,8 @@ export interface FinishedChunkInput {
 
 /** A `Chunk` for a line that is already logged: both lines done, no times. */
 export function finishedChunk(input: FinishedChunkInput): Chunk {
-  const zhLine: ChunkLine = { language: 'zh', said: input.said === 'zh', text: input.chinese, partial: '', waiting: false, done: true, words: input.words, stream: input.said === 'zh' ? 'said' : 'zh' }
-  const enLine: ChunkLine = { language: 'en', said: input.said === 'en', text: input.english, partial: '', waiting: false, done: true, words: EMPTY_WORDS, stream: input.said === 'en' ? 'said' : 'en' }
+  const zhLine: ChunkLine = { language: 'zh', said: input.said === 'zh', text: input.chinese, partial: '', waiting: false, done: true, settled: input.chinese.length, words: input.words, stream: input.said === 'zh' ? 'said' : 'zh', offset: input.start }
+  const enLine: ChunkLine = { language: 'en', said: input.said === 'en', text: input.english, partial: '', waiting: false, done: true, settled: input.english.length, words: EMPTY_WORDS, stream: input.said === 'en' ? 'said' : 'en', offset: 0 }
   const lead = input.side === 'roommate' ? enLine : zhLine
   const secondary = input.side === 'roommate' ? zhLine : enLine
   const leadHan = lead.language === 'zh' ? hanCount(lead.text) : 0

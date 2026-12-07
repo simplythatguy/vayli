@@ -458,7 +458,7 @@ hng hung
 
 ## Calm transcript
 
-The learning core's half of `docs/design/calm-transcript.md`: the turn's one spotlight word and its gloss, the dots on a practising word's first appearance, the reading stage, everything the hold band needs in one call, the chunks a turn is shown in with a lead line and a secondary line each (10.17), turns in either language and in a mix of both (11), acknowledgements (11.11), each chunk's timing for the paragraph placement rule (12), and the quick view's sound line (14). Code: `calm.ts` (pure rules), `conversation.ts` (memory), `sense.ts` (meaning in a sentence), `chunks.ts` (chunks and translation alignment), `live.ts` (the live turn), `hant.ts` (Traditional → Simplified), `ack.ts` (acknowledgements), `sound.ts` (the sound line), `refine.ts` (Gemini), wired in `core.ts`.
+The learning core's half of `docs/design/calm-transcript.md`: the turn's one spotlight word and its gloss, the dots on a practising word's first appearance, the reading stage, everything the hold band needs in one call, the chunks a turn is shown in with a lead line and a secondary line each (10.17), turns in either language and in a mix of both (11), acknowledgements (11.11), each chunk's timing for the paragraph placement rule (12), and the quick view's sound line (14). Code: `calm.ts` (pure rules), `conversation.ts` (memory), `sense.ts` (meaning in a sentence), `chunks.ts` (chunks and translation alignment), `live.ts` (the live turn), `hant.ts` (Traditional → Simplified), `ack.ts` (acknowledgements), `sound.ts` (the sound line), `refine.ts` (Gemini), `words.ts` (display words), `readback.ts` (read-back text), `reactions.ts` (reactions inside a turn), wired in `core.ts`.
 
 ### The Live screen's use
 
@@ -469,8 +469,10 @@ const line = learning.createLiveLine(turn.id, event.language === 'en' ? { said: 
 
 // Every engine transcript event for the turn, with its time on the engine's clock (turns on the time rules):
 const at = event.timestampMs
-if (event.role === 'source') line.updateSaid(event.text, { final: event.isFinal, at })        // what was said, any language or mix
-else line.updateTranslation(event.session === 'en' ? 'en' : 'zh', event.text, { final: event.isFinal, at }) // EN's English, ZH's Chinese
+if (event.role === 'source') line.updateSaid(event.text, { final: event.isFinal, at, segments: event.segments }) // what was said, any language or mix
+else line.updateTranslation(event.session === 'en' ? 'en' : 'zh', event.text, { final: event.isFinal, at }) // EN's English, ZH's Chinese (by session)
+// The engine's reaction events (a run of the other language inside the turn-holder's utterance):
+learning.acks.reaction(reactionEvent, lineOf(reactionEvent.utteranceId)) // a reaction leaves what was said and becomes chunk.ack
 // (The older pair still works: update() = the Chinese, updateEnglish() = the English, by what the line was created with.)
 
 // At each sentence end of a roommate turn (cheap; does nothing once chosen):
@@ -484,7 +486,9 @@ learning.finalizeUtterance({ id: turn.id, time, speaker, language, text, transla
 const { chunks, side } = line.getSnapshot()        // side: 'roommate' (English leads) | 'owner' (Chinese leads)
 for (const chunk of chunks) {
   // chunk.lead: the first, heavier line (the listener's language); chunk.secondary under it.
-  // Either line: { language, said, text, partial (draw as not final), waiting (hold one line of `language`), done, words }.
+  // Either line: { language, said, text, partial (draw as not final), waiting (hold one line of `language`), done, words,
+  //               settled (how much of text + partial is final for this chunk), stream, offset }.
+  // Reveal word by word: displayWords(chunk.lead) → { id, text, start, end, settled, kind }[]; show a word once `settled`.
   // The Chinese line (lead for the owner, secondary for a roommate) carries the words: spotlight, dots, hold data.
   // The said line arrives first and is the anchor; a lead that is a translation fills its held line from above.
   // chunk.ack: { text: "oh no · seriously?", language, parts } — one quiet line after this chunk, or null.
@@ -542,6 +546,12 @@ History draws a conversation with `learning.viewConversation(utterances)`: per l
 | `learning.acks` | `AckDetector` | `update(utterance, line?)`, `tick(nowMs)`, `subscribe(fn)`, `decision(id)`, `settle()`. See [Acknowledgements](#acknowledgements). |
 | `soundLine(words, spelling?)` | `SoundLine` | The quick view's "How it sounds" line for a Chinese line's words: `{ words: { start, text, pinyin, syllables: { text, tone }[] }[], text }`. Cached per words array. |
 | `toSimplified(text)` | `string` | Traditional → Simplified, character for character (offsets unchanged). The same string back when there is nothing to change. |
+| `line.updateSaid(text, { final?, at?, segments? })` | `LineSnapshot` | `segments`: the source event's text by spoken language. With the engine's reaction events (`learning.acks.reaction`), a reaction inside the turn is taken out of what was said (see [Reactions inside a turn](#reactions-inside-a-turn)). |
+| `line.reaction(run)` | `LineSnapshot` | The engine's decision about one run of the other language in this turn. Called by `learning.acks.reaction`. |
+| `line.translationText(language)` / `line.readBack(language)` | `string` | A translation stream as kept (read-back dropped) / the text dropped as read-back. See [Read-back text](#read-back-text). |
+| `learning.acks.reaction(event, line?)` | `AckDecision` | The engine's `ReactionEvent`: `reaction` → `kind: 'ack'` (placed in `line`, then the meaning check); `pending` → `'pending'`; `turn` / `embedded` → `kind: 'turn', inline: true` (`embedded: true` for a word such as Costco): it stays in the sentence and no turn opens. |
+| `displayWords(chunkLine)` | `DisplayWord[]` | The line's words for the reveal, with stable ids and `settled`. Cached per line object. See [Settled text and display words](#settled-text-and-display-words). |
+| `wordUnits(text, language, tokens?)` | `WordUnit[]` | The same units for any text (a logged line): pass `learning.split(text)` for Chinese. |
 | `refineLines(ids?)` | `Promise<number>` | Gemini, after the turn: each word's meaning in its sentence and the English per chunk, stored with the line (`meanings`, `chunks`). Default: lines logged since the last call. 12 lines per request (`REFINE_BATCH`), 3 requests at once (`REFINE_CONCURRENCY`). Lines whose request failed stay pending and are sent again on the next call. Never rejects; without a key it sends nothing. Returns the number of lines updated. |
 
 Pure functions and constants for tests and tuning: `decideSpotlight(tokens, facts, chunkOf?)`, `spotlightCooldownMs(times)`, `nextReadingStage(stage, share, words)`, `sameConversation(previous, next)`, `splitConversations(utterances)`, `completeSentencesEnd(text)`, `meaningInSentence(dictionary, tokens, index, translation)`, `Chunker`, `EnglishAligner`, `TranslationAligner`, `chunkFinal(text, tokens, language?)`, `alignFinal`, `alignTranslation`, `chunkIndexAt`, `emWidth`, `countChars`, `CHUNK_RULES`, `READING`, `readingMs`, `createLagTracker`, `finishedChunk`, `decideByBehaviour`, `endsWithQuestion`, `ackSize`, `ackPrompt`, `habitKey`, `ACK_RULES`, and the `SPOTLIGHT_*`, `READING_*`, `UNDERSTANDING_*`, `CONVERSATION_GAP_MS` constants.
@@ -692,7 +702,66 @@ All on the caller's clock: pass the engine's `timestampMs` as `at` on every upda
 
 `soundLine(chinese.words, spelling)` gives one line per Chinese line: each word's respelling (or pinyin, in `spelling: 'pinyin'`; both in `'both'`) and per syllable its spoken tone (after tone changes) for the pitch line; Latin and digits as they are. It is built from the words the line already carries, so it costs no dictionary work, and is cached per words array: a whole 16-chunk paragraph takes 7.5 µs the first time and 0.4 µs after (Bun).
 
-### What changed for code already using the core
+### Words are never divided (CORE-FIX-2)
+
+The engine's deliveries can stop anywhere, inside a word ("grocerie" + "s? I bought"), a number ("3." + "50") or a Chinese word (超 + 市). The core never divides text there, in what was said or in a translation:
+
+- **A pause** (`line.pause`) that comes while the text ends inside what may still be a word (a letter, digit or Han character; an apostrophe or hyphen after a letter; ".", "," or ":" after a digit: `mayContinueWord`) closes the chunk at the end of that word once the next text shows where it ends, with the marks that ride on it ("groceries?"), or at `final`. A pause after a mark or a space closes at once, as before. When the pause fell inside a Chinese word that more Han follows, that word's end must also be settled (no longer re-split: the last 4 characters can be). So 你明天在家吗 + a 300 ms pause closes after 吗？ when the question mark arrives, or after 吗 when other text does.
+- **A mark at the very end** of text still arriving that may be inside a number (3. 1, 7:) does not close a chunk yet.
+- **The aligner** takes a break only where the next character has arrived and shows it is one: an English mark followed by a space, a cue word that is whole ("so" is not "so" until the character after it shows it is not "some"), a Chinese word end that is no longer re-split. The time gate's force waits while the text stops on a mark. A translation revised before what is placed resumes at the next word boundary.
+- At `final`, marks that arrive after their word's chunk closed join that chunk, so nothing is left open.
+
+Checked by streaming with deliveries cut at random characters (`stream-words.test.ts`): the owner's English with pauses between deliveries (60 seeds), roommate turns with their English (all 16 hand-checked paragraphs plus numbers, 12 seeds, with and without times), ZH's Chinese (30 seeds). Every chunk boundary is a word boundary of the whole text. The hand-checked alignment results are unchanged, chunk for chunk, in all four streaming modes (lagging, leading, with and without times).
+
+### Every line settles
+
+Found from the real-key run ("菜了吗?" left unsettled): a pause closed the owner's chunk at "groceries" before the "?" arrived, so the "?" opened a chunk of its own that never closed (`final` closes only a chunk with a counted character). With a chunk still open, ZH's translation never got its final placement, so its tail stayed `partial`. Fixed by the pause rule above and by marks joining the last chunk at `final`. A second cause, found while testing: in a turn that switched language, the translation moved past the next chunk of its own language twice, so the chunk after a switch never got its English and the rest of it was dropped. Tests: a turn ending without punctuation, a turn ending right after a revision (the said text and ZH's tail both revised in the final event), a pause before the question mark, and a switch turn streamed in steps.
+
+### Settled text and display words
+
+The display shows a word only once it can no longer move to another chunk or change. The core says so per chunk line:
+
+- `chunk.lead.settled`, `chunk.secondary.settled`: the length of `text + partial` (UTF-16) that is final for this chunk, in whole words with their marks. It only grows; it equals the whole line once `done`.
+- **Translation line**: the words before the first place the aligner could ever break this chunk's translation, whatever arrives next: a mark or a cue word from half the expected length, a plain word from 0.9 of it (after a chunk closed on length, a pause or a switch, or while the chunk is open), or a word the time gate would force. Before the next chunk's first words are known, any cue word counts. While the chunk is open, its expected length is taken from the least it will keep (the said line's settled end). The prediction is also **committed**: the aligner never breaks inside what it reported settled, so the guarantee holds even when a later join changes the group.
+- **Said line**: all of it once the chunk is closed. While open: whole words before the last 4 characters, and before any place the chunk could still close: a clause break the cap may prefer (from 8 ems, before 因为/我/你… or after 了/吧/吗…), a sentence end that 12.5 keeps open, or a run of the other script that may become a switch; and only once the chunk's language is known. Also committed: the chunker never closes the open chunk before it.
+
+`displayWords(line)` gives the line's units, each `{ id, text, start, end, settled, kind }`, offsets into `text + partial`:
+
+- English: words with their punctuation ("fridge?”", "3.50."), an opening quote joined to the word after it.
+- Chinese: the segmenter's words (the line's own `words`), a mark riding on the word before ("吗？”", an opening quote on the word after), a Latin run as one unit ("New York", "Costco"), a number with its unit ("12月", "3号", "7点45", "3.5").
+- `id` is `stream:offset` (`said:24`, `en:40`, `zh:7`): unique within the turn, and a settled word's id, text and range never change. An unsettled word's text may still grow ("grocerie" → "groceries?").
+- `settled`: the word ends inside `line.settled`.
+- Cached per line object, so calling it on every render is a lookup while the line is unchanged.
+
+`wordUnits(text, language, tokens?)` gives the same units for any other text (History, a sheet).
+
+**How the app replaces its copy** (`src/app/stage.ts` `leadWords`, which re-derives the aligner's breaks and cue words): for each chunk, `const words = displayWords(chunk.lead)`; release words in order while `words[i].settled`; key each word by `words[i].id` (stable). Drop `CUES`, `countHan`, the 0.5/0.9 thresholds and `splitWords(joinEnglish(...))` from the stager. For the said line, `displayWords(chunk.secondary)` the same way (all settled once the chunk is closed). The kit and `liveFeed` need to pass the core's `ChunkLine` (or its `settled` and `displayWords`) through `TranscriptChunk`.
+
+Measured on the design's paragraph (section 12) streamed in 1 s batches on its timing model (`turns.test.ts`): an English word is settled p50 0 s and p90 1 s after its text arrives; waiting for its chunk's line to be done would be p50 2 s, p90 4 s. 130 of 140 words are settled before their line is done. On the randomly cut streams above, no settled text ever changed or moved (`SettledWatch`), and no settled display word's text changed.
+
+### Read-back text
+
+A session that should stay silent sometimes reads the speaker's own words back in the same language; the engine drops that audio but not the text (live-engine 4d). The line drops it from the translation streams it keeps, deciding from the streams alone:
+
+- A clause of a translation stream (cut at its marks) is read-back when it copies, in the same language, a clause someone said within `READBACK_RULES.windowMs` (4 s) before it arrived (or up to 0.5 s after): this turn's own said text, any other live line's, or any utterance `learning.acks` saw.
+- **Never a real translation that shares words**: the copy must start where a said clause starts; a copy of fewer than 4 units must be that whole said clause; at least 60% of its units are the said clause's own (a run of the other script in the said text, such as 酱油 in English, may stand for 1–3 units). A clause of one unit is a copy only when it continues the copy just before it ("man." after "so tired,").
+- **The translation still owed comes first**: a clause is read-back only once the stream has already translated at least half of this line's own speech in the other language (before the copied text, when it copies this turn; else all that had arrived). So "Okay." → 好的 right after a roommate's 好的, and "so tired" → 累死了 in a turn that then says 累死了, stay as translations.
+- The kept text only grows: a clause still arriving is held back while it could still turn out to be a copy, and passed on as soon as it cannot. The common case (nothing said in that language in the last 4 s) passes the stream through unchanged at no cost.
+
+Effects: the chunks, `snapshot.text` (ZH's Chinese for a `said: 'en'` line) and the ZH words' offsets are of the kept text. `line.translationText(language)` is the kept stream and `line.readBack(language)` what was dropped. `finalizeUtterance` logs the line's kept translation when the line has one (not the `translation` passed in). Example (`ack-short`): ZH's 我明天要去机场接我妈妈。几点？ for the owner's "I am going to the airport tomorrow to pick up my mom." keeps 我明天要去机场接我妈妈。 (the roommate said the same sentence 12 s earlier: out of the window) and drops 几点？, which the roommate had just said.
+
+### Reactions inside a turn
+
+The engine sends a `ReactionEvent` per short run of the other language inside the turn-holder's utterance, with its decision (`pending`, `reaction`, `turn`, `embedded`), and source events carry `segments` (the text by spoken language, with arrival times). Pass both: `line.updateSaid(text, { segments })` and `learning.acks.reaction(event, holderLine)`.
+
+- `reaction`: the run is taken out of what was said ("…没接。Oh no, 后来…" shows as "…没接。后来…") and becomes an acknowledgement after the chunk holding the text before it (`chunk.ack`, its trailing comma dropped, `parts[].atMs` its arrival). As before, it shows once that chunk closes, joins others in the same gap, and never moves a chunk.
+- `pending`: what was said is held back from that run on until it is decided, so nothing shown changes when it is. Once the engine has sent any reaction event, a short run with no decision yet is held the same way for at most `REACTION_HOLD_MS` (2 s) after it.
+- `embedded` (Costco, 酱油) and `turn`: the run stays where it was said, as part of the sentence (a long run is a switch, by the chunk rules). The decision has `kind: 'turn', inline: true` (and `embedded: true`): the screen opens no turn for it.
+- At `final` nothing is held.
+- **Behaviour, then meaning**: the engine's decision is the behaviour. A `reaction` then goes to the same meaning check (Gemini `ack`), with the holder's chunk in both languages and what they said after it; `content` with confidence ≥ 0.5 turns it into a turn: before placement it is removed (never drawn) and the decision says `upgraded`; after placement its line stays exactly as it is (`grew`).
+
+`splitReactions(text, segments, runs, holder, expectRuns, nowMs, final?)` is the pure function behind it, for tests and tools.
+
 
 Additions only; nothing was renamed or removed. Meanings that shift:
 
@@ -706,6 +775,14 @@ Additions only; nothing was renamed or removed. Meanings that shift:
 - `viewConversation` chunks have the new fields; an owner's line logged without stored chunks is now chunked on their English with the Chinese aligned over it (it was the other way round).
 - `GeminiTask` has a new value, `'ack'`, with its plan in `GEMINI_PLANS`.
 - `LearningCore` has a new member, `acks`.
+
+CORE-FIX-2 (additions only; nothing renamed or removed):
+
+- `ChunkLine` has `settled` and `offset`; `AckLine.parts[]` may have `atMs`; `AckDecision` may have `inline` and `embedded`; `UpdateOptions` has `segments`; `AlignOptions` has `stableEnd` and `openKeeps`; `LiveLineOptions` has `recent` and `runs`; `AckDetectorOptions` has `heard` and `runs`. New: `line.reaction`, `line.translationText`, `line.readBack`, `line.heldAck`, `learning.acks.reaction`, `displayWords`, `wordUnits`, `splitReactions`, `REACTION_HOLD_MS`, `ReadBackFilter`, `RecentSaid`, `READBACK_RULES`, `mayContinueWord`, `wordEnd`.
+- `line.pause()` that comes while the text may end inside a word closes the chunk at the end of that word once it is known (above), not at once. Code that expected the close in the same call (a test of 我下班以后去超市 + `pause(500)`) sees it with the next text.
+- Translation text that reads back said text is no longer in the chunks, `snapshot.text` (for `said: 'en'` lines) or the logged `translation`.
+- A chunk said in the language of a switch now gets its translation when it comes after a chunk of the other language (it got none, and the rest of the translation was dropped).
+- Faster: the aligner's break search no longer slices the text at every space (it was quadratic in the translation's length), and a line re-annotates only from the last clause mark before what changed (tone changes never cross one). Results are the same: checked against the whole-text split at 300+ points of streamed text, and the alignment of every hand-checked set is unchanged.
 
 ### What the design asks that the data cannot support
 
@@ -740,6 +817,10 @@ Bun 1.4.3 on the Apple M5 Pro, load average 4 unless noted. Hermes not measured 
 | `wordInLine` sliding along a 20-character line | median 0.6–0.8 µs, p99 7–16 µs |
 | Spotlight decision, 34-character turn | median 11–22 µs |
 | `understanding()` full recount, 529 words / cached | 245–303 µs / 2.5 µs |
+| **CORE-FIX-2 (2026-12-07), the existing benchmark before → after**: `bench.test.ts`, the committed core copied aside and this one, run alternately in separate processes, 5 pairs, load average 3.4–5.4 | caption update median 3.9–4.1 → 3.8–4.0 µs (p99 10.3–12.6 → 10.3–15.8 µs); tail revision 6.1–6.4 → 4.5–5.0 µs; Chinese + English update 5.8–6.4 → 5.8–6.2 µs (p99 20.1–23.9 → 17.3–27.8 µs). **No rise**: the added work (settled prediction, said-line commit, read-back check) is paid for by the incremental annotation and the linear break search |
+| The same, both cores in one process, alternating rounds (3,000 lines of 30 updates each, same load) | caption update alone 3.50 → 3.17–3.21 µs (p99 11.3–11.5 → 10.2–10.4); with English, the Chinese update 4.17–4.25 → 3.50–3.58 µs; the English update alone 0.42 → 0.54–0.58 µs (p99 4.9–5.2 → 3.5–3.6): on this short sentence the English update by itself costs about 0.14 µs more (the settled prediction), and the step it belongs to (Chinese + English) about 0.55 µs less |
+| A 124-character English translation streamed 4 characters at a time over a 20-character Chinese line, 20,000 lines (one run each, under the CPU profiler) | 1,286 → 692 ms in total (the break search was quadratic in the translation's length) |
+| Settled text, paragraph in 1 s batches | English word settled p50 0 s, p90 1 s after arriving (its line done: p50 2 s, p90 4 s) |
 
 ## Gemini
 
@@ -750,7 +831,7 @@ The core makes five kinds of Gemini text call. All of them go through `requestJs
 | `translate` | `search.translate(text)` | The owner, after submitting a search | Only the text the owner typed and submitted. |
 | `replies` | `suggestReplies(lines)` | The owner, after a roommate's turn | The last 6 lines of the conversation as text (Chinese or English, as logged), each marked `OWNER` or `ROOMMATE`. No names, speaker ids, times or audio. |
 | `enrich` | `enrichPhrases(texts)` | Nobody (after a conversation, or saving a phrase that has no meaning yet) | The phrase texts only: short Chinese clauses from the roommates' speech, with no surrounding line. |
-| `ack` | `learning.acks` (the meaning check) | Nobody: the screen draws by behaviour and the answer can only upgrade an acknowledgement into a turn | One short reaction: the turn-holder's last chunk in both languages, the reaction's text, and the turn-holder's text in the 2 s after it. No names, ids, times or audio. |
+| `ack` | `learning.acks` (the meaning check), also for reactions the engine found inside a turn (`acks.reaction`) | Nobody: the screen draws by behaviour and the answer can only upgrade an acknowledgement into a turn | One short reaction: the turn-holder's last chunk in both languages, the reaction's text, and the turn-holder's text in the 2 s after it (for a reaction inside a turn: the chunks after it). No names, ids, times or audio. |
 | `refine` | `refineLines(ids?)` | Nobody (after the turn) | For each line: its Chinese, its English translation, its words with their character offsets, and its chunks. Lines are named `L1`…`L12` within the request. No ids, speakers, names, times or audio. |
 
 ### Privacy: what the text calls add

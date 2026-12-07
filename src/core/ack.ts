@@ -10,6 +10,8 @@
 import { requestJson, type GeminiOptions } from './gemini'
 import type { LiveLine } from './live'
 import type { Language } from './log'
+import type { RecentSaid } from './readback'
+import type { ReactionRun } from './reactions'
 import type { KeyValueStorage } from './storage'
 
 export const ACK_RULES = {
@@ -85,6 +87,13 @@ export interface AckDecision {
   readonly upgraded: boolean
   /** The meaning check's answer, once it came. */
   readonly judged?: AckJudgement
+  /**
+   * A run of the other language inside the turn-holder's own text (`reaction`), shown where it was said: a real turn
+   * inside the utterance, or an embedded word (`embedded`: Costco, 酱油) that is part of the sentence. The screen opens
+   * no turn for it.
+   */
+  readonly inline?: boolean
+  readonly embedded?: boolean
 }
 
 /** The behaviour signals for one short utterance, as measured. `resumed`: undefined until S4 can be told. */
@@ -178,6 +187,10 @@ export interface AckDetectorOptions {
   readonly storage?: KeyValueStorage
   /** Turn the meaning check off (tests of behaviour alone). */
   readonly meaning?: boolean
+  /** Every utterance's text is noted here, so a translation that reads it back can be found (read-back). */
+  readonly heard?: RecentSaid
+  /** Set by the first `reaction` call: the engine sends reaction events, so lines wait for their decisions. */
+  readonly runs?: { seen: boolean }
 }
 
 const HABIT = 'a/h/'
@@ -221,6 +234,7 @@ export class AckDetector {
    * has made one (a turn); acknowledgements are placed in the turn-holder's.
    */
   update(utterance: AckUtterance, line?: LiveLine): AckDecision {
+    this.options.heard?.noteText(`utterance:${utterance.id}`, utterance.text, utterance.atMs)
     const key = utterance.speaker ?? utterance.language
     const candidate = this.candidates.get(utterance.id)
     if (candidate !== undefined) return this.updateCandidate(candidate, utterance)
@@ -232,6 +246,72 @@ export class AckDetector {
       return this.set(known ?? turn(utterance.id, holder === undefined ? 'first' : 'S1'))
     }
     return this.startCandidate(utterance, key, holder)
+  }
+
+  /**
+   * The engine's decision about a short run of the other language said inside the turn-holder's utterance
+   * (`ReactionEvent`, sent when the run appears and each time it changes). `line`: the turn-holder's live line, which
+   * takes a reaction out of what was said and places it after the chunk it fell in. The engine's decision is the
+   * behaviour; a `reaction` then goes to the meaning check, which may only turn it into a turn (before it is placed it
+   * is never drawn; after, its line stays and the decision says `upgraded`).
+   */
+  reaction(run: ReactionRun, line?: LiveLine): AckDecision {
+    if (this.options.runs !== undefined) this.options.runs.seen = true
+    this.options.heard?.noteText(`reaction:${run.reactionId}`, run.text, run.endMs)
+    const id = run.reactionId
+    const before = this.decisions.get(id)
+    // A reaction the meaning check made a turn stays a turn.
+    if (before !== undefined && before.upgraded) return before
+    line?.reaction(run)
+    const base = { id, placed: false, upgraded: false, ...(before?.judged === undefined ? {} : { judged: before.judged }) }
+    let decision: AckDecision
+    if (run.decision === 'pending') decision = { ...base, kind: 'pending', behaviour: 'pending', failed: null }
+    else if (run.decision === 'reaction') {
+      const chunks = line?.getSnapshot().chunks ?? []
+      const chunk = chunks.findIndex((item) => item.ack?.parts.some((part) => part.id === id))
+      decision = { ...base, kind: 'ack', behaviour: 'ack', failed: null, ...(line?.id === undefined ? {} : { holder: line.id }), ...(chunk < 0 ? {} : { chunk, placed: true }) }
+      if (before?.kind !== 'ack') this.judgeRun(run, line)
+    } else decision = { ...base, kind: 'turn', behaviour: 'turn', failed: null, inline: true, ...(run.decision === 'embedded' ? { embedded: true } : {}) }
+    return this.set(decision)
+  }
+
+  /** The meaning check for a reaction inside the holder's utterance: the holder's last chunk, the reaction, and what the holder said after it. */
+  private judgeRun(run: ReactionRun, line: LiveLine | undefined): void {
+    if (this.options.meaning === false || this.options.gemini === undefined) return
+    const gemini = this.options.gemini()
+    if (gemini.apiKey === undefined || gemini.apiKey.trim().length === 0) return
+    const chunks = line?.getSnapshot().chunks ?? []
+    const at = chunks.findIndex((chunk) => chunk.ack?.parts.some((part) => part.id === run.reactionId))
+    const held = line?.heldAck(run.reactionId)
+    const index = at >= 0 ? at : (held ?? chunks.length - 1)
+    const chunk = chunks[index]
+    const said = chunk === undefined ? '' : lineText(chunk.lead.said ? chunk.lead : chunk.secondary)
+    const translation = chunk === undefined ? '' : lineText(chunk.lead.said ? chunk.secondary : chunk.lead)
+    const followed = chunks
+      .slice(index + 1)
+      .map((item) => lineText(item.lead.said ? item.lead : item.secondary))
+      .join(' ')
+    const started = Date.now()
+    const task = requestJson({ task: 'ack', prompt: ackPrompt({ holderSaid: said, holderTranslation: translation, line: run.text, followed }), schema: ACK_SCHEMA, parse: parseJudgement }, gemini).then((result) => {
+      if (!result.ok) return
+      const judged: AckJudgement = { ...result.value, ms: Date.now() - started }
+      const current = this.decisions.get(run.reactionId)
+      if (current === undefined) return
+      if (judged.verdict === 'react') {
+        const key = `${HABIT}${run.language}/${habitKey(run.text)}`
+        const count = this.habitCount(run.language, run.text) + 1
+        this.habitCache.set(key, count)
+        this.options.storage?.set(key, String(count))
+      }
+      if (current.kind === 'ack' && judged.verdict === 'content' && judged.confidence >= ACK_RULES.contentConfidence) {
+        const placed = line?.upgradeAck(run.reactionId) ?? false
+        this.set({ ...current, kind: 'turn', upgraded: true, placed: current.placed || placed, judged })
+        return
+      }
+      this.set({ ...current, judged })
+    })
+    const tracked = task.finally(() => this.inFlight.delete(tracked))
+    this.inFlight.add(tracked)
   }
 
   /** Decides what has waited `resumeMs` after it ended. Call it on a timer (every 100–250 ms) or with the level events. */

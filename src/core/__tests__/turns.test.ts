@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chunkFinal, loadDictionary, soundLine, toSimplified, type Chunk, type LearningCore, type LiveLine } from '../index'
+import { chunkFinal, displayWords, loadDictionary, soundLine, toSimplified, type Chunk, type LearningCore, type LiveLine } from '../index'
 import { Analyzer } from '../analyzer'
 import { PUNCTUATED, type ChunkCase } from './fixtures/chunk-paragraphs'
 import { PARA_CHUNKS, PARA_EN, PARA_WORDS, PT } from './fixtures/paragraph'
@@ -175,11 +175,28 @@ describe('chunk rules with timing', () => {
     line.pause(300)
     expect(line.getSnapshot().chunks[0]!.closed).toBe(false)
     line.pause(500)
-    expect(line.getSnapshot().chunks[0]!.closed).toBe(true)
+    // The text may stop inside a word (超|市): the chunk closes where the word ends, as soon as the next text shows it.
+    expect(line.getSnapshot().chunks[0]!.closed).toBe(false)
+    line.update('我下班以后去超市买')
+    expect(line.getSnapshot().chunks.map((chunk) => [chunk.closed, chunk.secondary.text + chunk.secondary.partial])).toEqual([
+      [true, '我下班以后去超市'],
+      [false, '买'],
+    ])
     const particle = core.createLiveLine()
     particle.update('你明天在家吗')
     particle.pause(300)
-    expect(particle.getSnapshot().chunks[0]!.closed).toBe(true)
+    // Closed after 吗 as soon as the next text shows where the word ends (a question mark may still ride on it).
+    expect(particle.getSnapshot().chunks[0]!.closed).toBe(false)
+    particle.update('你明天在家吗？我')
+    expect(particle.getSnapshot().chunks.map((chunk) => [chunk.closed, chunk.secondary.text + chunk.secondary.partial])).toEqual([
+      [true, '你明天在家吗？'],
+      [false, '我'],
+    ])
+    const plain = core.createLiveLine()
+    plain.update('你明天在家吗')
+    plain.pause(300)
+    plain.update('你明天在家吗我')
+    expect(plain.getSnapshot().chunks[0]!.closed).toBe(true)
   })
 
   test('sentences within 1.2 s of a chunk opening stay in it while they fit (12.5)', () => {
@@ -223,6 +240,56 @@ describe('chunk rules with timing', () => {
       }
       expect(right).toBeGreaterThanOrEqual(13)
     }
+  })
+})
+
+describe('settled text on the paragraph (gap 3)', () => {
+  test("how soon each English word is settled, against waiting for its chunk's line to be done", () => {
+    const { core } = createTestCore()
+    let t = 0
+    const words = PARA_WORDS.map((word) => {
+      t += [...word.replace(/[，。？]/g, '')].length / PT.cps
+      const appear = t + PT.zhLag
+      t += /[。？！]$/.test(word) ? PT.sentence : /[，]$/.test(word) ? PT.clause : 0
+      return { word, appear }
+    })
+    const model = designTimeline()
+    const english = model.flatMap((chunk, k) => PARA_EN[k]!.split(' ').map((word, i) => ({ word, at: chunk.enAt[i]! })))
+    const line = core.createLiveLine('para-settled')
+    const end = Math.ceil(english[english.length - 1]!.at) + 1
+    // Per English display word (by id): when its text arrived, when it was settled, when its line was done.
+    const seen = new Map<string, { arrived: number; settled?: number; done?: number }>()
+    const look = (second: number) => {
+      for (const chunk of line.getSnapshot().chunks) {
+        if (chunk.lead.language !== 'en') continue
+        for (const word of displayWords(chunk.lead)) {
+          const entry = seen.get(word.id) ?? { arrived: second }
+          if (word.settled) entry.settled ??= second
+          if (chunk.lead.done) entry.done ??= second
+          seen.set(word.id, entry)
+        }
+      }
+    }
+    for (let second = 1; second <= end; second++) {
+      const at = second * 1000
+      line.update(words.filter((word) => word.appear <= second).map((word) => word.word).join(''), { at })
+      line.updateEnglish(english.filter((word) => word.at <= second).map((word) => word.word).join(' '), { at })
+      look(second)
+    }
+    line.update(PARA_WORDS.join(''), { final: true, at: (end + 1) * 1000 })
+    line.updateEnglish(PARA_EN.join(' '), { final: true, at: (end + 1) * 1000 })
+    look(end + 1)
+    const lags = (pick: (entry: { arrived: number; settled?: number; done?: number }) => number | undefined) =>
+      [...seen.values()]
+        .map((entry) => (pick(entry) ?? end + 1) - entry.arrived)
+        .sort((a, b) => a - b)
+    const settled = lags((entry) => entry.settled)
+    const done = lags((entry) => entry.done)
+    const q = (list: number[], p: number) => list[Math.min(list.length - 1, Math.floor(list.length * p))]!
+    const early = [...seen.values()].filter((entry) => entry.settled !== undefined && (entry.done === undefined || entry.settled < entry.done)).length
+    report(`paragraph, 1 s batches: English words settled after arriving p50 ${q(settled, 0.5)} s, p90 ${q(settled, 0.9)} s; their line done p50 ${q(done, 0.5)} s, p90 ${q(done, 0.9)} s; ${early}/${seen.size} words settled before their line was done`)
+    expect(q(settled, 0.5)).toBeLessThanOrEqual(q(done, 0.5))
+    expect(early).toBeGreaterThan(seen.size / 3)
   })
 })
 

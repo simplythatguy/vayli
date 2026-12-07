@@ -11,6 +11,7 @@ import { toSimplified } from './hant'
 import { ConversationLog, type Language, type LoggedChunk, type LoggedSpotlight, type Utterance } from './log'
 import { PhraseBank, type KnownPhraseMeaning, type PhraseEntry, type PhraseMeaning, type Reply } from './phrases'
 import { AckDetector } from './ack'
+import { RecentSaid } from './readback'
 import { refineLines } from './refine'
 import { OWNER_SPEAKER, suggestReplies, suggestRepliesOffline, type ConversationLine } from './replies'
 import { meaningInSentence, type MeaningSource } from './sense'
@@ -465,7 +466,11 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
   const withStates = (tokens: readonly AnnotatedToken[]): WordView[] =>
     tokens.map((token) => ({ ...token, state: token.learnable ? knowledge.getState(token.text) : null, spotlight: false, dots: false, chunk: 0 }))
 
-  const acks = new AckDetector({ gemini, storage })
+  // What was said lately, by anyone: a translation that reads it back in the same language is not a translation.
+  const recent = new RecentSaid()
+  // Set once the engine sends reaction events: lines then wait for a decision about a short run of the other language.
+  const runs = { seen: false }
+  const acks = new AckDetector({ gemini, storage, heard: recent, runs })
 
   return {
     acks,
@@ -480,6 +485,8 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
         marks,
         now,
         lag,
+        recent,
+        runs,
       })
       lines.add(line)
       return line
@@ -487,7 +494,10 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
     finalizeUtterance: (raw) => {
       if (log.has(raw.id)) return undefined
       // The engine sometimes returns Traditional characters: the log keeps Simplified, as the screen showed.
-      const input = { ...raw, text: raw.language === 'zh' ? toSimplified(raw.text) : raw.text, ...(raw.translation === undefined ? {} : { translation: raw.language === 'en' ? toSimplified(raw.translation) : raw.translation }) }
+      // The translation as the line kept it (read-back of the speaker's own words dropped), when the line has it.
+      const kept = raw.line?.translationText(raw.language === 'zh' ? 'en' : 'zh')
+      const translation = kept !== undefined && kept.length > 0 ? kept : raw.translation
+      const input = { ...raw, text: raw.language === 'zh' ? toSimplified(raw.text) : raw.text, ...(translation === undefined ? {} : { translation: raw.language === 'en' ? toSimplified(translation) : translation }) }
       let tokens: readonly AnnotatedToken[] = []
       let ranges: readonly ChunkRange[] = []
       let chunks: LoggedChunk[] | undefined
