@@ -73,9 +73,9 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
     () => (
       <QuickViewRow
         toggles={[
-          { key: 'sound', label: 'How it sounds', icon: 'quickSound', on: view.sound },
-          { key: 'marks', label: 'Word marks', icon: 'quickMarks', on: view.marks },
-          { key: 'said', label: 'What was said', icon: 'quickSaid', on: view.said },
+          { key: 'sound', label: 'How it sounds', word: 'Sound', icon: 'quickSound', on: view.sound },
+          { key: 'marks', label: 'Word marks', word: 'Marks', icon: 'quickMarks', on: view.marks },
+          { key: 'said', label: 'What was said', word: 'Said', icon: 'quickSaid', on: view.said },
         ]}
         onToggle={toggleQuick}
       />

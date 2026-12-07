@@ -13,7 +13,11 @@ import { devStateOf, withDevState, type ScreenProps } from '../history/devState'
 import { Group, Note, Page, useSetting, useStorage } from './common'
 import { bytes, count } from './model'
 
-const BOUNDARY = 'Transcripts, clips and your key stay on this iPhone. Audio goes to Google only while Ting is listening.'
+// Accurate to what leaves the phone: the Live audio, and transcript and search text for meanings, refinement and reply
+// suggestions (src/core/gemini.ts). Only with a key; nothing is sent in the demo. Voices are numbers that never leave
+// the phone (docs/speaker-id.md §11).
+const BOUNDARY = 'History, clips and your key are kept on this iPhone. Google receives the audio while Ting listens, and the text of conversations and searches for translations, meanings and replies.'
+const VOICES_BOUNDARY = 'Voices Ting learns are kept on this iPhone as numbers and never sent.'
 
 interface PendingClips {
   readonly ids: readonly string[]
@@ -21,13 +25,15 @@ interface PendingClips {
 }
 
 function DataScreen({ route }: ScreenProps) {
-  const { settings, history, clipFiles } = useDeps()
+  const { settings, history, clipFiles, voices } = useDeps()
+  const speakers = useSyncExternalStore(voices.subscribe, voices.speakers)
+  const voiceCount = speakers.filter((s) => s.status === 'confirmed').length
   const devState = devStateOf(route)
   const insets = useSafeAreaInsets()
   const saveClips = useSetting(settings, 'saveClips')
   const version = useSyncExternalStore(history.subscribe, () => history.version)
   const storage = useStorage(history, clipFiles, version)
-  const [confirm, setConfirm] = useState<'clips' | 'conversations' | null>(devState === 'deleteConfirm' ? 'conversations' : null)
+  const [confirm, setConfirm] = useState<'clips' | 'conversations' | 'voices' | null>(devState === 'deleteConfirm' ? 'conversations' : null)
   const [pending, setPending] = useState<PendingClips | null>(devState === 'clipsDeleted' ? { ids: [], paths: [] } : null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -72,9 +78,15 @@ function DataScreen({ route }: ScreenProps) {
         </Group>
         <Group>
           <ListRow title="Conversations" value={stats === undefined ? undefined : count(conversations)} />
-          <ListRow title="Delete all conversations" leadingIcon="trash" disabled={conversations === 0} onPress={() => setConfirm('conversations')} />
+          <ListRow title="Delete all conversations" leadingIcon="trash" disabled={conversations === 0 && speakers.length === 0} onPress={() => setConfirm('conversations')} />
         </Group>
-        <Note text={BOUNDARY} top={size.groupGap} />
+        {voices.active ? (
+          <Group>
+            <ListRow title="Voices" value={count(voiceCount)} />
+            <ListRow title="Forget voices" leadingIcon="trash" disabled={speakers.length === 0} onPress={() => setConfirm('voices')} />
+          </Group>
+        ) : null}
+        <Note text={voices.active ? `${BOUNDARY} ${VOICES_BOUNDARY}` : BOUNDARY} top={size.groupGap} />
       </Page>
       {pending !== null ? (
         <View layout={{ position: 'absolute', left: space.margin, right: space.margin, bottom: insets.bottom + size.bottomBarLift }}>
@@ -107,10 +119,22 @@ function DataScreen({ route }: ScreenProps) {
       <ConfirmSheet
         visible={confirm === 'conversations'}
         title="Delete all conversations?"
-        message={`${count(conversations)} ${conversations === 1 ? 'conversation and its' : 'conversations and their'} clips will be deleted. This can't be undone.`}
+        message={`${count(conversations)} ${conversations === 1 ? 'conversation and its' : 'conversations and their'} clips${voices.active ? ', and the voices Ting learned,' : ''} will be deleted. This can't be undone.`}
         onClose={() => setConfirm(null)}
         onConfirm={() => {
           void clipFiles.remove(history.removeAll())
+          // All data means the voiceprints too (docs/speaker-id.md §11).
+          void voices.forgetAll()
+        }}
+      />
+      <ConfirmSheet
+        visible={confirm === 'voices'}
+        title="Forget all voices?"
+        message="Ting learns them again as it hears them. Conversations stay."
+        action="Forget"
+        onClose={() => setConfirm(null)}
+        onConfirm={() => {
+          void voices.forgetAll()
         }}
       />
     </View>

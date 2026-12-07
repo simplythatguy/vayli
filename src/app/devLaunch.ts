@@ -5,6 +5,9 @@
 //   { route: 'FirstRun', params: { step: 'checking' } }             // key | checking | rejected | offline | mic | ear
 export const DEV_LAUNCH: { readonly route: string; readonly params?: object } | undefined = undefined
 
+// Development only: after launch, walk every screen change once (src/app/tour.ts) for a screen recording. Keep false.
+export const DEV_TOUR: boolean = false
+
 // Development only: the surface of menus, sheets and floating controls, to compare looks side by side
 // (docs/design/built/glass/README.md). 'material' is the design; 'flat' the earlier solid surface; 'glass' Apple's
 // Liquid Glass (iOS 26+).

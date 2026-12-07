@@ -28,11 +28,15 @@ enum LayerBlur {
   }
 
   /// Installs a radius-0 blur filter if the layer has none. Returns false when blur is unavailable.
+  /// `normalizeEdges`: a backdrop's blur samples only inside its bounds; without it the edge rows blend with
+  /// transparent pixels and the soft edges' stacked strips showed a faint grey seam at each boundary (round 1 review,
+  /// light, next to text). UIKit's own backdrop blurs set it the same way.
   @discardableResult
-  static func install(on layer: CALayer) -> Bool {
+  static func install(on layer: CALayer, normalizeEdges: Bool = false) -> Bool {
     if hasBlur(layer) { return true }
     guard let filter = make() else { return false }
     filter.setValue(0, forKey: "inputRadius")
+    if normalizeEdges { filter.setValue(true, forKey: "inputNormalizeEdges") }
     layer.filters = [filter]
     return true
   }

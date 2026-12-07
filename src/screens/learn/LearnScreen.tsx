@@ -6,7 +6,7 @@ import { ScrollView, ScrollViewContent, Text, View } from 'nitro-ui-renderer'
 import { openRoute, useAppNavigation } from '../../app/navigation'
 import { space, zh } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
-import { HeaderRow, Pill, Reveal, SoftEdges } from '../../ui'
+import { HeaderRow, Pill, SoftEdges } from '../../ui'
 import { useScrollEdges } from './shared/scrollEdges'
 import { blankDeps, queueDeps, scheduledDeps } from './fixtures'
 import type { LearnRouteParams } from './params'
@@ -69,16 +69,18 @@ function LearnBody() {
       <SoftEdges edges={soft.edges} layout={{ flex: 1 }}>
       <ScrollView ref={soft.scroll} onScroll={soft.edges.onScroll} layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
         <ScrollViewContent ref={soft.content} layout={{ paddingHorizontal: space.margin, paddingTop: space.s24, paddingBottom: space.s16 }}>
-          {/* The content comes into focus as the push lands. */}
-          <Reveal step="screenContent">
-            <View layout={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.s24, rowGap: space.s4 }}>
+          {/* The screen as a whole resolves as the push lands (the stack's transition, docs/MOTION.md). */}
+          <View>
+            {/* One full character between words (a full-width space): at 0.6 em a one-character word read as part of its
+                neighbour (round 1 review: 在家 快 read as 在家快). */}
+            <View layout={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: zh.wall.size, rowGap: space.s4 }}>
               {view.wall.map((item) => (
                 <Text key={item.text} fontSize={zh.wall.size} lineHeight={zh.wall.lineHeight} color={c[item.ink]} numberOfLines={1} iosRenderer="core-text">
                   {item.text}
                 </Text>
               ))}
             </View>
-          </Reveal>
+          </View>
         </ScrollViewContent>
       </ScrollView>
       </SoftEdges>

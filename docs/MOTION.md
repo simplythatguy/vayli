@@ -230,11 +230,15 @@ The old content goes out (`swapOut`, 160 ms, to opacity 0); only then is the new
 
 ### Moving between screens
 
-What NitroUI 0.4.0 permits: `nitro-ui-navigation` presents screens with UIKit's navigation controller on iOS and Fragments on Android. Its stack options are `title`, `headerShown`, `sharedElementId` (UIKit's zoom transition on iOS 18+) and `androidBackTransition` (an interpolator for Android's predictive back gesture: `scale`, `translateX/Y`, `opacity`, `cornerRadius`). There is no option for a custom or fade transition on iOS short of patching the package.
+What NitroUI 0.4.0 permits: `nitro-ui-navigation` presents screens with UIKit's navigation controller on iOS and Fragments on Android. Its stack options are `title`, `headerShown`, `sharedElementId` (UIKit's zoom transition on iOS 18+) and `androidBackTransition`. It has no option for a custom transition on iOS, and its default is UIKit's sideways push, which the owner rejected ("nothing sliding"; round 1 review, APP 2). So Ting patches the package (`patches/nitro-ui-navigation@0.4.0.patch`, applied by `bun install`; `docs/app-shell.md` "Moving between screens"):
 
-- Ting uses no shared-element zoom (none is wired anywhere; the earlier plan for History → conversation and Live → Learn is withdrawn).
-- Pushes use the platform push, the quietest transition the framework offers on iOS. A cross-dissolve through blur would need a patch to `nitro-ui-navigation` (a custom `UIViewControllerAnimatedTransitioning`); not done.
-- Each pushed screen's content resolves as it lands (`Reveal step="screenContent"`, all at once).
+- **Push and back are one in-place change.** The screen on top goes out of focus where it stands (`leave`: opacity 0, blur 10, 220 ms, `depart`), and only then the next screen resolves where it stands (`screenContent`: opacity 0, blur 8 → sharp, 420 ms, `resolve`), the whole screen at once, header included. The two are never on screen together; between them the page colour shows. Nothing moves or scales. `src/ui/__tests__/motion-timing.test.ts` checks the patch's numbers against these tokens.
+- **The back swipe.** UIKit's edge swipe slides the screen, so the patch turns it off and adds its own left-edge swipe: the finger takes the screen out of focus (half the screen's width = fully out); let go past 40% or with a flick and the previous screen resolves; let go early and the screen comes back into focus (`swapIn`, 280 ms). Measured only without a finger on the simulator (see `docs/app-shell.md`).
+- **Reduce Motion:** opacity only, 80 ms out and 120 ms in.
+- Pushed screens no longer wrap their content in `Reveal step="screenContent"` (it resolved the body a beat after the header); the transition resolves the whole screen. Their own inner reveals (rows, centred messages) still play when they mount.
+- No shared-element zoom anywhere.
+- **Android** keeps the package's own Fragment cross-fade (`fade_in` / `fade_out`, no slide); not yet the blur.
+- Recordings: `built/motion/nav-before-*.mp4` (platform push) and `nav-after-*.mp4`, both appearances, every push and back; strips `nav-*-strip.jpg`; `built/motion/nav-check.py` finds each screen change in a recording's native frames and reports sideways movement (10 to 21 shifted frames per change before, 0 after, in both appearances).
 - First run is its own navigator; finishing it swaps to the app's navigator (a fresh root, no transition), because `navigation.reset` to a one-route stack left the old screen showing on iOS.
 
 ### Review cards
@@ -319,7 +323,7 @@ See the INT-LIVE report and `docs/design/built/motion/` for the frame-meter runs
 
 ## 7. Not good enough yet
 
-- iOS screen pushes are the platform push (a sideways slide); a cross-dissolve through blur needs a patch to `nitro-ui-navigation`.
+- The back swipe is the patch's own edge swipe; the full-width swipe iOS 26 adds is off (it slides).
 - The peek band and the gloss change layout at once (NitroUI cannot animate a layout height); rows above jump rather than glide. Nothing overlaps, and nothing slides.
 - The soft edges' progressive blur is three stepped backdrop strips, not a continuous variable blur (a private `CAFilter` variable blur would be continuous; not used).
 - The private `CAFilter`/`CABackdropLayer` dependency (section 5).

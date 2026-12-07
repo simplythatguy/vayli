@@ -2,9 +2,12 @@
 // state, route and per-ear activity, starts and pauses listening, and holds the reply suggestion.
 // Screens read it through narrow stores so a caption never re-renders anything but its own line.
 import { OWNER_SPEAKER, type ConversationLine, type LearningCore, type Reply } from '../core'
-import type { LiveConfig, LiveEngine, LiveEvent } from '../live/types'
+import type { LiveConfig, LiveEngine, LiveEvent, SpeakerEvent } from '../live/types'
+import type { SpeakerDecision } from '../speakers'
 import { haptic, type LineWord, type MeterFrame } from '../ui'
+import { budsDevice, GUESS_ACCEPTED_AFTER_TURNS, modeFor, type BudsMemory } from './buds'
 import { staticLineWords } from './lineWords'
+import type { Voices } from './voices'
 import { LiveFeed, ROOMMATE_SPEAKER, type FinalTurn } from './liveFeed'
 import { INITIAL_SNAPSHOT, liveView, type LiveSnapshot, type LiveView } from './liveStatus'
 
@@ -73,6 +76,10 @@ export interface LiveSessionDeps {
   readonly ready: () => boolean
   readonly saveClips: () => boolean
   readonly requestMicrophonePermission: () => Promise<boolean>
+  /** How many AirPods each pair was worn with, and whether Motion access was asked for (src/app/buds.ts). */
+  readonly buds?: BudsMemory
+  /** Speaker recognition (src/app/voices.ts): turn sides and names from the voice. Absent or inactive: by language. */
+  readonly voices?: Voices
   /** Wall clock (ms); tests pass their own. */
   readonly now?: () => number
 }
@@ -96,9 +103,37 @@ export interface LiveSession {
    * each, in place, until AirPods connect or disconnect again. Settings keep `auto`.
    */
   correctBuds(): void
+  /** "This is me" on a turn's name: the voice of that turn is the owner's (docs/speaker-id.md §8.5). */
+  claimTurn(turnId: string): void
+  /** The name of a turn's voice ("Lin", "Speaker 2"), when speaker recognition knows it; renames go to that voice. */
+  voiceName(turnId: string): string | undefined
+  /** Renames the voice of a turn. False when the turn has no known voice (then the app-wide name applies). */
+  renameVoice(turnId: string, name: string): boolean
   /** The engine was swapped (new key): clear the demo lines and listen with the new engine. */
   engineChanged(): void
   dispose(): void
+}
+
+/** The engine's speaker event as the module's decision (the same fields; `segmentId` is not passed on). */
+export function decisionOf(event: SpeakerEvent): SpeakerDecision {
+  const status = event.status === 'confirmed' || event.status === 'provisional' ? event.status : 'unknown'
+  return {
+    segmentId: 0,
+    utteranceId: event.utteranceId,
+    startMs: event.startMs,
+    endMs: event.endMs,
+    ...(event.speakerId === undefined ? {} : { speakerId: event.speakerId }),
+    ...(event.likelySpeakerId === undefined ? {} : { likelySpeakerId: event.likelySpeakerId }),
+    status,
+    reason: event.reason as SpeakerDecision['reason'],
+    confidence: event.confidence,
+    isOwner: event.isOwner,
+    ownerProbability: event.ownerProbability,
+    speechSeconds: event.speechSeconds,
+    isFinal: event.isFinal,
+    revisesEarlier: event.revisesEarlier,
+    decidedAtMs: event.timestampMs,
+  }
 }
 
 export function createLiveSession(deps: LiveSessionDeps): LiveSession {
@@ -122,6 +157,10 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
   const recent: FinalTurn[] = []
   let pendingSuggestion: { id: string; timer: unknown; ready: boolean; reply: Reply | undefined } | undefined
   let speaking = false
+  /** Finished turns heard while the bud count was a guess and the owner did not correct it. */
+  let guessTurns = 0
+  /** AirPods were seen and Motion access was never asked for: ask at the next quiet moment. */
+  let motionDue = false
 
   const update = (patch: Partial<LiveSnapshot>) => {
     const before = snapshot.get()
@@ -156,12 +195,38 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
         : { text: turn.chinese, language: 'zh', speaker: ROOMMATE_SPEAKER },
     )
 
+  /**
+   * Head tracking is how the engine knows a bud is worn and in which ear (docs/live-engine.md §4); it needs Motion
+   * access, which the engine never asks for. Asked once, the first time AirPods are on the route, when nobody is
+   * speaking while Ting listens.
+   */
+  const askMotionAccess = () => {
+    if (!motionDue || speaking || snapshot.get().state !== 'listening' || deps.buds === undefined) return
+    motionDue = false
+    deps.buds.markMotionAsked()
+    void engine.requestHeadMotionAccess?.().catch(() => false)
+  }
+
+  /** The guessed bud count kept through a conversation: the owner wears the count it guessed (one AirPod). */
+  const noteGuessKept = () => {
+    const route = snapshot.get().route
+    if (route?.isModeGuess !== true || snapshot.get().state !== 'listening' || deps.buds === undefined) return
+    const device = budsDevice(route)
+    if (device === undefined || route.activeMode !== 'earsAndSpeaker') return
+    guessTurns += 1
+    if (guessTurns < GUESS_ACCEPTED_AFTER_TURNS) return
+    deps.buds.remember(device, 'one')
+    engine.setOutputMode?.(modeFor('one'))
+    update({ route: { ...route, isModeGuess: false, budsInEar: 'one' } })
+  }
+
   /** Called on every level event and by a timer: settles silence, the conversation and due glosses. */
   const checkPause = () => {
     const quietFor = now() - lastSpeechAt
     const silent = !speaking && quietFor >= PAUSE_MS
     const conversation = !snapshot.get().paused && quietFor < CONVERSATION_QUIET_MS
     activity.set({ silent, conversation })
+    if (silent) askMotionAccess()
     if (silent && glossDue.size > 0) {
       for (const id of glossDue) feed.revealGloss(id)
       glossDue.clear()
@@ -195,6 +260,7 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
 
   const onTurnFinal = (turn: FinalTurn) => {
     scheduleRefine()
+    noteGuessKept()
     if (turn.side === 'roommate' && turn.hasSpotlight) {
       glossDue.add(turn.id)
       schedulePauseCheck()
@@ -216,9 +282,11 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
     })
   }
 
+  const voices = deps.voices?.active === true ? deps.voices : undefined
   const feed = new LiveFeed({
     core,
     speakerName: deps.speakerName,
+    ...(voices === undefined ? {} : { speakers: voices.turns, ownerUnknown: () => voices.ownerUnknown() }),
     shouldLog: () => engine.kind === 'native',
     onTurnFinal,
     onLogged: (utterance) => {
@@ -277,14 +345,40 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
         // Listening stopped (paused, an error, the system took the audio): write what was learned now.
         if (event.event.state === 'idle' || event.event.state === 'error') core.flush()
         return
-      case 'route':
-        update({ route: event.event })
+      case 'route': {
+        let route = event.event
+        const device = budsDevice(route)
+        if (device !== undefined && deps.buds !== undefined && engine.kind === 'native') {
+          if (!deps.buds.motionAsked() && engine.requestHeadMotionAccess !== undefined) motionDue = true
+          // These AirPods were worn this way before: play that, with no guess to correct.
+          const remembered = route.isModeGuess === true ? deps.buds.count(device) : undefined
+          if (remembered !== undefined && engine.setOutputMode !== undefined) {
+            engine.setOutputMode(modeFor(remembered))
+            route = { ...route, isModeGuess: false, budsInEar: remembered }
+          }
+        }
+        if (route.isModeGuess !== true || budsDevice(snapshot.get().route ?? route) !== device) guessTurns = 0
+        update({ route })
+        checkPause()
+        return
+      }
+      // A reaction said over the speaker leaves their text; a voice mark paces the lead line's words.
+      case 'reaction':
+      case 'voice':
+        feed.handle(event)
         return
       case 'timing':
         return
+      default:
+        event satisfies never
     }
   }
   const unsubscribe = engine.subscribe(onEvent)
+  // Who spoke (docs/live-engine.md §4i): the engine passes the module's early and final decisions on.
+  const stopSpeakers = voices === undefined ? undefined : engine.subscribeSpeakers?.((event) => voices.addDecision(decisionOf(event)))
+  const stopLabels = voices?.onLabels((updates) => feed.relabel(updates.map((u) => u.turnId)))
+  // A rename or "this is me" changes names and who may be offered "This is me".
+  const stopVoices = voices?.subscribe(() => feed.relabel(feed.getLines().map((line) => line.id)))
   const stopMeter = engine.subscribeMeter?.((m) => {
     const frame: MeterFrame = { bands: m.bands, voice: m.isVoice && !m.isPhoneSpeaking }
     for (const set of meterSetters) set(frame)
@@ -337,9 +431,26 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
         update({ micRefused: true })
       }
     },
+    voiceName: (turnId) => voices?.turns.turn(turnId)?.label,
+    renameVoice: (turnId, name) => {
+      const id = voices?.turns.turn(turnId)?.speakerId
+      if (id === undefined || voices === undefined) return false
+      voices.rename(id, name)
+      return true
+    },
+    claimTurn: (turnId) => {
+      const id = voices?.turns.turn(turnId)?.speakerId
+      if (id === undefined || voices === undefined) return
+      haptic('selection')
+      voices.setOwner(id)
+    },
     correctBuds: () => {
       haptic('selection')
-      engine.setOutputMode?.('splitEars')
+      const route = snapshot.get().route
+      const device = route === undefined ? undefined : budsDevice(route)
+      if (device !== undefined) deps.buds?.remember(device, 'two')
+      guessTurns = 0
+      engine.setOutputMode?.(modeFor('two'))
     },
     engineChanged: () => {
       clearSuggestion()
@@ -353,6 +464,9 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
       clearSuggestion()
       unsubscribe()
       stopMeter?.()
+      stopSpeakers?.()
+      stopLabels?.()
+      stopVoices?.()
       feed.dispose()
       meterSetters.clear()
     },

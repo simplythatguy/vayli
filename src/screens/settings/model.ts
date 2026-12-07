@@ -2,6 +2,7 @@
 // checks, speaker lists and HSK counts. No React, no native modules, so it runs under `bun test`.
 
 import { OUTPUT_MODES, type OutputModeSetting } from '../../app/settings'
+import type { SpeakerInfo } from '../../speakers'
 import type { Utterance } from '../../core/log'
 import type { AudioRouteInfo, LatencySummary } from '../../live/types'
 import type { ReadingAid } from '../../theme/tokens'
@@ -372,4 +373,37 @@ export function bytes(n: number): string {
   if (n < 1_000_000) return `${Math.round(n / 1000)} KB`
   const mb = n / 1_000_000
   return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`
+}
+
+/** A learned voice on the Speakers page (docs/speaker-id.md §8.5). */
+export interface VoiceRow {
+  readonly id: string
+  /** "You" for the owner; the given name, or "Speaker N". */
+  readonly name: string
+  /** The name the owner gave, for the rename field (empty: none). */
+  readonly given: string
+  readonly heard: string
+  readonly isOwner: boolean
+  /** Ting found the owner by itself (a "Not me" can undo it). */
+  readonly ownerInferred: boolean
+}
+
+/**
+ * The voices worth listing: confirmed ones (a provisional voice is not a person yet), the owner first, then most
+ * recently heard first.
+ */
+export function voiceRows(speakers: readonly SpeakerInfo[], now: number): VoiceRow[] {
+  return speakers
+    .filter((s) => s.status === 'confirmed')
+    .map((s) => ({
+      id: s.id,
+      name: s.isOwner ? 'You' : (s.name ?? (s.number !== undefined ? `Speaker ${s.number}` : 'Speaker')),
+      given: s.name ?? '',
+      heard: `Heard ${relativeDay(s.lastHeardAt, now)}`,
+      isOwner: s.isOwner,
+      ownerInferred: s.isOwner && s.ownerSource === 'auto',
+      lastHeard: s.lastHeardAt,
+    }))
+    .sort((a, b) => (a.isOwner === b.isOwner ? b.lastHeard - a.lastHeard : a.isOwner ? -1 : 1))
+    .map(({ lastHeard: _, ...row }) => row)
 }

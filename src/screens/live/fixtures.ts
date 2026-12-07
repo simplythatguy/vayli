@@ -6,6 +6,7 @@
 // The conversation and word states are the mockups' (docs/design/mockups/build.mjs, `CONVO`). The spotlight, the
 // dots, the chunks and the gloss are the learning core's own decisions on that data (its spacing rule can leave a
 // later roommate turn without a spotlight where a mockup shows one).
+import { createVoices, decisionFor, fixtureVoiceBook, type Voices, type VoicesFixture } from '../../app/voices'
 import { LiveFeed } from '../../app/liveFeed'
 import type { Activity, EarActivity, LiveSession, Store, SuggestionData } from '../../app/liveSession'
 import { INITIAL_SNAPSHOT, liveView, type LiveSnapshot } from '../../app/liveStatus'
@@ -50,6 +51,12 @@ export const LIVE_FIXTURES = [
   'live-back-stream',
   'sheet-01-word',
   'sheet-02-word-saved',
+  // Speaker recognition (docs/speaker-id.md): nothing learned, one voice not yet confirmed, voices known but not the
+  // owner, and the owner known too.
+  'voices-unknown',
+  'voices-provisional',
+  'voices-confirmed',
+  'voices-owner',
 ] as const
 export type LiveFixtureName = (typeof LIVE_FIXTURES)[number]
 
@@ -114,6 +121,10 @@ export interface Line {
   readonly partial?: { readonly zh: number; readonly en: number }
   /** Its pause has come: the spotlight's gloss shows. */
   readonly gloss?: boolean
+  /** What was said, when not the side's usual language (a roommate's English, the owner's Chinese). */
+  readonly said?: 'en' | 'zh'
+  /** The voice the speaker-recognition fixtures attribute it to. */
+  readonly voice?: string
 }
 
 const DINNER: Line = { side: 'roommate', zh: '你今天晚上在家吃饭吗？', en: 'Are you eating at home tonight?', gloss: true }
@@ -160,13 +171,34 @@ function fixedStore<T>(value: T): Store<T> {
   return { get: () => value, subscribe: () => () => {} }
 }
 
-function feedOf(core: LearningCore, lines: readonly Line[], level: Level): LiveFeed {
+/** Lin, the owner and Speaker 2 in both directions and in each other's language (calm transcript 11.5, 11.6). */
+const VOICE_LINES: readonly Line[] = [
+  { ...DINNER, voice: 'v1' },
+  { ...YES, voice: 'v3' },
+  { side: 'roommate', said: 'en', zh: '你看到我的钥匙了吗？', en: 'Did you see my keys?', voice: 'v1' },
+  { side: 'owner', said: 'zh', zh: '在桌子上。', en: 'On the table.', voice: 'v3' },
+  { side: 'roommate', zh: '我先走了，晚上见。', en: 'I’m heading out, see you tonight.', voice: 'v2' },
+]
+
+function feedOf(core: LearningCore, lines: readonly Line[], level: Level, voices?: { readonly voices: Voices; readonly stage: VoicesFixture }): LiveFeed {
   // Logged into the fixture's own memory core, so the core's spotlight, chunks and gloss work as they do live.
-  const feed = new LiveFeed({ core, speakerName: () => 'Lin' })
+  const active = voices?.voices.active === true ? voices.voices : undefined
+  const feed = new LiveFeed({
+    core,
+    speakerName: () => 'Lin',
+    ...(active === undefined ? {} : { speakers: active.turns, ownerUnknown: () => active.ownerUnknown() }),
+  })
   lines.forEach((line, i) => {
     const id = `fixture-${i + 1}`
-    const zhRole = line.side === 'roommate' ? 'source' : 'translation'
-    const enRole = line.side === 'roommate' ? 'translation' : 'source'
+    // The decision comes before the first transcript, as it usually does (docs/speaker-id.md §4).
+    if (active !== undefined && voices !== undefined && voices.stage !== 'unknown' && line.voice !== undefined) {
+      const provisional = voices.stage === 'provisional'
+      const speakerId = provisional ? 'v1' : line.voice
+      active.addDecision(decisionFor(id, speakerId, { status: provisional ? 'provisional' : 'confirmed', isOwner: !provisional && voices.stage === 'owner' && line.voice === 'v3' }))
+    }
+    const saidZh = (line.said ?? (line.side === 'roommate' ? 'zh' : 'en')) === 'zh'
+    const zhRole = saidZh ? 'source' : 'translation'
+    const enRole = saidZh ? 'translation' : 'source'
     const isFinal = line.partial === undefined
     const zh = line.partial === undefined ? line.zh : line.zh.slice(0, line.partial.zh)
     const en = line.partial === undefined ? line.en : line.en.slice(0, line.partial.en)
@@ -534,10 +566,21 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
       lines = [DINNER, YES, PORK]
       screen = { sheetWord: '红烧肉', sheetSaved: true }
       break
+    case 'voices-unknown':
+    case 'voices-provisional':
+    case 'voices-confirmed':
+    case 'voices-owner':
+      lines = VOICE_LINES
+      break
   }
 
+  const stage = name.startsWith('voices-') ? (name.slice('voices-'.length) as VoicesFixture) : undefined
+  const voices = stage === undefined ? undefined : createVoices(fixtureVoiceBook(stage))
   const core = createFixtureCore(learner)
-  const feed = feedOf(core, lines, learner)
+  const feed = feedOf(core, lines, learner, voices === undefined || stage === undefined ? undefined : { voices, stage })
+  // A rename or "this is me" from the fixture's name line relabels its turns, as live.
+  const stopLabels = voices?.onLabels((updates) => feed.relabel(updates.map((u) => u.turnId)))
+  const stopVoices = voices?.subscribe(() => feed.relabel(feed.getLines().map((line) => line.id)))
   if (name === 'live-29-ack-roommate') feed.addAck('fixture-2', 0, { id: 'ack-1', text: '嗯嗯', language: 'zh' })
   const activityStore = mutableStore(activity)
   const stopStream =
@@ -571,9 +614,23 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
     toggle: noop,
     allowMicrophone: noop,
     correctBuds: () => {},
+    voiceName: (turnId) => voices?.turns.turn(turnId)?.label,
+    renameVoice: (turnId, name) => {
+      const id = voices?.turns.turn(turnId)?.speakerId
+      if (id === undefined || voices === undefined) return false
+      voices.rename(id, name)
+      return true
+    },
+    claimTurn: (turnId) => {
+      const id = voices?.turns.turn(turnId)?.speakerId
+      if (id !== undefined) voices?.setOwner(id)
+    },
     engineChanged: () => {},
     dispose: () => {
       stopStream()
+      stopLabels?.()
+      stopVoices?.()
+      voices?.dispose()
       feed.dispose()
     },
   }

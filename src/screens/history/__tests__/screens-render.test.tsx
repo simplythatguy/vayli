@@ -267,6 +267,26 @@ describe('Settings screens mount with every fixture state', () => {
     expect(text).toContain('Heard today')
   })
 
+  test('settings-03 speakers from the learned voices: the owner first as "You", provisional voices not listed', async () => {
+    const owner = await mount('SettingsSpeakers', { devState: 'voicesOwner' })
+    expect(owner.indexOf('You')).toBeGreaterThanOrEqual(0)
+    expect(owner.indexOf('You')).toBeLessThan(owner.indexOf('Lin'))
+    expect(owner).toContain('Speaker 2')
+    expect(owner).not.toContain('Speaker 3')
+    const confirmed = await mount('SettingsSpeakers', { devState: 'voicesConfirmed' })
+    expect(confirmed).toContain('Speaker 3')
+    expect(confirmed).not.toContain('You')
+    expect(await mount('SettingsSpeakers', { devState: 'voicesProvisional' })).toContain('No speakers yet')
+    expect(await mount('SettingsSpeakers', { devState: 'voicesUnknown' })).toContain('No speakers yet')
+  })
+
+  test('settings-05 with speaker recognition: voices, Forget voices, and the boundary says voices stay on the iPhone as numbers', async () => {
+    const text = await mount('SettingsData', { devState: 'voicesOwner' })
+    for (const s of ['Voices', 'Forget voices', 'Voices Ting learns are kept on this iPhone as numbers and never sent.']) expect(text).toContain(s)
+    const plain = await mount('SettingsData', { devState: 'populated' })
+    expect(plain).not.toContain('Forget voices')
+  })
+
   test('settings-04 words you know', async () => {
     const text = await mount('SettingsWords', { devState: 'populated' })
     for (const s of ['None', 'HSK 1', 'HSK 6']) expect(text).toContain(s)
@@ -275,7 +295,7 @@ describe('Settings screens mount with every fixture state', () => {
 
   test('settings-05 / 08 data and privacy, the confirm sheet and the undo snackbar', async () => {
     const text = await mount('SettingsData', { devState: 'populated' })
-    for (const s of ['Save audio clips', 'Saved clips', '4.2 MB', 'Delete clips', 'Conversations', 'Delete all conversations', 'Audio goes to Google only while Ting is listening.']) {
+    for (const s of ['Save audio clips', 'Saved clips', '4.2 MB', 'Delete clips', 'Conversations', 'Delete all conversations', 'Google receives the audio while Ting listens, and the text of conversations and searches for translations, meanings and replies.']) {
       expect(text).toContain(s)
     }
     const confirm = await mount('SettingsData', { devState: 'deleteConfirm' })

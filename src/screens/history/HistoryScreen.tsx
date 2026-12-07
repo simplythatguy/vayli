@@ -16,7 +16,7 @@ import {
   type ListRenderers,
   type TextInputRef,
 } from 'nitro-ui-renderer'
-import { HeaderRow, Icon, Reveal, SoftEdges, TextButton, useSoftEdges } from '../../ui'
+import { HeaderRow, Icon, SoftEdges, TextButton, useSoftEdges } from '../../ui'
 import { en, size, space } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import { ConfirmSheet } from './ConfirmSheet'
@@ -192,7 +192,7 @@ function HistoryScreen({ route }: ScreenProps) {
             trailing={{ icon: 'search', label: 'Search', onPress: () => setSearching(true) }}
           />
           <SoftEdges edges={edges} layout={{ flex: 1 }}>
-          <Reveal step="screenContent" layout={{ flex: 1 }}>
+          <View layout={{ flex: 1 }}>
             <List
               dataSource={source}
               renderers={renderers}
@@ -204,7 +204,7 @@ function HistoryScreen({ route }: ScreenProps) {
               }}
               layout={{ flex: 1 }}
             />
-          </Reveal>
+          </View>
           </SoftEdges>
         </>
       )}

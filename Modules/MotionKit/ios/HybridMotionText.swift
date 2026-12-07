@@ -202,7 +202,10 @@ final class FlowTextView: UIView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     for i in 0..<words.count {
-      guard var begin = begins[i] else { continue }
+      // A line that is not flowing shows every word at once. `setFlow(false)` only fills in starts when a line stops
+      // flowing; a line that never flowed (History, a fixture, a turn the stager passes through) has none, and was drawn
+      // empty (round 1 re-shoot: the English lines were missing on every static Live and History turn).
+      guard var begin = begins[i] ?? (flowing ? nil : now - 10) else { continue }
       let duration = durations[i] ?? 0
       // Never several at once: a word that missed its start before it was ever drawn (the line was laid out late, the
       // main thread was busy) takes the next free slot after the words before it, instead of showing with them.

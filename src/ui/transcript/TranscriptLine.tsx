@@ -181,7 +181,9 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
         if (current?.word.id === word.id) return
         const next = measure(word, index, current, current !== null)
         if (next === null) return
-        claimPeek(owner, close)
+        // Where the band will sit in the window: the soft edges give way only where it is (SoftEdges).
+        const cell = cells.current.get(`${word.id}:${index}`)?.getFrameInWindow()
+        claimPeek(owner, close, cell === undefined ? undefined : { top: cell.y - BAND, bottom: cell.y + cell.height })
         haptic('selection')
         latest.current.onPeek?.(word)
         if (current === null) {

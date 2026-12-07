@@ -292,9 +292,9 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
     () => (
       <QuickViewRow
         toggles={[
-          { key: 'sound', label: 'How it sounds', icon: 'quickSound', on: quick.sound },
-          { key: 'marks', label: 'Word marks', icon: 'quickMarks', on: quick.marks },
-          { key: 'said', label: 'What was said', icon: 'quickSaid', on: quick.said },
+          { key: 'sound', label: 'How it sounds', word: 'Sound', icon: 'quickSound', on: quick.sound },
+          { key: 'marks', label: 'Word marks', word: 'Marks', icon: 'quickMarks', on: quick.marks },
+          { key: 'said', label: 'What was said', word: 'Said', icon: 'quickSaid', on: quick.said },
         ]}
         onToggle={toggleQuick}
       />
@@ -362,7 +362,7 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
 
   const onControl = useCallback(() => run(session.view.get().control.action), [run, session])
 
-  const speakerOf = (line: TranscriptLineData) => (line.source === 'owner' ? 'You' : speakerName(ROOMMATE_SPEAKER))
+  const speakerOf = (line: TranscriptLineData) => (line.source === 'owner' ? 'You' : (session.voiceName(line.id) ?? speakerName(ROOMMATE_SPEAKER)))
   const onWordPress = useCallback((word: LineWord, line: TranscriptLineData) => {
     setSheet({ text: word.text, word, source: { line, speaker: speakerOf(line) } })
     setSheetTurn(line.id)
@@ -386,19 +386,24 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
     setSheetTurn(undefined)
   }, [])
   const onScrolledBack = useCallback(() => setFollowing(false), [])
-  // The engine reports language, not identity, so every roommate turn is speaker S1 for now.
+  // With speaker recognition a rename goes to the turn's voice; without it every roommate turn is speaker S1.
   const onSpeakerPress = useCallback((line: TranscriptLineData) => {
     if (line.source === 'roommate') setRenaming(line.id)
   }, [])
   const finishRename = useCallback((name: string) => {
+    const turnId = renaming
     setRenaming(undefined)
+    if (turnId !== undefined && session.renameVoice(turnId, name)) return
     const names = settings.get().speakerNames
     const next = renamedSpeakers(names, ROOMMATE_SPEAKER, name)
     if (JSON.stringify(next) !== JSON.stringify(names)) settings.set({ speakerNames: next })
-  }, [])
+  }, [renaming, session])
   const renameField = useMemo(
-    () => (renaming === undefined ? undefined : { lineId: renaming, editor: <SpeakerRename key={renaming} name={speakerName(ROOMMATE_SPEAKER)} onDone={finishRename} /> }),
-    [renaming, finishRename],
+    () =>
+      renaming === undefined
+        ? undefined
+        : { lineId: renaming, editor: <SpeakerRename key={renaming} name={session.voiceName(renaming) ?? speakerName(ROOMMATE_SPEAKER)} onDone={finishRename} /> },
+    [renaming, finishRename, session],
   )
   const followLatest = useCallback(() => setFollowing(true), [])
 

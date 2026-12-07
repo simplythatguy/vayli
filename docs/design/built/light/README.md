@@ -1,5 +1,7 @@
 # Light and dark appearance, as built
 
+**Superseded for the captures:** the `*-light-built.png` / `*-light-pair.png` files in this folder were re-shot on 2026-12-07 (round 1); see `../README.md` for how and for the states that still differ. What follows is the appearance change's own evidence (the A/B in `ab/`, the strips).
+
 Owner, 2026-12-07: "make it responsive to device theme so if device is light mode then background is white text is black, vice versa (colors now)". The design is `docs/design/light-appearance.md`; how the kit implements it is under "Appearance" in `docs/ui-kit.md`.
 
 Simulator "Ting Motion" (iPhone, iOS 27.2), Debug build plus dev server unless noted. The appearance was set with `xcrun simctl ui <udid> appearance light|dark`. States were forced with the dev fixtures (`src/app/devLaunch.ts`). The yellow "Warnings" pill near the bottom of every capture is the Debug dev overlay, not the app.

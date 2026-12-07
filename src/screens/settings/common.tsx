@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { ScrollView, ScrollViewContent, Text, View, useKeyboardInset, useSafeAreaInsets } from 'nitro-ui-renderer'
 import type { Settings, SettingsStore } from '../../app/settings'
 import type { AudioRouteInfo } from '../../live/types'
-import { HeaderRow, Reveal, SoftEdges } from '../../ui'
+import { HeaderRow, SoftEdges } from '../../ui'
 import { useScrollEdges } from '../learn/shared/scrollEdges'
 import { en, size, space } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
@@ -51,8 +51,7 @@ export function Page({ title, children, footer, centred = false }: PageProps) {
         <SoftEdges edges={soft.edges} layout={{ flex: 1 }}>
         <ScrollView ref={soft.scroll} onScroll={soft.edges.onScroll} layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
           <ScrollViewContent ref={soft.content} layout={{ paddingBottom: (footer === undefined ? insets.bottom : 0) + space.s24 }}>
-            {/* The page's content comes into focus as the push lands (MOTION.md, "Moving between screens"). */}
-            <Reveal step="screenContent">{children}</Reveal>
+            {children}
           </ScrollViewContent>
         </ScrollView>
         </SoftEdges>

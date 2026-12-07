@@ -161,3 +161,32 @@ describe('count and stream', () => {
     }
   })
 })
+
+describe('moving between screens (the nitro-ui-navigation patch)', () => {
+  // The native stack's transition lives in Swift (patches/nitro-ui-navigation@0.4.0.patch, ResolveTransition): the
+  // screen on top leaves as `leave`, the next resolves as `screenContent`, a cancelled back swipe returns as `swapIn`.
+  test('the patch is installed on install, its steps are the motion tokens, and nothing in it slides or scales', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const repo = join(import.meta.dir, '..', '..', '..')
+    const pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { patchedDependencies?: Record<string, string> }
+    const patchPath = pkg.patchedDependencies?.['nitro-ui-navigation@0.4.0']
+    expect(patchPath).toBe('patches/nitro-ui-navigation@0.4.0.patch')
+    const patch = readFileSync(join(repo, patchPath!), 'utf8')
+    const block = patch.slice(patch.indexOf('TING-TOKENS-BEGIN'), patch.indexOf('TING-TOKENS-END'))
+    const steps = new Map<string, { blur: number; duration: number; curve: number[] }>()
+    for (const m of block.matchAll(/static let (\w+) = Step\(blur: ([\d.]+), duration: ([\d.]+), curve: \(([^)]*)\)\)/g)) {
+      steps.set(m[1]!, { blur: Number(m[2]), duration: Number(m[3]), curve: m[4]!.split(',').map(Number) })
+    }
+    const expectStep = (swift: string, name: ChoreoName) => {
+      const token = stepOf(name)
+      expect([swift, steps.get(swift)]).toEqual([swift, { blur: token.look.blur!, duration: token.duration, curve: [...ease[token.ease]] }])
+      expect(token.look.opacity).toBe(0)
+    }
+    expectStep('leave', 'leave')
+    expectStep('arrive', 'screenContent')
+    expectStep('stay', 'swapIn')
+    const added = patch.split('\n').filter((line) => line.startsWith('+')).join('\n')
+    expect(added).not.toMatch(/\.transform\b|CGAffineTransform|CATransform3D|"transform|"position|frame\.origin|\.center\s*=/)
+  })
+})

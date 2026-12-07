@@ -23,14 +23,14 @@
 // never dimmed or blurred.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
-import { View, type ScrollEvent, type ViewProps } from 'nitro-ui-renderer'
+import { View, type ScrollEvent, type ViewProps, type ViewRef } from 'nitro-ui-renderer'
 import { softEdge } from '../theme/tokens'
 import { useColors, useScheme } from '../theme/scheme'
 import { withAlpha } from './color'
 import { setDepth, setLook, stepTo } from './motion/animate'
 import { MotionBackdropHost, MotionViewHost, motionKit, type MotionBackdrop, type MotionView } from './motion/native'
 import { isReducedMotion } from './settings'
-import { onPeekChange } from './transcript/peek'
+import { onPeekChange, openPeekArea, type PeekArea } from './transcript/peek'
 
 export interface SoftEdgesControl {
   /** Pass to the scroller's `onScroll`: content above shows the top edge; with an extent, below shows the bottom. */
@@ -40,7 +40,8 @@ export interface SoftEdgesControl {
   /** Content and viewport heights, for scrollers that can measure them (the bottom edge then follows the offset). */
   readonly setExtent: (content: number, viewport: number) => void
   /** Stand both edges down (eased) while `on`: a held word's peek is never under a soft edge. */
-  readonly hold: (on: boolean) => void
+  /** A held word's peek is open: `true` lowers both edges; `{ top, bottom }` lowers only the edges over it. */
+  readonly hold: (on: boolean | { readonly top: boolean; readonly bottom: boolean }) => void
   /** @internal The edge views. */
   readonly views: { top: MotionView | null; bottom: MotionView | null }
 }
@@ -52,14 +53,14 @@ export function useSoftEdges(): SoftEdgesControl {
     const views: SoftEdgesControl['views'] = { top: null, bottom: null }
     const strength = { top: 0, bottom: 0 }
     const target = { top: 0, bottom: 0 }
-    let held = false
+    const held = { top: false, bottom: false }
     let extent: { content: number; viewport: number } | undefined
     let offset = 0
     let bottomBeyond: boolean | undefined
     /** Strength follows the overflow continuously; a jump (content appearing or going at once) eases over 200 ms. */
     const set = (edge: 'top' | 'bottom', next: number) => {
       target[edge] = Math.max(0, Math.min(1, next))
-      const value = held ? 0 : target[edge]
+      const value = held[edge] ? 0 : target[edge]
       if (Math.abs(value - strength[edge]) < 0.01) return
       const jump = Math.abs(value - strength[edge]) > 0.5
       strength[edge] = value
@@ -75,8 +76,10 @@ export function useSoftEdges(): SoftEdgesControl {
     return {
       views,
       hold: (on) => {
-        if (on === held) return
-        held = on
+        const next = typeof on === 'boolean' ? { top: on, bottom: on } : on
+        if (next.top === held.top && next.bottom === held.bottom) return
+        held.top = next.top
+        held.bottom = next.bottom
         set('top', target.top)
         set('bottom', target.bottom)
       },
@@ -177,12 +180,37 @@ export interface SoftEdgesProps {
   readonly bottom?: number
 }
 
+/** Which soft edges a held word's peek reaches into (window points); only those give way while it is open. */
+export function edgesUnderPeek(
+  peek: PeekArea,
+  area: { readonly y: number; readonly height: number },
+  top: number,
+  bottom: number,
+): { top: boolean; bottom: boolean } {
+  return { top: peek.top < area.y + top, bottom: peek.bottom > area.y + area.height - bottom }
+}
+
 /** The scrolling area with its two soft edges drawn over it. */
 export function SoftEdges({ edges, children, layout, top = softEdge.top, bottom = softEdge.bottom }: SoftEdgesProps) {
-  // A held word's peek is never under a soft edge (the top line's peek sits inside the top band).
-  useEffect(() => onPeekChange((open) => edges.hold(open)), [edges])
+  // A held word's peek is never under a soft edge (the top line's peek sits inside the top band). Only the edge it
+  // is under gives way: the other keeps fading what lies beyond it (round 1: the top edge vanished while a word in
+  // the middle was held, and the top line was cut hard).
+  const area = useRef<ViewRef | null>(null)
+  useEffect(
+    () =>
+      onPeekChange((open) => {
+        const peek = open ? openPeekArea() : undefined
+        const frame = peek === undefined ? undefined : area.current?.getFrameInWindow()
+        if (!open || peek === undefined || frame === undefined) {
+          edges.hold(open)
+          return
+        }
+        edges.hold(edgesUnderPeek(peek, frame, top, bottom))
+      }),
+    [edges, top, bottom],
+  )
   return (
-    <View layout={layout}>
+    <View ref={area} layout={layout}>
       {children}
       <Edge edge="top" height={top} control={edges} />
       <Edge edge="bottom" height={bottom} control={edges} />

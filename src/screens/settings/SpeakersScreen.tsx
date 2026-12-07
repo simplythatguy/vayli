@@ -5,8 +5,12 @@
 // Long press (14.8): "Merge with…" when two voices are one person (the voices then share one name, which
 // is what Live, History and Learn show), and "Forget", which removes the name and the row until Ting
 // hears that voice again. The lines stay in History.
+//
+// With speaker recognition (docs/speaker-id.md §8.5) the rows are the module's voiceprints: a rename, merge or forget
+// reaches the voiceprint itself, "This is me" tells Ting which voice is the owner's, and "Not me" undoes a voice Ting
+// took for the owner by itself. Without the module the page keeps the names-only version below.
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Text, View, useKeyboardInset, type TextInputRef, type ViewRef } from 'nitro-ui-renderer'
 import { ListRow, Sheet, TextField, type MenuItem } from '../../ui'
 import { en, size, space } from '../../theme/tokens'
@@ -18,12 +22,153 @@ import { CentredStatement } from '../history/rows'
 import { defaultSpeakerName } from '../history/model'
 import { useRowMenu } from '../learn/shared/useRowMenu'
 import { Group, Page, useDeferred, useSetting } from './common'
-import { forgetPerson, listSpeakers, mergeSpeakers, renamePerson, type SpeakerRow } from './model'
+import { forgetPerson, listSpeakers, mergeSpeakers, renamePerson, voiceRows, type SpeakerRow, type VoiceRow } from './model'
 
 const MERGE: MenuItem = { key: 'merge', label: 'Merge with…' }
 const FORGET: MenuItem = { key: 'forget', label: 'Forget', icon: 'trash', destructive: true }
+const IS_ME: MenuItem = { key: 'me', label: 'This is me' }
+const NOT_ME: MenuItem = { key: 'notMe', label: 'Not me' }
 
-function SpeakersScreen(_: ScreenProps) {
+function SpeakersScreen(props: ScreenProps) {
+  const { voices } = useDeps()
+  return voices.active ? <VoiceSpeakers /> : <NamedSpeakers {...props} />
+}
+
+/** The voices speaker recognition learned: rename, merge, forget, "This is me", "Not me". */
+function VoiceSpeakers() {
+  const c = useColors()
+  const { voices, now } = useDeps()
+  const speakers = useSyncExternalStore(voices.subscribe, voices.speakers)
+  const rows = useMemo(() => voiceRows(speakers, now()), [speakers, now])
+  const [editing, setEditing] = useState<string | null>(null)
+  const draft = useRef<string | null>(null)
+  const field = useRef<TextInputRef | null>(null)
+  const container = useRef<ViewRef | null>(null)
+  const keyboard = useKeyboardInset()
+  const wasUp = useRef(false)
+  // The name is saved when editing ends (the keyboard goes away), not on every letter.
+  const finish = useCallback(() => {
+    if (editing !== null && draft.current !== null) voices.rename(editing, draft.current)
+    draft.current = null
+    setEditing(null)
+  }, [editing, voices])
+  useEffect(() => {
+    if (editing === null) return
+    if (keyboard > 0) wasUp.current = true
+    else if (wasUp.current) {
+      wasUp.current = false
+      finish()
+    }
+  }, [keyboard, editing, finish])
+  useEffect(() => {
+    if (editing !== null) field.current?.focus()
+  }, [editing])
+
+  const [menuRow, setMenuRow] = useState<VoiceRow | null>(null)
+  const [merging, setMerging] = useState<VoiceRow | null>(null)
+  const [forgetting, setForgetting] = useState<VoiceRow | null>(null)
+  const others = rows.filter((r) => !r.isOwner)
+  const ownerKnown = rows.some((r) => r.isOwner)
+  const items: MenuItem[] =
+    menuRow === null
+      ? [FORGET]
+      : menuRow.isOwner
+        ? [...(menuRow.ownerInferred ? [NOT_ME] : []), FORGET]
+        : [...(others.length > 1 ? [MERGE] : []), ...(ownerKnown ? [] : [IS_ME]), FORGET]
+  const menu = useRowMenu<string>(container, items, (choice, id) => {
+    const row = rows.find((r) => r.id === id)
+    if (row === undefined) return
+    if (choice === 'merge') setMerging(row)
+    else if (choice === 'me') voices.setOwner(row.id)
+    else if (choice === 'notMe') voices.setOwner(undefined)
+    else setForgetting(row)
+  })
+  const longPress = useCallback(
+    (id: string, view: ViewRef | null) => {
+      setMenuRow(rows.find((r) => r.id === id) ?? null)
+      menu.open(id, view)
+    },
+    [rows, menu],
+  )
+
+  if (rows.length === 0) {
+    return (
+      <Page title="Speakers" centred>
+        <CentredStatement text="No speakers yet" />
+      </Page>
+    )
+  }
+
+  return (
+    <View ref={container} layout={{ flex: 1 }}>
+      <Page title="Speakers">
+        <Group first>
+          {rows.map((row) =>
+            row.id === editing ? (
+              <View key={row.id} layout={{ minHeight: size.rowTwo, paddingHorizontal: space.margin, justifyContent: 'center' }}>
+                <TextField inputRef={field} defaultValue={row.given} placeholder={row.name} focused onChangeText={(text) => (draft.current = text)} />
+              </View>
+            ) : (
+              <VoiceRowView key={row.id} row={row} onEdit={row.isOwner ? undefined : setEditing} onLongPress={longPress} />
+            ),
+          )}
+        </Group>
+      </Page>
+      {menu.element}
+      <Sheet visible={merging !== null} onClose={() => setMerging(null)} label={merging === null ? undefined : `Merge ${merging.name} with`}>
+        {merging !== null ? (
+          <View>
+            <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink} numberOfLines={1} iosRenderer="label">
+              {`Merge ${merging.name} with`}
+            </Text>
+            <View layout={{ marginTop: space.s16, marginHorizontal: -space.margin }}>
+              {others
+                .filter((r) => r.id !== merging.id)
+                .map((r) => (
+                  <ListRow
+                    key={r.id}
+                    title={r.name}
+                    subtitle={r.heard}
+                    onPress={() => {
+                      voices.merge(merging.id, r.id)
+                      setMerging(null)
+                    }}
+                  />
+                ))}
+            </View>
+          </View>
+        ) : null}
+      </Sheet>
+      <ConfirmSheet
+        visible={forgetting !== null}
+        title={forgetting === null ? '' : `Forget ${forgetting.name === 'You' ? 'your voice' : forgetting.name}?`}
+        message="Ting forgets this voice and learns it again as it hears it. The lines stay in History."
+        action="Forget"
+        onClose={() => setForgetting(null)}
+        onConfirm={() => {
+          if (forgetting !== null) voices.forget(forgetting.id)
+        }}
+      />
+    </View>
+  )
+}
+
+function VoiceRowView({ row, onEdit, onLongPress }: { readonly row: VoiceRow; readonly onEdit: ((id: string) => void) | undefined; readonly onLongPress: (id: string, view: ViewRef | null) => void }) {
+  const ref = useRef<ViewRef | null>(null)
+  return (
+    <View ref={ref}>
+      <ListRow
+        title={row.name}
+        subtitle={row.heard}
+        {...(onEdit === undefined ? {} : { onPress: () => onEdit(row.id) })}
+        onLongPress={() => onLongPress(row.id, ref.current)}
+      />
+    </View>
+  )
+}
+
+/** Names only, from the conversation log (no speaker recognition on this device). */
+function NamedSpeakers(_: ScreenProps) {
   const c = useColors()
   const { core, settings, history, now } = useDeps()
   const names = useSetting(settings, 'speakerNames')

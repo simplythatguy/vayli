@@ -9,7 +9,7 @@ import { useSetting } from '../../app/services'
 import { openRoute, useAppNavigation } from '../../app/navigation'
 import { space } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
-import { HeaderRow, Reveal, SoftEdges } from '../../ui'
+import { HeaderRow, SoftEdges } from '../../ui'
 import { useScrollEdges } from '../learn/shared/scrollEdges'
 import { blankDeps, conversationDeps } from '../learn/fixtures'
 import { CenteredHeader } from '../learn/shared/CenteredHeader'
@@ -88,11 +88,11 @@ function PhrasesBody({ openFirst }: { readonly openFirst: boolean }) {
       <ScrollView ref={soft.scroll} onScroll={soft.edges.onScroll} layout={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
         {/* Rows pad 12 above and below, so they sit 24 apart (13.20). */}
         <ScrollViewContent ref={soft.content} layout={{ paddingTop: space.s12, paddingBottom: insets.bottom + space.s16 }}>
-          <Reveal step="screenContent">
+          <View>
             {rows.map((row) => (
               <ResultRow key={row.key} row={row} mode={mode} onPress={open} onLongPress={longPress} />
             ))}
-          </Reveal>
+          </View>
         </ScrollViewContent>
       </ScrollView>
       </SoftEdges>

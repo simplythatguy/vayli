@@ -5,7 +5,8 @@
 import { createContext, useContext } from 'react'
 import { MMKV } from 'nitro-mmkv'
 import type { CalmCore } from '../../app/calm'
-import { calm, core, engine, settings, speech } from '../../app/services'
+import { calm, core, engine, settings, speech, voices } from '../../app/services'
+import type { Voices } from '../../app/voices'
 import type { SettingsStore } from '../../app/settings'
 import type { Speech } from '../../app/speech'
 import type { LearningCore } from '../../core'
@@ -27,6 +28,8 @@ export interface DataDeps {
   readonly calm: CalmCore
   /** Whether two AirPods have been in use (Settings shows the ear choices then). */
   readonly buds: BudsSeen
+  /** Speaker recognition's voiceprints (Settings › Speakers, Data and privacy). Inactive without the module. */
+  readonly voices: Voices
   /** Clock for day labels; fixtures pin it. */
   now(): number
 }
@@ -60,6 +63,7 @@ function liveDeps(): DataDeps {
     clipFiles,
     calm,
     buds,
+    voices,
     now: () => Date.now(),
   }
   return live

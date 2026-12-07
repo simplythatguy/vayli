@@ -5,6 +5,7 @@
 // The fixture runs the real code paths: a real learning core on memory storage, a real settings store,
 // a real History store. Only the engine is a stub (fixed latency numbers and audio route).
 
+import { createVoices, fixtureVoiceBook, type VoicesFixture } from '../../app/voices'
 import { createCalmStandIn } from '../../app/calm'
 import { createSettingsStore, type Settings } from '../../app/settings'
 import { createMemorySecureStore } from '../../app/secureStore'
@@ -35,6 +36,12 @@ export type DevState =
   | 'routeAutoGuess'
   | 'twoBuds'
   | 'noHeadphones'
+  // Speaker recognition (Settings › Speakers, Data): nothing learned, one voice not yet confirmed, voices known but
+  // not the owner, the owner known too.
+  | 'voicesUnknown'
+  | 'voicesProvisional'
+  | 'voicesConfirmed'
+  | 'voicesOwner'
 
 export function isDevState(value: unknown): value is DevState {
   return typeof value === 'string' && value.length > 0
@@ -210,6 +217,13 @@ const fixtureClips: ClipFiles = {
   remove: () => Promise.resolve(),
 }
 
+const VOICE_STAGES: Partial<Record<DevState, VoicesFixture>> = {
+  voicesUnknown: 'unknown',
+  voicesProvisional: 'provisional',
+  voicesConfirmed: 'confirmed',
+  voicesOwner: 'owner',
+}
+
 /** Fresh fixture dependencies for one dev state. */
 export function createFixtureDeps(state: DevState): DataDeps {
   const base = Date.now()
@@ -242,6 +256,7 @@ export function createFixtureDeps(state: DevState): DataDeps {
     clipFiles: fixtureClips,
     calm: createCalmStandIn(core, () => 2),
     buds: { twoSeen: () => state === 'twoBuds', note: () => {} },
+    voices: createVoices(VOICE_STAGES[state] === undefined ? undefined : fixtureVoiceBook(VOICE_STAGES[state]!, base)),
     now: () => base,
   }
 }

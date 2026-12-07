@@ -54,6 +54,12 @@ export interface TranscriptChunk {
   readonly closed: boolean
   /** The language actually said; the other one leads. Default: Chinese for a roommate, English for the owner. */
   readonly spoken?: 'zh' | 'en'
+  /**
+   * The lead line's language when it is not simply the one not said: with speaker recognition the lead is by side
+   * (a roommate's chunk leads with English, the owner's with Chinese), so a roommate's English leads with what she
+   * said and the owner's Chinese with what they said (calm transcript 11.5, 11.6).
+   */
+  readonly lead?: 'zh' | 'en'
   /** Acknowledgements placed after this chunk (11.11). */
   readonly acks?: readonly TranscriptAck[]
   /**
@@ -135,6 +141,14 @@ export interface TranscriptLineData {
   readonly source: 'roommate' | 'owner'
   /** Shown above the turn only on a change of speaker; omit to hide. */
   readonly speaker?: string
+  /**
+   * Speaker recognition (Live): the turn always keeps its name line's room at its top, and the turn gap below it is
+   * that much shorter, so the gap still reads 56. A name that arrives or changes later resolves into that room (out,
+   * then in) and nothing moves (docs/speaker-id.md §4).
+   */
+  readonly speakerSlot?: boolean
+  /** The owner is not known yet: the name line offers a quiet "This is me" (docs/speaker-id.md §8.5). */
+  readonly offerIsMe?: boolean
   /**
    * The turn as short chunks, each Chinese with its own English. When present the turn is drawn chunk by chunk;
    * `words` and `english` still hold the whole turn (the word sheet's sentence, History, search).

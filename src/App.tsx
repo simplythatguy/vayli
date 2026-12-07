@@ -1,14 +1,15 @@
 // Ting's shell: one native stack, no native header (each screen draws the kit's header row), Live as the root.
 // First run shows before Live until it is done. The app follows the phone's appearance and never forces one
 // (docs/design/light-appearance.md): src/theme/scheme.ts holds it, fed here by NitroUI's one listener.
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createStackNavigator, NavigationContainer } from 'nitro-ui-navigation'
 import { isLiquidGlassSupported, LiquidGlassView } from 'nitro-ui-glass'
 import { Appearance } from 'nitro-ui-renderer'
-import { DEV_LAUNCH, DEV_SURFACE, RECORD_LAUNCH } from './app/devLaunch'
+import { DEV_LAUNCH, DEV_SURFACE, DEV_TOUR, RECORD_LAUNCH } from './app/devLaunch'
 import { onFirstRunFinished } from './app/firstRun'
 import { registerRouteNames, type AppRoutes, type ScreenRoute } from './app/navigation'
 import { settings } from './app/services'
+import { runTour, tourSteps, type TourNavigation } from './app/tour'
 import { installPlatform } from './platform/install'
 import firstRunRoutes from './screens/first-run/routes'
 import historyRoutes from './screens/history/routes'
@@ -74,10 +75,15 @@ export function App() {
     launchable?.route === 'FirstRun' || (launchable === undefined && !settings.get().firstRunDone) ? 'firstRun' : 'main',
   )
   useEffect(() => onFirstRunFinished(() => setPhase('main')), [])
+  const container = useRef<TourNavigation>(null)
+  useEffect(() => {
+    if (!__DEV__ || !DEV_TOUR || phase !== 'main' || container.current === null) return
+    return runTour(container.current, tourSteps())
+  }, [phase])
   const initial = phase === 'firstRun' ? { route: 'FirstRun', params: launchable?.params } : launchable?.route !== undefined && launchable.route !== 'FirstRun' ? launchable : { route: 'Live' }
   const routes = phase === 'firstRun' ? FIRST_RUN : MAIN
   return (
-    <NavigationContainer key={phase}>
+    <NavigationContainer key={phase} ref={container as never}>
       <Stack.Navigator initialRouteName={initial.route} screenOptions={{ headerShown: false }}>
         {routes.map((route) => (
           <Stack.Screen

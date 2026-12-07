@@ -186,6 +186,22 @@ describe('every state mounts and shows what its mockup shows', () => {
     expect(t).not.toMatch(/from this week/)
     expect(t).toMatch(/Review \d+/)
   })
+  test('learn-01 queue: words on the wall are a full character apart, so a one-character word never joins its neighbour', async () => {
+    const { zh } = await import('../../../theme/tokens')
+    const r = makeRenderer()
+    r.render(createElement(screens.Learn!, { route: { params: { fixture: 'queue' } } }))
+    await settle()
+    const walls: Host[] = []
+    const visit = (h: Host) => {
+      const layout = h.props.layout as { flexWrap?: string; columnGap?: number } | undefined
+      if (h.type === 'View' && layout?.flexWrap === 'wrap' && h.children.some((child) => child.type === 'Text')) walls.push(h)
+      h.children.forEach(visit)
+    }
+    visit(r.root)
+    r.unmount()
+    expect(walls).toHaveLength(1)
+    expect((walls[0]!.props.layout as { columnGap: number }).columnGap).toBeGreaterThanOrEqual(zh.wall.size)
+  })
   test('learn-02 nothing due', async () => {
     const t = await mount('Learn', { fixture: 'empty' })
     expect(t).toContain('Nothing due')

@@ -16,11 +16,12 @@
 
 import { memo, useMemo, useRef, type ReactNode } from 'react'
 import { TapGestureRecognizer, Text, View } from 'nitro-ui-renderer'
-import { ack as ackStyle, chunkLine, gloss, size, soundLine, speakerLine, transcript, type ChunkRole, type ReadingAid } from '../../theme/tokens'
+import { ack as ackStyle, chunkLine, gloss, size, soundLine, space, speakerLine, transcript, type ChunkRole, type ReadingAid } from '../../theme/tokens'
 import { useColors, type ColorRole } from '../../theme/scheme'
 import { a11yProps } from '../a11y'
 import { press } from '../../theme/tokens'
 import { Reveal } from '../motion/Reveal'
+import { Swap } from '../motion/Swap'
 import { MotionViewHost } from '../motion/native'
 import { entranceOf, stepOf } from '../motion/timing'
 import { isReducedMotion } from '../settings'
@@ -63,6 +64,8 @@ export interface TranscriptTurnProps {
   readonly onSpeakerPress?: (line: TranscriptLineData) => void
   /** Drawn in place of the speaker name while it is being renamed (a field with the name). */
   readonly speakerEditor?: ReactNode
+  /** "This is me" on the name line (`line.offerIsMe`). */
+  readonly onIsMe?: (line: TranscriptLineData) => void
 }
 
 /** True when two snapshots of a turn draw the same thing. Cheap: identity first, then fields. */
@@ -72,6 +75,8 @@ export function turnContentEqual(a: TranscriptLineData, b: TranscriptLineData): 
     a.id !== b.id ||
     a.source !== b.source ||
     a.speaker !== b.speaker ||
+    a.speakerSlot !== b.speakerSlot ||
+    a.offerIsMe !== b.offerIsMe ||
     a.english !== b.english ||
     a.englishPartial !== b.englishPartial ||
     a.glossVisible !== b.glossVisible ||
@@ -89,6 +94,34 @@ export function turnContentEqual(a: TranscriptLineData, b: TranscriptLineData): 
   if (a.words === b.words) return true
   for (let i = 0; i < a.words.length; i++) if (!sameWord(a.words[i]!, b.words[i]!)) return false
   return true
+}
+
+/** A quiet tap after the name while the owner is not known yet: "This is me" (docs/speaker-id.md §8.5). */
+function IsMe({ onPress }: { readonly onPress: () => void }) {
+  const c = useColors()
+  const latest = useRef(onPress)
+  latest.current = onPress
+  const tap = useMemo(() => {
+    const recognizer = new TapGestureRecognizer()
+    recognizer.onTap = () => latest.current()
+    return recognizer
+  }, [])
+  return (
+    <View
+      gestureRecognizers={[tap]}
+      layout={{ paddingVertical: NAME_SLACK, paddingHorizontal: NAME_SLACK, marginVertical: -NAME_SLACK, marginLeft: space.s8 - NAME_SLACK }}
+      {...a11yProps({ label: 'This is me', role: 'button' })}
+    >
+      <Text fontSize={speakerLine.type.size} lineHeight={speakerLine.type.lineHeight} color={c.inkQuiet} numberOfLines={1} iosRenderer="core-text">
+        This is me
+      </Text>
+    </View>
+  )
+}
+
+/** The name line's room when speaker recognition keeps it (`speakerSlot`). */
+function slotHeight(): number {
+  return scaledType(speakerLine.type).lineHeight + speakerLine.gap
 }
 
 /** Extra touch area around the speaker name, taken back with negative margins so nothing moves. */
@@ -283,6 +316,7 @@ function sameChunk(a: TranscriptChunk, b: TranscriptChunk): boolean {
       a.english === b.english &&
       a.englishPartial === b.englishPartial &&
       a.spoken === b.spoken &&
+      a.lead === b.lead &&
       a.reserve === b.reserve &&
       a.stage === b.stage &&
       sameAcks(a.acks, b.acks) &&
@@ -315,15 +349,16 @@ const Chunk = memo(
   function Chunk({ chunk, owner, mode, view, pressedWordId, onWordPress, onPeek, onEnglishPress, onAckPress, gloss: due, holdWord }: ChunkProps) {
     const c = useColors()
     const spoken = chunk.spoken ?? (owner ? 'en' : 'zh')
-    const lead = spoken === 'zh' ? 'en' : 'zh'
+    const lead = chunk.lead ?? (spoken === 'zh' ? 'en' : 'zh')
+    const secondary = lead === 'zh' ? 'en' : 'zh'
     // Staged on Live (docs/MOTION.md, "How text arrives"): the lead's words resolve at their times; the said line is
     // drawn only once its chunk has closed, and then resolves once, under the lead.
     const stage = chunk.stage
     const saidTimes = useMemo(() => {
       if (stage?.said === undefined) return undefined
-      const count = spoken === 'zh' ? chunk.words.length : splitWords(joinEnglish(chunk.english, chunk.englishPartial)).length
+      const count = secondary === 'zh' ? chunk.words.length : splitWords(joinEnglish(chunk.english, chunk.englishPartial)).length
       return timesOf(count, stage.said)
-    }, [stage?.said, spoken, chunk.words.length, chunk.english, chunk.englishPartial])
+    }, [stage?.said, secondary, chunk.words.length, chunk.english, chunk.englishPartial])
     const draw = (language: 'zh' | 'en', role: ChunkRole) => {
       const type = scaledType(chunkLine[role][language])
       const ink = inkOf(role)
@@ -365,7 +400,7 @@ const Chunk = memo(
       return stage === undefined && chunk.reserve === language ? <View layout={{ height: type.lineHeight }} /> : null
     }
     const first = draw(lead, 'lead')
-    const second = view.said ? draw(spoken, 'secondary') : null
+    const second = view.said ? draw(secondary, 'secondary') : null
     const acks = stage !== undefined && stage.said === undefined ? undefined : chunk.acks
     return (
       <>
@@ -421,6 +456,7 @@ export const TranscriptTurn = memo(
     room,
     onSpeakerPress,
     speakerEditor,
+    onIsMe,
     holdWord,
     view = DEFAULT_VIEW,
     pressedWordId,
@@ -465,7 +501,7 @@ export const TranscriptTurn = memo(
     if (room !== undefined && newest !== undefined) {
       let top = tops.current.get(newest.id)
       if (top === undefined) {
-        const speakerTop = line.speaker !== undefined ? scaledType(speakerLine.type).lineHeight + speakerLine.gap : 0
+        const speakerTop = line.speaker !== undefined || line.speakerSlot === true ? slotHeight() : 0
         const measured = chunks.length > 1 ? content.current?.getFrame().height : undefined
         top = measured !== undefined && measured > 0 ? measured + between : speakerTop
         tops.current.set(newest.id, top)
@@ -474,12 +510,31 @@ export const TranscriptTurn = memo(
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
     const speakerEntrance = useMemo(() => (line.speakerAt === undefined ? undefined : arrivalAt(line.speakerAt)), [line.speakerAt])
+    const slot = line.speakerSlot === true && (speakerEditor === undefined || speakerEditor === null)
+    const isMeLatest = useRef(onIsMe)
+    isMeLatest.current = onIsMe
+    const isMe = useMemo(() => () => isMeLatest.current?.(latestLine.current), [])
+    const offerIsMe = line.offerIsMe === true && onIsMe !== undefined
+    // The gap to the next turn is measured to the top of its name line, which every turn keeps in this mode.
+    const bottom = line.speakerSlot === true ? Math.max(0, spacing - slotHeight()) : spacing
 
     return (
       // One left edge for every turn (10.17): the lead line's language says whose turn it is.
-      <View layout={{ paddingBottom: spacing, ...(minHeight === undefined ? {} : { minHeight: minHeight + spacing }) }}>
+      <View layout={{ paddingBottom: bottom, ...(minHeight === undefined ? {} : { minHeight: minHeight + bottom }) }}>
       <View ref={content} layout={{ gap: between }}>
-        {speakerEditor !== undefined && speakerEditor !== null ? (
+        {slot ? (
+          // The name line's room, always kept: a name arriving or changing resolves in it (out, then in); nothing moves.
+          <MotionViewHost entrance={speakerEntrance} layout={{ height: slotHeight(), marginBottom: -between }}>
+            <Swap contentKey={`${line.speaker ?? ''}|${offerIsMe ? 1 : 0}`}>
+              {line.speaker !== undefined ? (
+                <View layout={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                  <SpeakerName name={line.speaker} {...(speakerPress === undefined ? {} : { onPress: speakerPress })} />
+                  {offerIsMe ? <IsMe onPress={isMe} /> : null}
+                </View>
+              ) : null}
+            </Swap>
+          </MotionViewHost>
+        ) : speakerEditor !== undefined && speakerEditor !== null ? (
           <View layout={{ marginBottom: speakerLine.gap - between }}>{speakerEditor}</View>
         ) : line.speaker !== undefined ? (
           <MotionViewHost entrance={speakerEntrance} layout={{ marginBottom: -between }}>
@@ -522,6 +577,7 @@ export const TranscriptTurn = memo(
     a.onSentencePress === b.onSentencePress &&
     a.onAckPress === b.onAckPress &&
     a.onSpeakerPress === b.onSpeakerPress &&
+    a.onIsMe === b.onIsMe &&
     a.speakerEditor === b.speakerEditor &&
     a.holdWord === b.holdWord,
 )

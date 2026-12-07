@@ -1,10 +1,10 @@
-// Quick view (calm transcript 14.3): three icon toggles at the top of the ⋯ menu, 56 tall, 64 apart, glyph 22.
-// On: the glyph in `ink` with a 16 × 2 bar 6 under it. Off: the glyph in `inkQuiet`, no bar. Two cues, readable in
-// greyscale, no label. Pressed: a 44 circle on the glyph (13.3); the bar sits outside it. A tap toggles at once and
-// the menu stays open. Each is a switch for VoiceOver ("What was said, on").
+// Quick view (calm transcript 14.3): three icon toggles at the top of the ⋯ menu, glyph 22 with one word under it
+// (the glyphs alone could be misread; tokens `quickView`). On: glyph and word in `ink` with a 16 × 2 bar under the
+// word. Off: both in `inkQuiet`, no bar. Two cues, readable in greyscale. Pressed: a 44 circle on the glyph (13.3).
+// A tap toggles at once and the menu stays open. Each is a switch for VoiceOver ("What was said, on").
 
 import { memo, useRef } from 'react'
-import { View } from 'nitro-ui-renderer'
+import { Text, View } from 'nitro-ui-renderer'
 import { press, quickView } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
@@ -14,10 +14,15 @@ import { usePress } from './press'
 
 export interface QuickViewToggle {
   readonly key: string
+  /** The VoiceOver name ("What was said"). */
   readonly label: string
+  /** The one word under the glyph ("Said"). */
+  readonly word: string
   readonly icon: IconName
   readonly on: boolean
 }
+
+const WORD_TOP = quickView.glyphCenter + quickView.glyph / 2 + quickView.wordGap
 
 const Toggle = memo(function Toggle({ toggle, onToggle }: { readonly toggle: QuickViewToggle; readonly onToggle: (key: string) => void }) {
   const c = useColors()
@@ -36,22 +41,33 @@ const Toggle = memo(function Toggle({ toggle, onToggle }: { readonly toggle: Qui
   return (
     <View
       gestureRecognizers={recognizers}
-      layout={{ width: quickView.pitch, height: quickView.row, alignItems: 'center', justifyContent: 'center' }}
+      layout={{ width: quickView.pitch, height: quickView.row, alignItems: 'center' }}
       {...a11yProps({ label: toggle.label, role: 'switch', state: { checked: toggle.on } })}
     >
       <View
         ref={layer}
-        layout={{ width: press.circle, height: press.circle, alignItems: 'center', justifyContent: 'center' }}
+        layout={{ position: 'absolute', top: quickView.glyphCenter - press.circle / 2, width: press.circle, height: press.circle, alignItems: 'center', justifyContent: 'center' }}
         style={{ cornerRadius: press.circle / 2 }}
       >
         <Icon name={toggle.icon} size={quickView.glyph} color={ink} />
       </View>
+      <Text
+        isUserInteractionEnabled={false}
+        layout={{ position: 'absolute', top: WORD_TOP }}
+        fontSize={quickView.word.size}
+        lineHeight={quickView.word.lineHeight}
+        color={ink}
+        numberOfLines={1}
+        {...a11yProps({ hidden: true })}
+      >
+        {toggle.word}
+      </Text>
       {toggle.on ? (
         <View
           isUserInteractionEnabled={false}
           layout={{
             position: 'absolute',
-            top: quickView.row / 2 + quickView.glyph / 2 + quickView.bar.gap,
+            top: WORD_TOP + quickView.word.lineHeight + quickView.bar.gap,
             width: quickView.bar.width,
             height: quickView.bar.height,
           }}

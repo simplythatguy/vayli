@@ -52,7 +52,7 @@ final class BackdropView: UIView {
     }
     let fromRadius = LayerBlur.radius(of: layer.presentation() ?? layer)
     let fromOpacity = (dim.presentation() ?? dim).opacity
-    if radius > 0 || fromRadius > 0, canBlur, LayerBlur.install(on: layer) {
+    if radius > 0 || fromRadius > 0, canBlur, LayerBlur.install(on: layer, normalizeEdges: true) {
       layer.setValue(radius, forKeyPath: LayerBlur.keyPath)
       if let timing, timing.duration > 0 {
         layer.add(animation(LayerBlur.keyPath, fromRadius, radius, timing), forKey: "motion.blur")

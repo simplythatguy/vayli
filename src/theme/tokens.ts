@@ -282,8 +282,23 @@ export const ack = {
   habitStretch: 1.5,
 } as const
 
-/** Quick view (14.3): three icon toggles at the top of the ⋯ menu. On: `ink` glyph with a 16 × 2 bar 6 under it. */
-export const quickView = { row: 56, pitch: 64, glyph: 22, bar: { width: 16, height: 2, gap: 6 } } as const
+/**
+ * Quick view (14.3): three icon toggles at the top of the ⋯ menu, each with one word under its glyph (round 1 review:
+ * ABC, pencil and speech bubble are not familiar symbols for "how it sounds", "word marks" and "what was said", and
+ * minimal-ui gives an icon that could be misread one word). On: `ink` glyph and word with a 16 × 2 bar 5 under the
+ * word. Off: both in `inkQuiet`, no bar. The 44 pressed circle stays on the glyph.
+ */
+export const quickView = {
+  row: 76,
+  pitch: 72,
+  glyph: 22,
+  /** The glyph's centre from the row's top. */
+  glyphCenter: 26,
+  word: t(12, 14),
+  /** From the glyph's bottom edge to the word's top. */
+  wordGap: 4,
+  bar: { width: 16, height: 2, gap: 5 },
+} as const
 
 /**
  * The gloss line under a roommate turn's English at the first pause: the spotlight word, how it sounds (with

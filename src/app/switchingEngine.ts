@@ -2,7 +2,7 @@
 // the demo conversation when not, and swaps between them when the key changes, so screens can
 // hold `engine` once and never re-subscribe.
 import { LiveListeners } from '../live/listeners'
-import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEngineKind, LiveEvent, MeterEvent, OutputMode } from '../live/types'
+import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEngineKind, LiveEvent, MeterEvent, OutputMode, SpeakerEvent } from '../live/types'
 
 /** Development: a recorded clip fed through the real engine in place of the microphone (`startFromFile`). */
 export interface Replay {
@@ -26,6 +26,8 @@ export class SwitchingLiveEngine implements LiveEngine {
   private readonly swapListeners = new Set<() => void>()
   private readonly meterListeners = new Set<(event: MeterEvent) => void>()
   private detachMeter: (() => void) | undefined
+  private readonly speakerListeners = new Set<(event: SpeakerEvent) => void>()
+  private detachSpeakers: (() => void) | undefined
   private replay: Replay | undefined
 
   constructor(apiKey: string, create: (apiKey: string) => LiveEngine) {
@@ -55,10 +57,13 @@ export class SwitchingLiveEngine implements LiveEngine {
     this.detach()
     this.detachMeter?.()
     this.detachMeter = undefined
+    this.detachSpeakers?.()
+    this.detachSpeakers = undefined
     this.currentKey = apiKey
     this.current = this.create(apiKey)
     this.detach = this.attach(this.current)
     if (this.meterListeners.size > 0) this.attachMeter()
+    if (this.speakerListeners.size > 0) this.attachSpeakers()
     for (const listener of [...this.swapListeners]) listener()
     if (wasRunning !== undefined) await this.start({ ...wasRunning, apiKey })
   }
@@ -101,6 +106,24 @@ export class SwitchingLiveEngine implements LiveEngine {
       this.detachMeter?.()
       this.detachMeter = undefined
     }
+  }
+
+  /** Who spoke each utterance (docs/live-engine.md §4i), carried across engine swaps. */
+  subscribeSpeakers(listener: (event: SpeakerEvent) => void): () => void {
+    this.speakerListeners.add(listener)
+    if (this.detachSpeakers === undefined) this.attachSpeakers()
+    return () => {
+      this.speakerListeners.delete(listener)
+      if (this.speakerListeners.size > 0) return
+      this.detachSpeakers?.()
+      this.detachSpeakers = undefined
+    }
+  }
+
+  private attachSpeakers(): void {
+    this.detachSpeakers = this.current.subscribeSpeakers?.((event) => {
+      for (const each of this.speakerListeners) each(event)
+    })
   }
 
   private attachMeter(): void {

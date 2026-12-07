@@ -22,6 +22,9 @@ import {
   createPlatformSpeechPlayer,
 } from '../platform'
 import { SwitchingLiveEngine } from './switchingEngine'
+import { createBudsMemory } from './buds'
+import { SpeakerId } from '../speakers'
+import { createVoices, type VoiceBook, type Voices } from './voices'
 import { RECORD_REPLAY } from './devLaunch'
 
 export type { OutputModeSetting, Settings, SettingsStore } from './settings'
@@ -156,6 +159,36 @@ export function speakerName(speakerId: string): string {
  */
 export const calm: CalmCore = createCalmStandIn(core, () => settingsStore.get().hskSeedLevel)
 
+/**
+ * Speaker recognition (docs/speaker-id.md): the native module's voiceprints and the live turns' voices. On Android and
+ * under Bun the module reports itself unavailable and the app keeps the language rule. The model loads off the
+ * critical path, before anyone speaks.
+ */
+function speakerBook(): VoiceBook | undefined {
+  try {
+    const book = new SpeakerId()
+    if (book.isAvailable) setTimeout(() => void book.prepare().catch(() => undefined), 0)
+    return book
+  } catch {
+    return undefined
+  }
+}
+export const voices: Voices = createVoices(speakerBook())
+// History, Learn and the word sheet name a logged line's speaker from `speakerNames`; a voice's id ("spk-3") is not a
+// name, so each confirmed voice's display name is mirrored there (the voiceprint stays the source).
+function mirrorVoiceNames(): void {
+  const names = settingsStore.get().speakerNames
+  let next: Record<string, string> | undefined
+  for (const voice of voices.speakers()) {
+    if (voice.status !== 'confirmed' || voice.number === undefined) continue
+    const name = voice.name ?? `Speaker ${voice.number}`
+    if (names[voice.id] !== name) (next ??= { ...names })[voice.id] = name
+  }
+  if (next !== undefined) settingsStore.set({ speakerNames: next })
+}
+voices.subscribe(mirrorVoiceNames)
+mirrorVoiceNames()
+
 export const live: LiveSession = createLiveSession({
   engine,
   core,
@@ -164,6 +197,9 @@ export const live: LiveSession = createLiveSession({
   ready: () => settingsStore.get().firstRunDone,
   saveClips: () => settingsStore.get().saveClips,
   requestMicrophonePermission,
+  // How many AirPods each pair is worn with, and the one Motion access request (src/app/buds.ts).
+  buds: createBudsMemory(new MMKV({ id: 'ting-buds' })),
+  voices,
 })
 engine.onSwap(() => live.engineChanged())
 // Remember once two AirPods have played (Settings then offers the ear choice).
