@@ -23,6 +23,14 @@ final class FlowTextView: UIView {
   private var restCount = 0
   /// Words resolving, each on its own layer.
   private var resolving: [Int: CALayer] = [:]
+  /// Words handed after their start (a row re-created mid-resolve): they continue on their clock, never re-paced.
+  private var continuing: Set<Int> = []
+  /// Words that have been drawn (on a layer or in the backing store): only a word never drawn can be paced.
+  private var drawn: Set<Int> = []
+  /// The latest start given to a word of this line, for pacing a word that missed its start.
+  private var lastStart: CFTimeInterval = -.infinity
+  /// The least gap between two words that missed their starts (`transcript.cadence.catchUpMs`).
+  private static let catchUp: CFTimeInterval = 0.12
   private var samples: [Double] = []
   private var laidOutWidth: CGFloat = -1
 
@@ -39,6 +47,12 @@ final class FlowTextView: UIView {
     manager.addTextContainer(container)
     storage.addLayoutManager(manager)
     isAccessibilityElement = true
+    // Back from the background: resolves the render server dropped meanwhile are put back on their clock.
+    NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.willEnterForegroundNotification, object: nil)
+  }
+
+  @objc private func resume() {
+    setNeedsLayout()
   }
 
   required init?(coder: NSCoder) {
@@ -141,11 +155,15 @@ final class FlowTextView: UIView {
 
   func reveal(_ index: Int, delay: Double, duration: Double) {
     guard index >= 0, begins[index] == nil else { return }
+    // A negative delay: the word began that long ago (a row re-created mid-resolve continues on the same clock).
     let begin = CACurrentMediaTime() + delay
     begins[index] = begin
-    durations[index] = delay < 0 || UIAccessibility.isReduceMotionEnabled ? 0 : duration
+    durations[index] = duration <= 0 || delay <= -duration || UIAccessibility.isReduceMotionEnabled ? 0 : duration
+    if delay < 0 { continuing.insert(index) }
     if samples.count < 30_000 { samples.append(contentsOf: [begin, Double(index), 1]) }
-    setNeedsLayout()
+    // The word's resolve is handed to the render server now, on its own clock, when the line is laid out: waiting for
+    // the next layout pass would let a busy main thread hold several words past their starts and show them together.
+    if laidOutWidth > 0 && laidOutWidth == bounds.width { schedule() } else { setNeedsLayout() }
   }
 
   func takeSamples() -> [Double] {
@@ -174,35 +192,49 @@ final class FlowTextView: UIView {
     schedule()
   }
 
-  /// Gives each scheduled word its layer and moves finished words into the backing store.
+  /// Gives each scheduled word its layer and moves finished words into the backing store. A word waiting for its turn
+  /// is hidden in its layer's model, not only by its animation (`WordResolve`), so nothing that drops animations (the
+  /// row leaving the window, the app in the background) can show the words still queued all at once; each pass here
+  /// also puts back a dropped resolve on its own clock.
   private func schedule() {
     let now = CACurrentMediaTime()
     var changedRest = false
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     for i in 0..<words.count {
-      guard let begin = begins[i] else { continue }
+      guard var begin = begins[i] else { continue }
       let duration = durations[i] ?? 0
+      // Never several at once: a word that missed its start before it was ever drawn (the line was laid out late, the
+      // main thread was busy) takes the next free slot after the words before it, instead of showing with them.
+      if flowing && duration > 0 && i >= restCount && resolving[i] == nil && !continuing.contains(i) && !drawn.contains(i) && begin < now - 0.05 {
+        begin = max(now, lastStart + Self.catchUp)
+        begins[i] = begin
+      }
       let done = !flowing || duration == 0 || now >= begin + duration
-      if done {
-        if i == restCount {
-          restCount += 1
-          changedRest = true
-          resolving[i]?.removeFromSuperlayer()
-          resolving[i] = nil
-          // Later words that are also done join in the same pass.
-          continue
-        }
+      if done && i == restCount {
+        drawn.insert(i)
+        restCount += 1
+        changedRest = true
+        resolving[i]?.removeFromSuperlayer()
+        resolving[i] = nil
+        // Later words that are also done join in the same pass.
+        continue
       }
-      if i >= restCount && resolving[i] == nil && !(done && i < restCount) {
-        guard let l = makeLayer(for: i) else { continue }
-        layer.addSublayer(l)
-        resolving[i] = l
-        if !done { WordResolve.apply(to: l, begin: begin, duration: duration) }
-        // When it is at rest, fold it into the backing store.
-        let wait = max(0, begin + duration - now) + 0.02
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.setNeedsLayout() }
+      if i < restCount { continue }
+      if let l = resolving[i] {
+        if flowing && duration > 0 { WordResolve.settle(l, begin: begin, duration: duration, now: now) }
+        continue
       }
+      guard let l = makeLayer(for: i) else { continue }
+      layer.addSublayer(l)
+      resolving[i] = l
+      drawn.insert(i)
+      lastStart = max(lastStart, begin)
+      guard !done else { continue }
+      WordResolve.apply(to: l, begin: begin, duration: duration)
+      // At its turn the word is shown in the model too; when it is at rest, it folds into the backing store.
+      if begin > now { WordResolve.at(begin) { [weak self] in self?.setNeedsLayout() } }
+      WordResolve.at(begin + duration + 0.02) { [weak self] in self?.setNeedsLayout() }
     }
     CATransaction.commit()
     if changedRest { setNeedsDisplay() }

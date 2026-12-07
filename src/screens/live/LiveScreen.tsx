@@ -231,7 +231,23 @@ function RecordMeter() {
     }, 48_000)
     return () => clearTimeout(timer)
   }, [])
-  if (stats === '') return null
+  // The app's own clock, in the corner while the meter runs: the screen recorder can drop a stretch of frames under
+  // load and keep its timeline continuous, which shows as text "arriving at once". A jump in this clock between two
+  // frames says the recording skipped; the app did not.
+  const [clock, setClock] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => setClock(performance.now() / 1000), 50)
+    return () => clearInterval(timer)
+  }, [])
+  if (stats === '') {
+    return (
+      <View layout={{ position: 'absolute', top: 60, left: 12 }} isUserInteractionEnabled={false}>
+        <Text fontSize={11} lineHeight={14} color={c.accent}>
+          {clock.toFixed(2)}
+        </Text>
+      </View>
+    )
+  }
   return (
     <View layout={{ position: 'absolute', top: 60, left: 12, right: 12 }} isUserInteractionEnabled={false}>
       <Text fontSize={11} lineHeight={14} color={c.accent}>

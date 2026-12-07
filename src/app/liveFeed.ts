@@ -16,7 +16,9 @@
 // - Each final utterance is logged to the core exactly once.
 import { formatClock } from '../core/time'
 import { CONVERSATION_GAP_MS, OWNER_SPEAKER, STABLE_LOOKBACK, type LearningCore, type LineSnapshot, type LiveLine, type Utterance } from '../core'
-import type { LiveEvent, TranscriptEvent } from '../live/types'
+import { displayWords, type ChunkLine } from '../core'
+import type { LiveEvent, ReactionEvent, TranscriptEvent, VoiceMark } from '../live/types'
+import { joinEnglish, splitWords } from '../ui/transcript/words'
 import type { LineWord, TranscriptAck, TranscriptChunk, TranscriptLineData } from '../ui'
 import { toLineWords, type LineWordCache } from './lineWords'
 
@@ -52,6 +54,8 @@ export interface LiveFeedOptions {
   readonly speakerName: (speakerId: string) => string
   /** Wall clock (epoch ms). */
   readonly now?: () => number
+  /** The stager's clock (`performance.now()` ms), for the voice marks' times. */
+  readonly stageNow?: () => number
   /** Oldest turns beyond this are dropped from the feed (they stay in the conversation log). */
   readonly maxTurns?: number
   /**
@@ -84,8 +88,15 @@ interface Turn {
   readonly timed: boolean
   sourceText: string
   sourceFinal: boolean
+  /** The turn's own translation (ZH's Chinese for the owner, EN's English for a roommate), from `translations`. */
   translationText: string
   translationFinal: boolean
+  /** Each session's translation, kept apart (a mixed turn has both; one must not overwrite the other). */
+  readonly translations: { en: { text: string; final: boolean }; zh: { text: string; final: boolean } }
+  /** The source event's text by spoken language (learning-core.md, reactions inside a turn). */
+  segments: TranscriptEvent['segments']
+  /** When each piece of a translation's voice reaches the ear (§4h), on the stager's clock, by voice language. */
+  readonly voice: { en: VoicePoint[]; zh: VoicePoint[] }
   readonly startedAt: number
   endedAt: number | undefined
   readonly line: LiveLine
@@ -98,6 +109,7 @@ interface Turn {
   /** What the core was last given, so an unchanged stream is not passed again. */
   fedChinese: string
   fedEnglish: string
+  fedZh: string
   /** The engine's clock at the last event (the core's time rules and `chunk.timing` run on it). */
   lastAt: number
   /** True while this feed itself is updating `line` (its listener then ignores the echo). */
@@ -161,9 +173,85 @@ function ackKey(acks: readonly TranscriptAck[] | undefined): string {
   return acks === undefined ? '' : acks.map((a) => a.text).join(' · ')
 }
 
+/** A translation's voice: from `playAt` (stager clock), the text up to `textLength` of its stream is being spoken. */
+interface VoicePoint {
+  readonly textLength: number
+  readonly playAt: number
+}
+
+/** The translation stream a transcript event belongs to: by its session (EN's English, ZH's Chinese). */
+function sessionOf(event: TranscriptEvent): 'en' | 'zh' {
+  return isChinese(event.session) ? 'zh' : 'en'
+}
+
+/** A line's words as the kit draws them, each with its end in the line's stream (Chinese: the segmenter's words). */
+function drawnEnds(line: ChunkLine): number[] {
+  if (line.language === 'zh') {
+    // Each of the line's words ends where the display unit holding it ends: with the mark that rides on it ("吗？"),
+    // so a word is final only once its mark is known.
+    const units = displayWords(line)
+    return line.words.map((word) => {
+      const start = word.start - line.offset
+      const unit = units.find((u) => start >= u.start && start < u.end)
+      return line.offset + (unit?.end ?? word.end - line.offset)
+    })
+  }
+  const ends: number[] = []
+  for (const word of displayWords(line)) {
+    // An English unit is one or more space-separated words; the kit splits on spaces.
+    const parts = word.text.trim().split(/\s+/).length
+    for (let i = 0; i < parts; i++) ends.push(line.offset + word.end)
+  }
+  return ends
+}
+
+/**
+ * The Chinese line's words before its still-revising tail (the last characters the segmenter can still re-split: "我"
+ * became "我们", "谢" became "谢谢" on the back-and-forth). The core's settled length does not cover that re-split on a
+ * translation line yet, so the screen also waits for it.
+ */
+function firstPartial(words: readonly LineWord[]): number {
+  const i = words.findIndex((word) => word.isPartial)
+  return i < 0 ? words.length : i
+}
+
+/** How many of a line's drawn words, in order, are final for its chunk (`ChunkLine.settled`). */
+function settledWords(line: ChunkLine): number {
+  if (line.done) return Number.POSITIVE_INFINITY
+  let n = 0
+  for (const end of drawnEnds(line)) {
+    if (end - line.offset > line.settled) break
+    n++
+  }
+  return n
+}
+
+/**
+ * When each of a translated lead line's words is spoken (§4h): the first voice mark whose text reaches the word's end.
+ * Undefined when the line is what was said, or no voice has been heard for it yet.
+ */
+function voiceTimes(line: ChunkLine, voice: readonly VoicePoint[], joined: boolean): readonly (number | undefined)[] | undefined {
+  if (line.said || joined || voice.length === 0) return undefined
+  const out: (number | undefined)[] = []
+  let k = 0
+  for (const end of drawnEnds(line)) {
+    while (k < voice.length && voice[k]!.textLength < end) k++
+    out.push(k < voice.length ? voice[k]!.playAt : undefined)
+  }
+  return out.some((t) => t !== undefined) ? out : undefined
+}
+
+function sameTimes(a: readonly (number | undefined)[] | undefined, b: readonly (number | undefined)[] | undefined): boolean {
+  if (a === b) return true
+  if (a === undefined || b === undefined || a.length !== b.length) return false
+  return a.every((t, i) => t === b[i])
+}
+
 function sameChunk(a: TranscriptChunk, b: TranscriptChunk): boolean {
   return (
     a.closed === b.closed &&
+    a.leadSettled === b.leadSettled &&
+    sameTimes(a.leadVoiceAt, b.leadVoiceAt) &&
     a.english === b.english &&
     a.englishPartial === b.englishPartial &&
     a.spoken === b.spoken &&
@@ -185,10 +273,14 @@ export class LiveFeed {
   private linesDirty = false
   private conversation: Conversation | undefined
   private lastActivity = Number.NEGATIVE_INFINITY
+  private readonly stageNow: () => number
+  /** Stager clock minus engine clock (voice marks are on the engine's). */
+  private clockOffset = Number.POSITIVE_INFINITY
 
   constructor(options: LiveFeedOptions) {
     this.options = options
     this.now = options.now ?? (() => Date.now())
+    this.stageNow = options.stageNow ?? (() => performance.now())
     this.maxTurns = options.maxTurns ?? 200
   }
 
@@ -216,6 +308,40 @@ export class LiveFeed {
   /** Feeds one engine event. Only transcript events change the feed. */
   handle(event: LiveEvent): void {
     if (event.type === 'transcript') this.transcript(event.event)
+    else if (event.type === 'reaction') this.reaction(event.event)
+    else if (event.type === 'voice') this.voice(event.event)
+  }
+
+  /**
+   * A run of the other language inside the turn-holder's utterance, with the engine's decision (learning-core.md,
+   * "Reactions inside a turn"): a reaction leaves what was said and becomes the chunk's acknowledgement; a decision
+   * kept inline (a turn, a word such as Costco) changes nothing here.
+   */
+  private reaction(event: ReactionEvent): void {
+    const turn = this.byId.get(event.utteranceId)
+    if (turn === undefined) return
+    turn.updating = true
+    let inline = false
+    try {
+      inline = this.options.core.acks.reaction(event, turn.line).inline === true
+    } finally {
+      turn.updating = false
+    }
+    if (inline) return
+    const index = this.turns.indexOf(turn)
+    if (this.rebuild(turn, index)) this.emit([{ kind: 'update', index, line: turn.data }])
+  }
+
+  /** When a piece of translated voice reaches the ear (§4h): the lead line's words keep time with it. */
+  private voice(mark: VoiceMark): void {
+    const turn = this.byId.get(mark.utteranceId)
+    if (turn === undefined || mark.isEstimate || !Number.isFinite(this.clockOffset)) return
+    const list = turn.voice[isChinese(mark.language) ? 'zh' : 'en']
+    const last = list[list.length - 1]
+    if (last !== undefined && mark.textLength <= last.textLength) return
+    list.push({ textLength: mark.textLength, playAt: mark.playAtMs + this.clockOffset })
+    const index = this.turns.indexOf(turn)
+    if (this.rebuild(turn, index)) this.emit([{ kind: 'update', index, line: turn.data }])
   }
 
   /**
@@ -311,6 +437,8 @@ export class LiveFeed {
   }
 
   private transcript(event: TranscriptEvent): void {
+    // The engine's clock against the stager's: the least difference seen is the one with the least delivery delay.
+    this.clockOffset = Math.min(this.clockOffset, this.stageNow() - event.timestampMs)
     const changes: FeedChange[] = []
     let turn = this.byId.get(event.utteranceId)
     let index: number
@@ -370,6 +498,9 @@ export class LiveFeed {
       sourceFinal: false,
       translationText: '',
       translationFinal: false,
+      translations: { en: { text: '', final: false }, zh: { text: '', final: false } },
+      segments: undefined,
+      voice: { en: [], zh: [] },
       // Event times are on the engine's monotonic clock; only their difference is used.
       startedAt: now - Math.max(0, event.timestampMs - event.speechStartMs),
       endedAt: undefined,
@@ -380,6 +511,7 @@ export class LiveFeed {
       acks: new Map(),
       fedChinese: '',
       fedEnglish: '',
+      fedZh: '',
       lastAt: event.timestampMs,
       updating: false,
       gloss: undefined,
@@ -403,11 +535,15 @@ export class LiveFeed {
       turn.side = sideOf(event)
       turn.sourceText = event.text
       turn.sourceFinal = event.isFinal
+      turn.segments = event.segments
     } else {
+      // An utterance the service misheard arrives as a translation only: its side comes from the translation.
       if (turn.sourceText === '') turn.side = sideOf(event)
-      turn.translationText = event.text
-      turn.translationFinal = event.isFinal
+      turn.translations[sessionOf(event)] = { text: event.text, final: event.isFinal }
     }
+    const own = turn.translations[turn.side === 'owner' ? 'zh' : 'en']
+    turn.translationText = own.text
+    turn.translationFinal = own.final
     if (event.isFinal && turn.sourceFinal && turn.translationFinal) turn.endedAt = this.now()
     this.lastActivity = this.now()
   }
@@ -426,17 +562,20 @@ export class LiveFeed {
       // What was said, then its translation, each with the engine's time (learning-core.md, "The Live screen's use").
       const said = owner ? english : chinese
       const saidFinal = owner ? englishFinal : chineseFinal
-      const translation = owner ? chinese : english
-      const translationFinal = owner ? chineseFinal : englishFinal
       const saidKey = `${said}|${saidFinal ? 1 : 0}`
       if (turn.fedChinese !== saidKey) {
         turn.fedChinese = saidKey
-        turn.line.updateSaid(said, { final: saidFinal, at })
+        turn.line.updateSaid(said, { final: saidFinal, at, ...(turn.segments === undefined ? {} : { segments: turn.segments }) })
       }
-      const translationKey = `${translation}|${translationFinal ? 1 : 0}`
-      if (turn.fedEnglish !== translationKey && translation !== '') {
-        turn.fedEnglish = translationKey
-        turn.line.updateTranslation(owner ? 'zh' : 'en', translation, { final: translationFinal, at })
+      // Each session's translation on its own (EN's English over what was said in Chinese, ZH's Chinese over the
+      // English): a mixed turn needs both, and the read-back filter needs each stream whole.
+      for (const language of ['en', 'zh'] as const) {
+        const { text, final } = turn.translations[language]
+        const key = `${text}|${final ? 1 : 0}`
+        if (text === '' || (language === 'en' ? turn.fedEnglish : turn.fedZh) === key) continue
+        if (language === 'en') turn.fedEnglish = key
+        else turn.fedZh = key
+        turn.line.updateTranslation(language, text, { final, at })
       }
       // Cheap, and does nothing once chosen: considers complete sentences only until the turn is final.
       if (!owner && chinese !== '') core.spotlight({ id: turn.id, speaker: turn.speakerId, text: chinese, final: chineseFinal, line: turn.line })
@@ -509,9 +648,15 @@ export class LiveFeed {
       const chunkWords = chinese.words.map((view) => byId.get(`${turn.id}:${view.start}`)).filter((w): w is LineWord => w !== undefined)
       const waiting = c.lead.waiting ? c.lead.language : c.secondary.waiting ? c.secondary.language : undefined
       const acks = turn.acks.get(c.index) ?? (c.ack !== null ? [{ id: `${turn.id}#${c.id}:ack`, text: c.ack.text, language: c.ack.language }] : undefined)
+      const leadWordCount = c.lead.language === 'zh' ? chunkWords.length : splitWords(joinEnglish(c.joined ? '' : english.text, c.joined ? undefined : english.partial)).length
+      const voiceAt = voiceTimes(c.lead, turn.voice[c.lead.language === 'zh' ? 'zh' : 'en'], c.joined)
       return {
         id: `${turn.id}#${c.id}`,
         words: chunkWords,
+        // The core's settled signal: how many of the lead's drawn words are final for this chunk (learning-core.md,
+        // "Settled text and display words").
+        leadSettled: c.joined ? 0 : Math.min(leadWordCount, settledWords(c.lead), c.lead.language === 'zh' ? firstPartial(chunkWords) : Number.POSITIVE_INFINITY),
+        ...(voiceAt === undefined ? {} : { leadVoiceAt: voiceAt }),
         english: c.joined ? '' : english.text,
         ...(c.joined || english.partial === '' ? {} : { englishPartial: english.partial }),
         // Frozen for the screen once both of its lines are done.
@@ -523,8 +668,9 @@ export class LiveFeed {
     })
     return fresh.map((chunk) => {
       const old = turn.chunkCache.get(chunk.id)
-      // A closed chunk is frozen; only an acknowledgement placed after it (a new list) rebuilds it, once.
-      if (old !== undefined && ((old.closed && chunk.closed && ackKey(old.acks) === ackKey(chunk.acks)) || sameChunk(old, chunk))) return old
+      // A closed chunk is frozen; only an acknowledgement placed after it (a new list), or the voice of its last words
+      // reaching the ear after it closed, rebuilds it.
+      if (old !== undefined && ((old.closed && chunk.closed && ackKey(old.acks) === ackKey(chunk.acks) && sameTimes(old.leadVoiceAt, chunk.leadVoiceAt)) || sameChunk(old, chunk))) return old
       turn.chunkCache.set(chunk.id, chunk)
       return chunk
     })
@@ -566,14 +712,16 @@ export class LiveFeed {
         speaker: owner ? OWNER_SPEAKER : turn.speakerId,
         language: owner ? 'en' : 'zh',
         text: turn.sourceText,
-        ...(turn.translationFinal ? { translation: turn.translationText } : {}),
+        ...(turn.translationFinal ? { translation: turn.line.translationText(owner ? 'zh' : 'en') } : {}),
         line: turn.line,
       })
       if (utterance !== undefined) this.options.onLogged?.(utterance)
     }
     if (turn.logged && turn.translationFinal && turn.translationText !== '') {
+      // The kept translation (read-back text dropped), not the raw stream.
+      const kept = turn.line.translationText(turn.side === 'owner' ? 'zh' : 'en')
       const logged = core.log.get(turn.id)
-      if (logged !== undefined && logged.translation !== turn.translationText) core.log.update(turn.id, { translation: turn.translationText })
+      if (logged !== undefined && kept !== '' && logged.translation !== kept) core.log.update(turn.id, { translation: kept })
     }
     if (turn.sourceFinal && !turn.announced) {
       turn.announced = true

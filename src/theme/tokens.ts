@@ -333,8 +333,14 @@ export const transcript = {
    * `wordMs`: one word's resolve (blur 5 → 0 and opacity, `resolve` curve), so consecutive words overlap slightly.
    * `queueMs`: the least a word waits after it is known (the translated voice runs about this far behind its text).
    * `saidBeatMs`: after the lead line's last word, before the said line resolves (`saidMs`, as one piece).
+   * `speakerBeatMs`: a new turn's speaker name resolves this long before its first word (one thing at a time).
+   * `lagCeilingMs` / `catchUpMs`: never a flush. When the queue is so far behind that a word would start more than
+   * `lagCeilingMs` after it was known, the gap eases further down, to `catchUpMs` at the least: still single words at
+   * an even, faster rhythm, never several at once (owner: "never a burst of five at once").
+   * `voiceWaitMs`: with the engine's voice marks flowing, how long a final word may wait for its voice to be placed
+   * before the cadence releases it anyway (a mark arrives about 220 ms after its text; p90 1.1 s).
    */
-  cadence: { intervalMs: 330, minIntervalMs: 190, maxIntervalMs: 450, backlog: 3, speedUp: 0.15, wordMs: 320, queueMs: 200, saidBeatMs: 60, saidMs: 340, saidRunMs: 60 },
+  cadence: { intervalMs: 330, minIntervalMs: 190, maxIntervalMs: 450, backlog: 3, speedUp: 0.15, wordMs: 320, queueMs: 200, saidBeatMs: 60, saidMs: 280, saidRunMs: 60, speakerBeatMs: 200, lagCeilingMs: 2500, catchUpMs: 120, voiceWaitMs: 900 },
   /** The between-chunk step: the column eases up (`chunkAdvance`, `glide`); nothing dims or softens with it. */
   step: { glideMs: 280 },
   /** Reserved lead line while the translation has not arrived (10.17). */
@@ -490,7 +496,7 @@ export const choreo = {
   gloss: step({ opacity: 0, blur: 6 }, 0.42, 'resolve'), // the spotlight's gloss line arriving at a pause
   peekOut: step({ opacity: 0, blur: 3 }, 0.14, 'depart'), // holding another word: the old peek goes out first…
   chunkAdvance: step({}, 0.28, 'glide'), // the one sanctioned programmatic scroll: a new chunk's step up (12.5)
-  said: step({ opacity: 0, blur: 5 }, 0.34, 'resolve'), // a chunk's said line once it has closed, its acknowledgement, a new turn's speaker line: in place
+  said: step({ opacity: 0, blur: 5 }, 0.28, 'resolve'), // a chunk's said line once it has closed, its acknowledgement, a new turn's speaker line: in place
   focusAll: step({}, 0.2, 'settle'), // scrolling starts: every chunk to full ink (a cross-fade of ink in place)
   // Out-then-in replacement (`Swap`): the old content is fully gone before the new begins to resolve
   swapOut: step({ opacity: 0, blur: 6 }, 0.16, 'depart'),

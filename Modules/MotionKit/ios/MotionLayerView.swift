@@ -47,8 +47,13 @@ final class MotionLayerView: UIView {
   private var wiper: CAGradientLayer?
   private var pendingReveal: (from: Double, to: Double, timing: MotionTiming, start: CFTimeInterval)?
 
+  /// A scheduled arrival (a said line resolving at its time) whose animations the render server dropped before it was
+  /// done; put back on the same clock when the view is in a window again (`resumeArrival`).
+  private var dropped: (target: Look, from: Look, timing: MotionTiming, start: CFTimeInterval)?
+
   override init(frame: CGRect) {
     super.init(frame: frame)
+    NotificationCenter.default.addObserver(self, selector: #selector(resumeArrival), name: UIApplication.willEnterForegroundNotification, object: nil)
   }
 
   required init?(coder: NSCoder) {
@@ -59,6 +64,7 @@ final class MotionLayerView: UIView {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    if window != nil { resumeArrival() }
     guard window != nil, !entrancePlayed, let entrance else { return }
     entrancePlayed = true
     animate(to: .rest, from: Look(entrance.from), timing: entrance.timing)
@@ -68,6 +74,8 @@ final class MotionLayerView: UIView {
 
   func setLook(_ look: Look) {
     generation += 1
+    arrival = nil
+    dropped = nil
     pendingReveal = nil
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -90,7 +98,7 @@ final class MotionLayerView: UIView {
     CATransaction.commit()
   }
 
-  func animate(to target: Look, from start: Look?, timing: MotionTiming) {
+  func animate(to target: Look, from start: Look?, timing: MotionTiming, at scheduled: CFTimeInterval? = nil) {
     let duration = max(0, timing.duration)
     if duration == 0 {
       setLook(target)
@@ -99,30 +107,47 @@ final class MotionLayerView: UIView {
     let from = start ?? presentationLook()
     generation += 1
     let token = generation
-    let delay = max(0, timing.delay ?? 0)
-    let startMedia = CACurrentMediaTime() + delay
+    dropped = nil
+    let startMedia = scheduled ?? CACurrentMediaTime() + max(0, timing.delay ?? 0)
+    let delay = startMedia - CACurrentMediaTime()
     let function = timing.timingFunction
+    // An arrival that waits for its time (a said line, an acknowledgement, a speaker name) is hidden in the model
+    // until then, not only by the animation's fill: if the render server drops the animation (the row leaves the
+    // window, the app goes to the background), it stays hidden instead of showing ahead of its turn, and is put back
+    // on the same clock (`settle`, `resumeArrival`).
+    let waits = delay > 0 && from.opacity < target.opacity
 
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     CATransaction.setCompletionBlock { [weak self] in self?.settle(token) }
 
-    func run(_ key: String, _ keyPath: String, _ fromValue: Any, _ toValue: Any, on target: CALayer) {
+    func run(_ key: String, _ keyPath: String, _ fromValue: Any, _ toValue: Any, on target: CALayer, hold: Bool = false) {
       let animation = CABasicAnimation(keyPath: keyPath)
       animation.fromValue = fromValue
       animation.toValue = toValue
       animation.duration = duration
       animation.timingFunction = function
-      animation.fillMode = .backwards
-      if delay > 0 { animation.beginTime = target.convertTime(startMedia, from: nil) }
+      animation.fillMode = hold ? .both : .backwards
+      if hold { animation.isRemovedOnCompletion = false }
+      if delay > 0 || scheduled != nil { animation.beginTime = target.convertTime(startMedia, from: nil) }
       target.add(animation, forKey: key)
     }
 
-    layer.opacity = Float(target.opacity)
+    layer.opacity = Float(waits ? from.opacity : target.opacity)
     if from.opacity != target.opacity {
-      run("motion.opacity", "opacity", Float(from.opacity), Float(target.opacity), on: layer)
+      run("motion.opacity", "opacity", Float(from.opacity), Float(target.opacity), on: layer, hold: waits)
     } else {
       layer.removeAnimation(forKey: "motion.opacity")
+    }
+    if waits {
+      // At its time it is shown in the model too.
+      WordResolve.at(startMedia) { [weak self] in
+        guard let self, self.generation == token else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.layer.opacity = Float(target.opacity)
+        CATransaction.commit()
+      }
     }
 
     layer.transform = target.transform
@@ -151,7 +176,22 @@ final class MotionLayerView: UIView {
     }
 
     model = target
+    if waits { arrival = (target, from, timing, startMedia, token) }
     CATransaction.commit()
+  }
+
+  /// The scheduled arrival in flight (see `animate`), to tell a drop from an ending.
+  private var arrival: (target: Look, from: Look, timing: MotionTiming, start: CFTimeInterval, token: Int)?
+
+  @objc private func resumeArrival() {
+    guard let d = dropped, window != nil else { return }
+    dropped = nil
+    if CACurrentMediaTime() >= d.start {
+      // Its time came while it could not run: it is simply there (one piece, at or after its turn).
+      setLook(d.target)
+    } else {
+      animate(to: d.target, from: d.from, timing: d.timing, at: d.start)
+    }
   }
 
   /// What is on screen now, read from the presentation layer so an interrupted animation retargets
@@ -178,6 +218,21 @@ final class MotionLayerView: UIView {
   /// Drop the filter and mask once the view is at rest, so a resolved view costs nothing to draw.
   private func settle(_ token: Int) {
     guard token == generation else { return }
+    if let a = arrival, a.token == token {
+      arrival = nil
+      if CACurrentMediaTime() < a.start + max(0, a.timing.duration) - 0.005 {
+        // Dropped before it was done: hidden until it can run again on its own clock.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.removeAnimation(forKey: "motion.opacity")
+        if CACurrentMediaTime() < a.start { layer.opacity = Float(a.from.opacity) }
+        CATransaction.commit()
+        dropped = (a.target, a.from, a.timing, a.start)
+        if window != nil && UIApplication.shared.applicationState != .background { DispatchQueue.main.async { [weak self] in self?.resumeArrival() } }
+        return
+      }
+      layer.removeAnimation(forKey: "motion.opacity")
+    }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     if model.blur == 0 { LayerBlur.remove(from: layer) }

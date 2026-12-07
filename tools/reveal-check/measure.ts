@@ -22,6 +22,12 @@
 // Word cadence: between steps, the frame where each word first shows (15% of its settled ink) is its start; starts
 // within 0.1 s of each other are one event (a whole line resolving, or a Chinese word's characters). The spread of
 // the intervals between consecutive starts (pauses over 1.5 s left out) says how even the cadence is.
+//
+// Never a burst (`bursts`): in every pair of adjacent frames, the column's own move taken out, the ink that is new is
+// split into words per row; it reports the frames in which more than one word starts (on the screen and within one
+// row), the most words that start in one frame and in any 100 ms, and the largest jump in a row's revealed width
+// between two frames. The said line resolving as one piece counts as one start. Target: one word per frame, two at
+// most in 100 ms. (The cadence check above clusters starts within 0.1 s, so it cannot see a burst.)
 
 type Args = {
   video: string
@@ -68,9 +74,11 @@ const W = 390
 async function readFrames(args: Args): Promise<{ frames: Uint8Array[]; h: number }> {
   const h = args.bottom - args.top
   const vf = `fps=${args.fps},scale=${W}:-2:flags=area,crop=${W}:${h}:0:${args.top},format=gray`
-  const cmd = ['ffmpeg', '-v', 'error', '-ss', String(args.from)]
+  // Seek after decoding: simulator recordings have a variable frame rate, and a fast seek lands up to a few tenths of
+  // a second away, so reported times would not match the frames.
+  const cmd = ['ffmpeg', '-v', 'error', '-i', args.video, '-ss', String(args.from)]
   if (args.to !== undefined) cmd.push('-t', String(args.to - args.from))
-  cmd.push('-i', args.video, '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'gray', '-')
+  cmd.push('-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'gray', '-')
   const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'inherit' })
   const buf = new Uint8Array(await new Response(proc.stdout).arrayBuffer())
   await proc.exited
@@ -204,10 +212,10 @@ function quantiles(xs: number[]): { n: number; p10: number; p50: number; p90: nu
 }
 
 /** Word blobs on a band: columns with ink, split by blank runs of `gap` columns or more. */
-function blobsOf(ink: Uint8Array, band: { y0: number; y1: number }, t: number): { x0: number; x1: number }[] {
+function blobsOf(ink: Uint8Array, band: { y0: number; y1: number }, t: number, minGap = 2): { x0: number; x1: number }[] {
   const col = new Float64Array(W)
   for (let y = band.y0; y < band.y1; y++) for (let x = 0; x < W; x++) if (ink[y * W + x]! > t) col[x] += 1
-  const gap = Math.max(2, Math.round(0.14 * (band.y1 - band.y0)))
+  const gap = Math.max(minGap, Math.round(0.14 * (band.y1 - band.y0)))
   const out: { x0: number; x1: number }[] = []
   let x = 0
   while (x < W) {
@@ -648,7 +656,9 @@ async function main() {
     return bandsOf(now, h)
   }
   const lum = luminance(args, ink, h, lumPairs, inStep, stillBands)
+  const burst = bursts(args, ink, masks, dilated, h, isStep, pairs)
   const report = {
+    bursts: burst,
     luminance: {
       rowSteps: { count: lum.rowSteps.length, withColumnStep: lum.rowStepsAtColumnStep, events: lum.rowSteps.map((e) => `${e.t.toFixed(2)} s: ${e.detail}`) },
       areaDips: { count: lum.areaDips.length, events: lum.areaDips.map((e) => `${e.t.toFixed(2)} s: ${e.detail}`) },
@@ -683,6 +693,256 @@ async function main() {
   console.log(`word-start intervals (ms): n ${q.n}, p10 ${q.p10}, p50 ${q.p50}, p90 ${q.p90}, mean ${q.mean.toFixed(0)}, sd ${q.sd.toFixed(0)}, cv ${q.cv.toFixed(2)}`)
   const r = report.wordStartIntervalsInRunMs
   console.log(`  within runs (< 600 ms): n ${r.n}, p10 ${r.p10}, p50 ${r.p50}, p90 ${r.p90}, mean ${r.mean.toFixed(0)}, sd ${r.sd.toFixed(0)}, cv ${r.cv.toFixed(2)}`)
+  const b = report.bursts
+  console.log(`word starts: ${b.starts} (lead ${b.leadStarts}, said pieces ${b.saidPieces})`)
+  console.log(`frames where more than one word starts: ${b.multiFrames} on the screen, ${b.multiRowFrames} within one row`)
+  for (const e of shortList(b.events)) console.log(`  ${e}`)
+  console.log(`most words starting in one frame: ${b.maxPerFrame.count}${b.maxPerFrame.count > 0 ? ` at ${b.maxPerFrame.t.toFixed(2)} s` : ''}; in any 100 ms: ${b.maxPer100ms.count}${b.maxPer100ms.count > 0 ? ` at ${b.maxPer100ms.t.toFixed(2)} s` : ''}`)
+  console.log(`largest jump in a lead row's revealed width between frames: ${b.maxLeadRowJump.pt} pt${b.maxLeadRowJump.pt > 0 ? ` at ${b.maxLeadRowJump.t.toFixed(2)} s, y ${b.maxLeadRowJump.y}` : ''}; any row (a said line arrives whole by design): ${b.maxRowJump.pt} pt${b.maxRowJump.pt > 0 ? ` at ${b.maxRowJump.t.toFixed(2)} s, y ${b.maxRowJump.y}` : ''}`)
+}
+
+/** The vertical shift (points) that maps most of `from`'s ink onto `to`; undefined when no shift explains it. */
+function columnShift(from: Uint8Array, to: Uint8Array, h: number): number | undefined {
+  const sample: number[] = []
+  for (let i = 0; i < from.length; i += 3) if (from[i]) sample.push(i)
+  if (sample.length < 40) return 0
+  const step = Math.max(1, Math.floor(sample.length / 1500))
+  const pick = sample.filter((_, k) => k % step === 0)
+  const hit = (dy: number) => {
+    let n = 0
+    const off = dy * W
+    for (const p of pick) {
+      const q = p + off
+      if (q >= 0 && q < W * h && to[q]) n++
+    }
+    return n / pick.length
+  }
+  let best = 0
+  let bestHit = hit(0)
+  for (let dy = -200; dy <= 60; dy++) {
+    if (dy === 0) continue
+    const v = hit(dy)
+    if (v > bestHit + 0.002) {
+      bestHit = v
+      best = dy
+    }
+  }
+  // Nothing explains the change (a new screen): skip the pair. A move keeps most rows; new text adds to them.
+  return bestHit >= 0.5 ? best : undefined
+}
+
+/**
+ * Never a burst (owner: "just the words fade/blur in one by one that way it doesnt look like lag but its intentional";
+ * never "a burst of five at once"). For every pair of adjacent frames in which the column is not moving, the ink that
+ * is new in the second frame (present now, absent within a point of it before) is split into words: runs of columns
+ * with new ink, split by blank runs, per row. A word keeps adding ink for the length of its resolve, so new ink where a
+ * word started in the last 0.45 s is that word still arriving, not a new one.
+ *
+ * Each start is classed by its settled tone 0.5 s later (before any column step): the lead line is `ink` (white on
+ * black, black on white), the said line `inkSecondary` (grey). The said line resolves as one piece by design (one beat
+ * after the lead's last word), so the said words starting in the same frame are one piece; every lead word is one.
+ */
+function bursts(
+  args: Args,
+  ink: Uint8Array[],
+  masks: Uint8Array[],
+  dilated: Uint8Array[],
+  h: number,
+  isStep: readonly boolean[],
+  _pairs: readonly { weight: number; movedWeight: Map<number, number> }[],
+) {
+  const edgeRows = Math.max(0, args.edge - args.top)
+  const n = ink.length
+  const dt = 1 / args.fps
+  const settle = Math.round(0.5 * args.fps)
+  const memory = 0.45
+  type Start = { f: number; t: number; y0: number; y1: number; x0: number; x1: number; lead: boolean }
+  const starts: Start[] = []
+  let maxLeadRowJump = { pt: 0, t: 0, y: 0 }
+  let maxRowJump = { pt: 0, t: 0, y: 0 }
+  const low = Math.round(args.threshold / 2)
+  const lowMasks = new Map<number, Uint8Array>()
+  const lowDilatedMasks = new Map<number, Uint8Array>()
+  const lowMask = (f: number) => {
+    let m = lowMasks.get(f)
+    if (m === undefined) {
+      m = maskOf(ink[f]!, low)
+      lowMasks.set(f, m)
+      lowMasks.delete(f - 3)
+    }
+    return m
+  }
+  const lowDilated = (f: number) => {
+    let m = lowDilatedMasks.get(f)
+    if (m === undefined) {
+      m = dilate(lowMask(f), h)
+      lowDilatedMasks.set(f, m)
+      lowDilatedMasks.delete(f - 3)
+    }
+    return m
+  }
+  // The settled look of frame f: 0.5 s on, or the last frame before the column moves.
+  const settledFrame = (f: number): number => {
+    let g = f
+    while (g + 1 < n && g - f < settle && !isStep[g]) g++
+    return g
+  }
+  const tone = (f: number, pixels: readonly number[]): number => {
+    const g = settledFrame(f)
+    const vals = pixels.map((p) => ink[g]![p]!).sort((a, b) => a - b)
+    return vals[Math.floor(vals.length * 0.9)] ?? 0
+  }
+  for (let t = 0; t + 1 < n; t++) {
+    const f = t + 1
+    // The column's own move between the frames (a step, its glide, or the glide's sub-point tail): what moved is not
+    // new. Found directly (the settled-row tracking above sees nothing in mid-glide): the shift that best maps this
+    // frame's ink onto the next one.
+    const dy = columnShift(masks[t]!, dilated[f]!, h)
+    if (dy === undefined) continue
+    // New ink is read at half the text threshold, so a word's first, faint frame is one piece and not a few peaks.
+    const now = lowMask(f)
+    const before = lowDilated(t)
+    const fresh = new Uint8Array(now.length)
+    const shift = dy * W
+    // A glide moves by fractions of a point, so ink a point either side of the shift is the same ink.
+    const was = (j: number) => j >= 0 && j < now.length && before[j] === 1
+    for (let i = 0; i < now.length; i++) {
+      if (!now[i]) continue
+      const j = i - shift
+      fresh[i] = was(j) || was(j - W) || was(j + W) ? 0 : 1
+    }
+    for (const band of bandsOf(masks[f]!, h)) {
+      // The top soft edge: rows there change tone with their position.
+      if (band.y0 < edgeRows) continue
+      // Revealed width of this row now and in the frame before (columns with ink).
+      let wNow = 0
+      let wBefore = 0
+      const freshCols = new Uint16Array(W)
+      for (let x = 0; x < W; x++) {
+        let a = 0
+        let b = 0
+        for (let y = band.y0; y < band.y1; y++) {
+          const i = y * W + x
+          const k = i - shift
+          a |= masks[f]![i]!
+          if (k >= 0 && k < now.length) b |= masks[t]![k]!
+          freshCols[x] += fresh[i]!
+        }
+        wNow += a
+        wBefore += b
+      }
+      // Words of new ink on this row.
+      const gap = Math.max(4, Math.round(0.3 * (band.y1 - band.y0)))
+      let x = 0
+      const rowStarts: Start[] = []
+      while (x < W) {
+        if (freshCols[x] === 0) {
+          x++
+          continue
+        }
+        let end = x + 1
+        let blank = 0
+        let xx = x + 1
+        while (xx < W && blank < gap) {
+          if (freshCols[xx]! > 0) {
+            end = xx + 1
+            blank = 0
+          } else blank++
+          xx++
+        }
+        let count = 0
+        const pixels: number[] = []
+        for (let c = x; c < end; c++) count += freshCols[c]!
+        for (let y = band.y0; y < band.y1; y++) for (let c = x; c < end; c++) if (now[y * W + c]) pixels.push(y * W + c)
+        const x0 = x
+        x = end
+        if (count < 20 || end - x0 < 4) continue
+        const growing = starts.some((s) => f - s.f <= memory * args.fps && s.y0 < band.y1 && band.y0 < s.y1 && s.x0 < end + 2 && x0 < s.x1 + 2)
+        if (growing) continue
+        rowStarts.push({ f, t: args.from + f * dt, y0: band.y0, y1: band.y1, x0, x1: end, lead: tone(f, pixels) >= 232 })
+      }
+      // Pieces of one word (a blurred word's faint first frame, the parts of a Chinese character) are one start: the
+      // pieces are grouped by the word they belong to once settled.
+      const g = settledFrame(f)
+      // Words of the settled row: letters are 1–3 pt apart, words (a space) 5 pt or more.
+      const settledWords = blobsOf(ink[g]!, { y0: Math.max(0, band.y0 - 6), y1: Math.min(h, band.y1 + 6) }, args.threshold, 5)
+      const merged: Start[] = []
+      for (const start of rowStarts) {
+        const mid = (start.x0 + start.x1) / 2
+        const word = settledWords.findIndex((w) => mid >= w.x0 - 2 && mid <= w.x1 + 2)
+        // A word that already had a quarter of its settled ink a frame ago is arriving, not starting (a small word's
+        // faint first frames are under the size a start needs).
+        if (word >= 0 && dy === 0) {
+          const w = settledWords[word]!
+          const full = columnInk(ink[g]!, band, w.x0, w.x1)
+          const was = columnInk(ink[t]!, band, w.x0, w.x1)
+          let a = 0
+          let b = 0
+          for (let k = 0; k < full.length; k++) {
+            a += full[k]!
+            b += Math.min(was[k]!, full[k]!)
+          }
+          if (a > 0 && b / a > 0.25) continue
+        }
+        const same = word < 0 ? undefined : merged.find((m) => settledWords.findIndex((w) => (m.x0 + m.x1) / 2 >= w.x0 - 2 && (m.x0 + m.x1) / 2 <= w.x1 + 2) === word)
+        if (same === undefined) merged.push(start)
+        else {
+          same.x0 = Math.min(same.x0, start.x0)
+          same.x1 = Math.max(same.x1, start.x1)
+          same.lead ||= start.lead
+        }
+      }
+      rowStarts.length = 0
+      rowStarts.push(...merged)
+      starts.push(...rowStarts)
+      const jump = wNow - wBefore
+      if (jump > maxRowJump.pt) maxRowJump = { pt: jump, t: args.from + f * dt, y: band.y0 + args.top }
+      if (rowStarts.some((s) => s.lead) && jump > maxLeadRowJump.pt) maxLeadRowJump = { pt: jump, t: args.from + f * dt, y: band.y0 + args.top }
+    }
+  }
+  // Units per frame: each lead word, and the said words of one frame as one piece.
+  const byFrame = new Map<number, Start[]>()
+  for (const s of starts) byFrame.set(s.f, [...(byFrame.get(s.f) ?? []), s])
+  const units: { f: number; t: number; count: number }[] = []
+  let multiFrames = 0
+  let multiRowFrames = 0
+  const events: string[] = []
+  let maxPerFrame = { count: 0, t: 0 }
+  for (const [f, list] of [...byFrame].sort((a, b) => a[0] - b[0])) {
+    const lead = list.filter((s) => s.lead).length
+    const said = list.some((s) => !s.lead) ? 1 : 0
+    const count = lead + said
+    units.push({ f, t: args.from + f * dt, count })
+    const rows = new Map<number, number>()
+    for (const s of list) if (s.lead) rows.set(s.y0, (rows.get(s.y0) ?? 0) + 1)
+    const rowMax = Math.max(0, ...rows.values())
+    if (count > 1) {
+      multiFrames++
+      events.push(`${(args.from + f * dt).toFixed(2)} s: ${lead} lead word(s)${said ? ' and the said line' : ''} start together, on ${new Set(list.map((s) => s.y0)).size} row(s) (y ${[...new Set(list.map((s) => s.y0 + args.top))].join(', ')})`)
+    }
+    if (rowMax > 1) multiRowFrames++
+    if (count > maxPerFrame.count) maxPerFrame = { count, t: args.from + f * dt }
+  }
+  let maxPer100ms = { count: 0, t: 0 }
+  let j = 0
+  let inWindow = 0
+  for (let i = 0; i < units.length; i++) {
+    inWindow += units[i]!.count
+    while (units[i]!.t - units[j]!.t >= 0.1 - 1e-9) inWindow -= units[j++]!.count
+    if (inWindow > maxPer100ms.count) maxPer100ms = { count: inWindow, t: units[j]!.t }
+  }
+  return {
+    starts: starts.length,
+    leadStarts: starts.filter((s) => s.lead).length,
+    saidPieces: units.filter((u) => byFrame.get(u.f)!.some((s) => !s.lead)).length,
+    multiFrames,
+    multiRowFrames,
+    events,
+    maxPerFrame,
+    maxPer100ms,
+    maxLeadRowJump,
+    maxRowJump,
+  }
 }
 
 await main()

@@ -328,6 +328,8 @@ const Chunk = memo(
       const type = scaledType(chunkLine[role][language])
       const ink = inkOf(role)
       const reveal = stage === undefined ? undefined : role === 'lead' ? stage.lead : saidTimes
+      // The said line resolves as one piece in `saidMs`, and is done before the column's next step (src/app/stage.ts).
+      const revealMs = role === 'lead' ? undefined : transcript.cadence.saidMs
       if (stage !== undefined && reveal === undefined) return null
       if (language === 'zh') {
         if (chunk.words.length > 0) {
@@ -341,6 +343,7 @@ const Chunk = memo(
                 plain={!view.marks}
                 hangLast
                 {...(reveal === undefined ? {} : { reveal })}
+                {...(revealMs === undefined ? {} : { revealMs })}
                 {...(pressedWordId === undefined ? {} : { highlightId: pressedWordId })}
                 {...(onWordPress === undefined ? {} : { onWordPress })}
                 {...(onPeek === undefined ? {} : { onPeek })}
@@ -355,7 +358,7 @@ const Chunk = memo(
       } else if (chunk.english.length > 0 || (chunk.englishPartial ?? '').length > 0) {
         return (
           <PressableEnglish key={`${chunk.id}:en`} {...(onEnglishPress === undefined ? {} : { onPress: onEnglishPress })}>
-            <EnglishLine text={chunk.english} partial={chunk.englishPartial} ink={c[ink]} partialInk={c.inkTertiary} type={type} {...(reveal === undefined ? {} : { reveal })} />
+            <EnglishLine text={chunk.english} partial={chunk.englishPartial} ink={c[ink]} partialInk={c.inkTertiary} type={type} {...(reveal === undefined ? {} : { reveal })} {...(revealMs === undefined ? {} : { revealMs })} />
           </PressableEnglish>
         )
       }

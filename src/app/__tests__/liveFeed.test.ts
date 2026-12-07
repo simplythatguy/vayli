@@ -216,3 +216,35 @@ describe('acknowledgements (calm transcript 11.11)', () => {
     for (let i = 1; i < chunks.length; i++) expect(chunks[i]).toBe(before[0]!.chunks![i]!)
   })
 })
+
+describe('the core and engine signals the stager uses', () => {
+  const ev = (role: 'source' | 'translation', session: 'en' | 'zh-Hans', language: 'en' | 'zh-Hans', text: string, isFinal: boolean, t: number): LiveEvent => ({
+    type: 'transcript',
+    event: { utteranceId: 'u1', role, session, language, text, isFinal, timestampMs: t, speechStartMs: 0 },
+  })
+
+  test("each session's translation is kept apart, the lead's settled words and its voice reach the chunk", () => {
+    let t = 1000
+    const feed = new LiveFeed({ core: createCore(), speakerName: () => 'Lin', stageNow: () => t + 5000 })
+    feed.handle(ev('source', 'zh-Hans', 'zh-Hans', '跟你说，今天下午洗衣机又坏了。', false, t))
+    t += 300
+    feed.handle(ev('translation', 'en', 'en', 'Listen, the washing machine broke', false, t))
+    // ZH's (silent) stream must not overwrite EN's English.
+    t += 100
+    feed.handle(ev('translation', 'zh-Hans', 'zh-Hans', '', false, t))
+    let chunk = feed.getLines()[0]!.chunks![0]!
+    expect(chunk.english + (chunk.englishPartial ?? '')).toContain('washing machine')
+    // Some words are final for the chunk, never more than are drawn.
+    expect(chunk.leadSettled).toBeGreaterThan(0)
+    expect(chunk.leadSettled).toBeLessThanOrEqual(5)
+    // The voice of the first 15 characters ("Listen, the was…") reaches the ear at 1600 on the engine's clock.
+    feed.handle({ type: 'voice', event: { utteranceId: 'u1', language: 'en', textLength: 15, playAtMs: 1600, endMs: 1900, isEstimate: false } })
+    chunk = feed.getLines()[0]!.chunks![0]!
+    // On the stager's clock (engine + 5000): "Listen," and "the" end inside the first mark.
+    expect(chunk.leadVoiceAt?.[0]).toBe(6600)
+    expect(chunk.leadVoiceAt?.[1]).toBe(6600)
+    // An estimate (a held voice) is not used.
+    feed.handle({ type: 'voice', event: { utteranceId: 'u1', language: 'en', textLength: 40, playAtMs: 2600, endMs: 2900, isEstimate: true } })
+    expect(feed.getLines()[0]!.chunks![0]!.leadVoiceAt).toEqual(chunk.leadVoiceAt)
+  })
+})

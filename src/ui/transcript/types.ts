@@ -61,6 +61,17 @@ export interface TranscriptChunk {
    * comes (the translation arrives about two seconds after what was said). Ignored while the chunk is staged.
    */
   readonly reserve?: 'zh' | 'en'
+  /**
+   * Live: how many of the lead line's drawn words, in order, are final for this chunk and will never change or move to
+   * another (the core's `ChunkLine.settled`, docs/learning-core.md "Settled text and display words"). The stager
+   * shows no more than these. Absent: all of them once the chunk is closed, none before.
+   */
+  readonly leadSettled?: number
+  /**
+   * Live: when each lead word's translated voice reaches the ear (`performance.now()` ms; the engine's voice marks,
+   * docs/live-engine.md §4h), where known. The stager lets a word resolve no sooner than its voice.
+   */
+  readonly leadVoiceAt?: readonly (number | undefined)[]
   /** How the chunk arrives on Live (set by the app's stager, src/app/stage.ts); absent: everything is simply there. */
   readonly stage?: ChunkStage
 }

@@ -1,8 +1,12 @@
 // Settled reveal (src/app/stage.ts; docs/MOTION.md "How text arrives"): what shows when, on a fake clock.
 import { describe, expect, test } from 'bun:test'
 import { Cadence, leadWords, SAID_SETTLED, StagedFeed, type StageClock } from '../stage'
+import { LiveFeed } from '../liveFeed'
+import { RevealTrace } from '../revealTrace'
+import { BACK, createFixtureCore, streamParagraph, streamTurns, type StreamClock } from '../../screens/live/fixtures'
 import { transcript } from '../../theme/tokens'
 import type { LineWord, TranscriptChunk, TranscriptLineData } from '../../ui/transcript/types'
+import { joinEnglish, splitWords } from '../../ui/transcript/words'
 
 const C = transcript.cadence
 
@@ -53,35 +57,41 @@ function source(initial: readonly TranscriptLineData[] = []) {
 
 const zh = (id: string, text: string, isPartial = false): LineWord => ({ id, text, state: null, isPartial })
 
-function chunk(id: string, words: LineWord[], english: string, partial: string, closed: boolean): TranscriptChunk {
-  return { id, words, english, ...(partial === '' ? {} : { englishPartial: partial }), closed, spoken: 'zh' }
+/**
+ * A roommate's chunk. `settled`: how many lead words the core says are final (default: every word but a last one still
+ * arriving in the partial, like the core's settled signal on a plain stream).
+ */
+function chunk(id: string, words: LineWord[], english: string, partial: string, closed: boolean, settled?: number): TranscriptChunk {
+  const count = splitWords(joinEnglish(english, partial)).length
+  const leadSettled = settled ?? Math.max(0, count - (partial === '' ? 0 : 1))
+  return { id, words, english, ...(partial === '' ? {} : { englishPartial: partial }), closed, spoken: 'zh', leadSettled }
 }
 
 function turn(id: string, chunks: TranscriptChunk[], ended = false): TranscriptLineData {
   return { id, source: 'roommate', words: chunks.flatMap((c) => c.words), english: '', startedAt: 0, chunks, ...(ended ? { endedAt: 1 } : {}) }
 }
 
-// 跟你说，今天下午洗衣机又坏了。 (13 Han in its words): expected English 52 characters; while it is open, its English
-// may show to the first break the aligner could take (a clause mark from 26 characters, a cue word, a plain word from 47).
 const C1 = [zh('a', '跟'), zh('b', '你'), zh('c', '说'), zh('d', '今天'), zh('e', '下午'), zh('f', '洗衣机'), zh('g', '又'), zh('h', '坏了')]
 const C2 = [zh('i', '我'), zh('j', '洗到'), zh('k', '一半')]
 
 describe('lead words', () => {
-  test('a word shows once complete, and arriving text only as far as it cannot move to the next chunk', () => {
-    const open = chunk('c1', C1, '', 'Listen, the washing machine broke again this aftern', false)
+  test('only the words the core says are final for the chunk can show; all of them once it has closed', () => {
+    const open = chunk('c1', C1, '', 'Listen, the washing machine broke again this aftern', false, 3)
     const lead = leadWords(turn('t', [open]), open)
-    // "aftern" is not complete yet.
-    expect(lead.words.slice(0, lead.stable).join('')).toBe('Listen, the washing machine broke again this ')
-    // Past half the expected length, a clause mark is where the next chunk's English could start: stop after it.
-    const comma = chunk('c1', C1, '', 'Listen, the washing machine broke, and then again', false)
-    expect(leadWords(turn('t', [comma]), comma).words.slice(0, leadWords(turn('t', [comma]), comma).stable).join('')).toBe('Listen, the washing machine broke, ')
-    // A cue for how the next chunk opens (我 → "I"): stop before it.
-    const next = chunk('c2', [zh('x', '我'), zh('y', '洗到')], '', '', false)
-    const cue = chunk('c1', C1, '', 'Listen the washing machine broke again I was washing', false)
-    const cued = leadWords(turn('t', [cue, next]), cue, next)
-    expect(cued.words.slice(0, cued.stable).join('')).toBe('Listen the washing machine broke again ')
+    expect(lead.words.length).toBe(8)
+    expect(lead.words.slice(0, lead.stable).join('')).toBe('Listen, the washing ')
     const closed = chunk('c1', C1, 'Listen, the washing machine broke again this afternoon.', '', true)
     expect(leadWords(turn('t', [closed]), closed).stable).toBe(8)
+    // Never more than the line has.
+    const over = chunk('c1', C1, 'Listen,', '', false, 9)
+    expect(leadWords(turn('t', [over]), over).stable).toBe(1)
+  })
+
+  test("the owner's Chinese lead counts the Chinese line's words", () => {
+    const own: TranscriptChunk = { id: 'o1', words: [zh('a', '我们'), zh('b', '吃'), zh('c', '什么', true)], english: 'What shall we eat?', closed: false, spoken: 'en', leadSettled: 2 }
+    const lead = leadWords({ id: 'o', source: 'owner', words: own.words, english: '', startedAt: 0, chunks: [own] }, own)
+    expect(lead.words).toEqual(['我们', '吃', '什么'])
+    expect(lead.stable).toBe(2)
   })
 })
 
@@ -186,5 +196,139 @@ describe('settled reveal', () => {
     const line = turn('t', [chunk('c1', C1, '', 'Listen, the washing machine broke', false)])
     src.set([line])
     expect(staged.getLines()[0]).toBe(line)
+  })
+})
+
+// Never a flush (owner: "just the words fade/blur in one by one that way it doesnt look like lag but its intentional";
+// never "a burst of five at once"). What the screen is handed is followed word by word (RevealTrace: a staged word
+// shows at its time, or at once if the screen gets it late; a chunk or turn handed without a stage shows everything).
+// One frame is 1/60 s; the said line resolving as one piece is one start.
+describe('never a flush', () => {
+  const FRAME = 1000 / 60
+
+  function trace(staged: StagedFeed, clock: { t: number }): RevealTrace {
+    const t = new RevealTrace()
+    staged.subscribe(() => t.observe(staged.getLines(), clock.t))
+    return t
+  }
+
+  test('a chunk closing with its whole translation at once, the next chunk ready and the turn ending: one word at a time', () => {
+    const clock = fakeClock()
+    const src = source()
+    const staged = new StagedFeed(src, { clock, stepMs: 280 })
+    const seen = trace(staged, clock)
+    src.set([turn('t', [chunk('c1', C1, '', 'Listen,', false)])])
+    clock.advance(300)
+    // Everything else at once: chunk 1 complete and closed, chunk 2 complete and closed, the turn over.
+    src.set([
+      turn('t', [
+        chunk('c1', C1, 'Listen, the washing machine broke again this afternoon, the whole thing stopped.', '', true),
+        chunk('c2', C2, 'It stopped halfway through my wash with the clothes still inside.', '', true),
+      ], true),
+    ])
+    clock.advance(30_000)
+    const words = seen.words
+    expect(words.length).toBe(12 + 8 + 11 + 3)
+    expect(seen.most(FRAME).count).toBe(1)
+    expect(seen.most(100).count).toBeLessThanOrEqual(2)
+    // Order at the boundary: chunk 1's lead, its said line, then chunk 2's lead, then its said line.
+    const kinds = words.map((w) => w.key.split('|').slice(1, 3).join('|'))
+    const firstOf = (k: string) => kinds.indexOf(k)
+    const lastOf = (k: string) => kinds.lastIndexOf(k)
+    expect(lastOf('c1|lead')).toBeLessThan(firstOf('c1|said'))
+    expect(lastOf('c1|said')).toBeLessThan(firstOf('c2|lead'))
+    expect(lastOf('c2|lead')).toBeLessThan(firstOf('c2|said'))
+  })
+
+  test('far behind: an even, faster run of single words, never a dump', () => {
+    const clock = fakeClock()
+    const src = source()
+    const staged = new StagedFeed(src, { clock, stepMs: 280 })
+    const seen = trace(staged, clock)
+    const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ')
+    src.set([turn('t', [chunk('c1', C1, long, '', true)], true)])
+    clock.advance(60_000)
+    const lead = seen.words.filter((w) => w.key.includes('|lead|'))
+    expect(lead.length).toBe(60)
+    const gaps = lead.slice(1).map((w, i) => w.at - lead[i]!.at)
+    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(C.catchUpMs - 0.001)
+    // It catches up: the last word starts well before 60 words at the steady gap would.
+    expect(lead.at(-1)!.at - lead[0]!.at).toBeLessThan(59 * C.minIntervalMs)
+    expect(seen.most(100).count).toBe(1)
+  })
+
+  test('a new turn: its speaker name, then its first word a beat later', () => {
+    const clock = fakeClock()
+    const src = source()
+    const staged = new StagedFeed(src, { clock, stepMs: 280 })
+    src.set([{ ...turn('t', [chunk('c1', C1, '', 'Listen, the washing', false)]), speaker: 'Lin' }])
+    const line = staged.getLines()[0]!
+    expect(line.chunks![0]!.stage!.lead[0]! - line.speakerAt!).toBeGreaterThanOrEqual(C.speakerBeatMs)
+  })
+
+  for (const which of ['paragraph', 'back-and-forth'] as const) {
+    test(`the scripted ${which}: never two words in a frame, never more than two in 100 ms`, () => {
+      let t = 0
+      type Timer = { at: number; fn: () => void; every?: number; dead?: boolean }
+      const timers: Timer[] = []
+      const clock: StreamClock & StageClock & { t: number } = {
+        get t() {
+          return t
+        },
+        now: () => t,
+        every(fn, ms) {
+          const timer: Timer = { at: t + ms, fn, every: ms }
+          timers.push(timer)
+          return () => {
+            timer.dead = true
+          }
+        },
+        later(fn, ms) {
+          const timer: Timer = { at: t + ms, fn }
+          timers.push(timer)
+          return () => {
+            timer.dead = true
+          }
+        },
+      }
+      const feed = new LiveFeed({ core: createFixtureCore('beginner'), speakerName: () => 'Lin', now: () => t })
+      const activity = { value: { silent: false, conversation: true }, get() { return this.value }, set(v: { silent: boolean; conversation: boolean }) { this.value = v } }
+      const staged = new StagedFeed({ getLines: () => feed.getLines(), subscribe: (fn) => feed.subscribe(() => fn()) }, { clock, stepMs: 280 })
+      const seen = trace(staged, clock)
+      if (which === 'paragraph') streamParagraph(feed, activity, false, clock)
+      else streamTurns(feed, BACK, activity, clock)
+      for (;;) {
+        timers.sort((a, b) => a.at - b.at)
+        const next = timers.find((x) => !x.dead)
+        if (next === undefined || next.at > 90_000) break
+        t = next.at
+        if (next.every !== undefined) next.at += next.every
+        else next.dead = true
+        next.fn()
+      }
+      expect(seen.words.length).toBeGreaterThan(which === 'paragraph' ? 250 : 50)
+      expect(seen.most(FRAME)).toMatchObject({ count: 1 })
+      expect(seen.most(100).count).toBeLessThanOrEqual(2)
+    })
+  }
+})
+
+describe('pacing with the voice', () => {
+  test('a word resolves no sooner than its voice reaches the ear, and waits a short while for a voice mark', () => {
+    const clock = fakeClock()
+    const src = source()
+    const staged = new StagedFeed(src, { clock, stepMs: 280 })
+    const voice = [clock.t + 900, clock.t + 1300, undefined]
+    src.set([turn('t', [{ ...chunk('c1', C1, 'Listen, the washing', '', false, 3), leadVoiceAt: voice }])])
+    const lead = staged.getLines()[0]!.chunks![0]!.stage!.lead
+    // The two words with a voice time are placed at it; the third waits for its mark.
+    expect(lead.length).toBe(2)
+    expect(lead[0]).toBeGreaterThanOrEqual(voice[0]!)
+    expect(lead[1]).toBeGreaterThanOrEqual(voice[1]!)
+    // No mark comes: after the wait, the cadence releases it anyway, one gap after the word before.
+    clock.advance(C.voiceWaitMs + 10)
+    const later = staged.getLines()[0]!.chunks![0]!.stage!.lead
+    expect(later.length).toBe(3)
+    expect(later[2]! - later[1]!).toBeGreaterThanOrEqual(C.minIntervalMs)
   })
 })

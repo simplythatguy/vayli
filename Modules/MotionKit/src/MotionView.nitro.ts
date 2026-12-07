@@ -26,4 +26,10 @@ export declare class MotionView extends View {
   crossfade(duration: number, delay: number): void
   /** Start (or, with `undefined`, stop) a wave of light across the direct children. */
   setWave(wave?: MotionWave): void
+  /**
+   * Watch touches on this view without ever taking them: `listener(true)` once a finger has rested on it for 80 ms,
+   * `listener(false)` when it lifts or the touch becomes something else (a scroll, another gesture). Taps, holds and
+   * scrolling work exactly as without it. Pass `undefined` to stop. Android: never called.
+   */
+  setTouchObserver(listener?: (down: boolean) => void): void
 }

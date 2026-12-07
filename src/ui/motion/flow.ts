@@ -33,18 +33,23 @@ export function takeFrontSamples(): { readonly id: number; readonly samples: num
   return out
 }
 
-/** Seconds from now until `at` (performance.now() ms); -1 once its resolve would be over (it then shows at once). */
+/**
+ * Seconds from now until `at` (performance.now() ms). Negative while its resolve is under way (a row re-created
+ * mid-resolve continues where it was, instead of several words restarting together); -1 once it would be over (it
+ * then shows at once: it was already on screen).
+ */
 export function delayOf(at: number, now: number, duration: number): number {
   const delay = (at - now) / 1000
-  if (delay < -duration) return -1
-  return Math.max(0, delay)
+  if (delay <= -duration) return -1
+  return delay
 }
 
 /**
  * Hands a line's word times to its native view after every render. `times` undefined: the line is not flowing and
- * everything shows. `boxEnds` (Chinese): word i is boxes `boxEnds[i - 1] ?? 0` up to `boxEnds[i]`.
+ * everything shows. `boxEnds` (Chinese): word i is boxes `boxEnds[i - 1] ?? 0` up to `boxEnds[i]`. `resolveMs`: each
+ * word's resolve (a lead word `wordMs`; the said line, one piece, `saidMs`).
  */
-export function useWordReveal(times: readonly number[] | undefined, boxEnds?: readonly number[]) {
+export function useWordReveal(times: readonly number[] | undefined, boxEnds?: readonly number[], resolveMs: number = transcript.cadence.wordMs) {
   const ref = useRef<WordView | null>(null)
   useLayoutEffect(() => {
     const view = ref.current
@@ -55,15 +60,15 @@ export function useWordReveal(times: readonly number[] | undefined, boxEnds?: re
     let from = before !== undefined && before.first === times[0] ? before.count : 0
     if (from > times.length) from = 0
     const now = performance.now()
-    const duration = isReducedMotion() ? 0 : transcript.cadence.wordMs / 1000
+    const duration = isReducedMotion() ? 0 : resolveMs / 1000
     for (let i = from; i < times.length; i++) {
       const delay = delayOf(times[i]!, now, duration)
       if (boxEnds !== undefined) {
         const start = i === 0 ? 0 : (boxEnds[i - 1] ?? 0)
         const end = boxEnds[i] ?? start
-        ;(view as unknown as MotionReveal).reveal(start, end, delay, delay < 0 ? 0 : duration)
+        ;(view as unknown as MotionReveal).reveal(start, end, delay, delay === -1 ? 0 : duration)
       } else {
-        view.reveal?.(i, delay, delay < 0 ? 0 : duration)
+        view.reveal?.(i, delay, delay === -1 ? 0 : duration)
       }
     }
     handed.set(view, { first: times[0]!, count: times.length })

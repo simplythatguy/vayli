@@ -3,12 +3,15 @@
 // recordings cannot give exactly: how long each word waits behind its text and its voice, the cadence, and how long
 // each said line waits behind the end of its chunk.
 //
-//   bun tools/reveal-check/simulate.ts [paragraph|back]
+//   bun tools/reveal-check/simulate.ts [paragraph|back] [--no-voice]
 //
 // The voice: the demo engine's measured timeline has the translated voice heard about 0.6 s after its text arrives
-// (docs/live-engine.md §6), so a word's voice is taken as its text arrival + 600 ms.
+// (docs/live-engine.md §6), so a word's voice is taken as its text arrival + 600 ms. The engine's voice marks are
+// simulated the same way (each translation piece's mark arrives 220 ms after its text, the probe's median, and says it
+// plays 600 ms after its text), so the stager paces the lead with the voice; `--no-voice` leaves them out.
 import { LiveFeed } from '../../src/app/liveFeed'
 import { StagedFeed, type StageClock } from '../../src/app/stage'
+import { RevealTrace } from '../../src/app/revealTrace'
 import { BACK, createFixtureCore, streamParagraph, streamTurns, type StreamClock } from '../../src/screens/live/fixtures'
 import { transcript } from '../../src/theme/tokens'
 import type { LiveEvent } from '../../src/live/types'
@@ -16,6 +19,7 @@ import type { LiveEvent } from '../../src/live/types'
 const VOICE_AFTER_TEXT_MS = 600
 
 const which = Bun.argv[2] ?? 'paragraph'
+const withVoice = !Bun.argv.includes('--no-voice')
 
 let t = 0
 type Timer = { at: number; fn: () => void; every?: number; dead?: boolean }
@@ -51,7 +55,7 @@ function run(until: number) {
 }
 
 const core = createFixtureCore('beginner')
-const feed = new LiveFeed({ core, speakerName: () => 'Lin', now: () => t })
+const feed = new LiveFeed({ core, speakerName: () => 'Lin', now: () => t, stageNow: () => t })
 // When each non-space character of each turn's translation first arrived.
 const arrivals = new Map<string, number[]>()
 const handle = feed.handle.bind(feed)
@@ -61,11 +65,19 @@ feed.handle = (event: LiveEvent) => {
     const count = event.event.text.replace(/\s/g, '').length
     while (list.length < count) list.push(t)
     arrivals.set(event.event.utteranceId, list)
+    if (withVoice && event.event.text !== '') {
+      const e = event.event
+      const playAt = t + VOICE_AFTER_TEXT_MS
+      clock.later(() => handle({ type: 'voice', event: { utteranceId: e.utteranceId, language: e.session, textLength: e.text.length, playAtMs: playAt, endMs: playAt + 250, isEstimate: false } }), 220)
+    }
   }
   handle(event)
 }
 const activity = { value: { silent: false, conversation: true }, get() { return this.value }, set(v: { silent: boolean; conversation: boolean }) { this.value = v } }
 const staged = new StagedFeed({ getLines: () => feed.getLines(), subscribe: (fn) => feed.subscribe(() => fn()) }, { clock, stepMs: transcript.step.glideMs })
+// When each word shows on screen (a said line as one piece is one start): never two in a frame.
+const trace = new RevealTrace()
+staged.subscribe(() => trace.observe(staged.getLines(), t))
 if (which === 'back') streamTurns(feed, BACK, activity, clock)
 else streamParagraph(feed, activity, false, clock)
 run(80_000)
@@ -107,10 +119,13 @@ function q(xs: number[]) {
   return `n ${s.length}, p10 ${at(0.1)}, p50 ${at(0.5)}, p95 ${at(0.95)}, max ${at(1)}, mean ${Math.round(mean)}, sd ${Math.round(sd)}`
 }
 void said
-console.log(`${which}: ${staged.words.length} lead words in ${staged.chunkLog.size} chunks; revised after release: ${staged.revisions}`)
+console.log(`${which}${withVoice ? ' (voice marks)' : ' (no voice marks)'}: ${staged.words.length} lead words in ${staged.chunkLog.size} chunks; revised after release: ${staged.revisions}`)
 console.log(`lead word behind its text (ms): ${q(waits)}`)
 console.log(`  of which: settling (text that could still move to the next chunk) ${q(gate)}`)
 console.log(`  of which: the queue ${q(queue)}`)
 console.log(`lead word behind its voice (text + ${VOICE_AFTER_TEXT_MS} ms) (ms): ${q(behindVoice)}`)
 console.log(`gap between word starts within a chunk (ms): ${q(gaps)}`)
 console.log(`said line behind its chunk closing (ms): ${q(saidBehindClose)}`)
+const frame = trace.most(1000 / 60)
+const window100 = trace.most(100)
+console.log(`most starts in one frame (1/60 s): ${frame.count}${frame.count > 1 ? ` at ${(frame.at / 1000).toFixed(2)} s: ${frame.words.join(' ')}` : ''}; in any 100 ms: ${window100.count}`)

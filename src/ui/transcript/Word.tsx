@@ -37,6 +37,11 @@ export interface WordEvents {
   hold(word: LineWord, index: number): void
   /** Each character box's native view, by `${word.id}:${index}` (null when it unmounts). */
   register(key: string, view: MotionView | null): void
+  /**
+   * A finger rests on the word (`down`, after 80 ms) or leaves it (13.3: the pressed underline shows from touch-down).
+   * Watched natively without taking the touch, so taps, holds and scrolling are unchanged.
+   */
+  touch?(word: LineWord, down: boolean): void
 }
 
 export interface WordProps {
@@ -193,6 +198,12 @@ const CharBox = memo(function CharBox(props: CharBoxProps) {
     return (view: MotionView | null) => {
       ref.current = view
       propsRef.current.events.register(key, view)
+      if (view !== null && propsRef.current.events.touch !== undefined && typeof view.setTouchObserver === 'function') {
+        view.setTouchObserver((down) => {
+          const p = propsRef.current
+          p.events.touch?.(p.latest.current, down)
+        })
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.wordId, props.index])

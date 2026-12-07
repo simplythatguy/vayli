@@ -30,4 +30,17 @@ final class HybridMotionView: HybridMotionViewSpec {
   func setWave(wave: MotionWave?) throws {
     view.setWave(wave)
   }
+
+  private var touchObserver: TouchObserver?
+
+  func setTouchObserver(listener: (any Callback<(Bool), Void>)?) throws {
+    if let observer = touchObserver {
+      view.removeGestureRecognizer(observer)
+      touchObserver = nil
+    }
+    guard let listener else { return }
+    let observer = TouchObserver { down in listener.callAndForget(down) }
+    view.addGestureRecognizer(observer)
+    touchObserver = observer
+  }
 }

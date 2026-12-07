@@ -44,6 +44,8 @@ export interface TranscriptLineProps {
    * simply there (saved lines, History, the sheet).
    */
   readonly reveal?: readonly number[]
+  /** How long each revealed word takes to resolve (ms). Default: a lead word's (`transcript.cadence.wordMs`). */
+  readonly revealMs?: number
   /** The plain ink of the line: the owner's quieter Chinese, or a "said" chunk one step down. Default `ink`. */
   readonly base?: ColorRole
   /** The last word's punctuation hangs past its character into the margin (a chunk's closing punctuation). */
@@ -67,6 +69,7 @@ function propsEqual(a: TranscriptLineProps, b: TranscriptLineProps): boolean {
   return (
     wordsEqual(a.words, b.words) &&
     a.reveal === b.reveal &&
+    a.revealMs === b.revealMs &&
     a.mode === b.mode &&
     a.variant === b.variant &&
     a.base === b.base &&
@@ -105,6 +108,9 @@ function anchorOf(peek: Peek): { left: number } | { right: number } {
   return peek.left > peek.lineWidth * 0.55 ? { right: 0 } : { left: peek.left }
 }
 
+/** After a finger lifts, how long the touch-down underline stays (the tap's sheet takes it over in this time). */
+const TOUCH_UP_MS = 160
+
 export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLineProps) {
   const c = useColors()
   const { words, mode, variant = 'live', highlightId, base, hangLast = false, glyph, plain = false } = props
@@ -120,6 +126,9 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
   const [peek, setPeek] = useState<Peek | null>(null)
   const peekRef = useRef(peek)
   peekRef.current = peek
+  // The word a finger rests on (13.3: its 2 pt underline shows from touch-down, not from the tap's release). On lift it
+  // stays a moment, so a tap hands over to the sheet's pressed word without a blink.
+  const [downId, setDownId] = useState<string | undefined>(undefined)
 
   const close = useCallback(() => {
     if (peekRef.current === null) return
@@ -188,6 +197,11 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
         if (view === null) cells.current.delete(key)
         else cells.current.set(key, view)
       },
+      touch: (word, down) => {
+        if (latest.current.onWordPress === undefined || word.isPartial) return
+        if (down) setDownId(word.id)
+        else setTimeout(() => setDownId((current) => (current === word.id ? undefined : current)), TOUCH_UP_MS)
+      },
     }),
     [close, measure, owner],
   )
@@ -225,7 +239,7 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
     let end = 0
     return words.map((word) => (end += charCells(word).length))
   }, [words])
-  const front = useWordReveal(reveal, boxEnds)
+  const front = useWordReveal(reveal, boxEnds, props.revealMs)
   return (
     <View ref={container}>
       <MotionRevealHost ref={front as never} layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' }}>
@@ -239,7 +253,7 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
           variant={variant}
           metrics={metrics}
           events={events}
-          highlighted={word.id === highlightId || word.id === peek?.word.id}
+          highlighted={word.id === highlightId || word.id === peek?.word.id || word.id === downId}
           lift={lift.get(word.id)}
           band={BAND}
           steady={flowing}

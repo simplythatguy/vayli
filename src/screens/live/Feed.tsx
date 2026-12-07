@@ -104,6 +104,25 @@ function newestKey(lines: readonly TranscriptLineData[]): string | undefined {
  */
 export const OVERSCAN = 320
 
+/**
+ * One stager per session for the life of the session, not of the feed: the feed is remounted when the system text
+ * size changes, and a new stager would take the turn in progress as "already there" and show all of it in one frame.
+ * The same stager keeps its schedule; the new rows' lines take its times (words already shown show at once, words
+ * mid-resolve continue, words to come keep their turn).
+ */
+const stagers = new WeakMap<LiveSession, StagedFeed>()
+function stagerFor(session: LiveSession): StagedFeed {
+  let staged = stagers.get(session)
+  if (staged === undefined) {
+    staged = new StagedFeed(
+      { getLines: () => session.feed.getLines(), subscribe: (fn) => session.feed.subscribe(() => fn()) },
+      { stepMs: transcript.step.glideMs, reduced: isReducedMotion },
+    )
+    stagers.set(session, staged)
+  }
+  return staged
+}
+
 /** How long after a row changes the List may still correct its offset (ms), and the smallest real drag (pt). */
 const SETTLE_MS = 500
 const DRAG_BACK = 8
@@ -128,16 +147,8 @@ export const Feed = memo(function Feed(props: FeedProps) {
       },
     }),
   )
-  // What shows when (src/app/stage.ts): one stager per session.
-  const staged = useMemo(
-    () =>
-      new StagedFeed(
-        { getLines: () => session.feed.getLines(), subscribe: (fn) => session.feed.subscribe(() => fn()) },
-        { stepMs: transcript.step.glideMs, reduced: isReducedMotion },
-      ),
-    [session],
-  )
-  useEffect(() => () => staged.dispose(), [staged])
+  // What shows when (src/app/stage.ts): one stager per session, kept across remounts of the feed.
+  const staged = useMemo(() => stagerFor(session), [session])
 
   const box = useRef<ViewRef | null>(null)
   const column = useRef<MotionView | null>(null)

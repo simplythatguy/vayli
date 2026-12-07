@@ -1,5 +1,6 @@
 package com.margelo.nitro.app.motionkit
 
+import com.margelo.nitro.core.Callback
 import com.margelo.nitro.renderer.AndroidHost
 import com.margelo.nitro.renderer.NativeView
 import com.margelo.nitro.renderer.ViewOperations
@@ -33,6 +34,9 @@ private constructor(
   override fun setWave(wave: MotionWave?) {
     group.setWave(wave)
   }
+
+  // A tap still underlines on release (the word sheet's pressed state); no touch observer on Android yet.
+  override fun setTouchObserver(listener: Callback<(down: Boolean) -> Unit>?) {}
 
   companion object : HybridMotionViewSpec.Companion {
     override fun constructor(): HybridMotionView {

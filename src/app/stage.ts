@@ -10,13 +10,15 @@
 //
 // So only one line grows at a time and it grows into empty space; nothing shown changes or moves except the column's
 // step between chunks. Turns already on screen when the stager starts, and turns it has finished presenting, pass
-// through as they are (no stage: everything is simply there).
+// through as they are (no stage: everything is simply there). Every other turn is presented, word by word, however it
+// arrives: nothing (a chunk closing, the next one ready, the turn ending, a pile-up of events) releases more than one
+// word at a time.
 //
 // Times are `performance.now()` milliseconds; the kit hands each word's time to the native line, which starts the
 // resolve on the render server's clock (so the cadence stays even when the main thread is busy).
 import { transcript } from '../theme/tokens'
 import type { ChunkStage, TranscriptChunk, TranscriptLineData } from '../ui/transcript/types'
-import { endsClause, joinEnglish, splitWords } from '../ui/transcript/words'
+import { joinEnglish, splitWords } from '../ui/transcript/words'
 
 /** What the stager reads: the live feed's turns and their changes. */
 export interface StageSource {
@@ -68,13 +70,19 @@ export interface ChunkLog {
 
 const C = transcript.cadence
 
-/** The share of the said line's resolve after which the next chunk may open. */
-export const SAID_SETTLED = 0.8
+/**
+ * The share of the said line's resolve after which the next chunk may open: all of it, so the column's step never
+ * starts while the said line is still coming into focus (one thing at a time: last lead word → said line → step →
+ * the next chunk's first word).
+ */
+export const SAID_SETTLED = 1
 
 /**
  * The word clock: when each word is released. Even by default (the stream's own word rate, eased), faster while a
  * queue builds (each word past `backlog` shortens the gap by `speedUp`, never under `minIntervalMs`), and never sooner
- * than `queueMs` after the word is known.
+ * than `queueMs` after the word is known. Past the lag ceiling (a word would start more than `lagCeilingMs` after it
+ * was known) the gap eases on down in proportion, never under `catchUpMs`: an even, faster run of single words that
+ * catches up, never a flush. One word per call, so one start per gap: nothing at any boundary releases more.
  */
 export class Cadence {
   private last = Number.NEGATIVE_INFINITY
@@ -93,7 +101,9 @@ export class Cadence {
       this.interval += (target - this.interval) * 0.25
     }
     const over = Math.max(0, backlog - C.backlog)
-    const gap = Math.max(C.minIntervalMs, this.interval / (1 + C.speedUp * over))
+    let gap = Math.max(C.minIntervalMs, this.interval / (1 + C.speedUp * over))
+    const lag = this.last + gap - now
+    if (lag > C.lagCeilingMs) gap = Math.max(C.catchUpMs, (gap * C.lagCeilingMs) / lag)
     const at = Math.max(now + C.queueMs, earliest, this.last + gap)
     this.last = at
     return at
@@ -102,8 +112,12 @@ export class Cadence {
 
 interface ChunkState {
   openAt: number
+  /** The earliest its first word may start: after the column's step (and a new turn's speaker name). */
+  firstAt: number
   /** Start time of each released lead word. */
   lead: number[]
+  /** When each lead word was first seen final (waiting for its voice mark). */
+  knownAt: number[]
   leadTexts: string[]
   closedAt: number | undefined
   said: { at: number; step: number } | undefined
@@ -118,82 +132,23 @@ interface TurnState {
   staged: boolean
   readonly chunks: Map<string, ChunkState>
   speakerAt: number | undefined
+  /** The engine's voice marks reach this turn: its lead words keep time with the voice. */
+  voiced: boolean
   out: TranscriptLineData | undefined
   source: TranscriptLineData | undefined
 }
 
 /**
- * English words that can open the next chunk's translation, by the Chinese the next chunk opens with (the aligner's
- * cues, src/core/chunks.ts `CUES`). Without a next chunk yet, any of them.
+ * A chunk's lead line as the kit draws it (one entry per word the native line reveals: English words with their
+ * punctuation, the Chinese line's words with their marks), and how many of them may show now: the ones the core says
+ * are final for this chunk (`leadSettled`, from `ChunkLine.settled`: they will never change or move to another chunk),
+ * all of them once the chunk has closed. The stager never guesses where the aligner could still break.
  */
-const CUES: readonly (readonly [RegExp, RegExp])[] = [
-  [/^(因为|由于)/, /^(because|since|as)\b/i],
-  [/^(所以|因此)/, /^(so|therefore)\b/i],
-  [/^(但是|可是|不过|但)/, /^(but|however|though)\b/i],
-  [/^(然后|接着)/, /^(then|after)\b/i],
-  [/^(如果|要是)/, /^(if)\b/i],
-  [/^(虽然)/, /^(although|though)\b/i],
-  [/^(而且|并且)/, /^(and|also|plus)\b/i],
-  [/^(或者|还是)/, /^(or)\b/i],
-  [/^(等|等到)/, /^(when|once|until)\b/i],
-  [/^(我们|咱们)/, /^(we|us|let's)\b/i],
-  [/^(你们)/, /^(you)\b/i],
-  [/^(他们|她们)/, /^(they|them)\b/i],
-  [/^我/, /^(i|i'm|i'll|i've|me|my)\b/i],
-  [/^你/, /^(you|you're|you'll|your)\b/i],
-  [/^他/, /^(he|he's|he'll|him|his)\b/i],
-  [/^她/, /^(she|she's|she'll|her)\b/i],
-]
-
-/**
- * A chunk's lead line as words, and how many of them may show now: complete words that will stay over this chunk.
- *
- * The translation placed over a chunk never moves. Text still arriving after it (the aligner's partial) can move on to
- * the next chunk, but only from a break the aligner accepts (src/core/chunks.ts): at half the expected length or more
- * (4 English characters a Han character), at a clause or sentence mark, before a cue word that translates how the next
- * chunk opens (因为 → "because"), or, as a last resort, at a plain word from 0.9 of the expected length. So the words
- * up to the first of those stay. A shown word that is ever taken back is counted in `revisions`.
- */
-export function leadWords(line: TranscriptLineData, chunk: TranscriptChunk, next?: TranscriptChunk): { readonly words: readonly string[]; readonly stable: number } {
+export function leadWords(line: TranscriptLineData, chunk: TranscriptChunk): { readonly words: readonly string[]; readonly stable: number } {
   const spoken = chunk.spoken ?? (line.source === 'owner' ? 'en' : 'zh')
-  if (spoken === 'zh') {
-    const words = splitWords(joinEnglish(chunk.english, chunk.englishPartial))
-    if (chunk.closed) return { words, stable: words.length }
-    const placed = chunk.english.trim().length
-    const expected = 4.0 * chunk.words.reduce((n, w) => n + countHan(w.text), 0)
-    const nextText = next?.words.map((w) => w.text).join('') ?? ''
-    const cues = next === undefined ? CUES.map(([, en]) => en) : CUES.filter(([zh]) => zh.test(nextText)).map(([, en]) => en)
-    let end = 0
-    let stable = 0
-    for (const word of words) {
-      const start = end
-      end += word.length
-      const ink = end - (word.length - word.trimEnd().length)
-      if (!(/\s$/.test(word) || endsClause(word) || ink <= placed)) break
-      if (ink > placed) {
-        if (start >= 0.5 * expected && cues.some((cue) => cue.test(word))) break
-        if (ink > 0.9 * expected && !endsClause(word)) break
-      }
-      stable++
-      if (ink > placed && ink >= 0.5 * expected && endsClause(word)) break
-    }
-    return { words, stable }
-  }
-  // Chinese lead (the owner's chunk): ZH's words over it, settled ones only, by the same rule (English length ÷ 4).
-  const words = chunk.words.map((w) => w.text + (w.trailing ?? ''))
+  const words = spoken === 'zh' ? splitWords(joinEnglish(chunk.english, chunk.englishPartial)) : chunk.words.map((w) => w.text + (w.trailing ?? ''))
   if (chunk.closed) return { words, stable: words.length }
-  const expected = chunk.english.length / 4.0
-  let chars = 0
-  let stable = 0
-  for (let i = 0; i < chunk.words.length; i++) {
-    const word = chunk.words[i]!
-    chars += word.text.length
-    if (word.isPartial) break
-    if (chars > 0.9 * expected && !endsClause(words[i]!)) break
-    stable++
-    if (chars >= 0.5 * expected && endsClause(words[i]!)) break
-  }
-  return { words, stable }
+  return { words, stable: Math.max(0, Math.min(words.length, chunk.leadSettled ?? 0)) }
 }
 
 /** The said line's words (for a word-by-word said line). */
@@ -202,11 +157,6 @@ function saidCount(line: TranscriptLineData, chunk: TranscriptChunk): number {
   return spoken === 'zh' ? chunk.words.length : splitWords(chunk.english).length
 }
 
-function countHan(text: string): number {
-  let n = 0
-  for (const ch of text) if (/[㐀-鿿豈-﫿]/.test(ch)) n++
-  return n
-}
 
 export class StagedFeed {
   private readonly source: StageSource
@@ -233,7 +183,7 @@ export class StagedFeed {
     this.saidStepMs = options.saidStepMs ?? 0
     this.reduced = options.reduced ?? (() => false)
     // What is already there when the stager starts is simply there.
-    for (const line of source.getLines()) this.turns.set(line.id, { id: line.id, staged: false, chunks: new Map(), speakerAt: undefined, out: undefined, source: undefined })
+    for (const line of source.getLines()) this.turns.set(line.id, { id: line.id, staged: false, chunks: new Map(), speakerAt: undefined, voiced: false, out: undefined, source: undefined })
     this.unsubscribe = source.subscribe(() => this.advance())
     this.advance(true)
   }
@@ -273,7 +223,10 @@ export class StagedFeed {
     for (const line of source) {
       let turn = this.turns.get(line.id)
       if (turn === undefined) {
-        turn = { id: line.id, staged: line.endedAt === undefined && !reduced, chunks: new Map(), speakerAt: undefined, out: undefined, source: undefined }
+        // Every turn that appears after the stager started is presented, even one that arrives already over (a short
+        // turn whose final came with its first text, or events that piled up while the app was busy): shown as it
+        // is, all its words would land in one frame.
+        turn = { id: line.id, staged: !reduced, chunks: new Map(), speakerAt: undefined, voiced: false, out: undefined, source: undefined }
         this.turns.set(line.id, turn)
       }
       if (!turn.staged) {
@@ -287,7 +240,7 @@ export class StagedFeed {
       for (let k = 0; k < chunks.length; k++) {
         const chunk = chunks[k]!
         let state = turn.chunks.get(chunk.id)
-        const lead = leadWords(line, chunk, chunks[k + 1])
+        const lead = leadWords(line, chunk)
         if (state === undefined) {
           if (!gate) {
             waiting += lead.stable
@@ -308,9 +261,11 @@ export class StagedFeed {
             complete = false
             continue
           }
-          state = { openAt: now, lead: [], leadTexts: [], closedAt: undefined, said: undefined, stage: { lead: [] }, out: undefined, source: undefined }
+          // A new turn's speaker name resolves after the column's step, and its first word one beat later.
+          const speaker = shown.length === 0 && turn.speakerAt === undefined
+          state = { openAt: now, knownAt: [], firstAt: now + this.stepMs + (speaker && !reduced ? C.speakerBeatMs : 0), lead: [], leadTexts: [], closedAt: undefined, said: undefined, stage: { lead: [] }, out: undefined, source: undefined }
           turn.chunks.set(chunk.id, state)
-          if (shown.length === 0 && turn.speakerAt === undefined) turn.speakerAt = now + this.stepMs
+          if (speaker) turn.speakerAt = now + this.stepMs
           this.chunkLog.set(chunk.id, { chunk: chunk.id, openAt: now, closedAt: undefined, saidAt: undefined })
         }
         // Release the lead's settled words through the queue.
@@ -326,9 +281,24 @@ export class StagedFeed {
             state.leadTexts[i] = lead.words[i]!
           }
         }
+        if (chunk.leadVoiceAt !== undefined) turn.voiced = true
         for (let i = state.lead.length; i < lead.stable; i++) {
+          // With the translated voice being heard, a word keeps time with it: it resolves no sooner than its voice
+          // reaches the ear (docs/live-engine.md §4h), and waits for its voice mark a short while (`voiceWaitMs`)
+          // after it is known. Without voice marks (fixtures, a held voice) the cadence alone paces it.
+          const voiceAt = chunk.leadVoiceAt?.[i]
+          if (!reduced && turn.voiced && voiceAt === undefined) {
+            const known = (state.knownAt[i] ??= now)
+            if (now < known + C.voiceWaitMs) {
+              wake = Math.min(wake, known + C.voiceWaitMs)
+              waiting += lead.stable - i
+              break
+            }
+          }
           const backlog = this.queued(now) + (lead.stable - i - 1) + waiting
-          const at = reduced ? now : this.cadence.next(now, state.openAt + this.stepMs, backlog)
+          // The queue's least wait counts from when the word became final, not from when its voice mark came in.
+          const known = state.knownAt[i] ?? now
+          const at = reduced ? now : Math.max(now, this.cadence.next(known, Math.max(state.firstAt, voiceAt ?? Number.NEGATIVE_INFINITY), backlog))
           state.lead.push(at)
           state.leadTexts.push(lead.words[i]!)
           this.words.push({ chunk: chunk.id, index: i, text: lead.words[i]!.trim(), knownAt: now, at })
@@ -336,7 +306,7 @@ export class StagedFeed {
         }
         if (chunk.closed && state.closedAt === undefined) state.closedAt = now
         if (chunk.closed && state.said === undefined) {
-          const leadEnd = state.lead.length > 0 ? state.lead[state.lead.length - 1]! + C.wordMs * 0.5 : state.openAt + this.stepMs
+          const leadEnd = state.lead.length > 0 ? state.lead[state.lead.length - 1]! + C.wordMs * 0.5 : state.firstAt
           state.said = { at: reduced ? now : Math.max(now, leadEnd) + C.saidBeatMs, step: this.saidStepMs }
           const log = this.chunkLog.get(chunk.id)
           if (log !== undefined) this.chunkLog.set(chunk.id, { ...log, closedAt: state.closedAt, saidAt: state.said.at })
@@ -353,8 +323,8 @@ export class StagedFeed {
           complete = false
           continue
         }
-        // The next chunk opens once this one's said line has resolved (80% of its time: the resolve curve is all but
-        // done), so the column's step never starts while a line is still coming into focus.
+        // The next chunk opens once this one's said line has resolved, so the column's step never starts while a line
+        // is still coming into focus.
         const saidEnd = state.said.at + state.said.step * Math.max(0, saidCount(line, chunk) - 1) + C.saidMs * SAID_SETTLED
         freeAt = reduced ? now : saidEnd
       }

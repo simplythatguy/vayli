@@ -37,15 +37,17 @@ export interface EnglishLineProps {
    * out but hidden. Absent: the line is simply there.
    */
   readonly reveal?: readonly number[]
+  /** How long each revealed word takes to resolve (ms). Default: a lead word's (`transcript.cadence.wordMs`). */
+  readonly revealMs?: number
 }
 
-export const EnglishLine = memo(function EnglishLine({ text, partial, ink: inkProp, partialInk: partialInkProp, type = en.translation, reveal }: EnglishLineProps) {
+export const EnglishLine = memo(function EnglishLine({ text, partial, ink: inkProp, partialInk: partialInkProp, type = en.translation, reveal, revealMs }: EnglishLineProps) {
   const c = useColors()
   const ink = inkProp ?? c.inkTranslation
   const partialInk = partialInkProp ?? c.inkQuiet
   const whole = joinEnglish(text, partial)
   const flowing = reveal !== undefined
-  const ref = useWordReveal(reveal)
+  const ref = useWordReveal(reveal, undefined, revealMs)
   const words = useMemo(() => (Platform.OS === 'ios' ? [] : splitWords(whole)), [whole])
   if (Platform.OS === 'ios') {
     const quiet = !flowing && partial !== undefined && partial.length > 0 ? whole.length - partial.length : undefined
