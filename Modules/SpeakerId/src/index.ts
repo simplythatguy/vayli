@@ -1,0 +1,8 @@
+export { SpeakerId } from './SpeakerId.nitro'
+export type { SegmentHints } from './types/SegmentHints'
+export type { SpeakerChange, SpeakerChangeKind } from './types/SpeakerChange'
+export type { SpeakerDecision, SpeakerDecisionReason, SpeakerDecisionStatus } from './types/SpeakerDecision'
+export type { SpeakerIdStats } from './types/SpeakerIdStats'
+export type { OwnerSource, SpeakerInfo, SpeakerStatus } from './types/SpeakerInfo'
+export type { SpeakerLanguage } from './types/SpeakerLanguage'
+export type { SpeakerSubscription } from './types/SpeakerSubscription'

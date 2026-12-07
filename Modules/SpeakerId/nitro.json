@@ -1,0 +1,22 @@
+{
+  "environment": "bare",
+  "cxxNamespace": [
+    "app",
+    "speakerid"
+  ],
+  "apple": {
+    "moduleName": "SpeakerId"
+  },
+  "android": {
+    "namespace": [
+      "app",
+      "speakerid"
+    ],
+    "cxxLibName": "SpeakerId"
+  },
+  "ignorePaths": [
+    "**/node_modules",
+    "**/.build",
+    "**/.swiftpm"
+  ]
+}

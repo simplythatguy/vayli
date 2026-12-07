@@ -1,0 +1,91 @@
+[
+  {
+    "metadataOutputVersion" : "3.0",
+    "shortDescription" : "3D-Speaker CAM++ zh_en common advanced: mean-normalised 80-band Kaldi fbank [1,T,80] -> 192-d speaker embedding",
+    "outputSchema" : [
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32 1 × 192)",
+        "shortDescription" : "",
+        "shape" : "[1, 192]",
+        "name" : "embedding",
+        "type" : "MultiArray"
+      }
+    ],
+    "storagePrecision" : "Float32",
+    "modelParameters" : [
+
+    ],
+    "author" : "3D-Speaker, Alibaba Tongyi Lab (ModelScope iic\/speech_campplus_sv_zh_en_16k-common_advanced)",
+    "specificationVersion" : 7,
+    "license" : "Apache-2.0",
+    "mlProgramOperationTypeHistogram" : {
+      "Transpose" : 1,
+      "Ios16.gather" : 104,
+      "Squeeze" : 1,
+      "Ios16.reduceMean" : 55,
+      "Ios16.reduceProd" : 1,
+      "Ios16.add" : 108,
+      "Ios16.realDiv" : 53,
+      "Concat" : 106,
+      "Ios16.sigmoid" : 52,
+      "Ios16.reduceSum" : 52,
+      "Ios16.minimum" : 52,
+      "Ios16.fillLike" : 52,
+      "Ios16.square" : 1,
+      "Shape" : 1,
+      "ExpandDims" : 2,
+      "Ios16.sub" : 159,
+      "Ios16.cast" : 105,
+      "Ios16.relu" : 171,
+      "Ios16.conv" : 225,
+      "Ios16.reshape" : 1,
+      "SliceByIndex" : 105,
+      "Ios16.batchNorm" : 55,
+      "Ios16.sqrt" : 1,
+      "Ios16.floor" : 52,
+      "Ios16.mul" : 158,
+      "Ios16.cumsum" : 104
+    },
+    "computePrecision" : "Mixed (Float32, Int32)",
+    "stateSchema" : [
+
+    ],
+    "isUpdatable" : "0",
+    "availability" : {
+      "macOS" : "13.0",
+      "tvOS" : "16.0",
+      "visionOS" : "1.0",
+      "watchOS" : "9.0",
+      "iOS" : "16.0",
+      "macCatalyst" : "16.0"
+    },
+    "modelType" : {
+      "name" : "MLModelType_mlProgram"
+    },
+    "inputSchema" : [
+      {
+        "dataType" : "Float32",
+        "hasShapeFlexibility" : "1",
+        "isOptional" : "0",
+        "shapeFlexibility" : "1 × 50...3000 × 80",
+        "shapeRange" : "[[1, 1], [50, 3000], [80, 80]]",
+        "formattedType" : "MultiArray (Float32 1 × 150 × 80)",
+        "type" : "MultiArray",
+        "shape" : "[1, 150, 80]",
+        "name" : "feats",
+        "shortDescription" : ""
+      }
+    ],
+    "userDefinedMetadata" : {
+      "com.github.apple.coremltools.conversion_date" : "2026-12-07",
+      "com.github.apple.coremltools.source" : "torch==2.7.0",
+      "com.github.apple.coremltools.version" : "9.0",
+      "com.github.apple.coremltools.source_dialect" : "TorchScript"
+    },
+    "generatedClassName" : "SpeakerEmbedding",
+    "method" : "predict"
+  }
+]

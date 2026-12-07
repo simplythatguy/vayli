@@ -8,6 +8,7 @@
         "app-liveinterpreter": "workspace:*",
         "app-motionkit": "workspace:*",
         "app-platform": "workspace:*",
+        "app-speakerid": "workspace:*",
         "nitro-mmkv": "0.4.0",
         "nitro-ui-cli": "0.4.0",
         "nitro-ui-core": "0.4.0",
@@ -50,6 +51,19 @@
         "nitro-ui-harness": "0.4.0",
       },
     },
+    "Modules/SpeakerId": {
+      "name": "app-speakerid",
+      "version": "0.0.0",
+      "dependencies": {
+        "nitro-core": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
+      },
+      "devDependencies": {
+        "nitro-ui-harness": "0.4.0",
+      },
+    },
+  },
+  "patchedDependencies": {
+    "nitro-ui-navigation@0.4.0": "patches/nitro-ui-navigation@0.4.0.patch",
   },
   "packages": {
     "@isaacs/nonrecursive-glob-match": ["@isaacs/nonrecursive-glob-match@1.1.0", "", {}, "sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw=="],
@@ -215,6 +229,8 @@
     "app-motionkit": ["app-motionkit@workspace:Modules/MotionKit"],
 
     "app-platform": ["app-platform@workspace:Modules/Platform"],
+
+    "app-speakerid": ["app-speakerid@workspace:Modules/SpeakerId"],
 
     "balanced-match": ["balanced-match@4.0.4", "", {}, "sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA=="],
 

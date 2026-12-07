@@ -1,0 +1,350 @@
+diff --git a/node_modules/nitro-ui-navigation/.bun-tag-601e8345de6e7a10 b/.bun-tag-601e8345de6e7a10
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/nitro-ui-navigation/.bun-tag-88453d340111819a b/.bun-tag-88453d340111819a
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/Sources/NitroUINavigation/NavigationControllerDelegate.swift b/Sources/NitroUINavigation/NavigationControllerDelegate.swift
+index 82709f769c271c43722ffd8314903b335d21bef2..96ef22a0328a432cde337f8c878536f138dfa03b 100644
+--- a/Sources/NitroUINavigation/NavigationControllerDelegate.swift
++++ b/Sources/NitroUINavigation/NavigationControllerDelegate.swift
+@@ -7,6 +7,14 @@ final class NavigationControllerDelegate: NSObject, UINavigationControllerDelega
+   private weak var navigationController: UINavigationController?
+   private weak var systemEdgeDelegate: (any UIGestureRecognizerDelegate)?
+   private weak var systemContentDelegate: (any UIGestureRecognizerDelegate)?
++  // Ting patch: screens change in place (ResolveTransition); the system's sliding back swipe is replaced by this one.
++  private lazy var backSwipe: UIScreenEdgePanGestureRecognizer = {
++    let swipe = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleBackSwipe(_:)))
++    swipe.edges = .left
++    swipe.delegate = self
++    return swipe
++  }()
++  private var swipeTransition: ResolveTransition?
+ 
+   func updatePopGestures(in controller: UINavigationController) {
+     guard controller.isNavigationBarHidden else {
+@@ -23,10 +31,16 @@ final class NavigationControllerDelegate: NSObject, UINavigationControllerDelega
+       systemContentDelegate = content.delegate
+       content.delegate = self
+     }
++    controller.interactivePopGestureRecognizer?.isEnabled = false
++    if #available(iOS 26.0, *) { controller.interactiveContentPopGestureRecognizer?.isEnabled = false }
++    if backSwipe.view !== controller.view { controller.view.addGestureRecognizer(backSwipe) }
+   }
+ 
+   func restorePopGestures() {
+     guard let controller = navigationController else { return }
++    backSwipe.view?.removeGestureRecognizer(backSwipe)
++    controller.interactivePopGestureRecognizer?.isEnabled = true
++    if #available(iOS 26.0, *) { controller.interactiveContentPopGestureRecognizer?.isEnabled = true }
+     if let edge = controller.interactivePopGestureRecognizer, edge.delegate === self {
+       edge.delegate = systemEdgeDelegate
+     }
+@@ -44,15 +58,88 @@ final class NavigationControllerDelegate: NSObject, UINavigationControllerDelega
+     return controller.viewControllers.count > 1 && controller.transitionCoordinator == nil
+   }
+ 
++  func navigationController(_ navigationController: UINavigationController,
++                            animationControllerFor operation: UINavigationController.Operation,
++                            from fromVC: UIViewController,
++                            to toVC: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? {
++    guard operation != .none else { return nil }
++    // Before/after comparisons only: launched with TING_PLATFORM_PUSH=1, the stack uses UIKit's own push.
++    if ProcessInfo.processInfo.environment["TING_PLATFORM_PUSH"] != nil { return nil }
++    if operation == .pop, let swipe = swipeTransition { return swipe }
++    return ResolveTransition()
++  }
++
++  func navigationController(_ navigationController: UINavigationController,
++                            interactionControllerFor animationController: any UIViewControllerAnimatedTransitioning)
++    -> (any UIViewControllerInteractiveTransitioning)? {
++    guard let swipe = swipeTransition, animationController === swipe else { return nil }
++    return swipe
++  }
++
++  private func beginSwipe(in controller: UINavigationController) -> ResolveTransition {
++    let transition = ResolveTransition()
++    transition.onComplete = { [weak self, weak transition] in
++      if let self, self.swipeTransition === transition { self.swipeTransition = nil }
++    }
++    swipeTransition = transition
++    controller.popViewController(animated: true)
++    return transition
++  }
++
++  @objc private func handleBackSwipe(_ gesture: UIScreenEdgePanGestureRecognizer) {
++    guard let controller = navigationController else { return }
++    let width = max(controller.view.bounds.width, 1)
++    // Half the screen's width takes the screen fully out of focus.
++    let progress = gesture.translation(in: controller.view).x / (width * 0.5)
++    switch gesture.state {
++    case .began:
++      _ = beginSwipe(in: controller)
++    case .changed:
++      swipeTransition?.update(progress)
++    case .ended:
++      let velocity = gesture.velocity(in: controller.view).x
++      swipeTransition?.end(finish: velocity > 600 || (progress > 0.4 && velocity > -200))
++    case .cancelled, .failed:
++      swipeTransition?.end(finish: false)
++    default:
++      break
++    }
++  }
++
+   func navigationController(_ navigationController: UINavigationController,
+                             willShow viewController: UIViewController,
+                             animated: Bool) {
+     onWillShow?(viewController, animated)
+   }
+ 
++  // Development check only (launched with TING_SWIPE_SELFTEST=1, for a simulator nobody can swipe on): after the first
++  // push, the back swipe's transition is driven without a finger, a short swipe let go (the screen comes back), then a
++  // full one (the screen goes back). Everything but the gesture recogniser itself runs as on a real swipe.
++  private var selfTested = false
++  private func swipeSelfTest(_ controller: UINavigationController) {
++    guard !selfTested, ProcessInfo.processInfo.environment["TING_SWIPE_SELFTEST"] != nil, controller.viewControllers.count > 1 else { return }
++    selfTested = true
++    func drive(to target: CGFloat, finish: Bool, then: (() -> Void)?) {
++      let transition = beginSwipe(in: controller)
++      var frame = 0
++      Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { timer in
++        frame += 1
++        transition.update(target * CGFloat(frame) / 12)
++        guard frame == 12 else { return }
++        timer.invalidate()
++        transition.end(finish: finish)
++        if let then { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: then) }
++      }
++    }
++    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
++      drive(to: 0.3, finish: false) { drive(to: 0.8, finish: true, then: nil) }
++    }
++  }
++
+   func navigationController(_ navigationController: UINavigationController,
+                             didShow viewController: UIViewController,
+                             animated: Bool) {
++    swipeSelfTest(navigationController)
+     updatePopGestures(in: navigationController)
+     onDidShow?()
+   }
+diff --git a/node_modules/nitro-ui-navigation/Sources/NitroUINavigation/ResolveTransition.swift b/Sources/NitroUINavigation/ResolveTransition.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..a24c8e96e053ba93a21ff71099c7f3389b2175d7
+--- /dev/null
++++ b/Sources/NitroUINavigation/ResolveTransition.swift
+@@ -0,0 +1,213 @@
++internal import UIKit
++
++/// Ting patch (Ting/docs/app-shell.md, "Moving between screens"): a screen change happens in place, never sideways.
++/// The screen on top goes out of focus where it stands, then the next one resolves where it stands; the two are never
++/// on screen together and nothing moves or scales. The left-edge swipe drives the first half with the finger.
++/// The steps mirror Ting's motion tokens (`choreo.leave`, `choreo.screenContent`, `choreo.swapIn` in
++/// src/theme/tokens.ts; src/ui/__tests__/motion-timing.test.ts checks the numbers below against them).
++final class ResolveTransition: NSObject, UIViewControllerAnimatedTransitioning, UIViewControllerInteractiveTransitioning {
++  struct Step {
++    let blur: Double
++    let duration: Double
++    let curve: (Float, Float, Float, Float)
++  }
++
++  // TING-TOKENS-BEGIN
++  static let leave = Step(blur: 10, duration: 0.22, curve: (0.4, 0, 1, 1))
++  static let arrive = Step(blur: 8, duration: 0.42, curve: (0.16, 1, 0.3, 1))
++  static let stay = Step(blur: 6, duration: 0.28, curve: (0.16, 1, 0.3, 1))
++  // TING-TOKENS-END
++  /// Reduce Motion keeps the meaning: no blur, at most 200 ms of opacity in all.
++  static let reducedOut = 0.08
++  static let reducedIn = 0.12
++
++  private static let blurKey = "filters.gaussianBlur.inputRadius"
++  private static let filterClass: NSObject.Type? = NSClassFromString("CAFilter") as? NSObject.Type
++
++  /// Called once the transition is over, finished or cancelled.
++  var onComplete: (() -> Void)?
++  private var context: UIViewControllerContextTransitioning?
++  private var progress: CGFloat = 0
++  /// A swipe that ended before UIKit started the transition.
++  private var pendingEnd: Bool?
++  private var ended = false
++  private let reduced = UIAccessibility.isReduceMotionEnabled
++
++  func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval {
++    reduced ? Self.reducedOut + Self.reducedIn : Self.leave.duration + Self.arrive.duration
++  }
++
++  func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
++    context = transitionContext
++    prepare(transitionContext)
++    goOut(from: 0)
++  }
++
++  // MARK: The back swipe
++
++  func startInteractiveTransition(_ transitionContext: UIViewControllerContextTransitioning) {
++    context = transitionContext
++    prepare(transitionContext)
++    apply(progress)
++    if let finish = pendingEnd { end(finish: finish) }
++  }
++
++  /// 0 = the screen sharp, 1 = gone.
++  func update(_ value: CGFloat) {
++    progress = min(max(value, 0), 1)
++    guard let context, !ended else { return }
++    apply(progress)
++    context.updateInteractiveTransition(progress)
++  }
++
++  func end(finish: Bool) {
++    guard let context else {
++      pendingEnd = finish
++      return
++    }
++    guard !ended else { return }
++    ended = true
++    if finish {
++      context.finishInteractiveTransition()
++      goOut(from: progress)
++    } else {
++      context.cancelInteractiveTransition()
++      comeBack()
++    }
++  }
++
++  // MARK: Steps
++
++  private func prepare(_ context: UIViewControllerContextTransitioning) {
++    // The page colour shows between the two screens (each screen's own background is the same system colour).
++    context.containerView.backgroundColor = .systemBackground
++    if let from = context.view(forKey: .from), from.superview == nil { context.containerView.addSubview(from) }
++  }
++
++  private func apply(_ value: CGFloat) {
++    guard let from = context?.view(forKey: .from) else { return }
++    CATransaction.begin()
++    CATransaction.setDisableActions(true)
++    from.layer.opacity = Float(1 - value)
++    if !reduced, installBlur(on: from.layer) { from.layer.setValue(Self.leave.blur * Double(value), forKeyPath: Self.blurKey) }
++    CATransaction.commit()
++  }
++
++  /// The top screen goes out of focus to nothing, then the next one resolves.
++  private func goOut(from start: CGFloat) {
++    guard let context, let from = context.view(forKey: .from) else {
++      comeIn()
++      return
++    }
++    let step = Self.leave
++    let duration = (reduced ? Self.reducedOut : step.duration) * Double(1 - start)
++    guard duration > 0.001 else {
++      reset(from)
++      from.isHidden = true
++      comeIn()
++      return
++    }
++    animate(from.layer, opacity: 0, blur: reduced ? nil : step.blur, duration: duration, curve: step.curve) { [weak self] in
++      from.isHidden = true
++      self?.comeIn()
++    }
++  }
++
++  private func comeIn() {
++    guard let context else { return }
++    guard let to = context.view(forKey: .to), let toController = context.viewController(forKey: .to) else {
++      complete(true)
++      return
++    }
++    to.frame = context.finalFrame(for: toController)
++    context.containerView.addSubview(to)
++    let step = Self.arrive
++    CATransaction.begin()
++    CATransaction.setDisableActions(true)
++    to.layer.opacity = 0
++    if !reduced, installBlur(on: to.layer) { to.layer.setValue(step.blur, forKeyPath: Self.blurKey) }
++    CATransaction.commit()
++    animate(to.layer, opacity: 1, blur: reduced ? nil : 0, duration: reduced ? Self.reducedIn : step.duration, curve: step.curve) { [weak self] in
++      self?.complete(true)
++    }
++  }
++
++  /// A swipe let go early: the screen comes back into focus where it is.
++  private func comeBack() {
++    guard let context, let from = context.view(forKey: .from) else { return }
++    let step = Self.stay
++    let duration = (reduced ? Self.reducedIn : step.duration) * Double(max(progress, 0.3))
++    animate(from.layer, opacity: 1, blur: reduced ? nil : 0, duration: duration, curve: step.curve) { [weak self] in
++      self?.complete(false)
++    }
++  }
++
++  private func complete(_ finished: Bool) {
++    guard let context else { return }
++    for key in [UITransitionContextViewKey.from, .to] {
++      if let view = context.view(forKey: key) {
++        reset(view)
++        view.isHidden = false
++      }
++    }
++    if !finished { context.view(forKey: .to)?.removeFromSuperview() }
++    context.containerView.backgroundColor = nil
++    self.context = nil
++    context.completeTransition(finished && !context.transitionWasCancelled)
++    onComplete?()
++    onComplete = nil
++  }
++
++  // MARK: Layer work
++
++  private func animate(_ layer: CALayer, opacity: Float, blur: Double?, duration: Double, curve: (Float, Float, Float, Float), done: @escaping () -> Void) {
++    let timing = CAMediaTimingFunction(controlPoints: curve.0, curve.1, curve.2, curve.3)
++    CATransaction.begin()
++    CATransaction.setCompletionBlock(done)
++    let fade = CABasicAnimation(keyPath: "opacity")
++    fade.fromValue = layer.presentation()?.opacity ?? layer.opacity
++    fade.toValue = opacity
++    fade.duration = duration
++    fade.timingFunction = timing
++    layer.opacity = opacity
++    layer.add(fade, forKey: "ting.screen.opacity")
++    if let blur, Self.hasBlur(layer) {
++      let current = (layer.value(forKeyPath: Self.blurKey) as? NSNumber)?.doubleValue ?? 0
++      let focus = CABasicAnimation(keyPath: Self.blurKey)
++      focus.fromValue = current
++      focus.toValue = blur
++      focus.duration = duration
++      focus.timingFunction = timing
++      layer.setValue(blur, forKeyPath: Self.blurKey)
++      layer.add(focus, forKey: "ting.screen.blur")
++    }
++    CATransaction.commit()
++  }
++
++  private func reset(_ view: UIView) {
++    view.layer.removeAnimation(forKey: "ting.screen.opacity")
++    view.layer.removeAnimation(forKey: "ting.screen.blur")
++    view.layer.opacity = 1
++    if Self.hasBlur(view.layer) { view.layer.filters = nil }
++  }
++
++  /// Core Animation's Gaussian blur on the layer's own content, reached by name as Ting's MotionKit does
++  /// (docs/MOTION.md, "The blur"). Without it the steps are opacity only.
++  private func installBlur(on layer: CALayer) -> Bool {
++    if Self.hasBlur(layer) { return true }
++    guard let type = Self.filterClass else { return false }
++    let selector = NSSelectorFromString("filterWithType:")
++    guard type.responds(to: selector),
++          let filter = type.perform(selector, with: "gaussianBlur")?.takeUnretainedValue() as? NSObject
++    else { return false }
++    filter.setValue("gaussianBlur", forKey: "name")
++    filter.setValue(0, forKey: "inputRadius")
++    layer.filters = [filter]
++    return true
++  }
++
++  private static func hasBlur(_ layer: CALayer) -> Bool {
++    guard let filters = layer.filters else { return false }
++    return filters.contains { ($0 as? NSObject)?.value(forKey: "name") as? String == "gaussianBlur" }
++  }
++}
