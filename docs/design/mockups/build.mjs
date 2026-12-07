@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 // Builds every Ting mockup from src/theme/tokens.ts, then renders each to PNG with Playwright WebKit.
 // Run from Ting/: node docs/design/mockups/build.mjs [playwright module dir]
 // Every colour, size and radius here comes from the token file. One function per component.
@@ -80,6 +81,7 @@ svg.i{display:block;flex:none}
 .ear{position:absolute;top:${SAFE_TOP}px;left:${M}px;right:${M}px;height:${size.earStatusHeight}px;display:flex;align-items:center;justify-content:space-between;z-index:6}
 .ear span{display:flex;align-items:center;gap:6px;color:var(--inkQuiet)}
 .ear span.on{color:var(--ink)}
+.ear span:not(.on) .sf{opacity:.45}
 /* surfaces */
 .scrim{position:absolute;inset:0;background:var(--scrim);z-index:10}
 .sheet{position:absolute;left:0;right:0;bottom:0;background:var(--raised);border-radius:${radius.extraLarge}px ${radius.extraLarge}px 0 0;z-index:11;padding:0 ${size.sheetPadding}px ${SAFE_BOTTOM + space.s16}px}
@@ -141,8 +143,14 @@ const P = {
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   'doc.on.clipboard': '<rect x="6" y="5" width="12" height="15.5" rx="2"/><path d="M9 5V3.6h6V5"/>',
 }
+// Real SF Symbols exported to sf/*.png (white on transparent) and drawn as a mask so they take the ink colour.
+// The owner rejected the hand-drawn earbud stand-ins (2026-12-06), so the earbud glyphs are Apple's own.
+const SF = { 'airpod.left': 'airpodpro.left', 'airpod.right': 'airpodpro.right', airpods: 'airpodspro' }
+const sfData = (name) => 'data:image/png;base64,' + readFileSync(new URL(`./sf/${name}.png`, import.meta.url)).toString('base64')
 const icon = (name, px = size.icon, sw = 1.8) =>
-  `<svg class="i" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${P[name]}</svg>`
+  SF[name]
+    ? `<img class="i sf" alt="" src="${sfData(SF[name])}" style="height:${px}px;width:auto">`
+    : `<svg class="i" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${P[name]}</svg>`
 
 const statusBar = () =>
   `<div class="status"><span>9:41</span><span class="r"><svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1" fill="#fff"/><rect x="5" y="5.5" width="3" height="6.5" rx="1" fill="#fff"/><rect x="10" y="3" width="3" height="9" rx="1" fill="#fff"/><rect x="15" y="0" width="3" height="12" rx="1" fill="#fff"/></svg><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0zM3.4 6.8a6.5 6.5 0 0 1 9.2 0L11.2 8.2a4.5 4.5 0 0 0-6.4 0zM1 4.4a9.9 9.9 0 0 1 14 0l-1.4 1.4a7.9 7.9 0 0 0-11.2 0z" fill="#fff"/></svg><svg width="27" height="13" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" stroke="#fff" stroke-opacity=".4" fill="none"/><rect x="2" y="2" width="17" height="9" rx="2" fill="#fff"/><rect x="24.5" y="4.5" width="1.6" height="4" rx=".8" fill="#fff" fill-opacity=".4"/></svg></span></div>`

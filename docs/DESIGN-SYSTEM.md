@@ -283,7 +283,7 @@ Transcript scrolling: the feed grows downward. When the next line would pass the
 
 ## 11. Icons, haptics, sound
 
-**Icons.** SF Symbols at the default weight. Hit area 48–56, glyph 24 (20 inside pills, 16 in the ear status, 32 in 96 pt controls). Always tinted with an ink token and never coloured, except the error triangle. The names are in `tokens.icon`. No sparkle, magic wand or stars.
+**Icons.** SF Symbols at the default weight. Earbuds are Apple's own symbols `airpodpro.left`, `airpodpro.right` and `airpodspro` in hierarchical rendering (white body, grey tip); never a hand-drawn earbud (the owner rejected the drawn stand-ins as slop, 2026-12-06). Every icon in the app is a real SF Symbol on iOS and the matching Material Symbol on Android: no hand-drawn glyphs anywhere. Hit area 48–56, glyph 24 (20 inside pills, 16 in the ear status, 32 in 96 pt controls). Always tinted with an ink token and never coloured, except the error triangle. The names are in `tokens.icon`. No sparkle, magic wand or stars.
 
 **Haptics** (native module needed, section 3):
 
