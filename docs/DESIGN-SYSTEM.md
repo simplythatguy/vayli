@@ -587,7 +587,7 @@ When the content is taller than the sheet's maximum, the sheet scrolls and the a
 - Long press: Delete.
 
 **Conversation** [`history-02-conversation`]
-- Header "Today, 21:40" with ⋯ (Rename, Delete).
+- Header "Today, 9:40 PM" with ⋯ (Rename, Delete).
 - The same turn layout and word marks as Live, read from the top, with no bar.
 - Tapping a word opens the word sheet. A long press on a line plays its clip and offers "Save phrase".
 
@@ -665,7 +665,7 @@ Shown once, before Live. No step numbers. Each is one question, its title at y 2
 
 - Sentence case. Plain verbs. No "please", "sorry" or exclamation marks.
 - Errors say what happened and the fix.
-- Times are 24-hour, as the owner's locale gives. Days are named ("Tuesday"), never "in 2 days".
+- Times are on the 12-hour clock with AM/PM ("9:40 PM", "8:12 AM", no leading zero, never seconds), whatever the phone's locale says (owner, 2026-12-07: "also use 12 hour clock"). One formatter everywhere. Days are named ("Tuesday"), never "in 2 days".
 - Durations: "14 min". Sizes: "214 MB". Counts use commas from 1,000.
 
 ---

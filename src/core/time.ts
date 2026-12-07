@@ -13,3 +13,14 @@ export function endOfDay(time: number): number {
 }
 
 export const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Clock time for display: 12-hour with AM/PM, no leading zero, never seconds ("9:40 PM").
+ * The owner asked for the 12-hour clock everywhere, whatever the phone's locale says.
+ */
+export function formatClock(time: number): string {
+  const date = new Date(time)
+  const hours = date.getHours()
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  return `${hours % 12 || 12}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`
+}
