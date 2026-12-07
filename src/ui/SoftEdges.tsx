@@ -10,19 +10,26 @@
 //   edges.setBottom(!following)                  // a List that knows when content is below
 //   edges.setExtent(contentHeight, viewportHeight) // a ScrollView that measured itself
 //
-// Cost: the scroll callback compares numbers and, only when an edge changes, animates that edge's opacity
-// natively (Core Animation). No React render per frame, nothing on the caption path. The fade is an overlay
-// from the page's black to clear over the band, which on a black page is the same alpha ramp a mask would give
-// without an offscreen render pass while scrolling. The bottom controls and the status bar are outside the area,
-// so they are never dimmed or blurred.
+// Spec: calm transcript 10.9. Opacity follows smoothstep (3t² − 2t³) over the band; the blur is 8·(1−t)² drawn as
+// four backdrop strips (8, 4.5, 2, 0.5 from the edge in; iOS only); an edge's strength is min(1, overflow / band), so
+// it grows in as content slides under it and never pops.
+//
+// Cost: the scroll callback computes two numbers and sets the edges' opacity natively (`setLook`), no React render
+// per frame and nothing on the caption path. Two deviations from the spec's build note, both measured choices:
+// the fade is an overlay from the page's black to clear (on a true-black page it is the same alpha ramp a
+// `MaskedView` would give, without an offscreen render pass every scrolled frame), and the strengths are set from
+// the scroll callback in JavaScript rather than by native KVO on the content offset (NitroUI exposes no native
+// scroll-view handle to a Nitro module). The bottom controls and the status bar are outside the area, so they are
+// never dimmed or blurred.
 
-import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { View, type ScrollEvent, type ViewProps } from 'nitro-ui-renderer'
 import { color, softEdge } from '../theme/tokens'
 import { withAlpha } from './color'
 import { setDepth, setLook, stepTo } from './motion/animate'
 import { MotionBackdropHost, MotionViewHost, motionKit, type MotionBackdrop, type MotionView } from './motion/native'
 import { isReducedMotion } from './settings'
+import { onPeekChange } from './transcript/peek'
 
 export interface SoftEdgesControl {
   /** Pass to the scroller's `onScroll`: content above shows the top edge; with an extent, below shows the bottom. */
@@ -31,6 +38,8 @@ export interface SoftEdgesControl {
   readonly setBottom: (beyond: boolean) => void
   /** Content and viewport heights, for scrollers that can measure them (the bottom edge then follows the offset). */
   readonly setExtent: (content: number, viewport: number) => void
+  /** Stand both edges down (eased) while `on`: a held word's peek is never under a soft edge. */
+  readonly hold: (on: boolean) => void
   /** @internal The edge views. */
   readonly views: { top: MotionView | null; bottom: MotionView | null }
 }
@@ -40,27 +49,45 @@ const SLACK = 1
 export function useSoftEdges(): SoftEdgesControl {
   return useMemo(() => {
     const views: SoftEdgesControl['views'] = { top: null, bottom: null }
-    const shown = { top: false, bottom: false }
+    const strength = { top: 0, bottom: 0 }
+    const target = { top: 0, bottom: 0 }
+    let held = false
     let extent: { content: number; viewport: number } | undefined
     let offset = 0
-    const show = (edge: 'top' | 'bottom', beyond: boolean) => {
-      if (shown[edge] === beyond) return
-      shown[edge] = beyond
+    let bottomBeyond: boolean | undefined
+    /** Strength follows the overflow continuously; a jump (content appearing or going at once) eases over 200 ms. */
+    const set = (edge: 'top' | 'bottom', next: number) => {
+      target[edge] = Math.max(0, Math.min(1, next))
+      const value = held ? 0 : target[edge]
+      if (Math.abs(value - strength[edge]) < 0.01) return
+      const jump = Math.abs(value - strength[edge]) > 0.5
+      strength[edge] = value
       const view = views[edge]
-      if (isReducedMotion()) setLook(view, { opacity: beyond ? 1 : 0 })
-      else stepTo(view, { opacity: beyond ? 1 : 0 }, { look: {}, duration: softEdge.fade, ease: beyond ? 'resolve' : 'depart' })
+      if (!jump || isReducedMotion()) setLook(view, { opacity: value })
+      else stepTo(view, { opacity: value }, { look: {}, duration: softEdge.fade, ease: 'settle' })
     }
+    const band = { top: softEdge.top, bottom: softEdge.bottom }
     const settleBottom = () => {
-      if (extent !== undefined) show('bottom', offset < extent.content - extent.viewport - SLACK)
+      if (bottomBeyond !== undefined) set('bottom', bottomBeyond ? 1 : 0)
+      else if (extent !== undefined) set('bottom', (extent.content - extent.viewport - offset) / band.bottom)
     }
     return {
       views,
+      hold: (on) => {
+        if (on === held) return
+        held = on
+        set('top', target.top)
+        set('bottom', target.bottom)
+      },
       onScroll: (event) => {
         offset = event.contentOffset.y
-        show('top', offset > SLACK)
+        set('top', offset / band.top)
         settleBottom()
       },
-      setBottom: (beyond) => show('bottom', beyond),
+      setBottom: (beyond) => {
+        bottomBeyond = beyond
+        settleBottom()
+      },
       setExtent: (content, viewport) => {
         extent = { content, viewport }
         settleBottom()
@@ -69,6 +96,10 @@ export function useSoftEdges(): SoftEdgesControl {
   }, [])
 }
 
+/** The smoothstep alpha ramp as gradient stops, edge first: content alpha 3t² − 2t³ (so the cover is 1 − that). */
+const RAMP = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1]
+const smoothstep = (t: number) => 3 * t * t - 2 * t * t * t
+
 /** Progressive blur strips over a band, strongest at the edge (iOS backdrop blur; skipped elsewhere). */
 const BlurStrips = memo(function BlurStrips({ edge, height }: { readonly edge: 'top' | 'bottom'; readonly height: number }) {
   const strips = useRef<(MotionBackdrop | null)[]>([])
@@ -76,6 +107,7 @@ const BlurStrips = memo(function BlurStrips({ edge, height }: { readonly edge: '
   useLayoutEffect(() => {
     radii.forEach((blur, i) => setDepth(strips.current[i] ?? null, blur, 0))
   }, [radii])
+  // Four equal strips, strongest at the edge (calm transcript 10.9).
   const strip = height / radii.length
   return (
     <>
@@ -97,7 +129,6 @@ const BlurStrips = memo(function BlurStrips({ edge, height }: { readonly edge: '
 const Edge = memo(function Edge({ edge, height, control }: { readonly edge: 'top' | 'bottom'; readonly height: number; readonly control: SoftEdgesControl }) {
   const blur = motionKit.backdropBlurSupported && !isReducedMotion()
   const opaque = color.page
-  const clear = withAlpha(color.page, 0)
   return (
     <MotionViewHost
       ref={(view: MotionView | null) => {
@@ -113,7 +144,10 @@ const Edge = memo(function Edge({ edge, height, control }: { readonly edge: 'top
         style={{
           background: {
             type: 'linear-gradient',
-            colors: edge === 'top' ? [opaque, clear] : [clear, opaque],
+            // The page's black covering the content by 1 − smoothstep(t), t from the edge (0) to the band's end (1).
+            // Locations run top to bottom; t is the distance from the band's own edge (the top band's top, the bottom band's bottom).
+            colors: RAMP.map((at) => withAlpha(opaque, 1 - smoothstep(edge === 'top' ? at : 1 - at))),
+            locations: RAMP,
             start: { x: 0, y: 0 },
             end: { x: 0, y: 1 },
           },
@@ -134,6 +168,8 @@ export interface SoftEdgesProps {
 
 /** The scrolling area with its two soft edges drawn over it. */
 export function SoftEdges({ edges, children, layout, top = softEdge.top, bottom = softEdge.bottom }: SoftEdgesProps) {
+  // A held word's peek is never under a soft edge (the top line's peek sits inside the top band).
+  useEffect(() => onPeekChange((open) => edges.hold(open)), [edges])
   return (
     <View layout={layout}>
       {children}
@@ -142,3 +178,6 @@ export function SoftEdges({ edges, children, layout, top = softEdge.top, bottom 
     </View>
   )
 }
+
+/** The design's name for the shared soft-edged scroll area (calm transcript 10.9). */
+export const SoftEdgeScroll = SoftEdges

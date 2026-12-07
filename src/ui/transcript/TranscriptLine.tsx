@@ -14,13 +14,14 @@
 
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { View, type ViewRef } from 'nitro-ui-renderer'
-import { color, readingAid, type ReadingAid } from '../../theme/tokens'
+import { color, peek as peekToken, readingAid, type ReadingAid, type TypeStyle } from '../../theme/tokens'
 import { haptic } from '../haptics'
 import { stepOut } from '../motion/animate'
-import { MotionViewHost, type MotionView } from '../motion/native'
+import { MotionRevealHost, MotionViewHost, type MotionView } from '../motion/native'
+import { useFlowFront } from '../motion/flow'
 import { entranceOf } from '../motion/timing'
 import { isReducedMotion } from '../settings'
-import { aidContent, lineMetrics, type TranscriptScale } from './layout'
+import { aidContent, charCells, lineMetrics, metricsFor } from './layout'
 import { claimPeek, closePeek, releasePeek } from './peek'
 import { PeekContent } from './ReadingAid'
 import type { LineVariant, LineWord } from './types'
@@ -41,8 +42,14 @@ export interface TranscriptLineProps {
    * Off for scrolled-back and saved lines, which simply are there. Read by each word when it mounts.
    */
   readonly live?: boolean
-  /** Hand-held or table size (live variant). */
-  readonly scale?: TranscriptScale
+  /** The plain ink of the line: the owner's quieter Chinese, or a "said" chunk one step down. Default `ink`. */
+  readonly base?: number
+  /** The last word's punctuation hangs past its character into the margin (a chunk's closing punctuation). */
+  readonly hangLast?: boolean
+  /** Draw the characters at this type (a chunk's Chinese at its role's size) instead of the variant's. */
+  readonly glyph?: TypeStyle
+  /** Word highlighting off (quick view toggle): no spotlight colour, no dots. */
+  readonly plain?: boolean
   /** Development (fixtures, Gallery): open the peek on the first word with this text, as if held. */
   readonly holdWord?: string
 }
@@ -60,7 +67,10 @@ function propsEqual(a: TranscriptLineProps, b: TranscriptLineProps): boolean {
     wordsEqual(a.words, b.words) &&
     a.mode === b.mode &&
     a.variant === b.variant &&
-    a.scale === b.scale &&
+    a.base === b.base &&
+    a.hangLast === b.hangLast &&
+    a.glyph === b.glyph &&
+    a.plain === b.plain &&
     a.highlightId === b.highlightId &&
     a.onWordPress === b.onWordPress &&
     a.onPeek === b.onPeek &&
@@ -85,16 +95,19 @@ interface Peek {
 const BAND = readingAid.peekBand
 const NO_LIFT: ReadonlyMap<string, readonly number[]> = new Map()
 
-/** Where the peek starts: at the word's first character, or ending at its last when it would pass the margin. */
+/**
+ * Where the peek starts (13.2): at the word's first character; for a word past 55% of the line, pulled left so it
+ * ends at the right margin. It never leaves the column.
+ */
 function anchorOf(peek: Peek): { left: number } | { right: number } {
-  return peek.left > peek.lineWidth * 0.55 ? { right: Math.max(0, peek.lineWidth - peek.right) } : { left: peek.left }
+  return peek.left > peek.lineWidth * 0.55 ? { right: 0 } : { left: peek.left }
 }
 
 export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLineProps) {
-  const { words, mode, variant = 'live', highlightId, scale = 'hand' } = props
+  const { words, mode, variant = 'live', highlightId, base, hangLast = false, glyph, plain = false } = props
   const latest = useRef(props)
   latest.current = props
-  const metrics = lineMetrics(variant, scale)
+  const metrics = glyph === undefined ? lineMetrics(variant) : metricsFor(glyph)
 
   const cells = useRef(new Map<string, MotionView>())
   const container = useRef<ViewRef | null>(null)
@@ -201,11 +214,24 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
 
   const lift = peek?.lift ?? NO_LIFT
   const reduced = isReducedMotion()
+  // How text arrives (docs/MOTION.md): every character is laid out at once in its final place, and one front
+  // flows along the line up to the last stable character. The recogniser's unstable tail stays hidden.
+  const flowing = props.live === true && variant === 'live'
+  let stable = 0
+  for (const word of words) {
+    if (flowing && word.isPartial) break
+    stable += charCells(word).length
+  }
+  const front = useFlowFront(stable, flowing)
   return (
-    <View ref={container} layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' }}>
-      {words.map((word) => (
+    <View ref={container}>
+      <MotionRevealHost ref={front} layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+      {words.map((word, i) => (
         <Word
           key={word.id}
+          {...(base === undefined ? {} : { base })}
+          hang={hangLast && i === words.length - 1}
+          plain={plain}
           word={word}
           variant={variant}
           metrics={metrics}
@@ -213,14 +239,15 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
           highlighted={word.id === highlightId || word.id === peek?.word.id}
           lift={lift.get(word.id)}
           band={BAND}
-          arrive={props.live === true}
+          steady={flowing}
         />
       ))}
+      </MotionRevealHost>
       {peek !== null ? (
         <MotionViewHost
           ref={overlay}
           isUserInteractionEnabled={false}
-          layout={{ position: 'absolute', top: peek.top, height: BAND, maxWidth: peek.lineWidth, justifyContent: 'flex-end', paddingBottom: 2, ...anchorOf(peek) }}
+          layout={{ position: 'absolute', top: peek.top, height: BAND, maxWidth: peek.lineWidth, justifyContent: 'flex-end', paddingTop: peekToken.above, paddingBottom: peekToken.below, ...anchorOf(peek) }}
         >
           <MotionViewHost key={peek.word.id} ref={content} entrance={entranceOf('aid', 0, 0, reduced)}>
             <PeekContent

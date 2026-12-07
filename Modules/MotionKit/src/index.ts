@@ -1,5 +1,7 @@
 export { MotionView } from './MotionView.nitro'
 export { MotionBackdrop } from './MotionBackdrop.nitro'
+export { MotionReveal } from './MotionReveal.nitro'
+export { MotionText, type MotionTextWeight } from './MotionText.nitro'
 export { MotionKit } from './MotionKit.nitro'
-export { MotionBackdropHost, MotionViewHost, type MotionViewProps } from './components'
+export { MotionBackdropHost, MotionRevealHost, MotionTextHost, MotionViewHost, type MotionTextProps, type MotionViewProps } from './components'
 export type { FrameStats, MotionEntrance, MotionLook, MotionTiming, MotionWave } from './MotionTypes'

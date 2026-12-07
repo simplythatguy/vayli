@@ -2,11 +2,13 @@
 // appearance forced, Live as the root. First run shows before Live until it is done.
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { createStackNavigator, NavigationContainer } from 'nitro-ui-navigation'
+import { isLiquidGlassSupported, LiquidGlassView } from 'nitro-ui-glass'
 import { Appearance } from 'nitro-ui-renderer'
-import { DEV_LAUNCH } from './app/devLaunch'
+import { DEV_LAUNCH, DEV_SURFACE } from './app/devLaunch'
 import { onFirstRunFinished } from './app/firstRun'
 import { registerRouteNames, type AppRoutes, type ScreenRoute } from './app/navigation'
 import { settings } from './app/services'
+import { installPlatform } from './platform/install'
 import firstRunRoutes from './screens/first-run/routes'
 import historyRoutes from './screens/history/routes'
 import { registerWordSheet } from './screens/history/wordSheet'
@@ -16,6 +18,7 @@ import liveRoutes from './screens/live/routes'
 import phrasesRoutes from './screens/phrases/routes'
 import searchRoutes from './screens/search/routes'
 import settingsRoutes from './screens/settings/routes'
+import { setSurfaceMode, startGlassTrial } from './ui'
 
 const Stack = createStackNavigator<AppRoutes>()
 
@@ -34,6 +37,8 @@ function collect(...areas: readonly (readonly ScreenRoute[])[]): ScreenRoute[] {
 
 // One word sheet in the app: History opens the same sheet as Live, Search and Phrases.
 registerWordSheet(HistoryWordSheet)
+// Haptics, the clipboard for "Paste key", clip files (docs/platform.md).
+installPlatform()
 
 const ROUTES = collect(liveRoutes, firstRunRoutes, learnRoutes, phrasesRoutes, searchRoutes, historyRoutes, settingsRoutes)
 registerRouteNames(ROUTES.map((route) => route.name))
@@ -48,6 +53,12 @@ function forceDark(): void {
   }
 }
 forceDark()
+
+if (__DEV__ && DEV_SURFACE !== 'material') {
+  // Development comparison only (docs/design/built/glass/README.md).
+  setSurfaceMode(DEV_SURFACE)
+  if (DEV_SURFACE === 'glass') startGlassTrial(LiquidGlassView, isLiquidGlassSupported)
+}
 
 export function App() {
   useLayoutEffect(forceDark, [])

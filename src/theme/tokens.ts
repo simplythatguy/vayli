@@ -92,8 +92,13 @@ const t = (size: number, lineHeight: number, weight: FontWeight = 'regular', tra
 
 /** Han text: system font, which renders PingFang SC on iOS. */
 export const zh = {
-  live: t(24, 34), // transcript held in the hand, history transcript, revealed review sentence
-  liveTable: t(34, 46), // transcript while the phone lies flat on the table
+  /**
+   * The live and History transcript (calm transcript section 10; owner, 2026-12-07, on the large mockup: "this
+   * larger version looked nicer than the smaller ones, cause now there less things on the screen"). One size, in
+   * the hand and on the table; the system Text Size setting scales it.
+   */
+  transcript: t(34, 46, 'semibold'),
+  live: t(24, 34), // a sentence on a review card, a phrase in the word sheet
   word: t(48, 56), // the word in the word sheet
   card: t(56, 64), // a single word on a review card
   suggestion: t(20, 28), // reply suggestion, quieter than the transcript
@@ -120,7 +125,7 @@ export const readingAid = {
    * The band a held word's line opens above itself for the peek: the 18 pt aid line, its 5 pt pitch line and
    * 2 + 2 pt around it. No band is reserved over transcript lines otherwise.
    */
-  peekBand: 27,
+  peekBand: 64,
   /** Syllables inside one word are joined with this. */
   joiner: '-',
 } as const
@@ -129,10 +134,9 @@ export const readingAid = {
 export const en = {
   display: t(57, 64), // one number that is the screen's major thing (latency)
   title: t(28, 34, 'medium'), // screen titles, beside the back button
-  translation: t(19, 26), // English in the transcript, held in the hand
-  translationStep: t(17, 23), // English under a roommate's Chinese once the owner reads most of it
-  translationTable: t(26, 33), // English at table size
-  translationTableStep: t(24, 31),
+  /** The English of the transcript before the role-based chunk (`chunkLine`); History and the Gallery still use it. */
+  transcript: t(24, 31),
+  translation: t(19, 26), // English under a sentence on cards and in statements
   meaning: t(22, 28), // meaning in the word sheet
   body: t(17, 24), // list labels, values
   button: t(16, 24, 'medium'), // labels on pills and text buttons (M3 Title medium)
@@ -142,40 +146,129 @@ export const en = {
 } as const
 
 /**
+ * A chunk's two lines (calm transcript 10.17; owner, 2026-12-07: "their phrases should turn out english for me and
+ * then chinese as secondary, my phrases should turn out chinese for them and english as secondary"). The side
+ * decides: a roommate's chunk leads with English over the Chinese they said; the owner's leads with Chinese over the
+ * English they said. The word behaviour (spotlight, dots, hold, tap) goes with the Chinese line at its size.
+ * Inks are the focus ladder: being said, lead `ink` and secondary `inkSecondary`; said, one step down each.
+ */
+export const chunkLine = {
+  lead: { zh: t(34, 46, 'semibold'), en: t(28, 35, 'semibold'), ink: 'ink' },
+  secondary: { zh: t(24, 34), en: t(20, 26), ink: 'inkSecondary' },
+} as const satisfies Record<'lead' | 'secondary', { zh: TypeStyle; en: TypeStyle; ink: keyof typeof color }>
+export type ChunkRole = keyof typeof chunkLine
+
+/**
+ * The app's material (owner, 2026-12-07: "give buttons and menus like a transparent + blur effect but not too strong,
+ * very subtle"): a low-opacity tint of the surface colour over a light blur of what is behind. What is behind is
+ * softened, not smeared. No shine, no gradient, no refraction. Alphas are set so text on the surface stays legible
+ * with bright transcript text underneath, counted with solid white behind and no credit for the blur:
+ * menu rows (white) 11.2:1; sheet text 14.2:1 white, 8.3:1 `inkSecondary`, 4.49:1 `inkTertiary`; controls (white
+ * glyphs and labels) 7.0:1. Solid (alpha 1) where blur is unavailable (Android, iOS Reduce Transparency).
+ * `edge`: a hairline only on controls, which otherwise lose their shape over black. Per appearance; `light` is a
+ * placeholder until the light scheme is specified.
+ */
+export const material = {
+  dark: {
+    surface: { tint: ref.grey10, alpha: 0.86, blur: 6 }, // the ⋯ menu
+    sheet: { tint: ref.grey10, alpha: 0.93, blur: 6 }, // word, sentence and confirm sheets
+    control: { tint: ref.grey17, alpha: 0.78, blur: 6 }, // "Latest", Learn, ⋯, icon buttons over content
+    primary: { tint: ref.white, alpha: 1, blur: 0 }, // the listen control and pills: solid (see glass/README)
+    edge: { color: 0xffffff14, width: 0.5 },
+  },
+  light: {
+    surface: { tint: ref.white, alpha: 0.86, blur: 6 },
+    sheet: { tint: ref.white, alpha: 0.9, blur: 6 },
+    control: { tint: ref.white, alpha: 0.78, blur: 6 },
+    primary: { tint: ref.black, alpha: 1, blur: 0 },
+    edge: { color: 0x00000014, width: 0.5 },
+  },
+} as const
+export type MaterialKind = Exclude<keyof (typeof material)['dark'], 'edge'>
+
+/** The held word's peek (calm transcript 13.1): a 64 band above the held line, 8 + the row 32 + 24 over the line. */
+export const peek = { above: 8, row: 32, below: 24, text: t(20, 25), pinyin: t(17, 25), gap: 12, twoRow: 89 } as const
+
+/** "How it sounds" (quick view, 14.2): one respelled line under each Chinese line. */
+export const soundLine = { type: t(17, 22), gap: 2 } as const
+
+/** The speaker line (10.17): 15/20 semibold, `inkTertiary`, 6 above its chunk. */
+export const speakerLine = { type: t(15, 20, 'semibold'), gap: 6 } as const
+
+/**
+ * An acknowledgement (11.11): one quiet line between the speaker's chunks, never a new turn. Signals for the core
+ * (S2–S4) live here too so they are tuned in one place.
+ */
+export const ack = {
+  en: t(20, 25),
+  zh: t(24, 32),
+  above: 12,
+  below: 16,
+  maxSpeechMs: 1200,
+  maxZh: 4,
+  maxEn: 4,
+  gapMs: 700,
+  resumeMs: 1000,
+  habitAfter: 3,
+  habitStretch: 1.5,
+} as const
+
+/** Quick view (14.3): three icon toggles at the top of the ⋯ menu. On: `ink` glyph with a 16 × 2 bar 6 under it. */
+export const quickView = { row: 56, pitch: 64, glyph: 22, bar: { width: 16, height: 2, gap: 6 } } as const
+
+/**
  * The gloss line under a roommate turn's English at the first pause: the spotlight word, how it sounds (with
  * pitch lines) and what it means in this sentence. Table size in `table`.
  */
 export const gloss = {
-  zh: t(17, 22),
-  aid: t(15, 20),
-  meaning: t(15, 20),
-  table: { zh: t(24, 29), aid: t(20, 25), meaning: t(20, 25) },
-  /** Under the English. */
-  gap: 8,
+  zh: t(20, 25),
+  aid: t(20, 25),
+  meaning: t(20, 25),
+  /** Under its chunk's Chinese. */
+  gap: 4,
   /** Between the word, its sound and its meaning. */
   partGap: 10,
 } as const
 
 /**
- * Soft scroll edges (owner, 2026-12-07: "blur/fade on the top and bottom where text overflows so that vision is
- * concentrated in the important text in the center"). Where a scrolling area has content beyond an edge, that
- * content fades into the black (and, where the device can, goes progressively out of focus) over `band` pt.
- * PLACEHOLDERS until the design's "Chunks" section sets the band heights and falloff.
+ * Soft scroll edges (calm transcript 10.9): where a scrolling area has content beyond an edge, that content goes out
+ * of focus and into the black over a band. Opacity follows smoothstep (3t² − 2t³, t = 0 at the edge); the blur is
+ * 8·(1−t)² pt, drawn as four strips (8, 4.5, 2, 0.5 from the edge in). An edge's strength is min(1, overflow / band).
  */
 export const softEdge = {
-  top: 56,
-  bottom: 40,
-  /** Progressive blur radii from the edge inwards, one strip each (iOS backdrop blur only). */
-  blur: [6, 3, 1.5] as readonly number[],
-  /** How long an edge takes to appear or go when content starts or stops being beyond it. */
+  top: 72,
+  bottom: 48,
+  blur: [8, 4.5, 2, 0.5] as readonly number[],
+  opacity: 'smoothstep',
+  /** A strength change when content appears or goes at once. */
   fade: 0.2,
 } as const
 
-/**
- * Where the newest chunk rests in the transcript: 1 at the bottom edge, 0.5 in the middle. PLACEHOLDER (1, today's
- * behaviour) until the design's "Chunks" section sets it; older chunks recede upward into the soft top edge.
- */
-export const transcript = { restAt: 1 } as const
+/** The transcript's behaviour (calm transcript 10.3–10.8). */
+export const transcript = {
+  /**
+   * Placement at each chunk's opening (12.4): the new chunk's top on the rest line, 272 above the bottom of the area;
+   * lower only to keep an earlier chunk's English clear while it is read; never lower than the floor (164 while
+   * How it sounds is on, 14.5).
+   */
+  rest: { fromBottom: 272, floor: 116, floorWithSound: 164 },
+  /** Reading speed for the read-by guard (12.1, subtitle model). */
+  read: { cps: 15, minS: 1.5, takeInS: 1.0 },
+  /** The one calm step per new chunk (12.5): a scroll of the transcript, never mid-growth, never down. */
+  advance: { durationMs: 280, minOpenS: 1.2 },
+  /** Reserved lead line while the translation has not arrived (10.17). */
+  reserve: { en: 35, zh: 46 },
+  /** The focus transcript: every chunk before the focus is `step` tones down this ladder; 0 is the plain list. */
+  said: { step: 1, ladder: ['ink', 'inkSecondary', 'inkTranslation', 'inkTertiary', 'inkQuiet'] as const },
+  /** Seconds of quiet after which the speaker line carries the time again. */
+  speakerTimeAfter: 300,
+  /** Seconds without a touch (newest chunk on screen) before the view returns to live by itself. */
+  returnAfter: 3,
+  /** The chunk rule (10.3), at the one transcript size (CPL 10, so two lines are 20 characters). */
+  chunk: { min: 4, clauseMin: 8, maxChars: 20, pauseMs: 450, particleGapMs: 250, finalAfterMs: 300 },
+  /** English alignment (10.4). */
+  align: { gateMs: 150, forceMs: 1200, lagInitial: 1.0, lagWindow: 20, enPerHan: 4.2, enLineChars: 25 },
+} as const
 
 /** The smallest text anywhere is 13 pt (the badge digit, 12, is the one exception). */
 export const minTextSize = 13
@@ -223,15 +316,11 @@ export const size = {
   headerHeight: 56, // back button and title on one line
   earStatusHeight: 32,
   /**
-   * The transcript's three distances (calm transcript, "Chunks"): inside a chunk (its Chinese to its English),
-   * between chunks of one speaker, between speakers. PLACEHOLDERS until the design's "Chunks" section sets them;
-   * `inner` is `translationGap`, `ownerInner` is `ownerTranslationGap`, between speakers is `turnGap`.
+   * The transcript's distances (calm transcript 10.2): inside a chunk (its two lines), the gloss under its English,
+   * between chunks of one speaker, between speakers (`turnGap`); the owner's turns sit on an inset.
    */
-  chunk: { inner: 4, ownerInner: 2, between: 14, betweenTable: 20 },
-  turnGap: 24, // between two turns, held in the hand
-  turnGapTable: 32, // between two turns at table size
-  translationGap: 4, // a roommate's Chinese to its English
-  ownerTranslationGap: 2, // the owner's English to the Chinese said for them
+  chunk: { inner: 4, gloss: 4, between: 28 },
+  turnGap: 56, // between two turns
   rowOne: 56,
   rowTwo: 72,
   groupGap: 24,
@@ -319,8 +408,8 @@ export const choreo = {
   // Calm transcript (docs/design/calm-transcript.md section 8)
   gloss: step({ opacity: 0, blur: 6 }, 0.42, 'resolve'), // the spotlight's gloss line arriving at a pause
   peekOut: step({ opacity: 0, blur: 3 }, 0.14, 'depart'), // holding another word: the old peek goes out first…
-  rescale: step({ opacity: 0, blur: 6 }, 0.18, 'depart'), // hand ↔ table size: the feed defocuses out…
-  rescaleIn: step({ opacity: 0, blur: 6 }, 0.36, 'resolve'), // …re-lays out unseen, and resolves at the new size
+  chunkAdvance: step({}, 0.28, 'glide'), // the one sanctioned programmatic scroll: a new chunk's step up (12.5)
+  focusAll: step({}, 0.2, 'settle'), // scrolling starts: every chunk to full ink (a cross-fade of ink in place)
   // Out-then-in replacement (`Swap`): the old content is fully gone before the new begins to resolve
   swapOut: step({ opacity: 0, blur: 6 }, 0.16, 'depart'),
   swapIn: step({ opacity: 0, blur: 6 }, 0.28, 'resolve'),
@@ -331,7 +420,7 @@ export const choreo = {
   sheet: step({ opacity: 0, blur: 10 }, 0.36, 'resolve'), // the sheet resolving in place (no slide)
   sheetLeave: step({ opacity: 0, blur: 10 }, 0.24, 'depart'), // the sheet going out of focus
   depth: step({ blur: 5, opacity: 0.4 }, 0.44, 'glide'), // what is behind a sheet: blur 5, black 40%
-  menuDepth: step({ blur: 4, opacity: 0.25 }, 0.3, 'glide'), // what is behind the menu
+  menuDepth: step({ blur: 0, opacity: 0 }, 0.3, 'glide'), // the menu has no scrim (13.9, live-11): the page stays sharp
   sheetContent: step({ opacity: 0, blur: 8 }, 0.4, 'resolve', 0.1), // the sheet's content, all at once
   menu: step({ opacity: 0, blur: 8 }, 0.28, 'resolve'), // the menu resolving in place, rows with it
   menuItem: step({ opacity: 0, blur: 6 }, 0.26, 'resolve'),
@@ -360,6 +449,11 @@ export type ChoreoName = keyof typeof choreo
  */
 export const press = {
   scale: 1,
+  /** Pressed shapes (calm transcript 13.3): a circle on the glyph; the English's layer; menu and list rows. */
+  circle: 44,
+  englishPad: { x: 8, top: 4, bottom: 0, radius: 10 },
+  rowInset: 8,
+  rowRadius: 12,
   in: { duration: 0.09, ease: 'settle' as EaseName },
   out: { duration: 0.28, ease: 'settle' as EaseName },
 } as const
@@ -395,6 +489,10 @@ export const haptic = {
 /** Icons: SF Symbols through ImageFactory.loadFromSymbol on iOS; bundled SVG of the same name on Android. */
 export const icon = {
   back: 'chevron.left',
+  // Quick view (calm transcript 14.1)
+  quickSound: 'abc',
+  quickMarks: 'highlighter',
+  quickSaid: 'quote.bubble',
   learn: 'book',
   more: 'ellipsis',
   phrases: 'text.quote',

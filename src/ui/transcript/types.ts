@@ -40,9 +40,10 @@ export interface LineWord {
 }
 
 /**
- * One short piece of a turn (a sentence, or a clause of a long sentence): its Chinese with its own English
- * directly under it (the owner's English above). Chunk ids are stable; a closed chunk never changes again, so it
- * never moves or re-breaks. The chunk still being spoken is open and its partial text is dimmed.
+ * One short piece of a turn (a sentence, or a clause of a long sentence): what was said and its translation. The
+ * translation is the chunk's lead line and what was said the secondary line under it (owner, 2026-12-07), so a
+ * roommate's chunk leads with English and an owner's with Chinese. `words` are the Chinese, `english` the English,
+ * whichever was said. Chunk ids are stable; a closed chunk never changes again, so it never moves or re-breaks.
  */
 export interface TranscriptChunk {
   readonly id: string
@@ -51,6 +52,53 @@ export interface TranscriptChunk {
   /** Still-revising tail of this chunk's English, drawn in `inkQuiet`. */
   readonly englishPartial?: string
   readonly closed: boolean
+  /** The language actually said; the other one leads. Default: Chinese for a roommate, English for the owner. */
+  readonly spoken?: 'zh' | 'en'
+  /** Acknowledgements placed after this chunk (11.11). */
+  readonly acks?: readonly TranscriptAck[]
+  /**
+   * This language has not arrived yet and one line of its role's size is held for it, so nothing moves when it
+   * comes (the translation arrives about two seconds after what was said).
+   */
+  readonly reserve?: 'zh' | 'en'
+}
+
+/**
+ * Quick view (calm transcript 14): the transcript's three switchable layers. One shared object per combination
+ * (`transcriptView`), so a change re-renders each chunk once.
+ */
+export interface TranscriptView {
+  /** How it sounds: one respelled line under every Chinese line. Default off. */
+  readonly sound: boolean
+  /** Word marks: the spotlight colour, the practising dots and the gloss. Default on. */
+  readonly marks: boolean
+  /** What was said: the secondary line. Default on. */
+  readonly said: boolean
+}
+
+const VIEWS = new Map<string, TranscriptView>()
+
+/** The shared object for a combination (identity is what the transcript's memo compares). */
+export function transcriptView(view: TranscriptView): TranscriptView {
+  const key = `${view.sound ? 1 : 0}${view.marks ? 1 : 0}${view.said ? 1 : 0}`
+  let out = VIEWS.get(key)
+  if (out === undefined) {
+    out = { sound: view.sound, marks: view.marks, said: view.said }
+    VIEWS.set(key, out)
+  }
+  return out
+}
+
+export const DEFAULT_VIEW: TranscriptView = transcriptView({ sound: false, marks: true, said: true })
+
+/**
+ * An acknowledgement (calm transcript 11.11): the other side's short reaction while the speaker keeps the turn.
+ * One quiet line after the chunk it fell in, never a turn. Several in one gap join with " · ".
+ */
+export interface TranscriptAck {
+  readonly id: string
+  readonly text: string
+  readonly language: 'zh' | 'en'
 }
 
 /** One turn of the conversation: the Chinese words and the English that goes with them. */
@@ -79,10 +127,7 @@ export interface TranscriptLineData {
    */
   readonly gloss?: { readonly wordId: string; readonly meaning: string }
   readonly glossVisible?: boolean
-  /**
-   * `beginner`: the English under a roommate's Chinese is close to it in weight (it carries the meaning).
-   * `reading`: the owner reads most of what is said, so the English steps down and the Chinese leads.
-   */
+  /** @deprecated The chunk's hierarchy no longer depends on the reading stage (owner, 2026-12-07); ignored. */
   readonly stage?: 'beginner' | 'reading'
 }
 

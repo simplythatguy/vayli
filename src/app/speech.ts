@@ -1,7 +1,6 @@
-// Plays a word or phrase aloud, at normal speed or slowly. A stub until the native player
-// (platform module) lands: it only tracks what is "playing" for as long as the audio would last,
-// so screens can build and show their playing state now. The interface stays when the real
-// player replaces `createStubSpeech`.
+// Plays a word or phrase aloud, at normal speed or slowly. The app's player is the platform module's
+// (`createPlatformSpeech`, src/app/services.ts). `createStubSpeech` only tracks what is "playing" for as
+// long as the audio would last; it is for tests and fixtures.
 
 export interface SpeechTarget {
   readonly text: string

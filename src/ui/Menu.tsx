@@ -2,14 +2,15 @@
 // and an `en.body` label; a pressed row fills white 10% at radius 12 (20 − 8, concentric).
 // Anchored above its trigger with 8 between, end-aligned. Closes on choice or outside tap.
 //
-// Motion (docs/MOTION.md, "Menu"): the page behind recedes a little by defocus and dim (blur 4, black 25%);
-// the panel comes into focus where it rests, rows and all at once. No scale and no movement. It leaves by
+// An optional top row (the quick view on Live and History, calm transcript 14.3) sits above the rows; tapping it
+// does not close the menu. Motion (docs/MOTION.md, "Menu"): no scrim, the page stays sharp (13.9); the panel comes into focus where it rests, rows and all at once. No scale and no movement. It leaves by
 // going out of focus.
 
-import { memo, useLayoutEffect, useMemo, useRef } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { TapGestureRecognizer, Text, View, type LayoutLength } from 'nitro-ui-renderer'
 import { choreo, color, en, radius, size } from '../theme/tokens'
 import { a11yProps } from './a11y'
+import { GlassSurface } from './Glass'
 import { Icon, type IconName } from './Icon'
 import { stepIn, stepOut } from './motion/animate'
 import { Depth } from './motion/Depth'
@@ -56,6 +57,8 @@ const MenuRow = memo(function MenuRow({
 })
 
 export interface MenuSurfaceProps {
+  /** Drawn above the rows (the quick view); its taps leave the menu open. */
+  readonly top?: ReactNode
   readonly items: readonly MenuItem[]
   readonly onChoose: (key: string) => void
   /** Gallery only: draw this row pressed. */
@@ -67,19 +70,22 @@ export const MenuSurface = memo(function MenuSurface({
   items,
   onChoose,
   pressedKey,
+  top,
   animateRows = false,
 }: MenuSurfaceProps & { readonly animateRows?: boolean }) {
   return (
-    <View
+    <GlassSurface
       layout={{ width: size.menuWidth, padding: size.menuInset }}
-      style={{ background: color.raised, cornerRadius: radius.largeIncreased, cornerCurve: 'continuous' }}
+      kind="surface"
+      cornerRadius={radius.largeIncreased}
     >
+      {top}
       {items.map((item, i) => (
         <Reveal key={item.key} step="menuItem" order={i} play={animateRows}>
           <MenuRow item={item} onChoose={onChoose} forcePressed={item.key === pressedKey} />
         </Reveal>
       ))}
-    </View>
+    </GlassSurface>
   )
 })
 
@@ -91,12 +97,14 @@ export interface MenuProps {
   /** Distance from the container's right and bottom edges to the menu's corner (trigger top − 8). */
   readonly right: LayoutLength
   readonly bottom: LayoutLength
+  /** A row above the items that keeps the menu open when tapped (the quick view). */
+  readonly top?: ReactNode
 }
 
 const LEAVE_MS = Math.round(choreo.menuLeave.duration * 1000)
 
 /** A menu over the screen with an outside-tap catcher. Render it last in a full-screen container. */
-export function Menu({ visible, items, onChoose, onClose, right, bottom }: MenuProps) {
+export function Menu({ visible, items, onChoose, onClose, right, bottom, top }: MenuProps) {
   const mounted = usePresence(visible, LEAVE_MS)
   const panel = useRef<MotionView | null>(null)
   const closeRef = useRef(onClose)
@@ -122,6 +130,7 @@ export function Menu({ visible, items, onChoose, onClose, right, bottom }: MenuP
       <Depth deep={visible} step="menuDepth" leaveStep="menuLeave" gestureRecognizers={[outside]} />
       <MotionViewHost ref={panel} layout={{ position: 'absolute', right, bottom }}>
         <MenuSurface
+          top={top}
           items={items}
           onChoose={(key) => {
             onChoose(key)

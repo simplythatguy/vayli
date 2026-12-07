@@ -11,15 +11,17 @@ export type LineWordCache = Map<string, LineWord>
  * Words that start at or after `partialFrom` (a UTF-16 offset) are still being revised.
  * Ids are `${lineId}:${start}`: start offsets of kept tokens do not change while the tail is revised.
  */
-/** The calm transcript's marks for one turn (section 5): its spotlight word and the words dotted in it. */
+/**
+ * Converts one line's words. The core marks the calm transcript's spotlight and first-appearance dots on its
+ * word views (docs/learning-core.md, "Calm transcript"); a view without them (older callers) is plain.
+ */
+/** DEPRECATED override of the core's marks, kept for callers that still pass it (History, Learn). */
 export interface TurnMarks {
   readonly spotlightId?: string
   readonly dots?: ReadonlySet<string>
 }
 
-const NO_MARKS: TurnMarks = {}
-
-export function toLineWords(lineId: string, views: readonly WordView[], partialFrom: number, cache?: LineWordCache, marks: TurnMarks = NO_MARKS): LineWord[] {
+export function toLineWords(lineId: string, views: readonly WordView[], partialFrom: number, cache?: LineWordCache, marks?: TurnMarks): LineWord[] {
   const groups: { view: WordView; trailing: string | undefined }[] = []
   for (const view of views) {
     if (view.kind === 'space') continue
@@ -35,8 +37,8 @@ export function toLineWords(lineId: string, views: readonly WordView[], partialF
     const id = `${lineId}:${view.start}`
     const aid = view.readings.length > 0 ? view.readings : undefined
     const isPartial = view.start >= partialFrom
-    const spotlight = marks.spotlightId === id
-    const dots = marks.dots?.has(id) === true
+    const spotlight = marks !== undefined ? marks.spotlightId === id : (view as { spotlight?: boolean }).spotlight === true
+    const dots = marks !== undefined ? marks.dots?.has(id) === true : (view as { dots?: boolean }).dots === true
     const meaning = view.gloss !== '' ? view.gloss : undefined
     const previous = cache?.get(id)
     if (

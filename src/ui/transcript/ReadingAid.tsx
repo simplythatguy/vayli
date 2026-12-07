@@ -8,7 +8,7 @@
 
 import { memo } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
-import { color, en, readingAid, type TypeStyle } from '../../theme/tokens'
+import { color, en, peek, readingAid, type TypeStyle } from '../../theme/tokens'
 import { MotionViewHost, type MotionView } from '../motion/native'
 import { entranceOf, stepOf } from '../motion/timing'
 import { isReducedMotion } from '../settings'
@@ -118,18 +118,18 @@ export interface PeekContentProps {
 }
 
 /**
- * The held word's peek (13.7): the respelling with pitch lines (or the pinyin in Pinyin mode), the pinyin beside
- * it in Both mode, 8, and the meaning in this sentence. One row on the band's baseline.
+ * The held word's peek (13.1): the respelling with pitch lines at 20/25 (or the pinyin in Pinyin mode), the pinyin
+ * beside it in Both mode at 17/25, 12, and the meaning in this sentence at 20/25. One row in the band.
  */
 export const PeekContent = memo(function PeekContent({ content, ink, meaning, meaningInk, drawIn = false }: PeekContentProps) {
   const { syllables, pinyin } = content
   return (
-    <View layout={{ flexDirection: 'row', alignItems: 'flex-end', columnGap: 8 }}>
+    <View layout={{ flexDirection: 'row', alignItems: 'flex-end', columnGap: peek.gap }}>
       {syllables !== null ? (
-        <RespelledSyllables syllables={syllables} ink={ink} drawIn={drawIn} drawDelay={stepOf('aid').delay ?? 0} />
+        <RespelledSyllables syllables={syllables} ink={ink} type={peek.text} drawIn={drawIn} drawDelay={stepOf('aid').delay ?? 0} />
       ) : null}
-      {pinyin !== null ? <Line text={pinyin} style={syllables !== null ? readingAid.rubySecond : readingAid.ruby} ink={syllables !== null ? color.inkTertiary : ink} /> : null}
-      {meaning !== undefined && meaning !== '' ? <Line text={meaning} style={en.secondary} ink={meaningInk} /> : null}
+      {pinyin !== null ? <Line text={pinyin} style={syllables !== null ? peek.pinyin : peek.text} ink={syllables !== null ? color.inkTertiary : ink} /> : null}
+      {meaning !== undefined && meaning !== '' ? <Line text={meaning} style={peek.text} ink={meaningInk} /> : null}
     </View>
   )
 })

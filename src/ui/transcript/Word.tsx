@@ -50,10 +50,23 @@ export interface WordProps {
   readonly band?: number
   /** The word is arriving in a live turn: its characters resolve into focus as they mount. Read at mount. */
   readonly arrive?: boolean
+  /** The line's plain ink (owner, said). */
+  readonly base?: number
+  /** Its punctuation hangs past the last character into the margin (it closes a chunk). */
+  readonly hang?: boolean
+  /** Word highlighting off (quick view toggle): no spotlight colour, no dots. */
+  readonly plain?: boolean
+  /**
+   * The line flows in behind a front (docs/MOTION.md, "How text arrives"): an unstable word is hidden until it is
+   * stable, so it is drawn in its final ink from the start and never cross-fades once shown.
+   */
+  readonly steady?: boolean
 }
 
 const STATE_NAMES = { new: 'new word', heard: 'heard before', practising: 'practising', known: 'known' } as const
 const SOLID_UNDERLINE = 2
+/** The spotlight's greyscale cue: marigold alone is 1.27:1 against the secondary ink in greyscale (10.17). */
+const ACCENT_UNDERLINE = 1.5
 
 function sameAid(a: readonly AidSyllable[] | undefined, b: readonly AidSyllable[] | undefined): boolean {
   if (a === b) return true
@@ -119,6 +132,8 @@ interface CharBoxProps {
   readonly punctInk: number
   readonly underline: Underline
   readonly lifted: number
+  /** The punctuation is drawn outside the box, so it never wraps alone or pulls its character down. */
+  readonly hang: boolean
   readonly holdable: boolean
   readonly events: WordEvents
   readonly latest: { readonly current: LineWord }
@@ -191,15 +206,24 @@ const CharBox = memo(function CharBox(props: CharBoxProps) {
         {cell.glyph}
       </Text>
       {punct.length > 0 ? (
-        <Text fontSize={glyph.size} lineHeight={glyph.lineHeight} fontWeight={glyph.weight} color={props.punctInk} numberOfLines={1} iosRenderer="core-text">
+        <Text
+          fontSize={glyph.size}
+          lineHeight={glyph.lineHeight}
+          fontWeight={glyph.weight}
+          color={props.punctInk}
+          numberOfLines={1}
+          iosRenderer="core-text"
+          // Hanging: outside the box, so it needs its own width (an absolute child of a box this wide gets none).
+          {...(props.hang ? { layout: { position: 'absolute', left: width, top: 0, width: glyphWidth(punct, glyph.size) } } : {})}
+        >
           {punct}
         </Text>
       ) : null}
       {underline === 'dotted' && dotWidth > 0 ? <Dots width={dotWidth} left={dotLeft} drawIn={drawDots} /> : null}
-      {underline === 'solid' ? (
+      {underline === 'solid' || underline === 'accent' ? (
         <View
-          layout={{ position: 'absolute', left: 0, width, bottom: 0, height: SOLID_UNDERLINE }}
-          style={{ background: color.ink }}
+          layout={{ position: 'absolute', left: 0, width, bottom: 0, height: underline === 'accent' ? ACCENT_UNDERLINE : SOLID_UNDERLINE }}
+          style={{ background: underline === 'accent' ? color.accent : color.ink }}
           isUserInteractionEnabled={false}
         />
       ) : null}
@@ -207,16 +231,28 @@ const CharBox = memo(function CharBox(props: CharBoxProps) {
   )
 })
 
+/** The spotlight on a regular line is marigold and semibold (10.17): weight carries it in greyscale. Shared objects. */
+const SEMIBOLD = new Map<TypeStyle, TypeStyle>()
+function semibold(type: TypeStyle): TypeStyle {
+  if (type.weight === 'semibold' || type.weight === 'bold') return type
+  let out = SEMIBOLD.get(type)
+  if (out === undefined) {
+    out = { ...type, weight: 'semibold' }
+    SEMIBOLD.set(type, out)
+  }
+  return out
+}
+
 export const Word = memo(
-  function Word({ word, variant, metrics, events, highlighted, lift, band = 0, arrive = false }: WordProps) {
+  function Word({ word, variant, metrics, events, highlighted, lift, band = 0, arrive = false, base, hang = false, plain = false, steady = false }: WordProps) {
     const latest = useRef(word)
     latest.current = word
     // Fixed at mount: characters arriving in a live turn resolve from a soft blur. One shared object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     const arrival = useMemo(() => (arrive && variant === 'live' ? entranceOf('caption', 0, 0, isReducedMotion()) : undefined), [])
     const cells = useMemo(() => charCells(word), [word.text, word.trailing])
-    const look = wordAppearance({ word, variant, highlighted })
-    const punctInk = word.isPartial ? color.inkTertiary : variant === 'live' ? color.ink : look.ink
+    const look = wordAppearance({ word: steady && word.isPartial ? { isPartial: false, spotlight: word.spotlight, dots: word.dots } : word, variant, highlighted, plain, ...(base === undefined ? {} : { base }) })
+    const punctInk = word.isPartial && !steady ? color.inkTertiary : variant === 'live' ? (base ?? color.ink) : look.ink
     // Spoken once, on the first character's box: the word, its pinyin and its state.
     const pinyin = word.aid !== undefined ? `, ${word.aid.map((s) => s.pinyin).join(' ')}` : ''
     const state = word.state !== null && variant === 'live' ? `, ${STATE_NAMES[word.state]}` : ''
@@ -229,11 +265,12 @@ export const Word = memo(
             cell={cell}
             index={i}
             wordId={word.id}
-            glyph={metrics.glyph}
+            glyph={look.ink === color.accent ? semibold(metrics.glyph) : metrics.glyph}
             ink={look.ink}
             punctInk={punctInk}
             underline={look.underline}
             lifted={lift !== undefined && lift.includes(i) ? band : 0}
+            hang={hang && cell.last}
             holdable={variant === 'live'}
             events={events}
             latest={latest}
@@ -251,5 +288,9 @@ export const Word = memo(
     a.events === b.events &&
     a.highlighted === b.highlighted &&
     a.band === b.band &&
+    a.base === b.base &&
+    a.hang === b.hang &&
+    a.plain === b.plain &&
+    a.steady === b.steady &&
     sameLift(a.lift, b.lift),
 )

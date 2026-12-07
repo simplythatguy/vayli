@@ -3,11 +3,10 @@
 // src/app/devLaunch.ts). Each fixture is a LiveSession that never listens: a real LiveFeed fed with scripted
 // transcript events on its own memory learning core (nothing touches the owner's data), and fixed engine state.
 //
-// The conversation and word states are the mockups' (docs/design/mockups/build.mjs, `CONVO`). The spotlight is
-// preset per turn to the word the mockup marks, so a screenshot matches its mockup; the real rule is the learning
-// core's (src/app/calm.ts, tested in src/app/__tests__).
+// The conversation and word states are the mockups' (docs/design/mockups/build.mjs, `CONVO`). The spotlight, the
+// dots, the chunks and the gloss are the learning core's own decisions on that data (its spacing rule can leave a
+// later roommate turn without a spotlight where a mockup shows one).
 import { LiveFeed } from '../../app/liveFeed'
-import type { CalmCore, ReadingStage } from '../../app/calm'
 import type { Activity, EarActivity, LiveSession, Store, SuggestionData } from '../../app/liveSession'
 import { INITIAL_SNAPSHOT, liveView, type LiveSnapshot } from '../../app/liveStatus'
 import { staticLineWords } from '../../app/lineWords'
@@ -33,9 +32,20 @@ export const LIVE_FIXTURES = [
   'live-15-hold-word',
   'live-16-table',
   'live-17-intermediate',
-  'live-18-turn-by-turn',
-  'live-19-airpod-and-speaker',
-  'live-20-buds-guess',
+  'live-18-back-and-forth',
+  'live-19-short',
+  'live-20-returned',
+  'route-turn-by-turn',
+  'route-airpod-and-speaker',
+  'route-buds-guess',
+  'live-29-ack-roommate',
+  'live-32-view-toggles',
+  'live-33-sound-on',
+  'live-34-marks-off',
+  'live-35-said-off',
+  'live-para',
+  'live-para-14-ack',
+  'live-para-menu',
   'sheet-01-word',
   'sheet-02-word-saved',
 ] as const
@@ -61,12 +71,6 @@ const STATES: Readonly<Record<Level, { known: readonly string[]; heard: readonly
   },
 }
 
-/** The word each roommate turn's spotlight falls on in the mockups, with its meaning there. */
-const SPOTLIGHT: Readonly<Record<Level, Readonly<Record<string, string>>>> = {
-  beginner: { 在家: 'at home', 一点: 'a little', 牛奶: 'milk' },
-  intermediate: { 红烧肉: 'braised pork', 过期: 'expire' },
-}
-
 /**
  * A learning core on memory storage with the mockups' word states. Fixtures use it instead of the app's core,
  * so screenshots never write to the owner's real learning data.
@@ -83,20 +87,11 @@ export function createFixtureCore(level: Level = 'beginner'): LearningCore {
   return core
 }
 
-/** The spotlight the mockups show, the meanings they use, and the stage for the level. */
-function fixtureCalm(level: Level): CalmCore {
-  const spots = SPOTLIGHT[level]
-  const stage: ReadingStage = level === 'intermediate' ? 'reading' : 'beginner'
-  return {
-    spotlightFor: (words, already) => words.find((w) => spots[w.text] !== undefined && !already.has(w.text)),
-    meaningIn: (word) => spots[word.text] ?? word.gloss,
-    readingStage: () => stage,
-  }
-}
-
 /** What the screen does on top of the session for a fixture. */
 export interface FixtureScreen {
   readonly readingAid?: ReadingAid
+  /** Quick view (14): the layers this state shows. */
+  readonly view?: { readonly sound: boolean; readonly marks: boolean; readonly said: boolean }
   readonly menuOpen?: boolean
   readonly scrolledBack?: boolean
   /** Opens the word sheet on this word of the conversation. */
@@ -105,8 +100,6 @@ export interface FixtureScreen {
   readonly sheetSaved?: boolean
   /** Holds this word: its peek opens (live-15). */
   readonly holdWord?: string
-  /** The phone lies flat: table size (live-16). */
-  readonly table?: boolean
   /** The ear row shows (the route just changed). */
   readonly earRow?: boolean
 }
@@ -132,6 +125,23 @@ const MILK: Line = { side: 'roommate', zh: MILK_ZH, en: MILK_EN, gloss: true }
 const MILK_SPEAKING: Line = { side: 'roommate', zh: MILK_ZH, en: MILK_EN, partial: { zh: 34, en: 104 } }
 
 const PAUSE: readonly Line[] = [PORK, YOU, MILK]
+/** The owner's longer turn, for an acknowledgement between its chunks (live-29). */
+const OWNER_LONG: Line = { side: 'owner', zh: '好啊，谢谢！我先洗个澡，十分钟以后过来。', en: 'Sure, thanks! I’ll take a quick shower first, and come over in ten minutes.' }
+/** The owner's question that Lin's paragraph answers (12.1). */
+const WHAT: Line = { side: 'owner', zh: '怎么了？', en: 'What happened?' }
+
+/** A quick back-and-forth of short turns (live-18). */
+const BACK: readonly Line[] = [
+  { side: 'roommate', zh: '你吃饭了吗？', en: 'Have you eaten?' },
+  { side: 'owner', zh: '还没。', en: 'Not yet.' },
+  { side: 'roommate', zh: '那一起吃吧！', en: 'Then let’s eat together!' },
+  { side: 'owner', zh: '好。我们吃什么？', en: 'Sure. What are we having?' },
+  { side: 'roommate', zh: '饺子，我自己包的。', en: 'Dumplings, I made them myself.', gloss: true },
+  { side: 'owner', zh: '哇，谢谢你！', en: 'Wow, thank you!' },
+  { side: 'roommate', zh: '不客气。快来！', en: 'You’re welcome. Come and eat!' },
+]
+/** Lin starts the next thing just after the view returned to live (live-20). */
+const NEXT: Line = { side: 'roommate', zh: '周末我们一起打扫一下厨房吧。', en: 'Let’s clean the kitchen together this weekend.', partial: { zh: 6, en: 23 } }
 
 const ROUTE_OK: AudioRouteInfo = {
   output: 'airpods', outputName: 'AirPods', isStereo: true, isMonoAudioEnabled: false, outputLatencyMs: 180,
@@ -148,8 +158,9 @@ function fixedStore<T>(value: T): Store<T> {
   return { get: () => value, subscribe: () => () => {} }
 }
 
-function feedOf(core: LearningCore, calm: CalmCore, lines: readonly Line[]): LiveFeed {
-  const feed = new LiveFeed({ core, calm, speakerName: () => 'Lin', shouldLog: () => false })
+function feedOf(core: LearningCore, lines: readonly Line[], level: Level): LiveFeed {
+  // Logged into the fixture's own memory core, so the core's spotlight, chunks and gloss work as they do live.
+  const feed = new LiveFeed({ core, speakerName: () => 'Lin' })
   lines.forEach((line, i) => {
     const id = `fixture-${i + 1}`
     const zhRole = line.side === 'roommate' ? 'source' : 'translation'
@@ -169,6 +180,124 @@ function feedOf(core: LearningCore, calm: CalmCore, lines: readonly Line[]): Liv
     if (line.gloss === true) feed.revealGloss(id)
   })
   return feed
+}
+
+// ---- A whole paragraph (calm transcript 12): Lin's 16 chunks in one breath, with the design's timing model ----
+const PARA_ZH = [
+  '跟你说，今天下午洗衣机又坏了。', '我洗到一半它就停了，', '衣服和水全在里面。', '我给房东打了三次电话，', '他一直没接。',
+  '后来王先生发微信说明天上午十点找人来修。', '可是我明天上午要去公司开会，', '没办法在家等。', '你明天在家吗？',
+  '如果你在的话，能不能帮我开一下门，', '让他进去看看？', '修好了你给我发个消息就行，', '我中午回来再洗。',
+  '对了，上次修的时候他收了我们两百块，', '这次应该不用钱，因为才过了一个月。', '要是他还要收钱，你就说等我回来跟他说。',
+]
+const PARA_EN = [
+  'Listen, the washing machine broke again this afternoon.', 'It stopped halfway through my wash,', 'with the clothes and water still inside.',
+  'I called the landlord three times,', 'and he never picked up.', 'Then Mr. Wang texted that someone will come at ten tomorrow morning to fix it.',
+  'But I have a meeting at the office tomorrow morning,', 'so I can’t wait at home.', 'Will you be home tomorrow?',
+  'If you are, could you open the door for me', 'and let him in to take a look?', 'Once it’s fixed, just send me a message,',
+  'and I’ll come back at noon and wash again.', 'Oh, last time he fixed it he charged us two hundred,',
+  'but this time it should be free, it’s only been a month.', 'If he still wants money, tell him to wait and I’ll talk to him.',
+]
+/** 12.1: 4.8 characters a second, 0.15 s after a comma, 0.35 s after a sentence; text 0.9 s behind; English 2 s behind. */
+const PT = { cps: 4.8, clause: 0.15, sentence: 0.35, zhLag: 0.9, enLag: 2.0 }
+
+interface ParaTimeline {
+  /** Each character with the time it appears on screen. */
+  readonly chars: readonly { readonly ch: string; readonly at: number }[]
+  /** Each English word with the time it arrives. */
+  readonly words: readonly { readonly word: string; readonly at: number }[]
+  /** When each chunk's first character appears. */
+  readonly opens: readonly number[]
+  readonly end: number
+}
+
+function paraTimeline(start: number): ParaTimeline {
+  const chars: { ch: string; at: number }[] = []
+  const words: { word: string; at: number }[] = []
+  const opens: number[] = []
+  let t = start
+  PARA_ZH.forEach((zh, k) => {
+    const s0 = t
+    let first = true
+    for (const ch of zh) {
+      if (/[，。？！]/.test(ch)) {
+        chars.push({ ch, at: t + PT.zhLag })
+        t += ch === '，' ? PT.clause : PT.sentence
+        continue
+      }
+      t += 1 / PT.cps
+      if (first) opens.push(t + PT.zhLag)
+      first = false
+      chars.push({ ch, at: t + PT.zhLag })
+    }
+    const s1 = t
+    const en = PARA_EN[k]!.split(' ')
+    en.forEach((word, i) => words.push({ word, at: s0 + PT.enLag + ((s1 - s0) * (i + 1)) / en.length }))
+  })
+  return { chars, words, opens, end: Math.max(chars.at(-1)!.at, words.at(-1)!.at) }
+}
+
+function mutableStore<T>(initial: T): Store<T> & { set(value: T): void } {
+  let value = initial
+  const listeners = new Set<() => void>()
+  return {
+    get: () => value,
+    set: (next: T) => {
+      value = next
+      for (const l of [...listeners]) l()
+    },
+    subscribe: (l: () => void) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+  }
+}
+
+/**
+ * Streams the paragraph into the feed as the engine would (one utterance, partial text growing every 100 ms), then
+ * the pause: silence, final text, the gloss. With `ack`, the owner's "oh no · seriously?" lands between chunks 5 and
+ * 6 when chunk 6 opens (live-para-14-ack). Returns the stop function.
+ */
+function streamParagraph(feed: LiveFeed, activity: ReturnType<typeof mutableStore<Activity>>, ack: boolean): () => void {
+  const id = 'fixture-para'
+  const t0 = performance.now() / 1000 + 1.5
+  const line = paraTimeline(0)
+  let acked = false
+  let done = false
+  const send = (role: 'source' | 'translation', text: string, isFinal: boolean) => {
+    const event: LiveEvent = {
+      type: 'transcript',
+      event: { utteranceId: id, role, session: role === 'source' ? 'zh-Hans' : 'en', language: role === 'source' ? 'zh-Hans' : 'en', text, isFinal, timestampMs: Math.round(performance.now()), speechStartMs: Math.round(t0 * 1000) },
+    }
+    feed.handle(event)
+  }
+  let lastZh = ''
+  let lastEn = ''
+  const timer = setInterval(() => {
+    const t = performance.now() / 1000 - t0
+    if (t < 0 || done) return
+    const zh = line.chars.filter((c) => c.at <= t).map((c) => c.ch).join('')
+    const en = line.words.filter((w) => w.at <= t).map((w) => w.word).join(' ')
+    const final = t > line.end + 0.3
+    if (zh !== lastZh || final) send('source', zh, final)
+    if (en !== lastEn || final) send('translation', en, final)
+    lastZh = zh
+    lastEn = en
+    if (ack && !acked && t >= line.opens[5]!) {
+      acked = true
+      const chunks = feed.getLines().at(-1)?.chunks ?? []
+      const after = Math.max(0, chunks.length - 2)
+      feed.addAck(id, after, { id: 'ack-1', text: 'oh no', language: 'en' })
+      feed.addAck(id, after, { id: 'ack-2', text: 'seriously?', language: 'en' })
+    }
+    if (final) {
+      done = true
+      setTimeout(() => {
+        activity.set({ silent: true, conversation: true })
+        feed.revealGloss(id)
+      }, 1500)
+    }
+  }, 100)
+  return () => clearInterval(timer)
 }
 
 export function createFixtureSession(name: LiveFixtureName): { session: LiveSession; screen: FixtureScreen; core: LearningCore } {
@@ -242,13 +371,24 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
       screen = { holdWord: '过期' }
       break
     case 'live-16-table':
+      // One transcript size now (owner, 2026-12-07); the same exchange as the table mockup.
       lines = [YOU, MILK]
-      screen = { table: true }
       break
     case 'live-17-intermediate':
       learner = 'intermediate'
       break
-    case 'live-18-turn-by-turn':
+    case 'live-18-back-and-forth':
+      lines = BACK
+      activity = { silent: false, conversation: true }
+      break
+    case 'live-19-short':
+      lines = [DINNER, YES]
+      break
+    case 'live-20-returned':
+      lines = [PORK, YOU, MILK, NEXT]
+      activity = { silent: false, conversation: true }
+      break
+    case 'route-turn-by-turn':
       // The roommate is still talking: captions run live, the English waits for them to finish.
       lines = [PORK, YOU, MILK_SPEAKING]
       snapshot = { ...snapshot, route: ROUTE_TURNS }
@@ -256,13 +396,38 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
       activity = { silent: false, conversation: true }
       screen = { earRow: true }
       break
-    case 'live-19-airpod-and-speaker':
+    case 'route-airpod-and-speaker':
       ears = { english: false, chinese: true }
       level = 0.4
       screen = { earRow: true }
       break
-    case 'live-20-buds-guess':
+    case 'route-buds-guess':
       snapshot = { ...snapshot, route: { ...ROUTE_OK, budsInEar: 'unknown', budsConfidence: 0.5, requestedMode: 'auto', isModeGuess: true } }
+      break
+    case 'live-29-ack-roommate':
+      // Lin's 嗯嗯 while the owner keeps talking: one quiet line between the owner's chunks (11.11).
+      lines = [PORK, OWNER_LONG]
+      break
+    case 'live-32-view-toggles':
+      screen = { menuOpen: true }
+      break
+    case 'live-33-sound-on':
+      screen = { view: { sound: true, marks: true, said: true } }
+      break
+    case 'live-34-marks-off':
+      screen = { view: { sound: false, marks: false, said: true } }
+      break
+    case 'live-35-said-off':
+      screen = { view: { sound: false, marks: true, said: false } }
+      break
+    case 'live-para':
+    case 'live-para-14-ack':
+    case 'live-para-menu':
+      lines = [WHAT]
+      activity = { silent: false, conversation: true }
+      level = 0.6
+      // The frame meter's worst case: the menu's material open over the streaming paragraph (with the bar's).
+      if (name === 'live-para-menu') screen = { menuOpen: true }
       break
     case 'sheet-01-word':
       lines = [DINNER, YES, PORK]
@@ -275,7 +440,10 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
   }
 
   const core = createFixtureCore(learner)
-  const feed = feedOf(core, fixtureCalm(learner), lines)
+  const feed = feedOf(core, lines, learner)
+  if (name === 'live-29-ack-roommate') feed.addAck('fixture-2', 0, { id: 'ack-1', text: '嗯嗯', language: 'zh' })
+  const activityStore = mutableStore(activity)
+  const stopStream = name === 'live-para' || name === 'live-para-14-ack' || name === 'live-para-menu' ? streamParagraph(feed, activityStore, name === 'live-para-14-ack') : () => {}
   if (name === 'live-10-suggestion') {
     const zh = '是我的，我今天晚上喝完。'
     suggestion = {
@@ -291,7 +459,7 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
     view: fixedStore(liveView(snapshot)),
     ears: fixedStore(ears),
     suggestion: fixedStore(suggestion),
-    activity: fixedStore(activity),
+    activity: activityStore,
     subscribeLevel: (set) => {
       set(level)
       return () => {}
@@ -301,7 +469,10 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
     allowMicrophone: noop,
     correctBuds: () => {},
     engineChanged: () => {},
-    dispose: () => feed.dispose(),
+    dispose: () => {
+      stopStream()
+      feed.dispose()
+    },
   }
   return { session, screen, core }
 }

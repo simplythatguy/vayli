@@ -131,6 +131,8 @@ function makeRenderer() {
 }
 
 function allText(host: Host, out: string[] = []): string[] {
+  // The native English line (MotionText, src/ui/transcript/EnglishLine.tsx) carries its string as a prop.
+  if (host.type === 'MotionTextHost' && typeof host.props.text === 'string') out.push(host.props.text)
   if (host.type === 'Text') {
     const c = host.props.children ?? host.props.text
     out.push(Array.isArray(c) ? c.join('') : String(c))

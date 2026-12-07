@@ -74,12 +74,16 @@ The List keeps the newest row aligned to its bottom edge with `anchorItem` (alig
 
 Reply suggestion: after a roommate's final line, `core.suggestReplies` runs at once and the first reply shows after 1.5 s of silence. It is removed when speech is detected or a new utterance starts.
 
-## Calm transcript (stand-ins until the core supplies them)
+## Calm transcript (from the learning core)
 
-- `src/app/calm.ts` (`createCalmStandIn`): the spotlight rule (calm-transcript section 3: learnable New or Heard, 1–3 characters, not spotlighted in this conversation; heard most at home, then lowest HSK level within the owner's + 2, then shortest), the meaning in the sentence (the core's in-context gloss), and the reading stage (≥ 80% of words with a state known or practising → `reading`; approximated from `summary().words`, not a two-week window). **Stand-in**: the core worker is building these into `LiveLine` snapshots (`WordView.spotlight`, `dots`, `chunk`, `LineSnapshot.chunks`); swap when `docs/learning-core.md` documents them.
-- `src/app/chunks.ts` (`chunkTurn`): a turn as chunks of one sentence each, the k-th Chinese sentence with the k-th English sentence; a chunk closes when both are complete, and the feed freezes closed chunks. **Stand-in** for the core's chunking and alignment (clause splits, alignment by meaning).
-- `src/app/liveFeed.ts` keeps per-conversation state (a new conversation after a 10-minute gap): spotlighted words, a practising word's first appearance (only that one is dotted), the roommates who have spoken, and the stage fixed at the start. Speaker names: the roommate's first turn, and every change once two roommates have spoken; "You" never. `revealGloss(turnId)` shows a turn's gloss.
-- `src/app/liveSession.ts`: `activity` (`silent`: nobody has spoken for 1.5 s; `conversation`: speech within 2 minutes and not paused). The gloss of a turn with a spotlight arrives at the first such pause. Live hides the Learn count during a conversation, waits for `silent` before switching to the table size, and shows the ear row for 4 s after a route change (and while a guess, a problem or the demo lasts).
+- `src/app/liveFeed.ts`: one `core.createLiveLine(turnId)` per turn (`{ said: 'en' }` for the owner's English turns). What was said goes in with `line.updateSaid`, the translation with `line.updateTranslation('en' | 'zh', …)`, each with the engine's `timestampMs` as `at`. Chunks come from the core by role (10.17): each chunk's Chinese line (the lead for the owner, the secondary for a roommate) gives the words; its English line gives settled and still-arriving text; a line the core marks `waiting` is held (`reserve`); `chunk.ack` becomes the acknowledgement line. A chunk is closed for the screen once both of its lines are `done`; a closed chunk's object is cached, so it never re-renders. `feed.addAck` places fixture acknowledgements the same way.
+- Pauses: `src/app/liveSession.ts` measures silences inside a turn from the level events and calls `feed.pause(gapMs)` → `line.pause(gapMs, { at })` (at a resume when 250 ms or longer, and once at 450 ms while it lasts).
+- Refinement: `core.refineLines()` runs in the background 4 s after a finished turn, at most every 20 s (a free key allows about 15 requests a minute on Flash-Lite; refinement sends 12 lines a request).
+- Speaker line: the roommate's first turn of a conversation, with the time (`Lin · 9:40 PM`), and again after 5 quiet minutes; the name at every change once two roommates have spoken; never "You".
+- `src/app/liveSession.ts`: `activity` (`silent`: nobody has spoken for 1.5 s; `conversation`: speech within 2 minutes and not paused). The gloss of a turn with a spotlight arrives at the first such pause.
+- Placement (`src/screens/live/placement.ts`, 12.4): the room under the newest row is computed from the newest chunk (its said line wrapped exactly as the line wraps, the sound line, the gloss), so the newest chunk's top rests 272 above the bottom and its said line never moves. A chunk opening steps the column up once (`chunkAdvance`). "Latest" reads "N new" while scrolled back.
+- Quick view: `settings.view` (`sound`, `marks`, `said`; defaults off / on / on), toggled from the ⋯ menu's top row; History should read the same setting.
+- Deprecated: `src/app/calm.ts` (`createCalmStandIn`) and `services.calm` remain only for History; History should move to `core.viewConversation` and then delete them.
 
 ## Word sheet (`src/screens/live/WordSheet.tsx`)
 
@@ -102,10 +106,12 @@ Key → microphone → (ear, only when the output mode is `splitEars`), then Liv
 
 Set `DEV_LAUNCH` in `src/app/devLaunch.ts` and reload:
 
-- `{ route: 'Live', params: { fixture: '<name>' } }`, names in `src/screens/live/fixtures.ts`: `live-01` … `live-17` as in the mockups (`live-14-pause`, `live-15-hold-word`, `live-16-table`, `live-17-intermediate`), plus `live-18-turn-by-turn`, `live-19-airpod-and-speaker`, `live-20-buds-guess`, `sheet-01-word`, `sheet-02-word-saved`. Fixtures run on their own memory learning core with the mockups' word states and preset spotlights, never the owner's data.
+- `{ route: 'Live', params: { fixture: '<name>' } }`, names in `src/screens/live/fixtures.ts`: `live-01` … `live-20` as in the mockups (`live-14-pause`, `live-15-hold-word`, `live-16-table`, `live-17-intermediate`, `live-18-back-and-forth`, `live-19-short`, `live-20-returned`), plus `sheet-01-word`, `sheet-02-word-saved` and those below. Fixtures run on their own memory learning core with the mockups' word states and preset spotlights, never the owner's data.
 - `{ route: 'FirstRun', params: { step: 'key' | 'checking' | 'rejected' | 'offline' | 'mic' | 'ear' } }`.
 
 Fixtures never listen and never write to the conversation log. Ignored in release builds.
+
+`DEV_SURFACE` (same file, `'material'`): compare surfaces (`docs/design/built/glass/README.md`). New fixtures: `live-29-ack-roommate`, `live-32-view-toggles`, `live-33-sound-on`, `live-34-marks-off`, `live-35-said-off`, and the timed paragraph `live-para`, `live-para-14-ack`, `live-para-menu` (Lin's 16 chunks streamed on the design's timing model). The older route states are now `route-turn-by-turn`, `route-airpod-and-speaker`, `route-buds-guess`.
 
 ## Leaving the foreground
 

@@ -2,42 +2,45 @@
 // [Learn] [listen control] [⋯]. Everything comes from the engine's real state through the live session;
 // captions reach only their own List row, and the meter is pushed to the control without React.
 //
-// Calm transcript (section 1, "What shows when"): the ear row shows only for 4 s after the route changes and
-// while a guess, a problem or the demo lasts (its band is always reserved); the Learn count hides from the first
-// speech of a conversation and returns when paused or after 2 minutes of quiet; the transcript switches to the
-// table size when the phone lies flat and still, at a pause.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+// Calm transcript (section 1, "What shows when"; section 10): the ear row shows only for 4 s after the route
+// changes and while a guess, a problem or the demo lasts (its band is always reserved); the Learn count hides from
+// the first speech of a conversation and returns when paused or after 2 minutes of quiet; the focus is the chunk
+// being spoken, the last roommate turn at a pause, and everything while the owner scrolls. One transcript size.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
 import type { LiveAction, LiveView } from '../../app/liveStatus'
 import { meterLevels } from '../../app/liveStatus'
 import type { LiveSession, Store, SuggestionData } from '../../app/liveSession'
 import { openRoute, openSettings, useAppNavigation } from '../../app/navigation'
 import { ROOMMATE_SPEAKER } from '../../app/liveFeed'
+import { DEFAULT_QUICK_VIEW } from '../../app/settings'
 import { renamedSpeakers } from '../../app/speakerNames'
 import type { LearningCore } from '../../core'
-import { core, flushLearning, live, openExternal, settings, speakerName, useSetting } from '../../app/services'
+import { appEvents, core, flushLearning, live, openExternal, settings, speakerName, useSetting } from '../../app/services'
 import { color, en, size, space } from '../../theme/tokens'
 import {
   EarStatus,
   Icon,
+  closePeek,
+  QuickViewRow,
+  transcriptView,
   IconButton,
+  setTranscriptTextScale,
   ListenControl,
   Menu,
-  MotionViewHost,
   Reveal,
-  stepIn,
   stepOut,
   TextButton,
-  useLyingFlat,
   usePresence,
   type EarMode,
   type IconName,
   type LineWord,
   type MenuItem,
   type MotionView,
+  type TranscriptAck,
   type TranscriptLineData,
-  type TranscriptScale,
 } from '../../ui'
+import { useTextScale } from '../../platform'
 import { lineText } from './wordSheetModel'
 import { Feed } from './Feed'
 import { SpeakerRename } from './SpeakerRename'
@@ -210,31 +213,36 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
   const navigation = useAppNavigation()
   const insets = useSafeAreaInsets()
   const view = useStore(session.view)
+  // The system text size scales the transcript (capped, TRANSCRIPT_SCALE). A change remounts the feed once.
+  const textScale = useTextScale(appEvents)
+  setTranscriptTextScale(textScale)
   const kind = useStore(session.snapshot).kind
   const settingAid = useSetting('readingAid')
+  // Quick view (14): three toggles at the top of the ⋯ menu; the choice persists and applies to History too.
+  const storedView = useSetting('view') ?? DEFAULT_QUICK_VIEW
+  const quick = transcriptView(fixture?.view ?? storedView)
+  const toggleQuick = useCallback((key: string) => {
+    const current = settings.get().view ?? DEFAULT_QUICK_VIEW
+    const name = key as keyof typeof current
+    settings.set({ view: { ...current, [name]: !current[name] } })
+  }, [])
+  const quickRow = useMemo(
+    () => (
+      <QuickViewRow
+        toggles={[
+          { key: 'sound', label: 'How it sounds', icon: 'quickSound', on: quick.sound },
+          { key: 'marks', label: 'Word marks', icon: 'quickMarks', on: quick.marks },
+          { key: 'said', label: 'What was said', icon: 'quickSaid', on: quick.said },
+        ]}
+        onToggle={toggleQuick}
+      />
+    ),
+    [quick, toggleQuick],
+  )
+  const [newChunks, setNewChunks] = useState(0)
   const mode = fixture?.readingAid ?? settingAid
   const due = useDueCount(learning, kind === 'native')
   const activity = useStore(session.activity)
-
-  // Hand or table size: the phone lying flat and still asks for the table size; the switch waits for a pause
-  // and is one deliberate re-layout (the feed defocuses, re-lays out, resolves). Never while someone speaks.
-  const flat = useLyingFlat()
-  const wantTable = fixture?.table ?? flat
-  const [scale, setScale] = useState<TranscriptScale>(fixture?.table === true ? 'table' : 'hand')
-  const feedBox = useRef<MotionView | null>(null)
-  useEffect(() => {
-    const want: TranscriptScale = wantTable ? 'table' : 'hand'
-    if (want === scale || !activity.silent) return
-    const ms = stepOut(feedBox.current, 'rescale')
-    const timer = setTimeout(() => setScale(want), ms)
-    return () => clearTimeout(timer)
-  }, [wantTable, activity.silent, scale])
-  const scaled = useRef(scale)
-  useLayoutEffect(() => {
-    if (scaled.current === scale) return
-    scaled.current = scale
-    stepIn(feedBox.current, 'rescaleIn')
-  }, [scale])
 
   const [menuOpen, setMenuOpen] = useState(fixture?.menuOpen ?? false)
   const [following, setFollowing] = useState(!(fixture?.scrolledBack ?? false))
@@ -308,6 +316,12 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
     setSheet({ text: sentence, source: { line, speaker: speakerOf(line) } })
     setSheetTurn(line.id)
   }, [])
+  // An acknowledgement (11.11): a Chinese one opens the word sheet, an English one the phrase sheet.
+  const onAckPress = useCallback((ack: TranscriptAck, line: TranscriptLineData) => {
+    closePeek()
+    setSheet({ text: ack.text, source: { line, speaker: speakerOf(line) } })
+    setSheetTurn(line.id)
+  }, [])
   const onSuggestionWordPress = useCallback((word: LineWord, _suggestion: SuggestionData) => setSheet({ text: word.text, word }), [])
   const closeSheet = useCallback(() => {
     setSheet(null)
@@ -364,11 +378,13 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
             {...(fixture === undefined ? {} : { ear: 'left' as const })}
             {...(fixture?.earRow === true ? { always: true } : {})}
           />
-          <MotionViewHost ref={feedBox} layout={{ flex: 1 }}>
+          <View layout={{ flex: 1 }}>
             <Feed
+              key={textScale}
               session={session}
               mode={mode}
-              scale={scale}
+              focus={following ? (activity.silent ? 'pause' : 'speaking') : 'all'}
+              onReturnToLive={followLatest}
               following={following}
               onWordPress={onWordPress}
               onSentencePress={onSentencePress}
@@ -379,13 +395,17 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
               onEmptyChange={setEmpty}
               onSpeakerPress={onSpeakerPress}
               {...(renameField === undefined ? {} : { renaming: renameField })}
+              view={quick}
+              {...(sheet?.word === undefined ? {} : { pressedWordId: sheet.word.id })}
+              onNewChunks={setNewChunks}
+              onAckPress={onAckPress}
             />
             {empty && view.control.state === 'listening' ? <ListeningPlaceholder /> : null}
-          </MotionViewHost>
+          </View>
           {!following ? (
             <Reveal step="row" layout={{ alignSelf: 'stretch', marginBottom: space.s8 }}>
               <View layout={{ alignItems: 'center' }}>
-                <TextButton label="Latest" icon="latest" onPress={followLatest} align="center" />
+                <TextButton label={newChunks > 0 ? `${newChunks} new` : 'Latest'} icon="latest" onPress={followLatest} align="center" surface />
               </View>
             </Reveal>
           ) : null}
@@ -405,7 +425,7 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
           gap: size.bottomBarGap,
         }}
       >
-        <IconButton icon="learn" label="Learn" hit={56} badge={kind === 'native' && !micNeeded && !activity.conversation ? due : 0} onPress={openLearn} />
+        <IconButton icon="learn" label="Learn" hit={56} surface badge={kind === 'native' && !micNeeded && !activity.conversation ? due : 0} onPress={openLearn} />
         <View layout={{ flex: 1, flexDirection: 'row' }}>
           <ListenControl
             state={view.control.state}
@@ -415,7 +435,7 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
             {...(view.control.icon === undefined ? {} : { actionIcon: view.control.icon })}
           />
         </View>
-        <IconButton icon="more" label="More" hit={56} active={menuOpen} onPress={toggleMenu} />
+        <IconButton icon="more" label="More" hit={56} surface active={menuOpen} onPress={toggleMenu} />
       </View>
 
       <Menu
@@ -423,6 +443,7 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
         items={menuFor(view.ears)}
         onChoose={choose}
         onClose={closeMenu}
+        top={quickRow}
         right={space.margin}
         bottom={barBottom + size.bottomBarHeight + space.s8}
       />
@@ -431,7 +452,7 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
         <View
           layout={{ position: 'absolute', right: space.margin, bottom: barBottom, height: size.bottomBarHeight, justifyContent: 'center' }}
         >
-          <IconButton icon="more" label="More" hit={56} active onPress={closeMenu} />
+          <IconButton icon="more" label="More" hit={56} surface active onPress={closeMenu} />
         </View>
       ) : null}
       <WordSheet target={sheet} onClose={closeSheet} {...(fixture?.sheetSaved ? { forceSaved: true } : {})} />

@@ -38,6 +38,17 @@ export interface PressOptions {
   /** Ignored: presses never scale. Kept so existing callers compile. */
   readonly scale?: boolean
   readonly mode?: 'hold' | 'tap'
+  /**
+   * The view that shows the pressed layer, when it is not the whole hit area (13.3: a 48 circle in a 56 hit area,
+   * a 44 circle on a sound glyph, a 40-tall capsule in a 48 hit area). Defaults to the view with the recognizers.
+   */
+  readonly layer?: { readonly current: unknown }
+}
+
+/** Where the pressed layer goes: the `layer` view when there is one, else the view that was touched. */
+function layerOf(options: PressOptions, view: ViewSpec): ViewSpec {
+  const layer = options.layer?.current as ViewSpec | null | undefined
+  return layer != null && typeof layer.setBackgroundColor === 'function' ? layer : view
 }
 
 /** The resting fill. "No fill" is the pressed colour at alpha 0, so the fade never passes through grey. */
@@ -79,8 +90,8 @@ export function usePress(options: PressOptions): PressRecognizer[] {
       tap.onTap = (_, view) => {
         const o = latest.current
         if (o.disabled === true) return
-        pressIn(view, o)
-        setTimeout(() => pressOut(view, latest.current), pressToken.in.duration * 1000)
+        pressIn(layerOf(o, view), o)
+        setTimeout(() => pressOut(layerOf(latest.current, view), latest.current), pressToken.in.duration * 1000)
         o.onPress?.()
       }
       const long = new LongPressGestureRecognizer()
@@ -89,10 +100,10 @@ export function usePress(options: PressOptions): PressRecognizer[] {
         const o = latest.current
         if (o.disabled === true || o.onLongPress === undefined) return
         if (recognizer.state === GestureRecognizerState.Began) {
-          pressIn(view, o)
+          pressIn(layerOf(o, view), o)
           o.onLongPress()
         } else if (recognizer.state === GestureRecognizerState.Ended || recognizer.state === GestureRecognizerState.Cancelled) {
-          pressOut(view, o)
+          pressOut(layerOf(o, view), o)
         }
       }
       return [tap, long]
@@ -108,7 +119,7 @@ export function usePress(options: PressOptions): PressRecognizer[] {
         case GestureRecognizerState.Began:
           if (o.disabled === true) return
           consumed = false
-          pressIn(view, o)
+          pressIn(layerOf(o, view), o)
           if (o.onLongPress !== undefined) {
             timer = setTimeout(() => {
               timer = undefined
@@ -121,14 +132,14 @@ export function usePress(options: PressOptions): PressRecognizer[] {
           if (timer !== undefined) clearTimeout(timer)
           timer = undefined
           if (o.disabled === true) return
-          pressOut(view, o)
+          pressOut(layerOf(o, view), o)
           if (!consumed) o.onPress?.()
           return
         case GestureRecognizerState.Cancelled:
         case GestureRecognizerState.Failed:
           if (timer !== undefined) clearTimeout(timer)
           timer = undefined
-          pressOut(view, o)
+          pressOut(layerOf(o, view), o)
           return
         default:
           return

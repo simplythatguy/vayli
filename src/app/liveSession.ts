@@ -6,7 +6,6 @@ import type { LiveConfig, LiveEngine, LiveEvent } from '../live/types'
 import { haptic, type LineWord } from '../ui'
 import { staticLineWords } from './lineWords'
 import { LiveFeed, ROOMMATE_SPEAKER, type FinalTurn } from './liveFeed'
-import type { CalmCore } from './calm'
 import { INITIAL_SNAPSHOT, liveView, type LiveSnapshot, type LiveView } from './liveStatus'
 
 declare function setTimeout(callback: () => void, ms: number): unknown
@@ -74,8 +73,6 @@ export interface LiveSessionDeps {
   readonly ready: () => boolean
   readonly saveClips: () => boolean
   readonly requestMicrophonePermission: () => Promise<boolean>
-  /** The calm transcript's spotlight, meanings and stage. */
-  readonly calm?: CalmCore
   /** Wall clock (ms); tests pass their own. */
   readonly now?: () => number
 }
@@ -173,7 +170,26 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
     }, PAUSE_MS + 50)
   }
 
+  // Silence inside a turn (from the level events), for the chunk rule's pauses.
+  let silenceFrom: number | undefined
+  let silenceSent = false
+  // Gemini refines finished lines in the background (each word's meaning in its sentence, the English per chunk).
+  // A free key allows about 15 requests a minute on Flash-Lite and refinement batches 12 lines a request, so it runs
+  // 4 s after the last finished turn and at most every 20 s (learning-core.md, "Gemini").
+  let refineTimer: ReturnType<typeof setTimeout> | undefined
+  let lastRefine = 0
+  const scheduleRefine = () => {
+    if (refineTimer !== undefined) clearTimeout(refineTimer)
+    const wait = Math.max(4000, lastRefine + 20000 - now())
+    refineTimer = setTimeout(() => {
+      refineTimer = undefined
+      lastRefine = now()
+      void core.refineLines()
+    }, wait)
+  }
+
   const onTurnFinal = (turn: FinalTurn) => {
+    scheduleRefine()
     if (turn.side === 'roommate' && turn.hasSpotlight) {
       glossDue.add(turn.id)
       schedulePauseCheck()
@@ -197,7 +213,6 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
 
   const feed = new LiveFeed({
     core,
-    ...(deps.calm === undefined ? {} : { calm: deps.calm }),
     speakerName: deps.speakerName,
     shouldLog: () => engine.kind === 'native',
     onTurnFinal,
@@ -229,6 +244,19 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
         for (const set of levelSetters) set(level.inputLevel)
         ears.set({ english: level.isOwnerEarPlaying, chinese: level.isOtherEarPlaying })
         if (level.isSpeechDetected && !speaking && (suggestion.get() !== undefined || pendingSuggestion !== undefined)) clearSuggestion()
+        // Silences inside a turn, for the chunk rule's pauses (10.3): the length at a resume (250–449 ms after a
+        // particle), and once at 450 ms while it lasts.
+        if (speaking && !level.isSpeechDetected) {
+          silenceFrom = now()
+          silenceSent = false
+        } else if (!speaking && level.isSpeechDetected && silenceFrom !== undefined) {
+          const gap = now() - silenceFrom
+          if (!silenceSent && gap >= 250) feed.pause(gap)
+          silenceFrom = undefined
+        } else if (!speaking && silenceFrom !== undefined && !silenceSent && now() - silenceFrom >= 450) {
+          silenceSent = true
+          feed.pause(now() - silenceFrom)
+        }
         speaking = level.isSpeechDetected
         if (speaking) lastSpeechAt = now()
         checkPause()
@@ -308,6 +336,7 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
     },
     dispose: () => {
       if (pauseTimer !== undefined) clearTimeout(pauseTimer)
+      if (refineTimer !== undefined) clearTimeout(refineTimer)
       clearSuggestion()
       unsubscribe()
       feed.dispose()

@@ -147,7 +147,7 @@ describe('live feed over the demo engine', () => {
     const run = await runDemo()
     const [roommate, owner] = run.feed.getLines()
     expect(roommate!.source).toBe('roommate')
-    expect(roommate!.speaker).toBe('Lin')
+    expect(roommate!.speaker).toMatch(/^Lin · /) // the time at a conversation's start (10.2)
     expect(roommate!.words.map((word) => word.text + (word.trailing ?? '')).join('')).toBe('你好，今天晚上我们一起做饭吧，你想吃什么？')
     expect(roommate!.words.every((word) => !word.isPartial)).toBeTrue()
     expect(owner!.source).toBe('owner')
@@ -170,7 +170,7 @@ describe('live feed over the demo engine', () => {
     expect(partial).toEqual(['去', '超市'])
     expect(line.english).toBe('Tonight we will go to ')
     expect(line.englishPartial).toBe('the supermarket together')
-    expect(line.speaker).toBe('Lin')
+    expect(line.speaker).toMatch(/^Lin · /)
     feed.handle(event('我们今天晚上一起去超市。', 'source', true))
     expect(feed.getLines()[0]!.words.some((word) => word.isPartial)).toBeFalse()
   })
@@ -179,5 +179,29 @@ describe('live feed over the demo engine', () => {
     expect(splitEnglish('one two three four five', false)).toEqual({ english: 'one two ', englishPartial: 'three four five' })
     expect(splitEnglish('one two', false)).toEqual({ english: '', englishPartial: 'one two' })
     expect(splitEnglish('one two three four', true)).toEqual({ english: 'one two three four', englishPartial: undefined })
+  })
+})
+
+describe('acknowledgements (calm transcript 11.11)', () => {
+  const send = (feed: LiveFeed, role: 'source' | 'translation', text: string, isFinal: boolean) =>
+    feed.handle({
+      type: 'transcript',
+      event: { utteranceId: 'u1', role, session: role === 'source' ? 'zh-Hans' : 'en', language: role === 'source' ? 'zh-Hans' : 'en', text, isFinal, timestampMs: 1000, speechStartMs: 0 },
+    })
+
+  test("an ack sits after its chunk, joins the same gap's others once each, and never opens a turn", () => {
+    const feed = new LiveFeed({ core: createCore(), speakerName: () => 'Lin' })
+    send(feed, 'source', '我给房东打了三次电话，他一直没接。后来王先生发微信说明天上午十点找人来修。', true)
+    send(feed, 'translation', 'I called the landlord three times, and he never picked up. Then Mr. Wang texted that someone will come at ten tomorrow.', true)
+    const before = feed.getLines()
+    feed.addAck('u1', 0, { id: 'a1', text: 'oh no', language: 'en' })
+    feed.addAck('u1', 0, { id: 'a2', text: 'seriously?', language: 'en' })
+    feed.addAck('u1', 0, { id: 'a3', text: 'oh no', language: 'en' })
+    const after = feed.getLines()
+    expect(after).toHaveLength(before.length)
+    const chunks = after[0]!.chunks!
+    expect(chunks[0]!.acks?.map((a) => a.text)).toEqual(['oh no', 'seriously?'])
+    // Only the chunk it fell in is rebuilt; the others keep their objects.
+    for (let i = 1; i < chunks.length; i++) expect(chunks[i]).toBe(before[0]!.chunks![i]!)
   })
 })

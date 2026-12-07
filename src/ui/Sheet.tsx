@@ -18,6 +18,7 @@ import {
 } from 'nitro-ui-renderer'
 import { choreo, color, radius, size, space } from '../theme/tokens'
 import { a11yProps } from './a11y'
+import { GlassSurface } from './Glass'
 import { stepIn, stepOut } from './motion/animate'
 import { Depth } from './motion/Depth'
 import { usePresence } from './motion/hooks'
@@ -39,14 +40,11 @@ export const SheetSurface = memo(function SheetSurface({ children, onHandlePress
   const handleTap = useMemo(() => new TapGestureRecognizer(), [])
   handleTap.onTap = () => onHandlePress?.()
   return (
-    <View
+    <GlassSurface
       layout={{ flexShrink: 1, paddingHorizontal: size.sheetPadding, paddingBottom: bottomInset + space.s16 }}
-      style={{
-        background: color.raised,
-        cornerRadius: radius.extraLarge,
-        maskedCorners: ['topLeft', 'topRight'],
-        cornerCurve: 'continuous',
-      }}
+      kind="sheet"
+      cornerRadius={radius.extraLarge}
+      maskedCorners={['topLeft', 'topRight']}
     >
       <View
         gestureRecognizers={[handleTap]}
@@ -59,7 +57,7 @@ export const SheetSurface = memo(function SheetSurface({ children, onHandlePress
         />
       </View>
       {children}
-    </View>
+    </GlassSurface>
   )
 })
 

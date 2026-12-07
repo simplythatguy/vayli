@@ -38,7 +38,22 @@ export interface Settings {
    * "Your ear" and "Both ears in English" only after that (calm transcript, section 6).
    */
   readonly twoAirPodsSeen?: boolean
+  /**
+   * Quick view (calm transcript 14.4): which transcript layers show, on Live and in History's conversations.
+   * Defaults: How it sounds off, Word marks on, What was said on. `readingAid` is the Spelling choice (14.4: it says
+   * how spellings are written, never whether they show).
+   */
+  readonly view?: QuickView
 }
+
+/** The quick view's three toggles (14.1). */
+export interface QuickView {
+  readonly sound: boolean
+  readonly marks: boolean
+  readonly said: boolean
+}
+
+export const DEFAULT_QUICK_VIEW: QuickView = { sound: false, marks: true, said: true }
 
 export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
@@ -52,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   saveClips: true,
   firstRunDone: false,
   twoAirPodsSeen: false,
+  view: DEFAULT_QUICK_VIEW,
 }
 
 /** Plain synchronous string storage (nitro-mmkv or a Map in tests). */
@@ -79,6 +95,16 @@ function parseOutputMode(value: unknown): OutputModeSetting | undefined {
   return OUTPUT_MODES.includes(value as OutputModeSetting) ? (value as OutputModeSetting) : undefined
 }
 
+function parseView(value: unknown): QuickView {
+  const v = value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+  const d = DEFAULT_QUICK_VIEW
+  return {
+    sound: typeof v.sound === 'boolean' ? v.sound : d.sound,
+    marks: typeof v.marks === 'boolean' ? v.marks : d.marks,
+    said: typeof v.said === 'boolean' ? v.said : d.said,
+  }
+}
+
 /** Parses stored JSON field by field, so a missing or damaged field falls back to its default alone. */
 function parse(raw: string | undefined): Omit<Settings, 'apiKey'> {
   let value: Record<string, unknown> = {}
@@ -104,6 +130,7 @@ function parse(raw: string | undefined): Omit<Settings, 'apiKey'> {
     saveClips: typeof value.saveClips === 'boolean' ? value.saveClips : d.saveClips,
     firstRunDone: typeof value.firstRunDone === 'boolean' ? value.firstRunDone : d.firstRunDone,
     twoAirPodsSeen: typeof value.twoAirPodsSeen === 'boolean' ? value.twoAirPodsSeen : d.twoAirPodsSeen,
+    view: parseView(value.view),
   }
 }
 

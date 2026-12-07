@@ -1,7 +1,8 @@
 /**
- * Where secrets live (today only the Gemini API key). The interim implementation keeps them in a
- * separate MMKV store, which is unencrypted; a Keychain-backed native module (encrypted prefs on
- * Android) replaces `createMmkvSecureStore` without changing this interface. See docs/app-shell.md.
+ * Where secrets live (today only the Gemini API key). The app uses the platform module's Keychain store
+ * (Android: Keystore-encrypted preferences), `createPlatformSecureStore` in src/app/services.ts.
+ * `createMmkvSecureStore` is the old unencrypted store: the platform store migrates from it, and keeps
+ * using it only where the Keychain does not answer (an unsigned simulator build). See docs/platform.md.
  */
 export interface SecureStore {
   get(key: string): string | undefined

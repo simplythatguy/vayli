@@ -415,7 +415,7 @@ Measurements are in pt. "M3 ✓" means the value was checked against androidx Co
 
 ### 13.1 Primary pill
 - Height 56, radius 28, side padding 24, label `en.button`, optional 20 leading icon with an 8 gap (M3 ✓ ButtonMedium: 56 / 24 / 24 icon; the 20 icon is ButtonSmall).
-- Fill `primary`, label `onPrimary`. Pressed: scale 0.96 plus `pressedOnPrimary`.
+- Fill `primary`, label `onPrimary`, solid: the primary is the one control that is not translucent (`material.primary` alpha 1; tried at 0.94 over scrolling text, it read as a grey, disabled control: `docs/design/built/glass/README.md`). Pressed: `pressedOnPrimary` over the pill's own shape; no scale (MOTION.md).
 - With a progress state: a 20 spinner (2.5 stroke, `onPrimary`) replaces the icon, and the label says what is happening ("Checking").
 - At most one per screen. It spans the bar width unless a bare icon shares the bar.
 
@@ -430,6 +430,7 @@ Measurements are in pt. "M3 ✓" means the value was checked against androidx Co
 ### 13.4 Text button
 - Height 48, label `en.button`, optional 18–22 leading icon with a 6 gap.
 - `ink` for an action, `inkSecondary` for an escape ("Mark known", "Try the demo").
+- Pressed: a capsule, the label's bounds + 12 each side and 40 tall, centred in the 48 hit area. Floating over content ("Latest" on Live): that capsule is drawn at rest in the `control` material with a 0.5 pt hairline edge.
 
 ### 13.5 Listen control (Live only)
 - Height 64 (M3 ✓ toolbar height, page), radius 32. It fills the bar between the two icon buttons: width = screen − 40 − 2 × 56 − 2 × 8 = 222 on iPhone 14.

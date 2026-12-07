@@ -1,42 +1,56 @@
-# Native iOS glass: trial and recommendation
+# Surfaces: flat, the app's material, system glass
 
-Owner, 2026-12-07: "think about if we want to use native ios glass design or not (NO native android ui)".
+Owner, 2026-12-07: "give buttons and menus like a transparent + blur effect but not too strong, very subtle". Earlier: "think about if we want to use native ios glass design or not (NO native android ui)".
 
-**Recommendation: no glass. Keep the flat tonal surfaces. The trial switch stays in the code, off.**
+**The pick: the app's own subtle material** (`src/ui/Material.tsx`, `material` tokens). System glass was evaluated and is kept only as a development comparison.
 
-## What was tried
+## What the material is
 
-`DEV_GLASS` in `src/app/devLaunch.ts` (development builds only, `false` by default) renders these surfaces in Apple's Liquid Glass (`nitro-ui-glass`, `LiquidGlassView`, effect `regular`, following the app's appearance):
+A light blur of what is behind (MotionKit's `MotionBackdrop`, gaussian, 6 pt) under a low-opacity tint of the surface colour. No shine, no gradient, no refraction. The values come from `material` in `src/theme/tokens.ts`, one set per appearance (`light` is a placeholder until the light scheme is specified).
 
-| Surface | Flat (shipping) | Glass (trial) |
+| Kind | Used by | Tint | Alpha | Blur | Edge |
+|---|---|---|---|---|---|
+| `surface` | ⋯ menu | `grey10` | 0.86 | 6 | none |
+| `sheet` | word, sentence and confirm sheets | `grey10` | 0.93 | 6 | none |
+| `control` | "Latest", Learn and ⋯ on the bottom bar (icon buttons that float over content) | `grey17` | 0.78 | 6 | 0.5 pt white at 8% |
+| `primary` | the listen control and pills | white | **1 (solid)** | none | none |
+
+**Legibility, worst case** (solid white directly behind, no credit for the blur; sRGB compositing):
+
+| Surface | Text on it | Contrast |
 |---|---|---|
-| ⋯ menu (`MenuSurface`) | `raised` fill, radius 20 | glass panel, radius 20 |
-| Word sheet (`SheetSurface`) | `raised` fill, top radius 28 | glass panel, top radius 28 |
-| "Latest" | bare text button | the button on a glass capsule |
-| Bottom bar Learn and ⋯ | bare icons | each on a 56 pt glass circle |
+| Menu (0.86) | white rows | 11.2:1 |
+| Sheet (0.93) | white / `inkSecondary` / `inkTertiary` | 14.2:1 / 8.3:1 / 4.49:1 |
+| Control (0.78) | white glyphs and labels | 7.0:1 |
 
-The listen control stays the white primary in both.
+In practice the blur averages bright strokes with the black page, so what is behind is much darker than solid white.
 
-Captures: simulator "Ting Motion", iPhone 14 size, iOS 27.2, 2026-12-07. Flat is on the left of each `*-compare.png`.
+**Fallback:** where the backdrop cannot blur (Android; any device without backdrop blur) or **Reduce Transparency** is on (iOS; MotionKit now reports it and the kit listens), the tint is drawn solid at alpha 1. That is exactly the earlier flat surface.
 
-- `live-11-menu-open-compare.png`: the menu over the transcript
-- `live-12-scrolled-back-compare.png`: "Latest" and the bar while scrolled back
-- `sheet-01-word-compare.png`: the word sheet
-- `scroll-flat.mp4` and `scroll-glass.mp4`: scrolling the transcript with "Latest" showing (7 s each)
+## Comparison (simulator "Ting Motion", iPhone 14 size, iOS 27.2)
 
-## Where glass helps and where it hurts
+`*-compare.png`: flat | material | system glass, the same frame over the same transcript text.
 
-- **There is almost nothing for it to refract.** Glass earns its keep by showing coloured, moving content through a lens. Ting's page is true black with white text. Over black, the menu and the sheet read as a slightly lighter, slightly uneven grey, close to the flat `raised` tone. On the sheet, the lens edge makes a soft light smear at the bottom near "Mark known" and Save.
-- **The bottom controls never have content behind them.** The transcript ends above the bar (the rest line and the soft bottom edge keep text away from it), so in the recording nothing passes behind "Latest", Learn or ⋯. Glass there only adds a capsule and two grey circles. That breaks the design's rules: "secondary buttons on black: bare icon or text" (DESIGN-SYSTEM section 2) and "no box around each item" (minimal UI).
-- **Text through the menu.** Where the menu covers the transcript, the lens lets the lines under it show faintly through the panel. That is the "two texts in the same place" the motion rules forbid, and it lowers the rows' contrast.
-- **Motion.** Interactive glass brightens under the finger and its lens moves with what is behind it. It is a second, system-owned motion language beside the strict blur-in-place one (`docs/MOTION.md`).
-- **Where it could help later:** with the light theme (white page, black text) the sheet and the menu would sit over brighter content, and glass would separate them better than a flat grey. Worth retrying once the light scheme exists, on the sheet and the menu only.
+- `live-11-menu-open-compare.png`, the ⋯ menu with its quick view row
+- `sheet-01-word-compare.png`, the word sheet
+- `listen-control-alpha-1.png` and `listen-control-alpha-0.94.png`, the primary solid and nearly opaque
+- `scroll-flat.mp4` and `scroll-glass.mp4` (earlier), scrolling with "Latest" showing
 
-## Fallback (if it is ever turned on)
+What the captures show:
 
-- **iOS before 26**, or a build with `UIDesignRequiresCompatibility`: `isLiquidGlassSupported` is false, and `GlassSurface` draws the flat surface. No other code path exists.
-- **Android**: always flat. No Material or Android system surface replaces it (owner: "NO native android ui").
+- **Menu.** The material softens the line of text behind the panel's edge without smearing it; the rows read exactly as on the flat panel. System glass at its default (`regular`) adds a refracting rim, a brighter lens, and more of the text showing through the panel. Under rule 4 of `docs/MOTION.md` that is two texts in one place, and on a true-black page there is nothing colourful for the lens to show.
+- **Sheet.** The material is almost indistinguishable from flat. The one thing behind the sheet's bottom is the white listen control, which shows as a faint glow beside Save; at 0.93 it is barely visible. System glass makes that glow a bright smear.
+- **Bottom bar.** The transcript ends above the bar, so nothing scrolls behind "Latest", Learn or ⋯. The material gives them a quiet shape (the owner asked for buttons with the effect). Glass gives them a heavier, shinier one.
+- **Listen control.** At 0.94 over black it reads as light grey with a brighter rim, like a disabled control, and nothing ever passes behind it. **Solid chosen**: it stays the one unmistakable action.
 
-## How it is built
+**Why not system glass, even at its most restrained:** the `clear` effect drops the tint, so the text behind shows more, not less. The `regular` effect's rim and lens are the "shine" and "refraction" the brief rules out. The material does what the owner asked (transparent, blurred, very subtle) with values the app controls in both appearances, and the same fallback on Android.
 
-`src/ui/Glass.tsx` (`GlassSurface`, `startGlassTrial`, `isGlassTrial`). The kit imports only `nitro-ui-glass`'s types, because the package reads a native value when imported, which unit tests cannot load. `App.tsx` passes the view in when `__DEV__ && DEV_GLASS`. To retry: set `DEV_GLASS = true`, then reload.
+## Performance
+
+One backdrop per visible surface; its blur filter is installed only while it shows. The frame meter during a 44 s streaming paragraph (Release, simulator, the bar's two control circles live) reported 0 hitches and 0 dropped frames, p99 16.7 ms (`docs/MOTION.md`, "How text arrives"). Earlier, the soft edges' four backdrop strips cost about 10 hitches in 12 s of fast scrolling in Debug (46 → 36 without them). That was not reduced further, because Release scrolling showed no hitches.
+
+**Not measured:** the menu open over a streaming paragraph in Release. A `live-para-menu` fixture exists for it.
+
+## How to compare again
+
+`DEV_SURFACE` in `src/app/devLaunch.ts` (development builds): `'material'` (the design), `'flat'`, or `'glass'` (Liquid Glass, iOS 26+, through `nitro-ui-glass`, which the kit imports only as types).

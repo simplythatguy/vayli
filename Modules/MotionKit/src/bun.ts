@@ -8,9 +8,14 @@ export type { FrameStats, MotionEntrance, MotionLook, MotionTiming, MotionWave }
 
 export const MotionViewHost = 'MotionView' as unknown as typeof import('./components').MotionViewHost
 export const MotionBackdropHost = 'MotionBackdrop' as unknown as typeof import('./components').MotionBackdropHost
+export const MotionRevealHost = 'MotionReveal' as unknown as typeof import('./components').MotionRevealHost
+export const MotionTextHost = 'MotionText' as unknown as typeof import('./components').MotionTextHost
+export type { MotionTextProps } from './components'
 export type { MotionViewProps } from './components'
 export type MotionView = import('./MotionView.nitro').MotionView
 export type MotionBackdrop = import('./MotionBackdrop.nitro').MotionBackdrop
+export type MotionReveal = import('./MotionReveal.nitro').MotionReveal
+export type MotionText = import('./MotionText.nitro').MotionText
 
 export class MotionKit {
   readonly blurSupported = false
@@ -19,13 +24,13 @@ export class MotionKit {
     return false
   }
   setReduceMotionListener(): void {}
+  isReduceTransparencyEnabled(): boolean {
+    return false
+  }
+  setReduceTransparencyListener(): void {}
   startFrameMeter(): void {}
   stopFrameMeter(): FrameStats {
     return { frames: 0, durationMs: 0, expectedMs: 0, hitches: 0, droppedFrames: 0, longestMs: 0, p50Ms: 0, p95Ms: 0, p99Ms: 0 }
   }
   setAnimationSpeed(): void {}
-  isLyingFlat(): boolean {
-    return false
-  }
-  setLyingFlatListener(): void {}
 }

@@ -1,11 +1,10 @@
-internal import CoreMotion
 internal import NitroModules
 internal import UIKit
 
 final class HybridMotionKit: HybridMotionKitSpec {
   private var reduceMotionObserver: NSObjectProtocol?
+  private var reduceTransparencyObserver: NSObjectProtocol?
   private let meter = FrameMeter()
-  private let flat = FlatDetector()
 
   var blurSupported: Bool { LayerBlur.supported }
   var backdropBlurSupported: Bool { LayerBlur.backdropSupported }
@@ -25,6 +24,21 @@ final class HybridMotionKit: HybridMotionKitSpec {
     }
   }
 
+  func isReduceTransparencyEnabled() throws -> Bool {
+    UIAccessibility.isReduceTransparencyEnabled
+  }
+
+  func setReduceTransparencyListener(listener: (any Callback<(Bool), Void>)?) throws {
+    if let observer = reduceTransparencyObserver { NotificationCenter.default.removeObserver(observer) }
+    reduceTransparencyObserver = nil
+    guard let listener else { return }
+    reduceTransparencyObserver = NotificationCenter.default.addObserver(
+      forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main
+    ) { _ in
+      listener.callAndForget(UIAccessibility.isReduceTransparencyEnabled)
+    }
+  }
+
   func startFrameMeter() throws {
     meter.start()
   }
@@ -41,72 +55,9 @@ final class HybridMotionKit: HybridMotionKitSpec {
     }
   }
 
-  func isLyingFlat() throws -> Bool {
-    flat.isFlat
-  }
-
-  func setLyingFlatListener(listener: (any Callback<(Bool), Void>)?) throws {
-    if let listener {
-      flat.start { listener.callAndForget($0) }
-    } else {
-      flat.stop()
-    }
-  }
-
   deinit {
     if let observer = reduceMotionObserver { NotificationCenter.default.removeObserver(observer) }
-    flat.stop()
-  }
-}
-
-/// "Lying flat and still" from Core Motion's gravity vector, with hysteresis so the transcript size never
-/// flickers: flat after 2 s face up (within about 20° of level) with almost no movement; not flat after
-/// 0.5 s tilted past about 32° or moving. Samples at 10 Hz on the main queue (a few floats per sample).
-final class FlatDetector {
-  private let manager = CMMotionManager()
-  private var onChange: ((Bool) -> Void)?
-  private(set) var isFlat = false
-  private var candidateSince: TimeInterval?
-
-  static let enterAfter: TimeInterval = 2.0
-  static let leaveAfter: TimeInterval = 0.5
-
-  func start(_ onChange: @escaping (Bool) -> Void) {
-    self.onChange = onChange
-    guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
-    manager.deviceMotionUpdateInterval = 0.1
-    manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
-      guard let self, let motion else { return }
-      self.sample(motion, at: motion.timestamp)
-    }
-  }
-
-  func stop() {
-    manager.stopDeviceMotionUpdates()
-    onChange = nil
-    candidateSince = nil
-  }
-
-  private func sample(_ motion: CMDeviceMotion, at time: TimeInterval) {
-    let g = motion.gravity
-    let a = motion.userAcceleration
-    let r = motion.rotationRate
-    let moving = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
-    let turning = (r.x * r.x + r.y * r.y + r.z * r.z).squareRoot()
-    // Face up: gravity points out of the back of the phone (z near -1 g).
-    let level = !isFlat ? (g.z < -0.94 && moving < 0.02 && turning < 0.1) : (g.z < -0.85 && moving < 0.08 && turning < 0.5)
-    // A sample that disagrees with the current state starts (or continues) a change; one that agrees resets it.
-    if level == isFlat {
-      candidateSince = nil
-      return
-    }
-    let since = candidateSince ?? time
-    candidateSince = since
-    if time - since >= (isFlat ? Self.leaveAfter : Self.enterAfter) {
-      isFlat = level
-      candidateSince = nil
-      onChange?(level)
-    }
+    if let observer = reduceTransparencyObserver { NotificationCenter.default.removeObserver(observer) }
   }
 }
 

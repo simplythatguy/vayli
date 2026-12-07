@@ -8,12 +8,19 @@ import { Linking } from 'nitro-ui-core'
 import { createLearningCore, createMmkvStorage, loadDictionary, type LearningCore } from '../core'
 import { createLiveEngine, DEFAULT_LIVE_CONFIG, NativeLiveEngine } from '../live'
 import type { LiveConfig } from '../live/types'
-import { createMmkvSecureStore } from './secureStore'
 import { createSettingsStore, useSettingOf, useSettingsOf, type Settings, type SettingsStore } from './settings'
 import { createCalmStandIn, type CalmCore } from './calm'
 import { createLiveSession, type LiveSession } from './liveSession'
 import { defaultSpeakerName } from './speakerNames'
-import { createStubSpeech, type Speech } from './speech'
+import type { Speech } from './speech'
+import { createSpeech } from '../core/speech'
+import {
+  createPlatformAppEvents,
+  createPlatformAudioCache,
+  createPlatformSecureStore,
+  createPlatformSpeech,
+  createPlatformSpeechPlayer,
+} from '../platform'
 import { SwitchingLiveEngine } from './switchingEngine'
 
 export type { OutputModeSetting, Settings, SettingsStore } from './settings'
@@ -22,8 +29,9 @@ export type { Speech, SpeechPlaying, SpeechTarget } from './speech'
 
 const settingsStore: SettingsStore = createSettingsStore(
   new MMKV({ id: 'ting-settings' }),
-  // Interim: a separate unencrypted MMKV store. A Keychain-backed store replaces it (docs/app-shell.md).
-  createMmkvSecureStore(new MMKV({ id: 'ting-secure' })),
+  // The Keychain (Android: Keystore). The first launch moves a key from the old MMKV store and wipes it; an
+  // unsigned simulator build has no Keychain, so there it keeps using that store (docs/platform.md).
+  createPlatformSecureStore({ legacy: new MMKV({ id: 'ting-secure' }) }),
 )
 
 /** The whole settings object; re-renders on any change. */
@@ -43,6 +51,8 @@ export const core: LearningCore = createLearningCore({
   dictionary: loadDictionary(),
   storage: createMmkvStorage(new MMKV({ id: 'ting-learning' })),
   gemini: { apiKey: () => settingsStore.get().apiKey || undefined },
+  // The spotlight's frequency rule reaches the owner's HSK level + 2.
+  hskLevel: () => settingsStore.get().hskSeedLevel,
 })
 
 /** The engine config for the current settings. */
@@ -90,18 +100,32 @@ settingsStore.subscribe(() => {
   }
 })
 
-export const speech: Speech = createStubSpeech()
+// One sound at a time, natively. While live translation runs, the player shares the live engine's audio
+// session instead of taking it (docs/platform.md).
+const soundPlayer = createPlatformSpeechPlayer({ liveActive: () => engine.kind === 'native' && engine.isRunning })
+export const speech: Speech = createPlatformSpeech({
+  player: soundPlayer,
+  speech: createSpeech({
+    player: soundPlayer,
+    cache: createPlatformAudioCache(),
+    learning: core,
+    gemini: { apiKey: () => settingsStore.get().apiKey || undefined },
+  }),
+})
 
 /**
- * Writes the learning core's pending changes now. NitroUI 0.4.0 gives JavaScript no app-lifecycle event,
- * so the app calls this wherever it can tell it may be leaving the foreground or going quiet: before it
- * opens another app (iOS Settings, Bluetooth, the key page), when Live loses focus, when listening pauses
- * or stops, and when first run ends. A native "will resign active" event should call it too (the platform
- * module, run/backlog.md). Writes are otherwise batched to the next timer tick.
+ * Writes the learning core's pending changes now: when the app leaves the foreground (below), before it
+ * opens another app, when Live loses focus, when listening pauses or stops, and when first run ends.
+ * Writes are otherwise batched to the next timer tick.
  */
 export function flushLearning(): void {
   core.flush()
 }
+
+/** App lifecycle and the system text size (`useTextScale(appEvents)`). */
+export const appEvents = createPlatformAppEvents()
+// On iOS this runs inside UIKit's will-resign-active / did-enter-background / will-terminate handlers.
+appEvents.flushWhenLeaving(flushLearning)
 
 /** Opens a URL in another app, writing pending learning data first. */
 export function openExternal(url: string, fallback?: () => void): void {
@@ -115,11 +139,13 @@ export function speakerName(speakerId: string): string {
 }
 
 /** The live session behind the Live screen: feed, engine state, ears, level, suggestion. */
-/** The calm transcript's spotlight, meanings and stage. A stand-in until the core supplies them (src/app/calm.ts). */
+/**
+ * DEPRECATED stand-in kept for History (`screens/history/calmMarks.ts`): the core supplies the spotlight, meanings
+ * and stage now (`core.spotlight`, `core.wordInLine`, `core.understanding`, `core.viewConversation`).
+ */
 export const calm: CalmCore = createCalmStandIn(core, () => settingsStore.get().hskSeedLevel)
 
 export const live: LiveSession = createLiveSession({
-  calm,
   engine,
   core,
   config: () => liveConfig(),

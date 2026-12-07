@@ -1,7 +1,7 @@
 // Pure layout and style math for the transcript. No native imports, so `bun test` runs it.
 // docs/DESIGN-SYSTEM.md sections 2, 5, 6, 7, 13.7.
 
-import { color, dottedUnderline, zh, type ReadingAid, type TypeStyle } from '../../theme/tokens'
+import { color, dottedUnderline, transcript, zh, type ReadingAid, type TypeStyle } from '../../theme/tokens'
 import type { AidSyllable, LineVariant, LineWord } from './types'
 
 // ---------------------------------------------------------------------------------------------
@@ -81,22 +81,75 @@ export function pitchSegments(tone: number, width: number, height: number, strok
 // ---------------------------------------------------------------------------------------------
 // Line metrics (calm transcript: no aid band, no gap between words, one box per character)
 
-/** Hand-held or lying on the table (DESIGN-SYSTEM section 2, "Transcript size"). */
-export type TranscriptScale = 'hand' | 'table'
-
 export interface LineMetrics {
   readonly glyph: TypeStyle
 }
 
 const METRICS = {
-  live: { hand: { glyph: zh.live }, table: { glyph: zh.liveTable } },
-  suggestion: { hand: { glyph: zh.suggestion }, table: { glyph: zh.suggestion } },
-  sentence: { hand: { glyph: zh.row }, table: { glyph: zh.row } },
-} as const satisfies Record<LineVariant, Record<TranscriptScale, LineMetrics>>
+  live: { glyph: zh.transcript },
+  suggestion: { glyph: zh.suggestion },
+  sentence: { glyph: zh.row },
+} as const satisfies Record<LineVariant, LineMetrics>
 
-/** Glyph style by where the line is drawn and how the phone is used. Shared objects (memo-friendly). */
-export function lineMetrics(variant: LineVariant = 'live', scale: TranscriptScale = 'hand'): LineMetrics {
-  return METRICS[variant][scale]
+// The system text size (docs/platform.md 8) scales the transcript's type: Chinese, English and gloss. Kept within
+// the standard sizes: past 1.35 a two-line chunk no longer fits the 20-character cap on an iPhone 14.
+export const TRANSCRIPT_SCALE = { min: 0.82, max: 1.35 } as const
+let textScale = 1
+const scaled = new Map<TypeStyle, TypeStyle>()
+const scaledMetrics = new Map<LineVariant, LineMetrics>()
+
+/** Set the transcript's text scale (system text size). Returns whether it changed; the caller re-renders. */
+export function setTranscriptTextScale(scale: number): boolean {
+  const next = Math.min(TRANSCRIPT_SCALE.max, Math.max(TRANSCRIPT_SCALE.min, scale))
+  if (next === textScale) return false
+  textScale = next
+  scaled.clear()
+  scaledMetrics.clear()
+  return true
+}
+
+/** A transcript type style at the current text scale. The token itself at scale 1; shared objects otherwise. */
+export function scaledType(type: TypeStyle): TypeStyle {
+  if (textScale === 1) return type
+  let out = scaled.get(type)
+  if (out === undefined) {
+    out = { ...type, size: Math.round(type.size * textScale), lineHeight: Math.round(type.lineHeight * textScale) }
+    scaled.set(type, out)
+  }
+  return out
+}
+
+const typeMetrics = new Map<TypeStyle, LineMetrics>()
+
+/** Metrics for a line drawn at `type` (a chunk's Chinese at its role's size, `chunkLine`), at the text scale. Shared. */
+export function metricsFor(type: TypeStyle): LineMetrics {
+  const glyph = scaledType(type)
+  let out = typeMetrics.get(glyph)
+  if (out === undefined) {
+    out = { glyph }
+    typeMetrics.set(glyph, out)
+  }
+  return out
+}
+
+/** Glyph style by where the line is drawn (one transcript size: owner, 2026-12-07), at the text scale. Shared objects. */
+export function lineMetrics(variant: LineVariant = 'live'): LineMetrics {
+  if (textScale === 1) return METRICS[variant]
+  let out = scaledMetrics.get(variant)
+  if (out === undefined) {
+    out = { glyph: scaledType(METRICS[variant].glyph) }
+    scaledMetrics.set(variant, out)
+  }
+  return out
+}
+
+/** One step down the transcript's ink ladder per `steps` (calm transcript 10.8: "said" text). */
+export function stepInk(ink: number, steps: number): number {
+  if (steps <= 0) return ink
+  const ladder: readonly number[] = transcript.said.ladder.map((name) => color[name])
+  const at = ladder.indexOf(ink)
+  if (at < 0) return ink
+  return ladder[Math.min(ladder.length - 1, at + steps)]!
 }
 
 /** Whether a spelling mode shows the sound-it-out respelling (and with it the pitch lines). */
@@ -135,7 +188,8 @@ export function aidContent(aid: readonly AidSyllable[] | undefined, mode: Readin
 // ---------------------------------------------------------------------------------------------
 // Word appearance (section 5): spotlight, dots, plain or partial. Word state never colours the running text.
 
-export type Underline = 'none' | 'dotted' | 'solid'
+/** `accent`: the spotlight's 1.5 pt marigold underline, its cue in greyscale (calm transcript 10.17, checked on the simulator). */
+export type Underline = 'none' | 'dotted' | 'solid' | 'accent'
 
 export interface WordAppearance {
   readonly ink: number
@@ -147,24 +201,31 @@ export interface AppearanceInput {
   readonly variant: LineVariant
   /** The word sheet's sentence highlights its target word; the transcript underlines a held word. */
   readonly highlighted?: boolean
+  /** The plain ink of this line (the owner's Chinese is quieter; "said" chunks step down). Default `ink`. */
+  readonly base?: number
+  /** Word highlighting switched off (a quick view toggle): no spotlight colour, no dots. */
+  readonly plain?: boolean
 }
 
 const PARTIAL: WordAppearance = { ink: color.inkTertiary, underline: 'none' }
 const PLAIN: WordAppearance = { ink: color.ink, underline: 'none' }
-const SPOTLIGHT: WordAppearance = { ink: color.accent, underline: 'none' }
+const SPOTLIGHT: WordAppearance = { ink: color.accent, underline: 'accent' }
 const DOTTED: WordAppearance = { ink: color.ink, underline: 'dotted' }
 const HELD: WordAppearance = { ink: color.ink, underline: 'solid' }
 const SENTENCE: WordAppearance = { ink: color.inkSecondary, underline: 'none' }
 const SUGGESTION: WordAppearance = { ink: color.inkSecondary, underline: 'none' }
 
 /** Shared objects, so a word's appearance compares by identity. */
-export function wordAppearance({ word, variant, highlighted = false }: AppearanceInput): WordAppearance {
+export function wordAppearance({ word: marked, variant, highlighted = false, base = color.ink, plain = false }: AppearanceInput): WordAppearance {
+  const word = plain ? { isPartial: marked.isPartial } : marked
   if (variant === 'sentence') return highlighted ? HELD : SENTENCE
   if (variant === 'suggestion') return SUGGESTION
-  // Live: marks arrive when the text is final; while partial the word is grey.
+  // Live: marks arrive when the text is final; while partial the word is grey. The spotlight keeps its accent in
+  // said text; everything else takes the line's ink.
   if (word.isPartial) return PARTIAL
   if (word.spotlight === true) return highlighted ? { ...SPOTLIGHT, underline: 'solid' } : SPOTLIGHT
-  if (highlighted) return HELD
+  if (highlighted) return base === color.ink ? HELD : { ink: base, underline: 'solid' }
+  if (base !== color.ink) return { ink: base, underline: word.dots === true ? 'dotted' : 'none' }
   return word.dots === true ? DOTTED : PLAIN
 }
 

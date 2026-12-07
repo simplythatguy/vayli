@@ -1,19 +1,23 @@
-// The live transcript as data. Engine transcript events (partial and final, per utterance) go through
-// the learning core's live caption API and come out as the kit's `TranscriptLineData`, one per turn.
+// The live transcript as data. Engine transcript events (partial and final, per utterance) go through the
+// learning core's live line (docs/learning-core.md, "Calm transcript") and come out as the kit's
+// `TranscriptLineData`, one per turn, each a list of chunks with their English.
+//
+// The core decides the calm transcript's marks: the turn's spotlight (`learning.spotlight`, once per turn, at a
+// sentence end), the dots on a practising word's first appearance, the chunks and the English under each, the
+// gloss at the pause (`turnGloss`). This file turns them into rows and
+// adds what is the screen's: speaker lines, partial tails, and logging each final utterance once.
 //
 // Hot path rules:
-// - An event touches only its own turn. Every other turn keeps its `TranscriptLineData` object, so
-//   memoised rows cannot re-render.
-// - Inside a turn, words that did not change keep their `LineWord` object (see lineWords.ts).
-// - A word state change (marked known, saved, heard enough times) reaches only the turns that show
-//   that word: the core republishes those live lines and nothing else.
+// - An event touches only its own turn. Every other turn keeps its `TranscriptLineData` object, so memoised
+//   rows cannot re-render.
+// - Inside a turn, words that did not change keep their `LineWord` object, and chunks that did not change keep
+//   their `TranscriptChunk` object; a closed chunk is never rebuilt.
+// - A word state change reaches only the turns that show that word: the core republishes those live lines.
 // - Each final utterance is logged to the core exactly once.
-import { OWNER_SPEAKER, STABLE_LOOKBACK, type LearningCore, type LiveLine, type Utterance, type WordView } from '../core'
+import { formatClock } from '../core/time'
+import { CONVERSATION_GAP_MS, OWNER_SPEAKER, STABLE_LOOKBACK, type LearningCore, type LineSnapshot, type LiveLine, type Utterance } from '../core'
 import type { LiveEvent, TranscriptEvent } from '../live/types'
-import type { TranscriptChunk, TranscriptLineData } from '../ui'
-import { chunkTurn } from './chunks'
-import type { LineWord } from '../ui'
-import type { CalmCore, ReadingStage } from './calm'
+import type { LineWord, TranscriptAck, TranscriptChunk, TranscriptLineData } from '../ui'
 import { toLineWords, type LineWordCache } from './lineWords'
 
 /** Which side of the conversation a turn is. The owner speaks English; roommates speak Chinese. */
@@ -21,6 +25,11 @@ export type TurnSide = 'owner' | 'roommate'
 
 /** The roommate speaker id until the engine reports who is speaking (it reports language only today). */
 export const ROOMMATE_SPEAKER = 'S1'
+
+export { CONVERSATION_GAP_MS }
+
+/** After this much quiet, the speaker line carries the time again (calm transcript 10.2). */
+export const SPEAKER_TIME_AFTER_MS = 5 * 60 * 1000
 
 export type FeedChange =
   | { readonly kind: 'insert'; readonly index: number; readonly line: TranscriptLineData }
@@ -39,7 +48,7 @@ export interface FinalTurn {
 
 export interface LiveFeedOptions {
   readonly core: LearningCore
-  /** Display name for a speaker id ("S1" → "Lin"); the owner is always "You". */
+  /** Display name for a speaker id ("S1" → "Lin"). */
   readonly speakerName: (speakerId: string) => string
   /** Wall clock (epoch ms). */
   readonly now?: () => number
@@ -54,67 +63,25 @@ export interface LiveFeedOptions {
   readonly onLogged?: (utterance: Utterance) => void
   /** After a turn's source text is final. */
   readonly onTurnFinal?: (turn: FinalTurn) => void
-  /** The calm transcript's spotlight, meanings and reading stage (src/app/calm.ts). Without it nothing is marked. */
-  readonly calm?: CalmCore
-}
-
-function sameChunk(a: TranscriptChunk, b: TranscriptChunk): boolean {
-  return (
-    a.closed === b.closed &&
-    a.english === b.english &&
-    a.englishPartial === b.englishPartial &&
-    a.words.length === b.words.length &&
-    a.words.every((w, i) => w === b.words[i])
-  )
-}
-
-/** A pause longer than this starts a new conversation (spotlights, first appearances and names start over). */
-export const CONVERSATION_GAP_MS = 10 * 60 * 1000
-
-/** Where a Chinese sentence ends. */
-const SENTENCE_END = /[。？！?!；;…]/g
-
-/** The end (exclusive) of the last complete sentence in `text` before `stableEnd`, or -1. */
-function lastSentenceEnd(text: string, stableEnd: number): number {
-  let end = -1
-  SENTENCE_END.lastIndex = 0
-  let m: RegExpExecArray | null
-  while ((m = SENTENCE_END.exec(text)) !== null) {
-    if (m.index >= stableEnd) break
-    end = m.index + 1
-  }
-  return end
-}
-
-/** What the calm transcript remembers about the conversation in progress. */
-interface Conversation {
-  /** Words already spotlighted (at most once per conversation). */
-  readonly spotlighted: Set<string>
-  /** A practising word's first appearance: word text → word id. Only that one is dotted. */
-  readonly firstPractising: Map<string, string>
-  /** Roommates who have spoken (names show on every change once there are two). */
-  readonly roommates: Set<string>
-  /** Decided when the conversation starts, never during it. */
-  readonly stage: ReadingStage
 }
 
 /** English words still being revised are drawn quieter: the last few while the text is not final. */
 export const ENGLISH_PARTIAL_WORDS = 3
+
+/** What the feed remembers about the conversation in progress (for speaker lines). */
+interface Conversation {
+  /** Roommates who have spoken (names show on every change once there are two). */
+  readonly roommates: Set<string>
+}
 
 interface Turn {
   readonly id: string
   side: TurnSide
   /** The roommate speaking (the engine reports language only, so every roommate turn is S1 for now). */
   readonly speakerId: string
-  /** The conversation this turn belongs to. */
   readonly conversation: Conversation
-  /** The spotlight word's id, once chosen; `spotlightDecided` when no further sentence can change it. */
-  spotlightId: string | undefined
-  spotlightDecided: boolean
-  gloss: { wordId: string; meaning: string } | undefined
-  glossVisible: boolean
-  /** The last object made for each chunk id; a closed chunk is frozen here and never recomputed. */
-  readonly chunkCache: Map<string, TranscriptChunk>
+  /** The speaker line carries the time (a conversation's first turn, or after 5 minutes of quiet). */
+  readonly timed: boolean
   sourceText: string
   sourceFinal: boolean
   translationText: string
@@ -124,8 +91,19 @@ interface Turn {
   readonly line: LiveLine
   readonly unsubscribe: () => void
   readonly words: LineWordCache
+  /** The last object made for each chunk id; a closed chunk is frozen here and never rebuilt. */
+  readonly chunkCache: Map<string, TranscriptChunk>
+  /** Acknowledgements placed after a chunk, by the chunk's index (11.11). */
+  readonly acks: Map<number, TranscriptAck[]>
+  /** What the core was last given, so an unchanged stream is not passed again. */
+  fedChinese: string
+  fedEnglish: string
+  /** The engine's clock at the last event (the core's time rules and `chunk.timing` run on it). */
+  lastAt: number
   /** True while this feed itself is updating `line` (its listener then ignores the echo). */
   updating: boolean
+  /** The spotlight's gloss, from `turnGloss` once the turn's pause has come. */
+  gloss: { readonly wordId: string; readonly meaning: string } | undefined
   data: TranscriptLineData
   logged: boolean
   announced: boolean
@@ -158,6 +136,24 @@ export function splitEnglish(text: string, isFinal: boolean): { english: string;
   return { english: text.slice(0, cut), englishPartial: text.slice(cut) }
 }
 
+/** Acknowledgements compare by what they say (the core hands a new list on every update). */
+function ackKey(acks: readonly TranscriptAck[] | undefined): string {
+  return acks === undefined ? '' : acks.map((a) => a.text).join(' · ')
+}
+
+function sameChunk(a: TranscriptChunk, b: TranscriptChunk): boolean {
+  return (
+    a.closed === b.closed &&
+    a.english === b.english &&
+    a.englishPartial === b.englishPartial &&
+    a.spoken === b.spoken &&
+    a.reserve === b.reserve &&
+    ackKey(a.acks) === ackKey(b.acks) &&
+    a.words.length === b.words.length &&
+    a.words.every((w, i) => w === b.words[i])
+  )
+}
+
 export class LiveFeed {
   private readonly turns: Turn[] = []
   private readonly byId = new Map<string, Turn>()
@@ -168,7 +164,7 @@ export class LiveFeed {
   private lines: readonly TranscriptLineData[] = []
   private linesDirty = false
   private conversation: Conversation | undefined
-  private lastActivity = 0
+  private lastActivity = Number.NEGATIVE_INFINITY
 
   constructor(options: LiveFeedOptions) {
     this.options = options
@@ -202,13 +198,53 @@ export class LiveFeed {
     if (event.type === 'transcript') this.transcript(event.event)
   }
 
-  /** The pause after a turn: its spotlight's gloss arrives (no-op when it has none or already shows it). */
-  revealGloss(turnId: string): void {
+  /**
+   * An acknowledgement (calm transcript 11.11): the other side's short reaction while this turn's speaker keeps the
+   * turn. Placed after the chunk it fell in once that chunk has closed; the same listener's reactions in one gap
+   * join on one line (at most three shown). The core's detector calls this; fixtures call it directly today.
+   */
+  addAck(turnId: string, afterChunk: number, ack: TranscriptAck): void {
     const turn = this.byId.get(turnId)
-    if (turn === undefined || turn.gloss === undefined || turn.glossVisible) return
-    turn.glossVisible = true
+    if (turn === undefined) return
+    const list = turn.acks.get(afterChunk) ?? []
+    if (list.some((a) => a.text === ack.text)) return
+    turn.acks.set(afterChunk, [...list, ack])
     const index = this.turns.indexOf(turn)
     if (this.rebuild(turn, index)) this.emit([{ kind: 'update', index, line: turn.data }])
+  }
+
+  /**
+   * A silence inside the turn being spoken, measured from the level events (the core cannot hear): 450 ms closes the
+   * open chunk when it stands alone; 250–449 ms closes it after a sentence-final particle (calm transcript 10.3).
+   */
+  pause(gapMs: number): void {
+    const turn = [...this.turns].reverse().find((t) => t.endedAt === undefined)
+    if (turn === undefined) return
+    turn.updating = true
+    try {
+      turn.line.pause(gapMs, { at: turn.lastAt + gapMs })
+    } finally {
+      turn.updating = false
+    }
+    const index = this.turns.indexOf(turn)
+    if (this.rebuild(turn, index)) this.emit([{ kind: 'update', index, line: turn.data }])
+  }
+
+  /** The pause after a turn: its spotlight's gloss arrives (no-op when it has none, is not logged yet, or shows it). */
+  revealGloss(turnId: string): void {
+    const turn = this.byId.get(turnId)
+    if (turn === undefined || turn.gloss !== undefined || turn.side !== 'roommate') return
+    const gloss = this.options.core.turnGloss(turnId)
+    if (gloss === null || gloss.meaning === '') return
+    turn.gloss = { wordId: `${turn.id}:${gloss.start}`, meaning: gloss.meaning }
+    const index = this.turns.indexOf(turn)
+    if (this.rebuild(turn, index)) this.emit([{ kind: 'update', index, line: turn.data }])
+  }
+
+  /** The turn ids whose spotlight word is chosen (their gloss is due at the next pause). */
+  hasSpotlight(turnId: string): boolean {
+    const turn = this.byId.get(turnId)
+    return turn !== undefined && turn.data.words.some((w) => w.spotlight === true)
   }
 
   /** Re-reads speaker names (after a rename). */
@@ -269,60 +305,56 @@ export class LiveFeed {
       }
     } else {
       index = this.turns.indexOf(turn)
-      const sideBefore = turn.side
       this.apply(turn, event)
       if (this.rebuild(turn, index)) changes.push({ kind: 'update', index, line: turn.data })
-      // A change of side changes whether the next turn shows its speaker name.
-      const next = this.turns[index + 1]
-      if (turn.side !== sideBefore && next !== undefined && this.rebuild(next, index + 1)) {
-        changes.push({ kind: 'update', index: index + 1, line: next.data })
-      }
     }
     this.emit(changes)
     this.settle(turn)
   }
 
   /** The conversation a new turn joins: the current one, or a fresh one after a long pause. */
-  private conversationFor(now: number): Conversation {
-    if (this.conversation === undefined || now - this.lastActivity > CONVERSATION_GAP_MS) {
-      this.conversation = {
-        spotlighted: new Set(),
-        firstPractising: new Map(),
-        roommates: new Set(),
-        stage: this.options.calm?.readingStage() ?? 'beginner',
-      }
+  private conversationFor(now: number): { conversation: Conversation; quietFor: number } {
+    const quietFor = now - this.lastActivity
+    if (this.conversation === undefined || quietFor > CONVERSATION_GAP_MS) {
+      this.conversation = { roommates: new Set() }
     }
     this.lastActivity = now
-    return this.conversation
+    return { conversation: this.conversation, quietFor }
   }
 
   private create(event: TranscriptEvent): Turn {
-    const line = this.options.core.createLiveLine()
-    const conversation = this.conversationFor(this.now())
+    const now = this.now()
     const side = sideOf(event)
+    // A turn said in English (the owner today) is chunked on what was said, with ZH's Chinese over it (10.17).
+    const line = this.options.core.createLiveLine(event.utteranceId, side === 'owner' ? { said: 'en' } : undefined)
+    const { conversation, quietFor } = this.conversationFor(now)
+    // The time goes on the first roommate turn after a start or 5 minutes of quiet (owners have no speaker line).
+    const firstRoommate = side === 'roommate' && conversation.roommates.size === 0
     if (side === 'roommate') conversation.roommates.add(ROOMMATE_SPEAKER)
     const turn: Turn = {
       id: event.utteranceId,
       side,
       speakerId: ROOMMATE_SPEAKER,
       conversation,
-      spotlightId: undefined,
-      spotlightDecided: false,
-      gloss: undefined,
-      glossVisible: false,
-      chunkCache: new Map(),
+      timed: side === 'roommate' && (firstRoommate || quietFor > SPEAKER_TIME_AFTER_MS),
       sourceText: '',
       sourceFinal: false,
       translationText: '',
       translationFinal: false,
       // Event times are on the engine's monotonic clock; only their difference is used.
-      startedAt: this.now() - Math.max(0, event.timestampMs - event.speechStartMs),
+      startedAt: now - Math.max(0, event.timestampMs - event.speechStartMs),
       endedAt: undefined,
       line,
       unsubscribe: () => {},
       words: new Map(),
+      chunkCache: new Map(),
+      acks: new Map(),
+      fedChinese: '',
+      fedEnglish: '',
+      lastAt: event.timestampMs,
       updating: false,
-      data: { id: event.utteranceId, source: 'roommate', words: [], english: '', startedAt: 0 },
+      gloss: undefined,
+      data: { id: event.utteranceId, source: side, words: [], english: '', startedAt: 0 },
       logged: false,
       announced: false,
     }
@@ -337,6 +369,7 @@ export class LiveFeed {
   }
 
   private apply(turn: Turn, event: TranscriptEvent): void {
+    turn.lastAt = event.timestampMs
     if (event.role === 'source') {
       turn.side = sideOf(event)
       turn.sourceText = event.text
@@ -350,69 +383,54 @@ export class LiveFeed {
     this.lastActivity = this.now()
   }
 
-  /**
-   * The calm transcript's marks for a roommate turn (section 5): the spotlight, chosen once the first sentence
-   * ends (or the next one, if nothing in it qualifies), and the practising words on their first appearance.
-   */
-  private marks(turn: Turn, chinese: string, chineseFinal: boolean, partialFrom: number, words: readonly WordView[]): { spotlightId?: string; dots?: ReadonlySet<string> } {
-    const calm = this.options.calm
-    if (calm === undefined) return {}
-    const convo = turn.conversation
-    if (turn.side === 'roommate' && !turn.spotlightDecided) {
-      const end = chineseFinal ? chinese.length : lastSentenceEnd(chinese, partialFrom)
-      if (end > 0) {
-        const pick = calm.spotlightFor(
-          words.filter((w) => w.end <= end),
-          convo.spotlighted,
-        )
-        if (pick !== undefined) {
-          turn.spotlightId = `${turn.id}:${pick.start}`
-          turn.spotlightDecided = true
-          convo.spotlighted.add(pick.text)
-          const meaning = calm.meaningIn(pick)
-          if (meaning !== '') turn.gloss = { wordId: turn.spotlightId, meaning }
-        } else if (chineseFinal) {
-          turn.spotlightDecided = true
-        }
+  /** Feeds the core what changed and reads its snapshot (spotlight chosen at a sentence end). */
+  private snapshotOf(turn: Turn): LineSnapshot {
+    const owner = turn.side === 'owner'
+    const chinese = owner ? turn.translationText : turn.sourceText
+    const chineseFinal = owner ? turn.translationFinal : turn.sourceFinal
+    const english = owner ? turn.sourceText : turn.translationText
+    const englishFinal = owner ? turn.sourceFinal : turn.translationFinal
+    const core = this.options.core
+    turn.updating = true
+    try {
+      const at = turn.lastAt
+      // What was said, then its translation, each with the engine's time (learning-core.md, "The Live screen's use").
+      const said = owner ? english : chinese
+      const saidFinal = owner ? englishFinal : chineseFinal
+      const translation = owner ? chinese : english
+      const translationFinal = owner ? chineseFinal : englishFinal
+      const saidKey = `${said}|${saidFinal ? 1 : 0}`
+      if (turn.fedChinese !== saidKey) {
+        turn.fedChinese = saidKey
+        turn.line.updateSaid(said, { final: saidFinal, at })
       }
+      const translationKey = `${translation}|${translationFinal ? 1 : 0}`
+      if (turn.fedEnglish !== translationKey && translation !== '') {
+        turn.fedEnglish = translationKey
+        turn.line.updateTranslation(owner ? 'zh' : 'en', translation, { final: translationFinal, at })
+      }
+      // Cheap, and does nothing once chosen: considers complete sentences only until the turn is final.
+      if (!owner && chinese !== '') core.spotlight({ id: turn.id, speaker: turn.speakerId, text: chinese, final: chineseFinal, line: turn.line })
+    } finally {
+      turn.updating = false
     }
-    let dots: Set<string> | undefined
-    for (const w of words) {
-      if (w.state !== 'practising' || w.start >= partialFrom) continue
-      const id = `${turn.id}:${w.start}`
-      const first = convo.firstPractising.get(w.text)
-      if (first === undefined) convo.firstPractising.set(w.text, id)
-      if (first === undefined || first === id) (dots ??= new Set()).add(id)
-    }
-    return {
-      ...(turn.spotlightId === undefined ? {} : { spotlightId: turn.spotlightId }),
-      ...(dots === undefined ? {} : { dots }),
-    }
+    return turn.line.getSnapshot()
   }
 
   /** Recomputes a turn's data. Returns true when it changed (and the turn has a new data object). */
   private rebuild(turn: Turn, index: number): boolean {
     const owner = turn.side === 'owner'
-    const chinese = owner ? turn.translationText : turn.sourceText
+    const snapshot = this.snapshotOf(turn)
+    const chinese = snapshot.text
     const chineseFinal = owner ? turn.translationFinal : turn.sourceFinal
     const englishText = owner ? turn.sourceText : turn.translationText
     const englishFinal = owner ? turn.sourceFinal : turn.translationFinal
-
-    turn.updating = true
-    let snapshot
-    try {
-      snapshot = turn.line.update(chinese)
-    } finally {
-      turn.updating = false
-    }
     const partialFrom = chineseFinal ? Number.POSITIVE_INFINITY : Math.max(0, chinese.length - STABLE_LOOKBACK)
-    const marks = this.marks(turn, chinese, chineseFinal, Math.min(partialFrom, chinese.length), snapshot.words)
-    const words = toLineWords(turn.id, snapshot.words, partialFrom, turn.words, marks)
+    const words = toLineWords(turn.id, snapshot.words, partialFrom, turn.words)
+    const chunks = this.chunks(turn, snapshot, words, englishFinal)
     const { english, englishPartial } = splitEnglish(englishText, englishFinal)
     const speaker = this.speakerLabel(turn, index)
-    const stage = turn.conversation.stage
     const gloss = turn.gloss
-    const chunks = this.chunks(turn, chinese, chineseFinal, Math.min(partialFrom, chinese.length), englishText, englishFinal, words)
 
     const old = turn.data
     const sameWords = old.words.length === words.length && old.words.every((word, i) => word === words[i])
@@ -420,15 +438,13 @@ export class LiveFeed {
     if (
       old.source === turn.side &&
       sameWords &&
+      sameChunks &&
       old.english === english &&
       old.englishPartial === englishPartial &&
       old.speaker === speaker &&
       old.endedAt === turn.endedAt &&
       old.startedAt === turn.startedAt &&
-      old.stage === stage &&
-      old.gloss === gloss &&
-      sameChunks &&
-      (old.glossVisible === true) === turn.glossVisible
+      old.gloss === gloss
     ) {
       return false
     }
@@ -436,34 +452,59 @@ export class LiveFeed {
       id: turn.id,
       source: turn.side,
       words: sameWords ? old.words : words,
+      chunks: sameChunks ? old.chunks! : chunks,
       english,
       startedAt: turn.startedAt,
       ...(englishPartial === undefined ? {} : { englishPartial }),
       ...(speaker === undefined ? {} : { speaker }),
       ...(turn.endedAt === undefined ? {} : { endedAt: turn.endedAt }),
-      stage,
-      chunks: sameChunks ? old.chunks! : chunks,
-      ...(gloss === undefined ? {} : { gloss }),
-      ...(turn.glossVisible ? { glossVisible: true } : {}),
+      ...(gloss === undefined ? {} : { gloss, glossVisible: true }),
     }
     this.linesDirty = true
     return true
   }
 
-  /** The turn's chunks, keeping every unchanged chunk's object and never touching a closed one. */
-  private chunks(turn: Turn, chinese: string, chineseFinal: boolean, chineseStable: number, english: string, englishFinal: boolean, words: readonly LineWord[]): TranscriptChunk[] {
-    const fresh = chunkTurn({ turnId: turn.id, owner: turn.side === 'owner', chinese, chineseFinal, chineseStable, english, englishFinal, words })
+  /**
+   * The core's chunks as the kit's: each chunk's words, and its English (a chunk the translator joined to the one
+   * before shows none; a closed chunk still waiting for its English reserves one line). The owner's English that
+   * has arrived ahead of its Chinese shows as a last, open chunk. Unchanged chunks keep their object; a closed one
+   * is never rebuilt.
+   */
+  private chunks(turn: Turn, snapshot: LineSnapshot, words: readonly LineWord[], _englishFinal: boolean): TranscriptChunk[] {
+    const byId = new Map<string, LineWord>()
+    for (const word of words) byId.set(word.id, word)
+    const fresh: TranscriptChunk[] = snapshot.chunks.map((c) => {
+      // By role (10.17): the core says which line leads, what each holds, and which still waits for its text.
+      const chinese = c.lead.language === 'zh' ? c.lead : c.secondary
+      const english = c.lead.language === 'en' ? c.lead : c.secondary
+      const chunkWords = chinese.words.map((view) => byId.get(`${turn.id}:${view.start}`)).filter((w): w is LineWord => w !== undefined)
+      const waiting = c.lead.waiting ? c.lead.language : c.secondary.waiting ? c.secondary.language : undefined
+      const acks = turn.acks.get(c.index) ?? (c.ack !== null ? [{ id: `${turn.id}#${c.id}:ack`, text: c.ack.text, language: c.ack.language }] : undefined)
+      return {
+        id: `${turn.id}#${c.id}`,
+        words: chunkWords,
+        english: c.joined ? '' : english.text,
+        ...(c.joined || english.partial === '' ? {} : { englishPartial: english.partial }),
+        // Frozen for the screen once both of its lines are done.
+        closed: c.closed && c.lead.done && c.secondary.done,
+        spoken: c.said,
+        ...(waiting === undefined || c.joined ? {} : { reserve: waiting }),
+        ...(acks === undefined ? {} : { acks }),
+      }
+    })
     return fresh.map((chunk) => {
       const old = turn.chunkCache.get(chunk.id)
-      if (old !== undefined && (old.closed || sameChunk(old, chunk))) return old
+      // A closed chunk is frozen; only an acknowledgement placed after it (a new list) rebuilds it, once.
+      if (old !== undefined && ((old.closed && chunk.closed && ackKey(old.acks) === ackKey(chunk.acks)) || sameChunk(old, chunk))) return old
       turn.chunkCache.set(chunk.id, chunk)
       return chunk
     })
   }
 
   /**
-   * Speaker names (section 1, "What shows when"): a roommate's name on their first turn in the conversation,
-   * and on every change of speaker once two or more roommates have spoken. "You" is never shown.
+   * Speaker line (calm transcript 10.2): a roommate's first turn in the conversation, and every change of speaker
+   * once two or more roommates have spoken; the 12-hour time at a conversation's start or after 5 minutes of quiet.
+   * Never for the owner.
    */
   private speakerLabel(turn: Turn, index: number): string | undefined {
     if (turn.side === 'owner') return undefined
@@ -478,8 +519,10 @@ export class LiveFeed {
       }
     }
     const first = previousRoommate === undefined
-    const changed = convo.roommates.size >= 2 && (previousRoommate === undefined || previousRoommate.speakerId !== turn.speakerId)
-    return first || changed ? this.options.speakerName(turn.speakerId) : undefined
+    const changed = convo.roommates.size >= 2 && previousRoommate !== undefined && previousRoommate.speakerId !== turn.speakerId
+    if (!first && !changed && !turn.timed) return undefined
+    const name = this.options.speakerName(turn.speakerId)
+    return turn.timed ? `${name} · ${formatClock(turn.startedAt)}` : name
   }
 
   /** Logs the utterance once its source is final, and adds the translation when that is final too. */
@@ -491,11 +534,11 @@ export class LiveFeed {
       const utterance = core.finalizeUtterance({
         id: turn.id,
         time: turn.startedAt,
-        speaker: owner ? OWNER_SPEAKER : ROOMMATE_SPEAKER,
+        speaker: owner ? OWNER_SPEAKER : turn.speakerId,
         language: owner ? 'en' : 'zh',
         text: turn.sourceText,
         ...(turn.translationFinal ? { translation: turn.translationText } : {}),
-        ...(owner ? {} : { line: turn.line }),
+        line: turn.line,
       })
       if (utterance !== undefined) this.options.onLogged?.(utterance)
     }
@@ -509,7 +552,7 @@ export class LiveFeed {
       this.options.onTurnFinal?.({
         id: turn.id,
         side: turn.side,
-        hasSpotlight: turn.gloss !== undefined,
+        hasSpotlight: !owner && turn.data.words.some((w) => w.spotlight === true),
         chinese: owner ? turn.translationText : turn.sourceText,
         english: owner ? turn.sourceText : turn.translationText,
       })

@@ -96,6 +96,8 @@ mock.module('nitro-ui-navigation', () => ({
 mock.module('app-motionkit', () => ({
   MotionViewHost: 'MotionViewHost',
   MotionBackdropHost: 'MotionBackdropHost',
+  MotionRevealHost: 'MotionRevealHost',
+  MotionTextHost: 'MotionTextHost',
   MotionKit: class {
     isReduceMotionEnabled() {
       return false
@@ -121,6 +123,9 @@ mock.module('nitro-mmkv', () => ({
     }
     getAllKeys() {
       return [...this.map.keys()]
+    }
+    clearAll() {
+      this.map.clear()
     }
     trim() {}
   },

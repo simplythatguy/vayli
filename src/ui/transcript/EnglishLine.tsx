@@ -9,10 +9,12 @@
 
 import { memo, useMemo, useRef } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
+import { Platform } from 'nitro-ui-core'
 import { color, en, type TypeStyle } from '../../theme/tokens'
 import { crossfade, stepIn } from '../motion/animate'
 import { useChange } from '../motion/hooks'
-import { MotionViewHost, type MotionView } from '../motion/native'
+import { MotionTextHost, MotionViewHost, type MotionView } from '../motion/native'
+import { useFlowFront } from '../motion/flow'
 import { entranceOf } from '../motion/timing'
 import { isReducedMotion } from '../settings'
 
@@ -84,15 +86,39 @@ export const EnglishLine = memo(function EnglishLine({
   type = en.translation,
   live = false,
 }: EnglishLineProps) {
+  const whole = partial !== undefined && partial.length > 0 && text.length > 0 && !/\s$/.test(text) ? `${text} ${partial}` : `${text}${partial ?? ''}`
+  // How text arrives (docs/MOTION.md): the translation only grows (it is not revised), so everything up to the last
+  // complete word is stable; a last word that may still be cut short waits.
+  const ended = /[\s.,!?;:…'"”’)]$/.test(whole)
+  const lastSpace = whole.search(/\s\S*$/)
+  const stable = !live || ended ? whole.length : Math.max(0, lastSpace)
+  const flowRef = useFlowFront(stable, live)
+  if (Platform.OS === 'ios') {
+    // One native line (TextKit): measured in the layout pass, so it is never drawn at a stale size.
+    const quiet = !live && partial !== undefined && partial.length > 0 ? whole.length - partial.length : undefined
+    return (
+      <MotionTextHost
+        ref={flowRef as never}
+        text={whole}
+        stableLength={stable}
+        flow={live}
+        fontSize={type.size}
+        fontWeight={type.weight}
+        lineHeight={type.lineHeight}
+        color={ink}
+        {...(quiet === undefined ? {} : { quietFrom: quiet, quietColor: partialInk })}
+      />
+    )
+  }
   const finalWords = splitWords(partial !== undefined && partial.length > 0 && !/\s$/.test(text) && text.length > 0 ? `${text} ` : text)
   const tailWords = partial !== undefined ? splitWords(partial) : []
   return (
     <View layout={{ flexDirection: 'row', flexWrap: 'wrap' }}>
       {finalWords.map((w, i) => (
-        <EnWord key={i} text={w} ink={ink} type={type} arrive={live} />
+        <EnWord key={i} text={w} ink={ink} type={type} arrive={false} />
       ))}
       {tailWords.map((w, i) => (
-        <EnWord key={finalWords.length + i} text={w} ink={partialInk} type={type} arrive={live} />
+        <EnWord key={finalWords.length + i} text={w} ink={live ? ink : partialInk} type={type} arrive={false} />
       ))}
     </View>
   )

@@ -1,11 +1,14 @@
 // Icon button (13.3): no container; hit area 56 in bars, 48 elsewhere; glyph 24 in `ink`.
-// Pressed: a white 10% circle and scale 0.97. An optional badge sits top-trailing (the Learn icon).
+// Pressed (calm transcript 13.3): a 10% circle centred on the glyph, 48 in a 56 hit area and 44 in a 48 one, so it
+// never reaches a neighbour (the sound pair's two circles are 8 apart). Nothing scales. An optional badge sits top-trailing (the Learn icon).
 // While a sound plays (`playback`), a 2 pt line under the glyph draws across at the speed of the audio
 // (docs/MOTION.md, "Sound controls"): normal and slow are told apart by how fast it travels.
 
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import { View } from 'nitro-ui-renderer'
-import { color, size } from '../theme/tokens'
+import { color, material, press as sizeToken, size } from '../theme/tokens'
+import { surfaceMode } from './Glass'
+import { MaterialFill } from './Material'
 import { a11yProps } from './a11y'
 import { Badge } from './Badge'
 import { Icon, type IconName } from './Icon'
@@ -30,6 +33,8 @@ export interface IconButtonProps {
   readonly disabled?: boolean
   /** A toggle plays a selection haptic when pressed. */
   readonly toggles?: boolean
+  /** Floats over content: the circle is drawn in the app's material (bottom bar, over the transcript). */
+  readonly surface?: boolean
   /** Keeps the pressed circle showing, e.g. while its menu is open (live-11). */
   readonly active?: boolean
   readonly forcePressed?: boolean
@@ -68,8 +73,12 @@ export const IconButton = memo(function IconButton(props: IconButtonProps) {
     disabled,
     rest,
   }
-  const recognizers = usePress(press)
+  const layer = useRef(null)
+  const recognizers = usePress({ ...press, layer })
   const forced = props.forcePressed === true ? forcedPressStyle(press) : undefined
+  const circle = hit === 48 ? sizeToken.circle : hit - 8
+  // Floating over content (the bottom bar, over the transcript): the circle is the app's material (owner, 2026-12-07).
+  const onSurface = props.surface === true && surfaceMode() !== 'flat'
   const ink = disabled ? color.inkDisabled : props.color ?? color.ink
   const spoken = badge !== undefined && badge > 0 ? `${label}, ${badge} due` : label
 
@@ -77,10 +86,21 @@ export const IconButton = memo(function IconButton(props: IconButtonProps) {
     <View
       gestureRecognizers={recognizers}
       layout={{ width, height: hit, alignItems: 'center', justifyContent: 'center' }}
-      style={{ background: forced?.background ?? rest, cornerRadius: hit / 2, scale: forced?.scale }}
       {...a11yProps({ label: spoken, role: 'button', state: { disabled } })}
     >
-      <Icon name={icon} size={glyph} color={ink} />
+      <View
+        layout={{ width: circle, height: circle, alignItems: 'center', justifyContent: 'center', ...(onSurface ? { overflow: 'hidden' as const } : {}) }}
+        style={{ cornerRadius: circle / 2, ...(onSurface ? { borderColor: material.dark.edge.color, borderWidth: material.dark.edge.width } : {}) }}
+      >
+        {onSurface ? <MaterialFill kind="control" /> : null}
+        <View
+          ref={layer}
+          isUserInteractionEnabled={false}
+          layout={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
+          style={{ background: forced?.background ?? rest, cornerRadius: circle / 2 }}
+        />
+        <Icon name={icon} size={glyph} color={ink} />
+      </View>
       {props.playback !== undefined ? (
         <PlaybackLine key={props.playback.id} durationMs={props.playback.durationMs} width={glyph} top={hit / 2 + glyph / 2 + 4} ink={ink} />
       ) : null}

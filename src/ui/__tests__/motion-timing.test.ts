@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import { choreo, ease, motion, press, type ChoreoName } from '../../theme/tokens'
-import { countAt, curveAt, entranceOf, reducedStep, timeToLegible } from '../motion/timing'
+import { countAt, curveAt, entranceOf, reducedStep, stepOf, timeToLegible } from '../motion/timing'
 import { LAB_PARAGRAPH, LAB_TURNS, TurnStream } from '../labStream'
 
 describe('motion tokens', () => {
@@ -67,7 +67,7 @@ describe('motion tokens', () => {
     ]
     for (const [out, arrive] of pairs) expect(choreo[arrive].delay ?? 0).toBeGreaterThanOrEqual(choreo[out].duration)
     // Steps that take something away end fully invisible, so nothing is left behind the new content.
-    for (const name of ['leave', 'swapOut', 'peekOut', 'recede', 'menuLeave', 'sheetLeave', 'rescale', 'aidLeave'] as ChoreoName[]) {
+    for (const name of ['leave', 'swapOut', 'peekOut', 'recede', 'menuLeave', 'sheetLeave', 'aidLeave'] as ChoreoName[]) {
       expect([name, choreo[name].look.opacity]).toEqual([name, 0])
     }
   })
@@ -85,7 +85,7 @@ describe('kit sources', () => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         if (entry.isDirectory()) {
           if (entry.name !== '__tests__') walk(join(dir, entry.name))
-        } else if (/\.tsx?$/.test(entry.name) && !['Gallery.tsx', 'MotionLab.tsx', 'Switch.tsx'].includes(entry.name)) {
+        } else if (/\.tsx?$/.test(entry.name) && !['Gallery.tsx', 'MotionLab.tsx', 'Switch.tsx', 'chunkAdvance.ts'].includes(entry.name)) {
           files.push(join(dir, entry.name))
         }
       }
@@ -97,6 +97,16 @@ describe('kit sources', () => {
       if (/setScale\(|setTranslation\(|translate[XY]\s*:|scale\s*:\s*0\.\d/.test(text)) offenders.push(file.slice(root.length))
     }
     expect(offenders).toEqual([])
+  })
+
+  test('the one named exception: chunkAdvance moves the whole column up, only upward, 280 ms on glide', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const text = readFileSync(join(import.meta.dir, '..', 'motion', 'chunkAdvance.ts'), 'utf8')
+    expect(text.match(/translateY/g)?.length).toBe(2) // put back down by the jump, then to rest
+    expect(text).toContain('dy <= 0')
+    expect(stepOf('chunkAdvance').duration).toBe(0.28)
+    expect(stepOf('chunkAdvance').ease).toBe('glide')
   })
 })
 

@@ -16,9 +16,9 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { AnimationCurve, Text, View, type ViewRef, type ViewSpec } from 'nitro-ui-renderer'
-import { color, en, motion, size, space } from '../theme/tokens'
+import { color, en, material, motion, size, space } from '../theme/tokens'
 import { a11yProps } from './a11y'
-import { transparent } from './color'
+import { transparent, withAlpha } from './color'
 import { Icon, type IconName } from './Icon'
 import { meterBarFrame, meterHeights, meterWidth } from './math'
 import { setWave, stepIn } from './motion/animate'
@@ -26,7 +26,8 @@ import { useChange } from './motion/hooks'
 import { MotionViewHost, type MotionView } from './motion/native'
 import { useMorph } from './morph'
 import { forcedPressStyle, usePress } from './press'
-import { isReducedMotion } from './settings'
+import { isReducedMotion, useReducedTransparency } from './settings'
+import { canBlurBehind } from './Material'
 
 export type ListenState = 'listening' | 'paused' | 'connecting' | 'reconnecting' | 'action'
 
@@ -123,7 +124,12 @@ export const ListenControl = memo(function ListenControl(props: ListenControlPro
   })
 
   const paused = state === 'paused'
-  const fill = paused ? transparent : color.primary
+  // The primary keeps its solid white (`material.dark.primary.alpha` 1): the one filled control stays unmistakable.
+  // A value under 1 tries a trace of translucency where the material can blur (docs/design/built/glass/README.md).
+  useReducedTransparency()
+  const primaryAlpha = material.dark.primary.alpha
+  const primary = primaryAlpha < 1 && canBlurBehind() ? withAlpha(color.primary, primaryAlpha) : color.primary
+  const fill = paused ? transparent : primary
   const cornerRadius = paused ? PAUSED_RADIUS : size.listenControl / 2
   useMorph(ref, { radius: cornerRadius, fill }, motion.listenMorph, motion.fastEffects)
 
@@ -160,7 +166,7 @@ export const ListenControl = memo(function ListenControl(props: ListenControlPro
       }}
       style={{
         background: forced?.background ?? fill,
-        borderColor: paused ? color.outline : color.primary,
+        borderColor: paused ? color.outline : primary,
         cornerRadius,
         cornerCurve: 'continuous',
         scale: forced?.scale,

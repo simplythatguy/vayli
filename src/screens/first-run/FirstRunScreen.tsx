@@ -7,7 +7,8 @@
 // resolves in its place. The pill never moves.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Text, View, useKeyboardInset, useSafeAreaInsets, type TextInputRef } from 'nitro-ui-renderer'
-import { checkGeminiKey, KEY_CHECK_COPY } from '../../app/geminiKey'
+import { checkGeminiKey, KEY_CHECK_COPY, looksLikeKey } from '../../app/geminiKey'
+import { clipboardReader } from '../settings/clipboard'
 import { firstRunFinished } from '../../app/firstRun'
 import { flushLearning, openExternal, requestMicrophonePermission, settings } from '../../app/services'
 import type { Ear } from '../../live/types'
@@ -86,12 +87,19 @@ function KeyStep({ onDone, fixture }: { onDone: () => void; fixture?: FirstRunFi
   }, [])
 
   const paste = useCallback(async () => {
-    const key = text.current.trim()
+    let key = text.current.trim()
     if (key === '') {
-      // NitroUI 0.4.0 has no clipboard API: focus the field so the system Paste menu is one tap away.
-      input.current?.focus()
-      setError(COPY.empty)
-      return
+      // An empty field: take the key from the clipboard. Nothing usable there: focus the field instead.
+      const read = clipboardReader()
+      const pasted = read === null ? '' : ((await read())?.trim() ?? '')
+      if (!looksLikeKey(pasted)) {
+        input.current?.focus()
+        setError(COPY.empty)
+        return
+      }
+      input.current?.setText(pasted)
+      text.current = pasted
+      key = pasted
     }
     setChecking(true)
     setError(undefined)

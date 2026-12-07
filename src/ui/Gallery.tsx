@@ -265,7 +265,7 @@ function CaptionSimulator({ mode }: { readonly mode: ReadingAid }) {
   return (
     <View>
       <TranscriptLine words={words} mode={mode} />
-      <View layout={{ height: size.translationGap }} />
+      <View layout={{ height: size.chunk.inner }} />
       <EnglishLine text={english} partial={partial} />
       <View layout={{ marginTop: space.s12 }}>
         <TextButton label={running ? 'Stop captions' : 'Simulate captions'} onPress={() => setRunning((r) => !r)} />

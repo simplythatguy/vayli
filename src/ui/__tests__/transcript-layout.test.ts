@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { color, readingAid, wordMark, zh } from '../../theme/tokens'
+import { color, peek, readingAid, wordMark, zh } from '../../theme/tokens'
 import {
   aidContent,
   charCells,
@@ -8,6 +8,7 @@ import {
   lineMetrics,
   pitchLine,
   pitchSegments,
+  stepInk,
   wordAppearance,
   PITCH_ROOM,
 } from '../transcript/layout'
@@ -19,21 +20,28 @@ const HONGSHAOROU = [
 ]
 
 describe('line metrics (calm transcript: no band, one box per character)', () => {
-  test('live lines use 24/34 in the hand and 34/46 on the table; no band is reserved', () => {
-    expect(lineMetrics('live', 'hand').glyph).toBe(zh.live)
-    expect(lineMetrics('live', 'table').glyph).toBe(zh.liveTable)
-    expect(zh.live.size).toBe(24)
-    expect(zh.live.lineHeight).toBe(34)
-    expect(zh.liveTable.size).toBe(34)
+  test('one transcript size (owner, 2026-12-07): Chinese 34/46 semibold; no band is reserved', () => {
+    expect(lineMetrics('live').glyph).toBe(zh.transcript)
+    expect([zh.transcript.size, zh.transcript.lineHeight, zh.transcript.weight]).toEqual([34, 46, 'semibold'])
     expect(Object.keys(lineMetrics('live'))).toEqual(['glyph'])
+  })
+  test('said text is one step down the ink ladder; the end of the ladder holds', () => {
+    expect(stepInk(color.ink, 1)).toBe(color.inkSecondary)
+    expect(stepInk(color.inkSecondary, 1)).toBe(color.inkTranslation)
+    expect(stepInk(color.inkTertiary, 1)).toBe(color.inkQuiet)
+    expect(stepInk(color.inkQuiet, 1)).toBe(color.inkQuiet)
+    expect(stepInk(color.accent, 1)).toBe(color.accent)
+    expect(stepInk(color.ink, 0)).toBe(color.ink)
   })
   test('suggestion and sentence variants use their own glyph sizes', () => {
     expect(lineMetrics('suggestion').glyph).toBe(zh.suggestion)
     expect(zh.suggestion.size).toBe(20)
     expect(lineMetrics('sentence').glyph).toBe(zh.row)
   })
-  test('the peek band holds the ruby line, its pitch line and 2 pt around them', () => {
-    expect(readingAid.peekBand).toBe(readingAid.ruby.lineHeight + PITCH_ROOM + 2)
+  test('the hold band (13.1): 8 clear of the line above, the peek row (pitch line, 2, text), 24 clear of the held line', () => {
+    expect(peek.row).toBe(PITCH_ROOM + peek.text.lineHeight)
+    expect(readingAid.peekBand).toBe(peek.above + peek.row + peek.below)
+    expect(readingAid.peekBand).toBe(64)
   })
 })
 
@@ -103,8 +111,8 @@ describe('word appearance (section 5): spotlight, dots, plain, partial', () => {
 
 describe('dotted underline', () => {
   test('Han glyphs are one em each', () => {
-    expect(glyphWidth('一点', zh.live.size)).toBe(48)
-    expect(glyphWidth('红烧肉', zh.live.size)).toBe(72)
+    expect(glyphWidth('一点', zh.transcript.size)).toBe(68)
+    expect(glyphWidth('红烧肉', zh.transcript.size)).toBe(102)
     expect(glyphWidth('谁？', 32)).toBe(64)
   })
 

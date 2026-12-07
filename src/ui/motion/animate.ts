@@ -6,13 +6,13 @@ import { isReducedMotion } from '../settings'
 import type { MotionBackdrop, MotionView } from './native'
 import { effectiveStep, lookOf, REST, stepOf, timingOf, type Look, type StepRef, type Timing } from './timing'
 
-type Ref<T> = T | null | undefined
+export type Ref<T> = T | null | undefined
 
 /**
  * The view if it is a native motion view. Unit-test renderers mount plain host records with no native
  * methods; motion is skipped for them, so every helper below is safe to call from a component.
  */
-function native(view: Ref<MotionView>): MotionView | null {
+export function native(view: Ref<MotionView>): MotionView | null {
   return view != null && typeof (view as Partial<MotionView>).animateLook === 'function' ? view : null
 }
 

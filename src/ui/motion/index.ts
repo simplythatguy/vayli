@@ -8,7 +8,6 @@ export { Depth, type DepthProps } from './Depth'
 export { WaveDots, type WaveDotsProps } from './WaveDots'
 export { stepIn, stepOut, stepTo, crossfade, setLook, setWave, setDepth, frameOf, type StepOptions } from './animate'
 export { useChange, useMounted, usePresence, useCountUp } from './hooks'
-export { useLyingFlat } from './flat'
 export {
   countAt,
   curveAt,

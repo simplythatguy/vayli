@@ -23,7 +23,7 @@ import { Gallery } from '../ui/Gallery' // development screen, not in the barrel
 
 ## Rules every component follows
 
-**Press feedback (section 9).** Every pressable control shows two cues: scale to 0.96 and a 10% state layer (white on black, black on the white primary). Both are applied to the native view from the gesture callback, so a press never re-renders React. `src/ui/press.ts`:
+**Press feedback (section 9).** Every pressable control shows a 10% state layer (`color.pressedOnPage`, `color.pressedOnPrimary`) and nothing else: no scale (owner, 2026-12-07: no zoom anywhere). It is applied to the native view from the gesture callback, so a press never re-renders React. `src/ui/press.ts`:
 
 | Mode | Recognizer | Behaviour | Use for |
 |---|---|---|---|
@@ -101,9 +101,9 @@ The app builds these in `src/app/lineWords.ts` and `src/app/liveFeed.ts` (spotli
 
 | Component | What it draws |
 |---|---|
-| `TranscriptTurn` | Speaker name once per turn, then its chunks: each its Chinese and its own English (`size.chunk.inner`), chunks `size.chunk.between` apart, turns `turnGap` apart; the gloss under the chunk holding the spotlight. Props: `line`, `mode` (the peek's spelling), `scale` (`'hand'`/`'table'`), `onWordPress`, `onPeek`, `onSentencePress` (tap on the English), `onSpeakerPress`, `speakerEditor`, `spacing`, `animateArrivals`, `holdWord` (development). `turnContentEqual` for `List` |
-| `TranscriptLine` | One box per character in a wrapping row; owns the peek band. Props: `words`, `mode`, `variant` (`'live'`, `'suggestion'`, `'sentence'`), `scale`, `highlightId`, `onWordPress`, `onPeek`, `live`, `holdWord` |
-| `EnglishLine` | English with the partial tail in `inkQuiet`; `ink` and `type` by role, stage and scale |
+| `TranscriptTurn` | Speaker name once per turn, then its chunks: each its Chinese and its own English (`size.chunk.inner`), chunks `size.chunk.between` apart, turns `turnGap` apart; the gloss under the chunk holding the spotlight. Props: `line`, `mode` (the peek's spelling), `onWordPress`, `onPeek`, `onSentencePress` (tap on the English), `onSpeakerPress`, `speakerEditor`, `spacing`, `animateArrivals`, `saidChunks` (leading chunks already said: one step down the ink ladder, `stepInk`), `holdWord` (development). Owner turns are inset 32 and lead with English. `turnContentEqual` for `List` |
+| `TranscriptLine` | One box per character in a wrapping row; owns the peek band. Props: `words`, `mode`, `variant` (`'live'`, `'suggestion'`, `'sentence'`), `base` (ink for owner or said text), `hangLast` (the chunk's closing punctuation hangs past the edge), `highlightId`, `onWordPress`, `onPeek`, `live`, `holdWord` |
+| `EnglishLine` | English with the partial tail in `inkQuiet`; `ink` and `type` by role and stage |
 | `Suggestion` | Lightbulb and the sound pair on one 48 row; the Chinese at 20 pt, plain; one respelled line under it; the English |
 | `PeekContent`, `RespelledLine`, `RespelledSyllables`, `PitchLine` | The peek; a one-line respelling (gloss, suggestion); syllables with pitch lines (sheet, cards); one tone stroke |
 | `closePeek()`, `isPeekOpen()` | Close the open peek (a scroll, a tap elsewhere) |
@@ -117,8 +117,9 @@ The app builds these in `src/app/lineWords.ts` and `src/app/liveFeed.ts` (spotli
 | Dots (5) | Per character, 2 pt at a 5 pt pitch, inset 2 at the word's two ends so neighbouring dotted words stay apart |
 | Tap and hold (13.7) | Each character box carries a tap (the sheet) and a 0.35 s hold (the peek). NitroUI 0.4.0 tap and long-press report no touch location, so a line-level recognizer could not tell which character; the per-box recognizers know. **Slide along the line is not built**: no recognizer reports where the finger is; holding the next word moves the peek instead |
 | Peek band (13.7) | The held row's character boxes take a 27 pt top margin (`readingAid.peekBand`): lines above move up, nothing below moves. The peek starts at the word's first character, or ends at its last when the word sits past 55% of the line. Respelling with pitch lines (accent for New/Heard, white otherwise), pinyin beside it in Both, then the meaning |
-| Gloss (5) | Word (`gloss.zh`), respelling with pitch lines (`gloss.aid`), meaning (`gloss.meaning`), 10 apart, 8 under the English; table sizes in `gloss.table` |
-| Chunks | `size.chunk` (`inner`, `ownerInner`, `between`, `betweenTable`): placeholders until the design's "Chunks" section lands |
+| Gloss (5) | Word (`gloss.zh`), respelling with pitch lines (`gloss.aid`), meaning (`gloss.meaning`), `gloss.partGap` apart, `size.chunk.gloss` under the chunk's English; inks one step down when the chunk is said |
+| One size (owner, 2026-12-07) | Chinese `zh.transcript` 34/46 semibold, English `en.transcript` 24/31; chunk gap `size.chunk.between` 28, turn gap `size.turnGap` 56; no hand/table switch |
+| Chunks (calm-transcript 10) | `size.chunk` (`inner` 2, `gloss` 4, `between` 28, `ownerInset` 32); the core decides the chunks (`snapshot.chunks`); a closed chunk is frozen; an open chunk reserves its English line (`reserveEnglish`) so nothing moves when it arrives |
 
 ### Hot path
 
@@ -241,15 +242,31 @@ Content taller than the sheet: wrap it in a `ScrollView` and keep the actions ro
 
 ### SoftEdges, useSoftEdges
 
-Soft scroll edges (owner, 2026-12-07): where a scrolling area has content beyond its top or bottom, that content fades into the black over a band (`softEdge.top`/`bottom`) and, on iOS, goes progressively out of focus (three backdrop strips). Only an edge with content beyond it shows. `const edges = useSoftEdges()`, wrap the scroller in `<SoftEdges edges={edges}>`, pass `edges.onScroll` to its `onScroll` (top edge from the offset), and either `edges.setBottom(beyond)` (a List that knows, like the following transcript) or `edges.setExtent(content, viewport)` (a ScrollView that measured itself). No React render per scroll frame: an edge animates its opacity natively only when it changes. Never wrap the bottom bar or the status bar area.
+Soft scroll edges (owner, 2026-12-07): where a scrolling area has content beyond its top or bottom, that content fades into the page colour (`color.page`) over a band (`softEdge.top`/`bottom`) and, on iOS, goes progressively out of focus (three backdrop strips). Only an edge with content beyond it shows. `const edges = useSoftEdges()`, wrap the scroller in `<SoftEdges edges={edges}>`, pass `edges.onScroll` to its `onScroll` (top edge from the offset), and either `edges.setBottom(beyond)` (a List that knows, like the following transcript) or `edges.setExtent(content, viewport)` (a ScrollView that measured itself). No React render per scroll frame: an edge animates its opacity natively only when it changes. Never wrap the bottom bar or the status bar area.
 
 ### Swap, Reveal (motion)
 
 `Reveal`: content resolves in place the first time it mounts (`step`, `delay`, `play`). `Swap`: replace content strictly out-then-in (`contentKey`; the old content goes fully out before the new is mounted). These, `stepOut` and `Depth` are the only ways screens animate (docs/MOTION.md, section 4).
 
-### useLyingFlat
+### Material, MaterialFill, GlassSurface (surfaces)
 
-`true` while the phone lies flat, face up and still (MotionKit, Core Motion's gravity vector, with hysteresis). Always `false` on the simulator. Live uses it for the table size.
+The app's material (owner, 2026-12-07: "transparent + blur effect but not too strong, very subtle"): a light backdrop blur under a low-opacity tint, from the `material` tokens (`surface` for the menu, `sheet` for sheets, `control` for floating buttons; `primary` stays solid). `Material` is a surface with its content; `MaterialFill` is the layers alone, for a control that puts its own content and pressed layer above them. Solid where blur is unavailable (Android) or Reduce Transparency is on (`useReducedTransparency`). `GlassSurface` is the switch menus and sheets use: the material, or in development `flat` or Liquid Glass (`DEV_SURFACE`, `docs/design/built/glass/README.md`). `IconButton` and `TextButton` take `surface` to float over content in the `control` material ("Latest", Learn, ⋯).
+
+### QuickViewRow (calm transcript 14)
+
+Three icon toggles for the top of the ⋯ menu: `toggles: { key, label, icon, on }[]`, `onToggle(key)`. 56 tall, 64 apart, glyph 22; on = `ink` with a 16 × 2 bar 6 under the glyph, off = `inkQuiet`. A switch for VoiceOver. `Menu` takes it as `top` and stays open when it is tapped. The state is `TranscriptView` (`sound`, `marks`, `said`; `transcriptView()` gives the shared object), passed to `TranscriptTurn` as `view`.
+
+### How text arrives: MotionReveal, MotionText, useFlowFront
+
+The one way streaming text appears (`docs/MOTION.md`, "How text arrives"). A Chinese line's character boxes sit in a `MotionRevealHost`; an English line is one native `MotionTextHost` (TextKit, measured in the layout pass; iOS). Both show the text up to one flowing front, paced natively; React passes how much is stable (`useFlowFront(target, live)` for the boxes, `stableLength` for the English) and never animates. Words have no entrance of their own. `measureFronts` / `takeFrontSamples` are for measurement runs only.
+
+### Pressed shapes (calm transcript 13.3)
+
+`usePress({ …, layer })` puts the pressed layer on a smaller view than the hit area: `IconButton` draws a 48 circle in a 56 hit area (44 in 48) centred on the glyph; `TextButton` a 40-tall capsule, label + 12 each side; a chunk's English a layer 8 past each end and 4 above (`press.englishPad`). A word shows the 2 pt underline, which stays while its sheet is open (`pressedWordId`). The spotlight word carries a 1.5 pt marigold underline as its greyscale cue.
+
+### AckLine (11.11)
+
+A chunk's `acks` draw one quiet line after it, 12 below the chunk and 16 above the next: English 20/25 `inkQuiet`, Chinese 24/32 `inkTertiary`, joined with " · ", at most three. Tap: `onAckPress(ack, line)`.
 
 ### Snackbar (13.14)
 

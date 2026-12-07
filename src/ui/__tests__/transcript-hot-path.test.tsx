@@ -57,7 +57,7 @@ interface Host {
   updates: number
 }
 
-const log = { created: 0, updated: [] as Host[], motion: [] as { host: Host; call: string }[] }
+const log = { created: 0, updated: [] as Host[], motion: [] as { host: Host; call: string }[], fronts: [] as { host: Host; count: number; flow: boolean }[] }
 
 function makeRenderer() {
   // react-reconciler is the renderer's own dependency: resolve it from there (same React instance).
@@ -96,6 +96,10 @@ function makeRenderer() {
         for (const call of ['setLook', 'animateLook', 'crossfade', 'setWave']) {
           host[call] = () => log.motion.push({ host, call })
         }
+      }
+      if (type === 'MotionReveal') {
+        // The flowing front's one call: how many leading boxes are stable, and whether the line is live.
+        host.setTarget = (count: number, flow: boolean) => log.fronts.push({ host, count, flow })
       }
       return host
     },
@@ -178,6 +182,8 @@ function makeRenderer() {
 
 function texts(host: Host, out: Host[] = []): Host[] {
   if (host.type === 'Text') out.push(host)
+  // A native English line (MotionText) carries its whole string as a prop.
+  if (host.type === 'MotionText') out.push({ ...host, props: { ...host.props, children: host.props.text } })
   for (const c of host.children) texts(c, out)
   return out
 }
@@ -280,7 +286,7 @@ describe('caption hot path (calm transcript: one box per character)', () => {
     expect(log.updated.filter((h) => others.has(h)).length).toBe(0)
     const after = wordBoxes(r.root, '冰箱')
     expect(after[0] === target[0] && after[1] === target[1]).toBe(true) // same native views, not remounted
-    for (const box of after) expect((box.props.layout as { height: number }).height).toBe(34)
+    for (const box of after) expect((box.props.layout as { height: number }).height).toBe(46)
   })
 
   test('re-rendering with equal but new word objects updates nothing at all', () => {
@@ -302,22 +308,23 @@ describe('caption hot path (calm transcript: one box per character)', () => {
     expect(log.updated.filter((h) => words.has(h)).length).toBe(0)
   })
 
-  test('a word arriving in a live line resolves in; earlier words get no motion call', () => {
+  test('text arrives behind one front (docs/MOTION.md): no per-character animation, the front stops before the unstable tail', () => {
     const r = makeRenderer()
     r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut', live: true }))
     const earlier = hostsOf(r.root, EARLIER)
-
     log.motion = []
+    log.fronts = []
     r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '谁', 'practising', true)], mode: 'soundItOut', live: true }))
     const box = wordBoxes(r.root, '谁')[0]!
-    expect(box.type).toBe('MotionView')
-    const entrance = box.props.entrance as { from: { blur: number; opacity: number }; timing: { duration: number } }
-    expect(entrance.from.blur).toBe(4)
-    expect(entrance.from.opacity).toBe(0.2)
-    expect(entrance.timing.duration).toBe(0.2)
-    // Every arriving character shares one entrance object: no allocation per character.
-    expect(wordBoxes(r.root, '冰箱')[0]!.props.entrance === box.props.entrance).toBe(true)
+    // Laid out at once, in its final place, with no entrance of its own.
+    expect(box.props.entrance).toBeUndefined()
+    // One front for the line: up to the 7 stable characters, not the partial 谁.
+    expect(log.fronts.at(-1)!.count).toBe(7)
+    expect(log.fronts.at(-1)!.flow).toBe(true)
+    expect(new Set(log.fronts.map((f) => f.host)).size).toBe(1)
     expect(log.motion.filter((m) => earlier.has(m.host)).length).toBe(0)
+    // The unstable word is already drawn in its final ink, so it never changes once the front reaches it.
+    expect(box.children[0]!.props.color).toBe(wordBoxes(r.root, '是')[0]!.children[0]!.props.color)
   })
 
   test('characters of a saved line simply are there: no entrance', () => {
@@ -327,15 +334,17 @@ describe('caption hot path (calm transcript: one box per character)', () => {
     expect(boxes.every((h) => h.props.entrance === undefined)).toBe(true)
   })
 
-  test('finalising and the spotlight arriving cross-fade that word only', () => {
+  test('finalising touches that word only and draws nothing new; the spotlight cross-fades that word only', () => {
     const r = makeRenderer()
     r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', true)], mode: 'soundItOut', live: true }))
     const others = hostsOf(r.root, EARLIER)
     const tail = () => hostsOf(r.root, ['打扫'])
 
     log.motion = []
+    log.fronts = []
     r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', false)], mode: 'soundItOut', live: true }))
-    expect(log.motion.some((m) => m.call === 'crossfade' && tail().has(m.host))).toBe(true)
+    // Final: the front may now go to the end; the word's ink was already final, so nothing cross-fades.
+    expect(log.fronts.at(-1)!.count).toBe(9)
     expect(log.motion.filter((m) => others.has(m.host)).length).toBe(0)
 
     log.motion = []
@@ -362,5 +371,93 @@ describe('Swap: strictly out, then in', () => {
     await new Promise<void>((resolve) => setTimeout(() => resolve(), 260))
     r.render(createElement(Swap, { contentKey: 'b' }, createElement('Text', null, 'New label')))
     expect(textOf()).toEqual(['New label'])
+  })
+})
+
+describe('chunk roles (owner, 2026-12-07): the translation leads, what was said is secondary', () => {
+  let TranscriptTurn: ComponentType<Record<string, unknown>>
+  let tokens: typeof import('../../theme/tokens')
+  let types: typeof import('../transcript/types')
+  beforeAll(async () => {
+    ;({ TranscriptTurn } = (await import('../transcript/TranscriptTurn')) as never)
+    tokens = await import('../../theme/tokens')
+    types = await import('../transcript/types')
+  })
+
+  const MILK = [w('m1', '牛奶', 'new', false, { spotlight: true }), w('m2', '是', 'known'), w('m3', '谁', 'practising', false, { dots: true }), w('m4', '的', 'known', false, { trailing: '？' })]
+  const YES = [w('y1', '对', 'known', false, { trailing: '，' }), w('y2', '我', 'known'), w('y3', '在家', 'known', false, { trailing: '。' })]
+  const chunk = (id: string, words: readonly LineWord[], english: string, extra: Record<string, unknown> = {}) => ({ id, words, english, closed: true, ...extra })
+  const turn = (source: 'roommate' | 'owner', chunks: readonly unknown[]) => ({
+    id: `t-${source}`,
+    source,
+    words: (chunks as { words: readonly LineWord[] }[]).flatMap((c) => c.words),
+    english: '',
+    startedAt: 0,
+    endedAt: 1,
+    chunks,
+  })
+  const order = (root: Host) => texts(root).map((t) => ({ text: String(t.props.children), size: t.props.fontSize as number }))
+
+  test("a roommate's chunk: their English leads at the lead size, their Chinese under it at the secondary size", () => {
+    const r = makeRenderer()
+    r.render(createElement(TranscriptTurn, { line: turn('roommate', [chunk('c1', MILK, 'Whose milk is it?')]), mode: 'soundItOut' }))
+    const shown = order(r.root)
+    const firstChinese = shown.findIndex((t) => t.text === '牛')
+    const english = shown.filter((t) => /[A-Za-z]/.test(t.text))
+    expect(english.map((t) => t.text).join('').trim()).toBe('Whose milk is it?')
+    expect(shown.findIndex((t) => t.text.startsWith('Whose'))).toBeLessThan(firstChinese)
+    expect(new Set(english.map((t) => t.size))).toEqual(new Set([tokens.chunkLine.lead.en.size]))
+    expect(shown[firstChinese]!.size).toBe(tokens.chunkLine.secondary.zh.size)
+  })
+
+  test("the owner's chunk: the Chinese said for them leads at the lead size, their English under it", () => {
+    const r = makeRenderer()
+    r.render(createElement(TranscriptTurn, { line: turn('owner', [chunk('c1', YES, 'Yes, I am.')]), mode: 'soundItOut' }))
+    const shown = order(r.root)
+    const firstChinese = shown.findIndex((t) => t.text === '对')
+    expect(firstChinese).toBe(0)
+    expect(shown[0]!.size).toBe(tokens.chunkLine.lead.zh.size)
+    const english = shown.filter((t) => /[A-Za-z]/.test(t.text))
+    expect(new Set(english.map((t) => t.size))).toEqual(new Set([tokens.chunkLine.secondary.en.size]))
+  })
+
+  test('the closing punctuation hangs with its own width (an absolute child of a box that wide gets none)', () => {
+    const r = makeRenderer()
+    r.render(createElement(TranscriptTurn, { line: turn('owner', [chunk('c1', YES, 'Yes, I am.')]), mode: 'soundItOut' }))
+    const stop = texts(r.root).find((t) => t.props.children === '。')!
+    const layout = stop.props.layout as { position?: string; width?: number }
+    expect(layout.position).toBe('absolute')
+    expect(layout.width).toBe(tokens.chunkLine.lead.zh.size)
+  })
+
+  test('a line that has not arrived holds one line of its role, above what was said', () => {
+    const r = makeRenderer()
+    r.render(createElement(TranscriptTurn, { line: turn('roommate', [chunk('c1', MILK, '', { closed: false, reserve: 'en' })]), mode: 'soundItOut' }))
+    const chunkView = r.root.children[0]!.children.at(-1)!
+    const held = chunkView.children[0]!
+    expect((held.props.layout as { height?: number }).height).toBe(tokens.chunkLine.lead.en.lineHeight)
+  })
+
+  test('quick view: Word marks off plains the spotlight; What was said off drops the secondary line; a closed chunk re-renders once', () => {
+    const r = makeRenderer()
+    const line = turn('roommate', [chunk('c1', MILK, 'Whose milk is it?'), chunk('c2', YES, 'Yes.')])
+    r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut', view: types.DEFAULT_VIEW }))
+    const spot = wordBoxes(r.root, '牛')[0]!.children[0]!
+    expect(spot.props.color).toBe(tokens.color.accent)
+
+    const plain = types.transcriptView({ sound: false, marks: false, said: true })
+    log.updated.length = 0
+    r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut', view: plain }))
+    expect(wordBoxes(r.root, '牛')[0]!.children[0]!.props.color).not.toBe(tokens.color.accent)
+    // Only the marked words changed: the spotlight and the dotted word; nothing in the second chunk.
+    const touched = new Set(log.updated)
+    for (const host of hostsOf(r.root, ['对', '我', '在家'])) expect(touched.has(host)).toBe(false)
+
+    log.updated.length = 0
+    r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut', view: plain }))
+    expect(log.updated.length).toBe(0)
+
+    r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut', view: types.transcriptView({ sound: false, marks: true, said: false }) }))
+    expect(texts(r.root).some((t) => t.props.children === '牛')).toBe(false)
   })
 })
