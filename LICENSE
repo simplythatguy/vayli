@@ -1,0 +1,11 @@
+Copyright © 2026 simplythatguy. All rights reserved.
+
+This repository and its contents are proprietary. No permission is granted to
+use, copy, modify, merge, publish, distribute, sublicense or sell any part of
+it without prior written permission from the copyright holder.
+
+Third-party material included in this repository remains under its own terms.
+In particular, the dictionary data in src/assets/dict is derived from
+CC-CEDICT and other sources and is licensed as described in
+src/assets/dict/NOTICE.md, and the agent skills in .agents/skills carry their
+own licences.
