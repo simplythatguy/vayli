@@ -43,8 +43,8 @@ Sources, shortened in citations:
 | Tap targets for inline words | Every word is a box as tall as the line (reading-aid band 18 + glyph line 40 = 58 pt) and as wide as the larger of its glyphs and its reading aid when the aid shows. Hit areas extend into the gaps, so the whole line is covered. Single-character words can be 38 pt wide; the word sheet's sentence lets the owner retarget a mis-tap with one tap. | It meets 48 pt vertically without spreading the lines further. The horizontal shortfall is recovered inside the sheet rather than by spacing the text out. |
 | How a sheet reads as modal on black | The sheet uses the `raised` tone (#1B1B1B) with 28 pt top corners and a drag handle. The page behind is covered with black at 60%, so white text drops to #666666. | The tone change marks the surface. The black cover dims the content without adding grey. |
 | Icon set | SF Symbols, loaded through `ImageFactory.loadFromSymbol(name)` (present in the installed renderer). Android uses bundled SVGs of the same names. | Native weight and optical match with SF Pro, nothing to bundle, and the Image API supports it. |
-| Reading aid (owner, 2026-12-06: "not the ones that are zhi xi … would be smth like shee shé") | Default **Sound it out**: an English-style respelling from the learning core (谢谢 → "shyèh-shyeh", 你好 → "něe-hǎow"). Settings › Reading aid: Sound it out / Pinyin / Both / None. Syllables in one word are joined with "-". | Pinyin letters (x, q, zh, c) mislead an English reader. A respelling can be sounded out at a glance. Pinyin stays one tap away. |
-| How tone shows in a respelling | The same four tone marks pinyin uses, on the first vowel letter of each respelled syllable (shyèh, hóong, něe, jyā). Neutral tone has no mark. No contour in the ruby; contours appear only on speaking cards. | A mark costs no width and is legible at 14 pt (the same size the pinyin ruby was checked at). A contour above every word would double the band's height. |
+| Reading aid (owner, 2026-12-06: "not the ones that are zhi xi … would be smth like shee shé") | Default **Sound it out**: an English-style respelling from the learning core, plain letters only (谢谢 → "sheeyeh-sheeyeh", 你好 → "nee-how"). Settings › Reading aid: Sound it out / Pinyin / Both / None. Syllables in one word are joined with "-". | Pinyin letters (x, q, zh, c) mislead an English reader. A respelling can be sounded out at a glance. Pinyin stays one tap away. |
+| How tone shows in a respelling | A drawn pitch line over each respelled syllable (section 6), never a letter mark. Neutral tone has none. Superseded: tone marks on the respelling (owner, 2026-12-07: "i dont really know accents other than the accent french e like clarte"). | The owner cannot read accent marks. The line costs 7 pt of band height and no width, and it is the same sign the speaking card uses. |
 | Reading aid wider than its word | The box is as wide as the wider of glyphs and aid. Glyphs keep their natural start position, and the aid starts at the same edge, so the extra width falls after the word. A narrower aid is centred over the glyphs. The box is sized once, when the word first appears, and never shrinks while its line is on screen. | Characters inside a word never spread. Words keep one left edge at a line start. Adjacent aids can't collide, because boxes never overlap and there are 6 pt between them. Nothing moves when a word becomes New, Known or Saved. |
 | Typefaces | System face for everything. Han renders in PingFang SC, Latin, respellings and pinyin in SF Pro. No bundled font. | SF Pro carries every tone mark (ā á ǎ à ǖ). NitroUI's `Text` takes system weights or a bundled file. A full CJK font costs 10–20 MB and adds no clarity. If a device ever renders Japanese glyph forms, bundle Noto Sans SC through `Text.font` (see section 15). |
 | Accent hue | Marigold `#E9A23B`. | 9.70:1 on black. 2.17:1 against white, so it stays apart from white in greyscale (it renders as #B0B0B0). It reads as a highlighter on new vocabulary and has no "error" or "link" meaning. It is neither red, blue, nor the acid green and vermilion that generated designs default to. |
@@ -200,7 +200,7 @@ The reading aid is never below 13 pt and never set in a light weight. The learni
 
 - A 4 pt grid. Tokens: 2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 56, 64.
 - iPhone 14 is 390 × 844 with safe areas of 47 (top) and 34 (bottom). Portrait only.
-- One left edge per screen, at 20 pt. Text is left-aligned. The only centred elements are the listen control's contents, pill labels and single-task first-run compositions.
+- **One axis per screen.** A screen is either running content on one left edge at 20 pt, or one statement on the centre line ("One statement sits in the centre", below). It never mixes the two. Elsewhere, only these are centred: the listen control's contents, pill labels, and anything docked above the bottom bar on a running screen ("Latest", a route problem). Those sit on the listen control's axis.
 - Vertical rhythm in the transcript:
   - speaker name → 4 → line box (18 band + 40 glyph line) → 6 → English → 28 → next turn
   - wrapped Chinese lines touch, because the reserved band already separates them
@@ -208,6 +208,23 @@ The reading aid is never below 13 pt and never set in a light weight. The learni
 - Lists: one-line rows 56 tall, two-line rows 72 tall. 24 between groups. No dividers.
 - Bottom bar: 64 tall, its bottom edge 12 above the bottom safe area (46 from the screen edge). Content ends 16 above the bar.
 - Header row: 56 tall, directly under the status bar. The back icon's 48 hit area starts 6 pt from the screen edge, so the glyph lines up optically with the 20 pt text edge.
+
+### One statement sits in the centre
+
+Owner, 2026-12-07, about the microphone step (its title sat left-aligned a third of the way down): "theres many screens where the text is placed awkwardly like this when it can just be placed in the center".
+
+Some screens or states hold only one statement or one question, with at most a couple of short supporting elements: an icon, a short line, one field, a choice pair, or one or two text buttons. Such a screen is one composition, and it is centred:
+
+- **Horizontally.** Every line of text is centre-aligned on the screen's centre line (x 195 on iPhone 14). Something that spans the content width, such as a field's hairline, is symmetric about that line. A pair sits on the line as one group (two text buttons with 32 between them) or as equal halves (the ear targets; Cancel and Delete).
+- **Vertically.** The block's centre is the centre of the free space. The free space runs from the bottom of the top area (the status bar, plus the ear row or header row when the screen has one) to the top of the bottom action (the bar or pill, the "Slower" button on the listening card, or the bottom safe area when there is no action). Never use a fixed y such as "a third of the way down".
+- **Centre what is visible.** A hit area that reaches past its text does not count toward the block's height. Examples: the 48 text button around a 24 label, and the 176 ear targets around their 114 icon and label. The hit area hangs past the block.
+- **Everything on the screen follows the centre line.** A header title is centred on the screen, and the back chevron stays at the leading edge (13.17). A field's value and placeholder are centred. A helper or boundary line is centred. The bottom bar and pill stay where they always are.
+- **The block holds still between the states of one step.** When a state drops an element (paste key → checking), the element stays in place, disabled, so the title does not jump.
+- **In code:** a container from the top area's bottom to the bottom action's top, with `justifyContent: 'center'` and `alignItems: 'center'`, and `textAlign: 'center'` on every `Text` in it (NUI `Text`).
+
+**Running content stays on the 20 pt left edge.** This covers the live transcript (with its connecting, reconnecting, paused, demo and scrolled-back states), lists, History, Phrases, Settings and its detail screens (Gemini key, Latency), the word sheet, the Learn queue, and review and speaking cards that show a sentence with its gloss.
+
+**Centred:** all four first-run steps, Live with nothing heard yet, Live when the microphone is needed, the route-problem block above the bar, Learn when nothing is due, the front of the listening card, the session end, Phrases when empty, History when empty, Search with no match (centred between the field row and the keyboard), and every confirm sheet. `docs/design/mockups/REVIEW.md` section 4 gives the reason for each screen.
 
 ---
 
@@ -287,7 +304,7 @@ Transcript scrolling: the feed grows downward. When the next line would pass the
 
 ## 11. Icons, haptics, sound
 
-**Icons.** SF Symbols at the default weight. Earbuds are Apple's own symbols `airpodpro.left`, `airpodpro.right` and `airpodspro` in hierarchical rendering (white body, grey tip); never a hand-drawn earbud (the owner rejected the drawn stand-ins as slop, 2026-12-06). Every icon in the app is a real SF Symbol on iOS and the matching Material Symbol on Android: no hand-drawn glyphs anywhere. Hit area 48–56, glyph 24 (20 inside pills, 16 in the ear status, 32 in 96 pt controls). Always tinted with an ink token and never coloured, except the error triangle. The names are in `tokens.icon`. No sparkle, magic wand or stars.
+**Icons.** SF Symbols at the default weight. Earbuds are Apple's own symbols `airpodpro.left`, `airpodpro.right` and `airpodspro` in hierarchical rendering (white body, grey tip); never a hand-drawn earbud (the owner rejected the drawn stand-ins as slop, 2026-12-06). Every icon in the app is a real SF Symbol on iOS and the matching Material Symbol on Android: no hand-drawn glyphs anywhere. Hit area 48–56, glyph 24 (20 inside pills, 16 in the ear status, 32 in 96 pt controls and in the large sound pair). Play is always `speaker.wave.2` and play slowly is always `tortoise`, side by side (13.19). Search uses `magnifyingglass`, `clock.arrow.circlepath` (recent), `xmark.circle.fill` (clear) and `wifi.slash` (offline). Always tinted with an ink token and never coloured, except the error triangle. The names are in `tokens.icon`. No sparkle, magic wand or stars.
 
 **Haptics** (native module needed, section 3):
 
@@ -318,7 +335,7 @@ No haptics for scrolling, routine taps or text arriving.
   - Learn: "Learn, 12 due"
   - ⋯: "More"
   - Ear status: "English in your left ear, playing"
-  - Replay: "Play Lin saying it"
+  - Sound pair: "Play" and "Play slowly", or "Play Lin saying it" and "Play Lin saying it slowly" when the clip is the roommate's own
   - Back: "Back"
   - Progress: "Review progress, 4 of 18"
 - **Live announcements are off by default** so VoiceOver never talks over the translation (GD A2).
@@ -380,6 +397,7 @@ Measurements are in pt. "M3 ✓" means the value was checked against androidx Co
 ### 13.9 Menu
 - Width 232, `raised`, radius 20, inset 8. Rows 52 with 12 side padding, a 24 icon, a 14 gap and an `en.body` label.
 - Anchored above its trigger with 8 between them, end-aligned. No scrim. It closes on choice, outside tap or back.
+- Live's ⋯ menu rows, in order: Search (magnifyingglass), Phrases (text.quote), History (clock), Settings (gearshape).
 
 ### 13.10 List row
 - One line 56, two lines 72. Label `en.body` or `zh.row` in `ink`; second line `en.secondary` in `inkTranslation`.
@@ -420,10 +438,39 @@ Measurements are in pt. "M3 ✓" means the value was checked against androidx Co
 ### 13.17 Header row
 - 56 tall under the status bar: back icon button (48, chevron.left 22) then the title (`en.title`) on the same line. Never stacked.
 - Optional trailing icon button (search or ⋯), at most one.
+- On a centred screen (section 7, "One statement sits in the centre") the title is centred on the screen and the chevron stays at the leading edge. The same screen's populated state keeps the title on the left.
 - The iOS edge swipe also goes back.
 
 ### 13.18 Spinner
 - 20 circle, 2.5 stroke, a quarter gap, rotating once per 0.8 s (linear). It shows only after 200 ms of waiting (CB wait-time ladder).
+
+### 13.19 Sound pair (play, play slowly)
+One look everywhere Ting plays a word or phrase: the word sheet, the reply suggestion, review and speaking cards, and the phrase sheet.
+- Two bare icon buttons side by side on one centre line: `speaker.wave.2` (play at normal speed) then `tortoise` (play at 0.75×, time-stretched so the pitch stays). No fill, no outline, no label.
+- Regular: each hit area 52 × 48, glyph 24, no gap between hit areas (the glyphs end up about 12 apart). Large, only on the front of the listening card: 72 × 72, glyph 32.
+- Colour `ink`; `inkSecondary` inside the reply suggestion, which must stay quieter than the transcript; `inkDisabled` while the microphone is recording on a speaking card.
+- At a text edge the pair is pulled out by its hit slack, so the glyph, not the hit area, lines up with the 20 pt edge (start) or the sheet's inset (end).
+- What plays: the roommate's own clip when the word or line was heard at home (the newest clip first); otherwise synthesised speech in a Mandarin voice (offline, the system voice). Tapping either while it plays stops it. Playback follows section 11: it starts only while nobody is speaking.
+- Pressed: the icon button press (13.3). A selection haptic only when the second tap stops playback.
+
+### 13.20 Result row
+The row for one word or phrase in Search results and in Phrases.
+- Line 1: the Chinese (`zh.row`) in its word-mark colour (section 5: `accent` for New and Heard, `ink` with the dotted underline for saved, plain `ink` for Known), then 12, then the reading aid beside it (`readingAid.row`, `inkTertiary`, with its pitch lines). The two share a bottom edge and the aid is lifted 3 so their baselines meet. A long phrase lets the aid wrap under the Chinese.
+- Line 2: the real meaning (`en.body`, `inkSecondary`).
+- Line 3, only when it differs: `literally “…”` (`en.secondary`, `inkTertiary`).
+- Line 4, only when it is true: one fact in `en.secondary`, `inkTertiary`. Either where the owner heard it at home ("Heard from Speaker 2, today", the newest time, with the day named as in 14.10) or "Translated" for a sentence Gemini translated.
+- 24 between rows. No dividers, no box, no inline play: tapping the row opens the word sheet, which holds the sound pair. A pair on every row would repeat one action down the screen (MUI 3).
+
+### 13.21 Search field
+- Replaces the header row: a field (13.13, focused hairline 2 `ink`) from the 20 margin to "Cancel" (text button, `ink`), 12 between them.
+- Inside: `magnifyingglass` 20 `inkTertiary`, 8, the query in `en.body` `ink` with the caret. When there is text, `xmark.circle.fill` 18 `inkQuiet` at the end clears it.
+- Placeholder "English or 中文" (`inkQuiet`): the field is the one obvious input. It accepts English, Chinese characters, pinyin with or without tones, and sound-it-out spellings.
+- The keyboard's return key is "search"; it dismisses the keyboard and keeps the results.
+
+### 13.22 Pitch line
+- Drawn over each respelled syllable, centred on it, in the aid's colour (section 6). Small: 10 × 5, stroke 1.5, 2 above the letters (transcript ruby, result rows, the session end). Large: 16 × 8, stroke 2 (word sheet, speaking card before recording).
+- Shapes on a 10 × 5 grid: tone 1 a high flat line; tone 2 a line rising left to right; tone 3 a dip that rises again; tone 4 a line falling left to right; neutral tone nothing. They are the speaking card's contours, drawn small.
+- It draws the spoken tone (after the tone changes in `docs/learning-core.md`), the same tone `readings[i].tone` carries.
 
 ---
 
@@ -435,15 +482,18 @@ Mockups are in `docs/design/mockups/` at 390 × 844. File names are given in bra
 
 ```
 Live (root, no header)
- ├─ book icon → Learn → Review session → Session end
- ├─ ⋯ menu → Phrases → (phrase sheet)
+ ├─ book icon → Learn → Review session → Session end ; Learn search icon → Search
+ ├─ ⋯ menu → Search → (word sheet)
+ │          → Phrases → (phrase sheet) ; Phrases search → Search
  │          → History → Conversation (word sheet) ; History search
  │          → Settings → Gemini key / Speakers / Words you know / Data and privacy / Latency
  └─ tap a word → Word sheet (over Live)
 First run (shown once, before Live): Key → Microphone → Ear → Live
 ```
 
-Back is the chevron in the header or the iOS edge swipe. Every pushed screen uses the same header row.
+Back is the chevron in the header or the iOS edge swipe. Every pushed screen uses the same header row, except Search, whose field row ends in "Cancel".
+
+**Where Search lives** (owner, 2026-12-07: "a feature to search for words / phrases and save them / see their transliteration / play thier sound outloud (both normally or slowly)"). It is the first row of Live's ⋯ menu and the trailing icon of the Learn and Phrases headers. Reason: on Live the transcript must keep the screen, and ⋯ is where Live already keeps its one-step-away places; Learn and Phrases have a free header slot, where an iPhone user looks for search. History keeps its own search, because it finds lines in past conversations, not words to learn.
 
 ### 14.2 Live
 
@@ -466,34 +516,36 @@ Layout, top to bottom:
 
 | State | File | What changes |
 |---|---|---|
-| Listening, nothing yet | `live-01-listening-empty` | "Listening" in `en.translation` `inkQuiet` where the first line will appear. Meter dots. Both ears grey |
+| Listening, nothing yet | `live-01-listening-empty` | "Listening" in `en.translation` `inkQuiet`, centred in the feed: on the centre line and at the centre of the space between the ear row and the bar (section 7). It goes when the first line arrives, and the feed starts from its top as usual. Meter dots. Both ears grey |
 | Connecting (first) | `live-02-connecting` | Control: spinner + "Connecting". Empty feed |
 | Someone speaking | `live-03-speaking` | Bars follow the level. The speaker's ear is white. Partial Chinese in `inkTertiary` at the line's end |
 | Both ears playing | `live-04-both-ears` | Both ear labels white |
 | Reconnecting | `live-05-reconnecting` | Control: spinner + "Reconnecting". Ears grey. The transcript stays. Warning haptic once |
 | Paused | `live-06-paused` | Outlined control, radius 20, mic.slash + "Paused". Ears grey |
 | No key (demo) | `live-07-demo-no-key` | Ear row becomes "Demo conversation" (`en.meta`, `inkTertiary`). A built-in conversation replays. Control becomes "Add your key" (key icon), which opens Settings › Gemini key. No badge |
-| Split not possible | `live-08-route-problem` | Ear row: "Both ears hear both languages". Above the bar: error triangle, "Mono Audio is on, so the ears can't be split.", and the text button "Fix", which opens iOS Settings. Translation continues. Other causes use the same line with their own text: "AirPods aren't connected." / "Connect"; "This output can't play stereo." / no action |
-| Microphone needed | `live-09-mic-permission` | Feed replaced by the title "Ting can't hear the room" and "Microphone access is off for Ting." Control becomes "Allow microphone" (or "Open Settings" once iOS has refused) |
+| Split not possible | `live-08-route-problem` | Ear row: "Both ears hear both languages". Above the bar, 8 above it, one centred block on the listen control's axis: the error triangle (18, `error`) and "Mono Audio is on, so the ears can't be split." (`en.secondary`, `ink`) centred as one line, then the text button "Fix" centred under it, which opens iOS Settings. The transcript stays left-aligned and ends 16 above the block. Translation continues. Other causes use the same block with their own text: "AirPods aren't connected." / "Connect"; "This output can't play stereo." / no action (the block is then the message line alone) |
+| Microphone needed | `live-09-mic-permission` | Feed replaced by one centred block: the title "Ting can't hear the room" and, 6 under it, "Microphone access is off for Ting." Both centre-aligned, the block centred in the space between the status bar and the bar. The bottom bar stays where it always is; its control becomes "Allow microphone" (or "Open Settings" once iOS has refused), on the same centre line |
 | Reply suggestion | `live-10-suggestion` | After a roommate's question ends and 1.5 s of silence pass, a suggestion is added at the feed's end (section 14.4) |
-| More menu open | `live-11-menu-open` | ⋯ shows its pressed circle. Menu: Phrases, History, Settings |
+| More menu open | `live-11-menu-open` | ⋯ shows its pressed circle. Menu: Search, Phrases, History, Settings |
 | Reading aid: Both | `live-13-reading-aid-both` | The 34 band: respelling in `accent` over pinyin in `inkTertiary`. Other modes as in section 6 |
 | Owner scrolled back | `live-12-scrolled-back` | Following stops. "Latest" text button (arrow.down) centred 8 above the bar |
 
 ### 14.3 Word sheet
 
-[`sheet-01-word`, `sheet-02-word-saved`]
+[`sheet-01-word`, `sheet-02-word-saved`; from Search: `search-08-word-sheet`, `search-09-phrase-saved`]
 
 **Major thing:** the word. **Primary:** Save.
 
+The same sheet opens from a transcript word, a Search result, a phrase row and a word in the sheet's own sentence.
+
 Sheet content, top to bottom:
 1. Handle zone 48.
-2. Row: the word (`zh.word`, `ink`), then the replay icon button at the end ("speaker.wave.2", which plays the roommate saying this word, cut from the saved clip).
-   Next line: the respelling, large (`readingAid.inline`, `inkSecondary`), then 12, then pinyin as quiet secondary text (`readingAid.inlineSecond`, `inkTertiary`). They wrap onto two lines if they don't fit. In Pinyin mode the large line is pinyin and the respelling is quiet. In None mode both still show here: the sheet is where the owner asks how a word sounds.
+2. Row: the word (`zh.word`, `ink`; a phrase or sentence uses `zh.live` and wraps), then the sound pair (13.19) at the end, on the word's centre line. Play uses the roommate's own clip of this word when it was heard at home, cut from the saved clip; otherwise synthesised speech.
+   Next line, 4 under it: the respelling, large (`readingAid.inline`, `inkSecondary`) with large pitch lines (13.22), then 12, then pinyin as quiet secondary text (`readingAid.inlineSecond`, `inkTertiary`). They wrap onto two lines if they don't fit. In Pinyin mode the large line is pinyin and the respelling is quiet. In None mode both still show here: the sheet is where the owner asks how a word sounds.
 3. 16 gap, then the meaning in this sentence (`en.meaning`, `ink`).
 4. The literal meaning, only when it differs: `literally “red-cooked meat”` (`en.secondary`, `inkTertiary`).
-5. 28 gap, then the source: speaker and time (`en.meta`, `inkTertiary`); the sentence (`zh.row`, `inkSecondary`, with this word in `ink` and a 2 pt solid underline); the sentence's English (`en.secondary`, `inkTranslation`). Each word in that sentence is tappable and retargets the sheet.
-6. 32 gap, then the actions row: the "Mark known" text button (`inkSecondary`), 16, and the Save pill filling the rest.
+5. 28 gap, then the source, only when the owner heard it at home: speaker and time (`en.meta`, `inkTertiary`); the sentence (`zh.row`, `inkSecondary`, with this word in `ink` and a 2 pt solid underline); the sentence's English (`en.secondary`, `inkTranslation`). Each word in that sentence is tappable and retargets the sheet. A word from Search that was never heard has no source section.
+6. 32 gap, then the actions row: the "Mark known" text button (`inkSecondary`), 16, and the Save pill filling the rest. For a phrase or sentence there is no "Mark known" (Known is a word state) and Save fills the row. Saving a phrase adds it to Phrases.
 
 **Saved:**
 - The pill morphs to the outlined toggle "✓ Saved".
@@ -511,33 +563,31 @@ When the content is taller than the sheet's maximum, the sheet scrolls and the a
 
 - Sits in the speaker slot: a lightbulb icon (15, `inkTertiary`) and nothing else. No label text: the owner removed "You could say" (2026-12-06). Screen-reader label: "Suggested reply".
 - Then the Chinese at `zh.suggestion` in `inkSecondary`, with a reading aid over every word in `inkTertiary` (the owner is about to say it), and the English (`en.secondary`, `inkTertiary`).
-- A trailing play icon button (48, `inkSecondary`).
+- Under the English, 4 below it, the sound pair (13.19) in `inkSecondary`, pulled to the 20 pt edge. It plays in the owner's ear only.
 - It is quieter than every transcript line by size and tone.
 - It is removed when anyone speaks next. Its words open the word sheet like transcript words.
 
 ### 14.5 Learn
 
 **Queue** [`learn-01-queue`]
-- Header "Learn".
+- Header "Learn" with a trailing `magnifyingglass` that opens Search (14.11). The header keeps it in every Learn state.
 - Today's due items as a typographic wall: `zh.wall`, 24 column gap, 4 row gap. Ink steps every four items (`ink`, `inkSecondary`, `inkTranslation`, `inkTertiary`), so the screen fades toward the end of the queue without a gradient.
 - Under it: "15 words and 3 phrases from this week" (`en.secondary`, `inkTertiary`).
 - Primary: "Review 18".
 
 **Nothing due** [`learn-02-empty`]
-- "Nothing due" (`en.title`) and "Next review on Tuesday, 9 words".
+- A centred screen (section 7): the header title "Learn" is centred; "Nothing due" (`en.title`) and, 6 under it, "Next review on Tuesday, 9 words" are one block, centred in the space between the header and the pill.
 - Primary: "Practise speaking" (mic icon), which starts a speaking-only session from recent phrases.
 
 **Session top row** (all cards): back, the progress bar and "4 of 18". Leaving keeps the grades already given.
 
 **Listening card** [`learn-03-listen-card`, `learn-04-listen-revealed`]
 - Front:
-  - Centred 96 outlined circle (2 stroke `outline`, speaker.wave.2 32), which replays the roommate's own clip. The clip autoplays once when the card appears.
-  - "Lin, Tuesday" under it.
-  - "Slower" text button (tortoise) 16 above the bar, which replays at 0.75×.
+  - A centred block (section 7): the large sound pair (13.19: play the roommate's own clip, play it at 0.75×) and "Lin, Tuesday" 14 under the glyphs. The block is centred in the space between the session top row and the pill; the pair's spare hit height hangs past it. The clip autoplays once when the card appears. (This replaces the 96 outlined circle and the "Slower" text button, so play looks the same here as everywhere else.)
   - Primary: "Show".
 - Revealed:
   - Speaker and day, the sentence in `zh.live` with live marks, and the English.
-  - Replay and Slower icon buttons under it.
+  - The sound pair (13.19), 20 under the English, pulled to the 20 pt edge.
   - The bar becomes four equal cells: Again, Hard, Good, Easy. Only Good is the white pill; the others are text. A selection haptic plays on grade, and the next card slides in with the native-feeling `defaultSpatial` horizontal move. (Reduce Motion: cross-fade.)
 
 **Speaking card** [`learn-05-speak-card`, `learn-06-speak-recording`, `learn-07-speak-result`]
@@ -548,7 +598,9 @@ When the content is taller than the sheet's maximum, the sheet scrolls and the a
   - the glyph (`zh.live`)
   - an 18 reserved line for "you: née" (what the owner said, in the same reading aid)
 - Then the English (`en.translation`).
-- Ready: the primary is a 96 white microphone circle at the bottom centre. A replay icon at the left plays a reference: Lin's own clip if one exists, otherwise synthesis.
+- The respelling over each syllable carries large pitch lines (13.22) while the card is ready. Once recording starts the 40 × 22 contours take their place.
+- 16 under the English, the sound pair (13.19), pulled to the 20 pt edge. It plays a reference: Lin's own clip if one exists, otherwise synthesis. It is disabled (`inkDisabled`) while recording and comes back with the result.
+- Ready: the primary is a 96 white microphone circle at the bottom centre, alone in the bar.
 - Recording: the circle morphs to radius 28 with stop.fill (`listenMorph`). The owner's pitch trace draws live, solid white over each syllable's dotted target contour.
 - Result:
   - Each contour shows target (dotted `inkQuiet`) against yours (solid `ink`). A wrong syllable shows "you: née" under it.
@@ -557,23 +609,22 @@ When the content is taller than the sheet's maximum, the sheet scrolls and the a
   - Success haptic when all tones match. No red or green; no score animation.
 
 **Session end** [`learn-08-done`]
-- Title "You know 4 more words".
-- The words that became Known this session, each a `zh.wall` word with its reading aid and meaning beside it.
-- "14 more reviewed. Next review on Tuesday." Primary "Done".
+- A centred screen (section 7). One block, centred in the space between the status bar and the pill:
+  - Title "You know 4 more words".
+  - 40 under it, the words that became Known this session in a two-column grid (20 column gap, 32 row gap). Each word is a centred stack: its reading aid (`readingAid.ruby`, `inkTertiary`, with small pitch lines), the word (`zh.wall`, `ink`), its meaning (`en.body`, `inkSecondary`). An odd last word sits alone in the centre.
+  - 40 under the grid, "14 more reviewed. Next review on Tuesday." (`en.secondary`, `inkTertiary`).
+- Primary "Done". With more than 8 words the grid scrolls inside the block and the title stays.
 - Success haptic on entry. The words appear in one staged entrance: 100 ms apart, opacity plus 12 pt rise, `defaultEffects` (better-ui stagger). With Reduce Motion it is a single fade. No confetti, badges or points.
 
 ### 14.6 Phrases
 
 [`phrases-01-list`, `phrases-02-empty`]
 
-- Header "Phrases" with search.
-- Each phrase is a plain block, 24 apart:
-  - the Chinese (`zh.row`) with its reading aid beside it on the same baseline (`readingAid.row`, `inkTertiary`)
-  - the real meaning (`en.body`, `inkSecondary`)
-  - `literally “…”` (`en.secondary`, `inkTertiary`), shown only when it differs
-- Tap opens the phrase in the word sheet layout, with Save replaced by "Practise", which adds it to the speaking deck.
+- Header "Phrases" with search, which opens Search (14.11); saved phrases rank first there.
+- Each phrase is a result row (13.20), 24 apart: the Chinese with its reading aid and pitch lines beside it, the real meaning, and `literally “…”` when it differs. The Chinese is plain `ink`: every phrase here is saved, so a mark on each would say nothing.
+- Tap opens the phrase in the word sheet layout, with the sound pair, and Save replaced by "Practise", which adds it to the speaking deck.
 - Long press: Delete (menu).
-- Empty: "No phrases yet". Search hides on an empty list.
+- Empty [`phrases-02-empty`]: "No phrases yet" (`en.title`), centred in the space between the header and the bottom safe area; the header title is centred (section 7). Search hides on an empty list.
 
 ### 14.7 History
 
@@ -599,7 +650,7 @@ When the content is taller than the sheet's maximum, the sheet scrolls and the a
   - the English
 - It matches Chinese, pinyin without tones, and English.
 
-**Empty** [`history-04-empty`]: "No conversations yet".
+**Empty** [`history-04-empty`]: "No conversations yet" (`en.title`), centred in the space between the header and the bottom safe area; the header title is centred (section 7).
 
 ### 14.8 Settings
 
@@ -621,7 +672,7 @@ Groups 24 apart, with no group titles:
 - Other errors: "No internet. The key is saved and will be checked when you're online." and "The clipboard has no key."
 
 **Reading aid** [`settings-07-reading-aid`]
-- Four options: Sound it out (default), Pinyin, Both, None. Each shows how 谢谢 would read, in `inkQuiet` at the trailing edge ("shyèh-shyeh", "xièxie", "shyèh-shyeh / xièxie").
+- Four options: Sound it out (default), Pinyin, Both, None. Each shows how 谢谢 would read, in `inkQuiet` at the trailing edge ("sheeyeh-sheeyeh" with its pitch line, "xièxie", "sheeyeh-sheeyeh / xièxie").
 - Selected: white, medium, with a check. The transcript re-lays out once when the setting changes, because the owner asked for it.
 
 **Speakers** [`settings-03-speakers`]
@@ -641,24 +692,23 @@ Groups 24 apart, with no group titles:
 - `en.display` figure, "behind the speaker, last 10 minutes".
 - Three stage rows with values in fixed-width frames, updated live while listening.
 
-**Delete confirmation sheet** (no mockup, built from the sheet component):
-- Title "Delete all conversations?" (`en.title`).
-- "41 conversations and their clips will be deleted. This can't be undone." (`en.secondary`, `inkTertiary`).
-- Actions row: "Cancel" text button and a "Delete" pill. The Delete pill uses `error` as its fill with `onPrimary` text. This is the only place `error` fills anything, because the action is destructive and must win the eye.
+**Delete confirmation sheet** [`settings-08-delete-confirm`], built from the sheet component. A centred composition (section 7), like every confirm sheet:
+- After the handle zone, 24, then one centred block: the title "Delete all conversations?" (`en.title`) and, 8 under it, "41 conversations and their clips will be deleted. This can't be undone." (`en.secondary`, `inkTertiary`), both centre-aligned. Then 24 to the actions, so the block sits at the centre of the space between the handle zone and the actions.
+- Actions row: "Cancel" text button and a "Delete" pill as equal halves with 8 between them, so the pair sits on the centre line. The Delete pill uses `error` as its fill with `onPrimary` text. This is the only place `error` fills anything, because the action is destructive and must win the eye.
 
 ### 14.9 First run
 
 [`first-01-key`, `first-02-key-checking`, `first-03-mic`, `first-04-ear`]
 
-Shown once, before Live. No step numbers. Each is one question, its title at y 250.
+Shown once, before Live. No step numbers. Each step is one question and a centred composition (section 7): the title and its supporting elements are centre-aligned, and the block is centred in the space between the status bar and the pill (or the bottom safe area on the ear step, which has no pill).
 
 1. **Key**:
-   - Title "Paste your Gemini key". The field with the placeholder "API key" (the one obvious input). "Stored only on this iPhone."
-   - Text buttons "Get a key" and "Try the demo"; the demo opens Live in the demo state.
-   - Primary "Paste key", then "Checking" with a spinner, then the next screen. Errors as in Settings.
+   - Title "Paste your Gemini key". 28 under it, the field with the placeholder "API key" (the one obvious input), full content width, placeholder and value centred. 10 under it, "Stored only on this iPhone." centred.
+   - 20 under that, the text buttons "Get a key" (`ink`) and "Try the demo" (`inkSecondary`) as one centred group, 32 apart; the demo opens Live in the demo state.
+   - Primary "Paste key", then "Checking" with a spinner, then the next screen. While checking [`first-02-key-checking`], the two text buttons stay in place in `inkDisabled`, so the block does not move. Errors as in Settings, centred under the field.
 2. **Microphone**: title "Allow the microphone". Primary "Allow", which shows the iOS prompt. If it is refused, Live opens in the microphone-needed state.
 3. **Ear**:
-   - Title "Which ear is yours?" Two 176-tall targets side by side, each a 64 airpod symbol with "Left" or "Right" (`en.title`).
+   - Title "Which ear is yours?" Two 176-tall targets side by side as equal halves, each a 64 airpod symbol with "Left" or "Right" (`en.title`) 16 under it. The visible gap from the title to the symbols is 40; the targets' extra height hangs past the centred block.
    - Tapping one saves it, plays a selection haptic and opens Live listening. No primary pill: the choice is the action.
 
 ### 14.10 Copy rules
@@ -667,6 +717,42 @@ Shown once, before Live. No step numbers. Each is one question, its title at y 2
 - Errors say what happened and the fix.
 - Times are on the 12-hour clock with AM/PM ("9:40 PM", "8:12 AM", no leading zero, never seconds), whatever the phone's locale says (owner, 2026-12-07: "also use 12 hour clock"). One formatter everywhere. Days are named ("Tuesday"), never "in 2 days".
 - Durations: "14 min". Sizes: "214 MB". Counts use commas from 1,000.
+
+### 14.11 Search
+
+[`search-01-recent` … `search-09-phrase-saved`]
+
+Owner, 2026-12-07: "Also I want the app to have a feature to search for words / phrases and save them / see their transliteration / play thier sound outloud (both normally or slowly)".
+
+**Major thing:** the results for one query. **Primary:** none on the list; opening a result gives the word sheet, whose primary is Save. Search is reached from Live's ⋯ menu, the Learn header and the Phrases header (14.1). It pushes like any screen; "Cancel" and the edge swipe go back.
+
+Layout, top to bottom:
+1. Status bar.
+2. The search field row (13.21) in place of the header. It opens focused with the keyboard up.
+3. Results from 16 under the field row, as result rows (13.20), to the keyboard's top edge or, with the keyboard down, to the bottom safe area. They scroll; scrolling dismisses the keyboard.
+
+What one query finds, merged into one list in this order:
+1. Words and phrases the owner has heard at home or saved, best match first.
+2. Dictionary words (CC-CEDICT, offline), by how common they are.
+3. When the query is an English phrase or sentence that is not a dictionary entry, one translated result at the top instead (Gemini; it needs a connection): the Chinese, its reading aid, the real meaning (the owner's own words, cleaned up), `literally “…”` built from the word glosses, and the fact "Translated". The words it is made of follow as ordinary rows.
+
+Matching: English against glosses; Chinese characters against headwords; Latin letters also against pinyin without tones and against sound-it-out spellings, so typing what you heard ("sheeyeh") finds 谢谢, 鞋, 写 and 谢, and the pitch lines tell them apart. Results update on every keystroke from the offline dictionary; the translated result arrives when typing pauses for 400 ms.
+
+**States:**
+
+| State | File | What shows |
+|---|---|---|
+| Empty | `search-01-recent` | The focused field with its placeholder and the keyboard. Recent searches as plain rows (56): `clock.arrow.circlepath` 18 `inkQuiet`, 14, the query in `en.body` `inkSecondary`. Up to 8, newest first; tapping one runs it; long press offers Remove. With no recent searches, the field and keyboard alone |
+| English | `search-02-english` | "fridge": 冰箱 (heard at home, so it comes first and says so), 冰柜, 冷藏. Keyboard up |
+| Chinese characters | `search-03-chinese` | "牛奶" after the search key: 牛奶 saved (dotted underline), 奶 Known (plain white), 奶茶 Heard, then New words. The three word marks are the transcript's, with no new colour |
+| How it sounds | `search-04-sound` | "sheeyeh": 谢谢 and 谢 Known, 鞋 and 写 New. Same spelling, different pitch lines. Pinyin with or without tones ("xie", "xiè") finds the same |
+| A sentence | `search-05-sentence` | "where is the charger": the translated result first, then 充电器, 在, 哪里 |
+| No match | `search-06-no-result` | "No match for “qwzx”" (`en.title`), centred between the field row and the keyboard (section 7) |
+| Offline | `search-07-offline` | Dictionary results as usual. In place of the translated result, one line: `wifi.slash` 18 `inkTertiary` and "Translating a sentence needs a connection." (`en.secondary`, `inkSecondary`). It is a blocked reason, not an error, so no `error` colour. It goes when the connection returns and the result arrives |
+| Result opened | `search-08-word-sheet` | The word sheet (14.3) over the results, keyboard down. 冰箱 was heard at home, so the sheet shows Speaker 2's sentence and the sound pair plays Speaker 2's clip first |
+| Sentence saved | `search-09-phrase-saved` | The translated sentence in the word sheet: `zh.live`, the sound pair (synthesised speech), the respelling with pitch lines and quiet pinyin, the meaning and literal meaning, no source, no "Mark known". Saved: the outlined "✓ Saved" toggle; the phrase is now in Phrases |
+
+Saving from Search behaves as in the word sheet (success haptic; tapping Saved again removes it). Marking Known behaves as in the transcript. A saved or known result changes its mark in the list at once, so the list always tells the owner what is already theirs.
 
 ---
 
@@ -709,3 +795,5 @@ Shown once, before Live. No step numbers. Each is one question, its title at y 2
    `docs/live-engine.md` did not exist when this was written; reconcile when it lands.
 5. **The word-state thresholds** (when New becomes Heard) belong to the learning core. `docs/learning-core.md` did not exist yet.
 6. **The repo's `src/assets/logo.svg` is orange (#ff5a0b).** It is not used by this system, and it conflicts with the one-accent rule if shown. The app mark, if one is needed, is white.
+7. **`src/theme/tokens.ts` lags the pitch-line decision.** `readingAid.band` is still 18 / 34 (section 6 says 25 / 41), its comment still describes tone marks, and the pitch-line sizes (13.22) have no tokens. `docs/design/mockups/build.mjs` derives them from section 6 until the tokens catch up. `docs/learning-core.md` also still shows accented respellings ("shyèh-shyeh"); `src/core/respell.ts` already produces plain letters ("sheeyeh-sheeyeh"), and the mockups use it.
+8. **Search needs a sound-to-word index.** Matching sound-it-out spellings ("sheeyeh" → 谢谢, 鞋, 写, 谢) needs the dictionary indexed by toneless respelling as well as by pinyin. The respelling table is one-to-one with pinyin syllables (`docs/learning-core.md`), so the index can be built from the pinyin index.

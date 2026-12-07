@@ -155,6 +155,51 @@
     "png": "phrases-02-empty.png"
   },
   {
+    "name": "search-01-recent",
+    "title": "Search: empty field, recent searches",
+    "png": "search-01-recent.png"
+  },
+  {
+    "name": "search-02-english",
+    "title": "Search: typing English",
+    "png": "search-02-english.png"
+  },
+  {
+    "name": "search-03-chinese",
+    "title": "Search: Chinese characters, keyboard down",
+    "png": "search-03-chinese.png"
+  },
+  {
+    "name": "search-04-sound",
+    "title": "Search: typing how it sounds",
+    "png": "search-04-sound.png"
+  },
+  {
+    "name": "search-05-sentence",
+    "title": "Search: a sentence, translated",
+    "png": "search-05-sentence.png"
+  },
+  {
+    "name": "search-06-no-result",
+    "title": "Search: no match",
+    "png": "search-06-no-result.png"
+  },
+  {
+    "name": "search-07-offline",
+    "title": "Search: offline, sentence needs a connection",
+    "png": "search-07-offline.png"
+  },
+  {
+    "name": "search-08-word-sheet",
+    "title": "Search: a result opened in the word sheet",
+    "png": "search-08-word-sheet.png"
+  },
+  {
+    "name": "search-09-phrase-saved",
+    "title": "Search: a translated sentence, saved",
+    "png": "search-09-phrase-saved.png"
+  },
+  {
     "name": "settings-01-main",
     "title": "Settings",
     "png": "settings-01-main.png"
@@ -188,6 +233,11 @@
     "name": "settings-07-reading-aid",
     "title": "Settings: reading aid",
     "png": "settings-07-reading-aid.png"
+  },
+  {
+    "name": "settings-08-delete-confirm",
+    "title": "Settings: confirm deleting all conversations",
+    "png": "settings-08-delete-confirm.png"
   },
   {
     "name": "sheet-01-word",

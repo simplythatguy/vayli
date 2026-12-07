@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import { theme } from '../../../src/theme/tokens.ts'
+import { respellSyllable, MANDARIN_SYLLABLES } from '../../../src/core/respell.ts'
 
 const { color, zh, readingAid: aid, en, space, radius, size, dottedUnderline } = theme
 const here = dirname(fileURLToPath(import.meta.url))
@@ -24,6 +25,13 @@ const SAFE_BOTTOM = 34
 const M = space.margin
 const BAR_BOTTOM = SAFE_BOTTOM + size.bottomBarLift
 const CONTENT_BOTTOM = BAR_BOTTOM + size.bottomBarHeight + space.s16
+// Centred compositions (DESIGN-SYSTEM section 7, "One statement sits in the centre"): the free space runs from the
+// bottom of the top area to the top of the bottom action. Tops are y from the screen top, bottoms are distances from the screen bottom.
+const FREE_TOP = { plain: SAFE_TOP, ear: SAFE_TOP + size.earStatusHeight, header: SAFE_TOP + size.headerHeight }
+const FREE_BOTTOM = { bar: BAR_BOTTOM + size.bottomBarHeight, none: SAFE_BOTTOM }
+// Drawn pitch lines over respelled syllables, and the transcript bands that make room for them (DESIGN-SYSTEM section 6).
+const PITCH = { small: { w: 10, h: 5, gap: 2, stroke: 1.5 }, large: { w: 16, h: 8, gap: 2, stroke: 2 } }
+const BAND = { soundItOut: aid.band.soundItOut + PITCH.small.h + PITCH.small.gap, both: aid.band.both + PITCH.small.h + PITCH.small.gap }
 
 const styles = `
 :root{${Object.entries(color).map(([k, v]) => `--${k}:${css(v)};`).join('')}}
@@ -35,6 +43,7 @@ body{background:#202020;}
 .status .r{display:flex;gap:6px;align-items:center}
 .home{position:absolute;bottom:8px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:var(--ink);z-index:30}
 svg.i{display:block;flex:none}
+.sym{display:block;flex:none;background:currentColor}
 .zh-live{${ts(zh.live)}} .zh-word{${ts(zh.word)}} .zh-card{${ts(zh.card)}} .zh-sug{${ts(zh.suggestion)}} .zh-row{${ts(zh.row)}} .zh-wall{${ts(zh.wall)}}
 .py-ruby{${ts(aid.ruby)}} .py-inline{${ts(aid.inline)}} .py-inline2{${ts(aid.inlineSecond)}} .py-syl{${ts(aid.syllable)}} .py-row{${ts(aid.row)}}
 .en-display{${ts(en.display)};font-variant-numeric:tabular-nums} .en-title{${ts(en.title)}} .en-tr{${ts(en.translation)}} .en-meaning{${ts(en.meaning)}}
@@ -43,8 +52,11 @@ svg.i{display:block;flex:none}
 /* transcript */
 .flow{display:flex;flex-wrap:wrap;column-gap:${size.wordGap}px;align-items:flex-end}
 .w{display:inline-flex;flex-direction:column;align-items:flex-start}
-.w .py{${ts(aid.ruby)};height:${aid.band.soundItOut}px;color:var(--accent);white-space:nowrap;display:flex;flex-direction:column;align-items:flex-start;align-self:center}
-.flow.both .w .py{height:${aid.band.both}px}
+.aid{display:inline-flex;align-items:flex-end;white-space:nowrap}
+.aid .syl{display:inline-flex;flex-direction:column;align-items:center;gap:var(--pg)}
+.aid .sp{width:.3em}
+.w .py{${ts(aid.ruby)};height:${BAND.soundItOut}px;color:var(--accent);white-space:nowrap;display:flex;flex-direction:column;align-items:flex-start;align-self:center}
+.flow.both .w .py{height:${BAND.both}px}
 .w .py .second{${ts(aid.rubySecond)};color:var(--inkTertiary)}
 .w .g{white-space:nowrap;display:flex}
 .w .h{position:relative}
@@ -112,45 +124,26 @@ svg.i{display:block;flex:none}
 .progress u{flex:1;height:${size.progress.thickness}px;border-radius:2px;background:var(--track)}
 .progress s{position:absolute;right:0;width:${size.progress.stop}px;height:${size.progress.stop}px;border-radius:50%;background:var(--primary)}
 .center{position:absolute;left:${M}px;right:${M}px;display:flex;flex-direction:column}
+.mid{position:absolute;left:${M}px;right:${M}px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.blk{display:flex;flex-direction:column;align-items:center;width:100%}
+.field.mid-f{justify-content:center}
+.caret{display:inline-block;width:2px;height:22px;background:var(--ink);vertical-align:-5px;margin-left:1px}
 `
 
-// ---------- icons (SF Symbols stand-ins, drawn on a 24 grid) ----------
-const P = {
-  'chevron.left': '<path d="M15 4.5 7.5 12 15 19.5"/>',
-  book: '<path d="M3 5.5c3-1 6-1 9 1 3-2 6-2 9-1V19c-3-1-6-1-9 1-3-2-6-2-9-1z"/><path d="M12 6.5V20"/>',
-  ellipsis: '<circle cx="5.5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
-  'text.quote': '<path d="M4 6.5h16M4 11.5h16M4 16.5h10"/>',
-  clock: '<circle cx="12" cy="12" r="8.8"/><path d="M12 7v5.2l3.6 2.2"/>',
-  gearshape: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M5.5 18.5l1.9-1.9M16.6 7.4l1.9-1.9"/><circle cx="12" cy="12" r="6.6"/>',
-  magnifyingglass: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4 20.5 20.5"/>',
-  xmark: '<path d="M6 6l12 12M18 6 6 18"/>',
-  'play.fill': '<path d="M8 5v14l11-7z" fill="currentColor"/>',
-  'speaker.wave.2': '<path d="M4 9.3h3.4L12 5.4v13.2l-4.6-3.9H4z" fill="currentColor"/><path d="M15.3 9a4.4 4.4 0 0 1 0 6M17.8 6.4a8 8 0 0 1 0 11.2"/>',
-  tortoise: '<path d="M4 15.5c.6-4.2 3.4-6.6 7.4-6.6s6.8 2.4 7.4 6.6z"/><path d="M18.8 13.4h1.8a1.6 1.6 0 0 0 0-3.2h-.9M6.5 15.5v2.6M16 15.5v2.6"/>',
-  mic: '<rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.8 11.5a6.2 6.2 0 0 0 12.4 0M12 17.7V21"/>',
-  'mic.slash': '<rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.8 11.5a6.2 6.2 0 0 0 12.4 0M12 17.7V21M4 3.5l16 17"/>',
-  'stop.fill': '<rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor"/>',
-  'arrow.counterclockwise': '<path d="M5.2 13a7 7 0 1 0 2.2-6"/><path d="M7.2 2.8v4.4h4.4"/>',
-  checkmark: '<path d="M5 12.6l4.6 4.6L19 7.4"/>',
-  lightbulb: '<path d="M9.2 17.5h5.6M10.2 20.6h3.6M12 3.2a6 6 0 0 0-3.6 10.8c.6.5.8 1.1.8 1.8v1.7h5.6v-1.7c0-.7.3-1.3.8-1.8A6 6 0 0 0 12 3.2z"/>',
-  'airpod.left': '<circle cx="13.5" cy="7.5" r="4.3"/><rect x="9.6" y="9.5" width="3.6" height="11.5" rx="1.8"/>',
-  'airpod.right': '<circle cx="10.5" cy="7.5" r="4.3"/><rect x="10.8" y="9.5" width="3.6" height="11.5" rx="1.8"/>',
-  airpods: '<circle cx="7" cy="7.5" r="3.6"/><rect x="7" y="9" width="3" height="10" rx="1.5"/><circle cx="17" cy="7.5" r="3.6"/><rect x="14" y="9" width="3" height="10" rx="1.5"/>',
-  'exclamationmark.triangle': '<path d="M12 3.8 21.4 20H2.6z"/><path d="M12 10v4.2"/><circle cx="12" cy="17" r=".9" fill="currentColor"/>',
-  key: '<circle cx="8" cy="12" r="4.2"/><path d="M12.2 12H21M18 12v3.2M21 12v2.4"/>',
-  trash: '<path d="M4 6.8h16M9 6.8V4.4h6v2.4M6.4 6.8l1 13.2h9.2l1-13.2"/>',
-  'arrow.down': '<path d="M12 4v16M6 14l6 6 6-6"/>',
-  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
-  'doc.on.clipboard': '<rect x="6" y="5" width="12" height="15.5" rx="2"/><path d="M9 5V3.6h6V5"/>',
+// ---------- icons: real SF Symbols ----------
+// sf/<name>.png are Apple's symbols exported by sf-export.swift at a 96 pt point size (monochrome; only the alpha is used).
+// Each is scaled by its point size and painted with the current ink colour as a mask, so it takes token colours.
+// The earbuds are hierarchical exports (white body, grey tip) drawn as images at the given height.
+const EARBUDS = { 'airpod.left': 'airpodpro.left', 'airpod.right': 'airpodpro.right', airpods: 'airpodspro' }
+const sfFile = (name) => readFileSync(new URL(`./sf/${name}.png`, import.meta.url))
+const sfData = (name) => 'data:image/png;base64,' + sfFile(name).toString('base64')
+const pngSize = (buf) => [buf.readUInt32BE(16), buf.readUInt32BE(20)]
+const SF_POINT = 96
+const icon = (name, px = size.icon) => {
+  if (EARBUDS[name]) return `<img class="i sf" alt="" src="${sfData(EARBUDS[name])}" style="height:${px}px;width:auto">`
+  const [w, h] = pngSize(sfFile(name)).map((v) => (v * px) / SF_POINT)
+  return `<span class="i sym" style="width:${w.toFixed(1)}px;height:${h.toFixed(1)}px;-webkit-mask:url(${sfData(name)}) center/contain no-repeat"></span>`
 }
-// Real SF Symbols exported to sf/*.png (white on transparent) and drawn as a mask so they take the ink colour.
-// The owner rejected the hand-drawn earbud stand-ins (2026-12-06), so the earbud glyphs are Apple's own.
-const SF = { 'airpod.left': 'airpodpro.left', 'airpod.right': 'airpodpro.right', airpods: 'airpodspro' }
-const sfData = (name) => 'data:image/png;base64,' + readFileSync(new URL(`./sf/${name}.png`, import.meta.url)).toString('base64')
-const icon = (name, px = size.icon, sw = 1.8) =>
-  SF[name]
-    ? `<img class="i sf" alt="" src="${sfData(SF[name])}" style="height:${px}px;width:auto">`
-    : `<svg class="i" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${P[name]}</svg>`
 
 const statusBar = () =>
   `<div class="status"><span>9:41</span><span class="r"><svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1" fill="#fff"/><rect x="5" y="5.5" width="3" height="6.5" rx="1" fill="#fff"/><rect x="10" y="3" width="3" height="9" rx="1" fill="#fff"/><rect x="15" y="0" width="3" height="12" rx="1" fill="#fff"/></svg><svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0zM3.4 6.8a6.5 6.5 0 0 1 9.2 0L11.2 8.2a4.5 4.5 0 0 0-6.4 0zM1 4.4a9.9 9.9 0 0 1 14 0l-1.4 1.4a7.9 7.9 0 0 0-11.2 0z" fill="#fff"/></svg><svg width="27" height="13" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" stroke="#fff" stroke-opacity=".4" fill="none"/><rect x="2" y="2" width="17" height="9" rx="2" fill="#fff"/><rect x="24.5" y="4.5" width="1.6" height="4" rx=".8" fill="#fff" fill-opacity=".4"/></svg></span></div>`
@@ -159,11 +152,40 @@ const screen = (inner, title) =>
 
 // ---------- transcript ----------
 const w = (h, p, s = 'known', punct = '') => ({ h, p, s, punct })
-// Sample respellings for the mockups. The learning core owns the real table.
-const RESPELL = { 你: 'něe', 今天: 'jīn-tyēn', 晚上: 'wǎn-shahng', 在家: 'dzài-jyā', 吃饭: 'chīr-fàn', 吗: 'mah', 我: 'wǒ', 做了: 'dzwò-luh', 红烧肉: 'hóong-shāow-ròh', 做: 'dzwò', 多了: 'dwō-luh', 好啊: 'hǎow-ah', 想: 'shyǎhng', 吃: 'chīr', 一点: 'yèe-dyǎn', 谢谢: 'shyèh-shyeh', 冰箱: 'bīng-shyāhng', 里: 'lěe', 的: 'duh', 牛奶: 'nyóh-nǎi', 是: 'shìr', 谁: 'sháy', 快: 'kwài', 过期: 'gwò-chēe', 了: 'luh', 周末: 'jōh-mwò', 我们: 'wǒ-mun', 一起: 'yèe-chěe', 打扫: 'dǎ-sǎow', 一下: 'yée-shyah', 厨房: 'chóo-fáhng', 吧: 'bah', 我的: 'wǒ-duh', 明天: 'míng-tyēn', 喝完: 'hūh-wáhn', 你好: 'něe-hǎow', 呢: 'nuh', 吃了吗: 'chīr-luh-mah', 做多了: 'dzwò-dwō-luh', 快过期了: 'kwài-gwò-chēe-luh', 辛苦了: 'shīn-kǒo-luh', 慢慢来: 'màn-man-lái' }
+// ---------- reading aid: accent-free respelling with a drawn pitch line over each syllable ----------
+// Respellings come from the learning core (src/core/respell.ts), so the mockups show what the app will show.
+// Pitch lines and the bands that hold them follow DESIGN-SYSTEM section 6 (the owner's 2026-12-07 decision).
+// tokens.ts does not have them yet (its band is still 18), so they are defined here until it does.
+// PITCH and BAND are defined with the frame constants above.
+// On a 10 x 5 grid: high flat, rising, dipping then rising, falling. Neutral tone has no line.
+const TONE_LINE = { 1: 'M1 1H9', 2: 'M1 4.3L9 .7', 3: 'M1 1.6Q4.6 6.4 9 .8', 4: 'M1 .7L9 4.3' }
+const MARKS = { ā: ['a', 1], á: ['a', 2], ǎ: ['a', 3], à: ['a', 4], ē: ['e', 1], é: ['e', 2], ě: ['e', 3], è: ['e', 4], ī: ['i', 1], í: ['i', 2], ǐ: ['i', 3], ì: ['i', 4], ō: ['o', 1], ó: ['o', 2], ǒ: ['o', 3], ò: ['o', 4], ū: ['u', 1], ú: ['u', 2], ǔ: ['u', 3], ù: ['u', 4], ǖ: ['ü', 1], ǘ: ['ü', 2], ǚ: ['ü', 3], ǜ: ['ü', 4] }
+const SYLLABLE = new Set(MANDARIN_SYLLABLES)
+// "chōngdiànqì zài nǎli" -> [[{ base: 'chong', tone: 1 }, ...], [{ base: 'zai', tone: 4 }], ...]: words split on spaces, syllables by the pinyin table.
+const pinyinWords = (pinyin) => pinyin.trim().split(/\s+/).map((word) => {
+  const letters = [], tones = []
+  for (const ch of word.toLowerCase().replace(/['’]/g, '')) { const m = MARKS[ch]; letters.push(m ? m[0] : ch); tones.push(m ? m[1] : 0) }
+  const split = (i) => {
+    if (i === letters.length) return []
+    for (let len = Math.min(6, letters.length - i); len > 0; len--) {
+      const base = letters.slice(i, i + len).join('')
+      if (!SYLLABLE.has(base)) continue
+      const rest = split(i + len)
+      if (rest) return [{ base, tone: Math.max(...tones.slice(i, i + len)) || 5 }, ...rest]
+    }
+    return null
+  }
+  const out = split(0)
+  if (!out) throw new Error(`not pinyin: ${word}`)
+  return out
+})
+const pitchLine = (tone, P) => `<svg width="${P.w}" height="${P.h}" viewBox="0 0 10 5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" style="display:block;overflow:visible">${TONE_LINE[tone] ? `<path d="${TONE_LINE[tone]}" stroke-width="${P.stroke}" vector-effect="non-scaling-stroke"/>` : ''}</svg>`
+// The respelling of a word or phrase, each syllable under its pitch line, syllables joined with "-", words with a space.
+const aidHtml = (pinyin, P = PITCH.small) => `<span class="aid" style="--pg:${P.gap}px">${pinyinWords(pinyin).map((word) => word.map((x, i) => `${i ? '<span class="hy">-</span>' : ''}<span class="syl">${pitchLine(x.tone, P)}<span>${respellSyllable(x.base)}</span></span>`).join('')).join('<span class="sp"> </span>')}</span>`
+const respellText = (pinyin) => pinyinWords(pinyin).map((word) => word.map((x) => respellSyllable(x.base)).join('-')).join(' ')
 let AID = 'soundItOut'
-const sayIt = (h, p) => (AID === 'pinyin' ? p : RESPELL[h.replace(/[？，。！]/g, '')] ?? p)
-const aidOf = (x) => x.s !== 'new' ? '' : AID === 'both' ? `<span>${RESPELL[x.h]}</span><span class="second">${x.p}</span>` : AID === 'none' ? '' : sayIt(x.h, x.p)
+const sayIt = (p, P) => (AID === 'pinyin' ? p : aidHtml(p, P))
+const aidOf = (x) => x.s !== 'new' ? '' : AID === 'both' ? `${aidHtml(x.p)}<span class="second">${x.p}</span>` : AID === 'none' ? '' : sayIt(x.p)
 const words = (list) =>
   `<div class="flow ${AID === 'both' ? 'both' : ''}">${list.map((x) => `<span class="w ${x.s}"><span class="py">${aidOf(x)}</span><span class="g zh-live"><span class="h">${x.h}</span>${x.punct ? `<span class="p">${x.punct}</span>` : ''}</span></span>`).join('')}</div>`
 const turn = ({ speaker, zhWords, enText, enPartial = '', ownerFirst = false }) => {
@@ -176,7 +198,7 @@ const T0 = () => ({
   dinner: turn({ speaker: 'Lin', zhWords: [w('你', 'nǐ'), w('今天', 'jīntiān'), w('晚上', 'wǎnshang', 'heard'), w('在家', 'zàijiā', 'practising'), w('吃饭', 'chīfàn'), w('吗', 'ma', 'known', '？')], enText: 'Are you eating at home tonight?' }),
   pork: turn({ zhWords: [w('我', 'wǒ'), w('做了', 'zuòle', 'heard'), w('红烧肉', 'hóngshāoròu', 'new', '，'), w('做', 'zuò', 'heard'), w('多了', 'duōle', 'known', '。')], enText: 'I made braised pork, and made too much.' }),
   porkSaved: turn({ zhWords: [w('我', 'wǒ'), w('做了', 'zuòle', 'heard'), w('红烧肉', 'hóngshāoròu', 'practising', '，'), w('做', 'zuò', 'heard'), w('多了', 'duōle', 'known', '。')], enText: 'I made braised pork, and made too much.' }),
-  you: turn({ speaker: 'You', ownerFirst: true, enText: 'Sure, I’d love some. Thank you!', zhWords: [w('好啊', 'hǎo a', 'known', '，'), w('我', 'wǒ'), w('想', 'xiǎng'), w('吃', 'chī'), w('一点', 'yìdiǎn', 'practising', '。'), w('谢谢', 'xièxie', 'known', '！')] }),
+  you: turn({ speaker: 'You', ownerFirst: true, enText: 'Sure, I’d love some. Thank you!', zhWords: [w('好啊', 'hǎoa', 'known', '，'), w('我', 'wǒ'), w('想', 'xiǎng'), w('吃', 'chī'), w('一点', 'yìdiǎn', 'practising', '。'), w('谢谢', 'xièxie', 'known', '！')] }),
   milk: turn({ speaker: 'Speaker 2', zhWords: [w('冰箱', 'bīngxiāng', 'new'), w('里', 'lǐ'), w('的', 'de'), w('牛奶', 'niúnǎi', 'heard'), w('是', 'shì'), w('谁', 'shéi', 'practising'), w('的', 'de', 'known', '？'), w('快', 'kuài', 'practising'), w('过期', 'guòqī', 'new'), w('了', 'le', 'known', '。')], enText: 'Whose milk is in the fridge? It’s about to expire.' }),
   partial: turn({ speaker: 'Lin', zhWords: [w('周末', 'zhōumò', 'heard'), w('我们', 'wǒmen'), w('一起', 'yìqǐ', 'practising'), w('打扫', 'dǎsǎo', 'new'), w('一下', 'yíxià', 'partial'), w('厨房', 'chúfáng', 'partial'), w('吧', 'ba', 'partial')], enText: 'This weekend let’s', enPartial: 'clean the kitchen' }),
 })
@@ -185,10 +207,10 @@ const feed = (html, top = SAFE_TOP + size.earStatusHeight + space.s8, bottom = C
   `<div class="feed" style="top:${top}px;bottom:${bottom}px">${html}</div>`
 const suggestion = () => `<div class="turn" style="margin-bottom:0">
   <div class="speaker en-meta">${icon('lightbulb', 15, 2)}</div>
-  <div style="display:flex;align-items:flex-end;gap:12px"><div style="flex:1">
-  <div class="flow" style="column-gap:${size.wordGap}px">${[['是', 'shì'], ['我的', 'wǒ de', '，'], ['我', 'wǒ'], ['明天', 'míngtiān'], ['喝完', 'hēwán', '。']].map(([h, p, pu = '']) => `<span class="w"><span class="py" style="color:var(--inkTertiary)">${sayIt(h, p)}</span><span class="g zh-sug" style="color:var(--inkSecondary)"><span class="h">${h}</span>${pu}</span></span>`).join('')}</div>
+  <div>
+  <div class="flow" style="column-gap:${size.wordGap}px">${[['是', 'shì'], ['我的', 'wǒde', '，'], ['我', 'wǒ'], ['明天', 'míngtiān'], ['喝完', 'hēwán', '。']].map(([h, p, pu = '']) => `<span class="w"><span class="py" style="color:var(--inkTertiary)">${sayIt(p)}</span><span class="g zh-sug" style="color:var(--inkSecondary)"><span class="h">${h}</span>${pu}</span></span>`).join('')}</div>
   <div class="en-sec" style="color:var(--inkTertiary);margin-top:4px">It’s mine, I’ll finish it tomorrow.</div></div>
-  <div class="ib" style="color:var(--inkSecondary);width:48px;height:48px">${icon('play.fill', 20)}</div></div></div>`
+  <div style="margin-top:4px">${soundPair({ color: 'var(--inkSecondary)', edge: 'start' })}</div></div>`
 
 // ---------- Live controls ----------
 const meter = (hs) => `<span class="meter">${hs.map((h) => `<i style="height:${h}px"></i>`).join('')}</span>`
@@ -208,13 +230,34 @@ const liveBar = (state, { badge = '12', pressed = '' } = {}) =>
   `<div class="bar"><div class="ib ${pressed === 'learn' ? 'pressed' : ''}">${icon('book')}${badge ? `<span class="badge en-badge tab">${badge}</span>` : ''}</div>${listen(state)}<div class="ib ${pressed === 'more' ? 'pressed' : ''}">${icon('ellipsis')}</div></div>`
 const ear = (left, right) =>
   `<div class="ear en-sec"><span class="${left ? 'on' : ''}">${icon('airpod.left', 16, 1.8)}English</span><span class="${right ? 'on' : ''}">中文${icon('airpod.right', 16, 1.8)}</span></div>`
+// A problem on a running screen: one centred block docked 8 above the bar (on the listen control's axis), message then fix.
+const ERROR_DOCK = space.s8 + en.secondary.lineHeight + size.minTarget
 const errorLine = (text, action) =>
-  `<div style="position:absolute;left:${M}px;right:${M}px;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s12}px;display:flex;align-items:center;gap:12px;z-index:6">
-   <span style="color:var(--error)">${icon('exclamationmark.triangle')}</span><span class="en-sec" style="flex:1;color:var(--ink)">${text}</span><span class="tbtn en-button">${action}</span></div>`
+  `<div data-block style="position:absolute;left:${M}px;right:${M}px;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px;display:flex;flex-direction:column;align-items:center;text-align:center;z-index:6">
+   <div style="display:flex;align-items:flex-start;justify-content:center;gap:6px"><span style="color:var(--error);margin-top:1px">${icon('exclamationmark.triangle', 18, 2)}</span><span class="en-sec" style="color:var(--ink)">${text}</span></div>${action ? `<span class="tbtn en-button">${action}</span>` : ''}</div>`
 
 // ---------- shared chrome ----------
-const header = (title, trailing = '', back = true) =>
-  `<div class="header">${back ? `<div class="ib" style="width:48px;height:48px">${icon('chevron.left', 22, 2)}</div>` : '<div style="width:14px"></div>'}<div class="title en-title" style="${back ? '' : ''}">${title}</div>${trailing}</div>`
+// Play and play slowly: one look everywhere a word or phrase plays. Two bare SF Symbols on one centre line, each with a
+// full hit area (52 x 48; 72 x 72 on the listening card's front). No fill, no outline. `edge` pulls the pair out by the
+// hit area's spare width so the glyph, not the hit area, lines up with the text edge.
+const PAIR = { regular: { w: 52, h: size.minTarget, glyph: size.icon }, large: { w: 72, h: 72, glyph: 32 } }
+// centred: the pair is the visible block of a centred composition, so its hit slack hangs past the block (top and bottom)
+// and it shifts by a quarter of the glyph-width difference so the two glyphs' ink, not their hit areas, is centred.
+const soundPair = ({ large = false, color: c = 'var(--ink)', disabled = false, edge = '', centred = false } = {}) => {
+  const P = large ? PAIR.large : PAIR.regular
+  const [sw] = pngSize(sfFile('speaker.wave.2')).map((v) => (v * P.glyph) / SF_POINT)
+  const [tw] = pngSize(sfFile('tortoise')).map((v) => (v * P.glyph) / SF_POINT)
+  const sh = (pngSize(sfFile('speaker.wave.2'))[1] * P.glyph) / SF_POINT
+  const centre = centred ? `margin:-${((P.h - sh) / 2).toFixed(1)}px 0;transform:translateX(-${((tw - sw) / 4).toFixed(1)}px);` : ''
+  const pull = edge === 'start' ? `margin-left:-${((P.w - sw) / 2).toFixed(1)}px;` : edge === 'end' ? `margin-right:-${((P.w - tw) / 2).toFixed(1)}px;` : ''
+  return `<div class="pair" style="display:flex;flex:none;${pull}${centre}color:${disabled ? 'var(--inkDisabled)' : c}">${['speaker.wave.2', 'tortoise'].map((n) => `<div class="ib" style="width:${P.w}px;height:${P.h}px;color:inherit">${icon(n, P.glyph)}</div>`).join('')}</div>`
+}
+// centred: the title sits on the screen's centre line (the header's insets are equal); the chevron stays at the leading edge.
+const header = (title, trailing = '', back = true, centred = false) =>
+  `<div class="header">${back ? `<div class="ib" style="width:48px;height:48px">${icon('chevron.left', 22, 2)}</div>` : '<div style="width:14px"></div>'}${centred ? `<div class="en-title" data-htitle style="position:absolute;left:0;right:0;text-align:center;pointer-events:none">${title}</div><span style="flex:1"></span>` : `<div class="title en-title">${title}</div>`}${trailing}</div>`
+// One centred block in the free space between `top` (y) and `bottom` (distance from the screen bottom).
+const mid = (inner, top, bottom, gap = 0) =>
+  `<div class="mid" style="top:${top}px;bottom:${bottom}px"><div class="blk" data-block style="gap:${gap}px">${inner}</div></div>`
 const bottomPill = (label, opts = '') =>
   `<div class="bar">${opts}<div class="pill flex en-button">${label}</div></div>`
 
@@ -230,58 +273,100 @@ S['live-06-paused'] = ['Live: paused', ear(false, false) + feed(LIVE_FULL) + liv
 S['live-07-demo-no-key'] = ['Live: no key yet, demo conversation',
   `<div class="ear en-meta" style="color:var(--inkTertiary)">Demo conversation</div>` + feed(LIVE_FULL) + liveBar('key', { badge: '' })]
 S['live-08-route-problem'] = ['Live: split not possible (Mono Audio on)',
-  `<div class="ear en-sec"><span>${icon('airpods', 16)}Both ears hear both languages</span></div>` + feed(T.dinner + T.pork + T.you, undefined, CONTENT_BOTTOM + 56) +
+  `<div class="ear en-sec"><span>${icon('airpods', 16)}Both ears hear both languages</span></div>` + feed(T.dinner + T.pork + T.you, undefined, CONTENT_BOTTOM - space.s16 + ERROR_DOCK + space.s16) +
   errorLine('Mono Audio is on, so the ears can’t be split.', 'Fix') + liveBar('speaking')]
 S['live-09-mic-permission'] = ['Live: microphone permission needed',
-  `<div class="center" style="top:330px;gap:6px"><div class="en-title">Ting can’t hear the room</div><div class="en-sec" style="color:var(--inkTertiary)">Microphone access is off for Ting.</div></div>` + liveBar('allow', { badge: '' })]
+  mid(`<div class="en-title">Ting can’t hear the room</div><div class="en-sec" style="color:var(--inkTertiary)">Microphone access is off for Ting.</div>`, FREE_TOP.plain, FREE_BOTTOM.bar, 6) + liveBar('allow', { badge: '' })]
 S['live-10-suggestion'] = ['Live: reply suggestion after a question', ear(false, false) + feed(T.pork + T.you + T.milk + suggestion()) + liveBar('idle')]
 S['live-11-menu-open'] = ['Live: more menu open', ear(false, false) + feed(LIVE_FULL) + liveBar('idle', { pressed: 'more' }) +
-  `<div class="menu en-body" style="right:${M}px;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px">${[['text.quote', 'Phrases'], ['clock', 'History'], ['gearshape', 'Settings']].map(([i, l]) => `<div class="row">${icon(i)}<span>${l}</span></div>`).join('')}</div>`]
+  `<div class="menu en-body" style="right:${M}px;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px">${[['magnifyingglass', 'Search'], ['text.quote', 'Phrases'], ['clock', 'History'], ['gearshape', 'Settings']].map(([i, l]) => `<div class="row">${icon(i)}<span>${l}</span></div>`).join('')}</div>`]
 S['live-12-scrolled-back'] = ['Live: owner scrolled up, way back to live', ear(true, false) + feed(T.dinner + T.pork + T.you, undefined, CONTENT_BOTTOM + 40) +
   `<div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s8}px;display:flex;justify-content:center;z-index:6"><span class="tbtn en-button">${icon('arrow.down', 18, 2)}Latest</span></div>` + liveBar('speaking')]
 
-const wordSheet = (saved) => ear(false, false) + feed(T.dinner + (saved ? T.porkSaved : T.pork) + T.you) + liveBar('idle') + `<div class="scrim"></div>
+// The word sheet: one word or phrase. Its first row is the Chinese with the sound pair at the end, on one centre line.
+// `source` is where the owner heard it (speaker, time, sentence); a phrase from Search has none.
+const marked = (segs, cls = 'zh-row') => `<div class="flow" style="column-gap:0;margin-top:2px">${segs.map(([h, st]) => `<span class="w ${st}"><span class="g ${cls}"><span class="h">${h}</span></span></span>`).join('')}</div>`
+const sheet = ({ zh, phrase = false, py, meaning, literal, source, saved, markKnown = true }) => `<div class="scrim"></div>
 <div class="sheet"><div class="handle"><i></i></div>
- <div style="display:flex;align-items:center;gap:12px"><span class="zh-word" style="flex:1">红烧肉</span><div class="ib" style="width:48px;height:48px;margin-right:-12px">${icon('speaker.wave.2')}</div></div>
- <div style="display:flex;align-items:baseline;flex-wrap:wrap;column-gap:12px"><span class="py-inline" style="color:var(--inkSecondary)">hóong-shāow-ròh</span><span class="py-inline2" style="color:var(--inkTertiary)">hóngshāoròu</span></div>
- <div class="en-meaning" style="margin-top:16px">braised pork</div>
- <div class="en-sec" style="color:var(--inkTertiary);margin-top:2px">literally “red-cooked meat”</div>
- <div style="margin-top:28px"><div class="en-meta" style="color:var(--inkTertiary)">Lin, 9:40 PM</div>
- <div class="flow" style="column-gap:0;margin-top:2px">${[['我', 'dim'], ['做了', 'dim'], ['红烧肉', 'match'], ['，做多了。', 'dim']].map(([h, s]) => `<span class="w ${s}"><span class="g zh-row"><span class="h">${h}</span></span></span>`).join('')}</div>
- <div class="en-sec" style="color:var(--inkTranslation);margin-top:4px">I made braised pork, and made too much.</div></div>
- <div style="display:flex;align-items:center;gap:16px;margin-top:32px"><span class="tbtn en-button" style="color:var(--inkSecondary)">Mark known</span>
- ${saved ? `<div class="pill flex outline en-button" style="color:var(--ink)">${icon('checkmark', 20, 2.2)}Saved</div>` : `<div class="pill flex en-button">Save</div>`}</div></div>`
+ <div style="display:flex;align-items:center;gap:12px"><span class="${phrase ? 'zh-live' : 'zh-word'}" style="flex:1">${zh}</span>${soundPair({ edge: 'end' })}</div>
+ <div style="display:flex;align-items:flex-end;flex-wrap:wrap;column-gap:12px;row-gap:4px;margin-top:4px"><span class="py-inline" style="color:var(--inkSecondary)">${aidHtml(py, PITCH.large)}</span><span class="py-inline2" style="color:var(--inkTertiary)">${py}</span></div>
+ <div class="en-meaning" style="margin-top:16px">${meaning}</div>
+ ${literal ? `<div class="en-sec" style="color:var(--inkTertiary);margin-top:2px">literally “${literal}”</div>` : ''}
+ ${source ? `<div style="margin-top:28px"><div class="en-meta" style="color:var(--inkTertiary)">${source.who}</div>${marked(source.segs)}<div class="en-sec" style="color:var(--inkTranslation);margin-top:4px">${source.en}</div></div>` : ''}
+ <div style="display:flex;align-items:center;gap:16px;margin-top:32px">${markKnown ? '<span class="tbtn en-button" style="color:var(--inkSecondary)">Mark known</span>' : ''}
+ ${saved ? `<div class="pill flex outline en-button" style="color:var(--ink)">${icon('checkmark', 20)}Saved</div>` : `<div class="pill flex en-button">Save</div>`}</div></div>`
+const PORK = { zh: '红烧肉', py: 'hóngshāoròu', meaning: 'braised pork', literal: 'red-cooked meat', source: { who: 'Lin, 9:40 PM', segs: [['我', 'dim'], ['做了', 'dim'], ['红烧肉', 'match'], ['，做多了。', 'dim']], en: 'I made braised pork, and made too much.' } }
+const wordSheet = (saved) => ear(false, false) + feed(T.dinner + (saved ? T.porkSaved : T.pork) + T.you) + liveBar('idle') + sheet({ ...PORK, saved })
+
+// A result or phrase row: the Chinese with its word mark and the respelling beside it, the meaning, then quiet facts.
+// state: new | heard (accent glyphs) | practising (saved: dotted underline) | known | plain (white).
+// zh.row (22/30) and readingAid.row (15/20) share a bottom edge; this lift puts their baselines on one line.
+const ROW_AID_LIFT = 3
+const resultRow = ({ zh, py, meaning, literal, meta, state = 'plain' }) => `<div class="res" style="margin-bottom:${space.s24}px">
+  <div style="display:flex;align-items:flex-end;flex-wrap:wrap;column-gap:12px"><span class="w ${state}"><span class="g zh-row"><span class="h">${zh}</span></span></span><span class="py-row" style="color:var(--inkTertiary);padding-bottom:${ROW_AID_LIFT}px">${sayIt(py)}</span></div>
+  <div class="en-body" style="color:var(--inkSecondary)">${meaning}</div>
+  ${literal ? `<div class="en-sec" style="color:var(--inkTertiary)">literally “${literal}”</div>` : ''}
+  ${meta ? `<div class="en-sec" style="color:var(--inkTertiary)">${meta}</div>` : ''}</div>`
+
+// ---------- Search ----------
+// The iOS keyboard, drawn as a neutral stand-in (system chrome, not Ting's): 336 tall with the predictive bar.
+const KB = { height: 336, bg: '#2B2B2B', key: '#575757', mod: '#3A3A3A' }
+const keyboard = () => {
+  const key = (label, w = 32, bg = KB.key) => `<span style="width:${w}px;height:42px;border-radius:5px;background:${bg};display:flex;align-items:center;justify-content:center;font:400 22px/1 -apple-system;color:#fff">${label}</span>`
+  const row = (keys, pad = 3) => `<div style="display:flex;justify-content:center;gap:6px;padding:0 ${pad}px;margin-top:11px">${keys}</div>`
+  return `<div style="position:absolute;left:0;right:0;bottom:0;height:${KB.height}px;background:${KB.bg};z-index:8">
+  <div style="height:44px"></div>
+  ${row([...'qwertyuiop'].map((c) => key(c)).join(''))}
+  ${row([...'asdfghjkl'].map((c) => key(c)).join(''))}
+  ${row(key('⇧', 42, KB.mod) + '<span style="width:8px"></span>' + [...'zxcvbnm'].map((c) => key(c)).join('') + '<span style="width:8px"></span>' + key('⌫', 42, KB.mod))}
+  ${row(key('<span style="font-size:16px">123</span>', 88, KB.mod) + key('<span style="font-size:16px">space</span>', 188) + key('<span style="font-size:16px">search</span>', 88, KB.mod))}</div>`
+}
+const KB_TOP = 844 - KB.height
+// The search field replaces the header: magnifier, the query (or the placeholder), a clear button, and Cancel.
+const searchField = (query, { focused = true } = {}) => `<div class="header" style="left:${M}px;right:${M - 4}px;gap:12px"><div class="field ${focused ? 'focus' : ''}" style="flex:1;gap:8px"><span style="color:var(--inkTertiary)">${icon('magnifyingglass', 20)}</span>${query ? `<span class="en-body" style="flex:1;white-space:nowrap;overflow:hidden">${query}${focused ? '<span class="caret"></span>' : ''}</span><span style="color:var(--inkQuiet)">${icon('xmark.circle.fill', 18)}</span>` : `${focused ? '<span class="caret" style="margin-left:0"></span>' : ''}<span class="en-body" style="color:var(--inkQuiet);flex:1">English or 中文</span>`}</div><span class="tbtn en-button">Cancel</span></div>`
+const results = (html, keyboardUp) => `<div class="body" style="padding-top:${space.s16}px;${keyboardUp ? `bottom:${KB.height}px` : ''}">${html}</div>`
+const FRIDGE = [
+  { zh: '冰箱', py: 'bīngxiāng', meaning: 'fridge', meta: 'Heard from Speaker 2, today', state: 'heard' },
+  { zh: '冰柜', py: 'bīngguì', meaning: 'freezer', state: 'new' },
+  { zh: '冷藏', py: 'lěngcáng', meaning: 'keep cold, refrigerate', state: 'new' },
+]
+const CHARGER = { zh: '充电器在哪里？', py: 'chōngdiànqì zài nǎli', meaning: 'Where is the charger?', literal: 'charger at which place', meta: 'Translated' }
+const CHARGER_WORDS = [
+  { zh: '充电器', py: 'chōngdiànqì', meaning: 'charger', state: 'new' },
+  { zh: '在', py: 'zài', meaning: 'at, in; to be there', state: 'known' },
+  { zh: '哪里', py: 'nǎli', meaning: 'where', meta: 'Heard from Lin, Sunday', state: 'known' },
+]
 S['sheet-01-word'] = ['Word sheet from a tapped word', wordSheet(false)]
 S['sheet-02-word-saved'] = ['Word sheet, saved (mark behind turns to Practising)', wordSheet(true)]
 
 // Learn
 const wall = [['你好', '吃饭', '晚上', '冰箱'], ['过期', '红烧肉', '一起', '打扫'], ['周末', '牛奶', '快', '谁'], ['在家', '一点', '厨房']]
 const wallInks = ['ink', 'inkSecondary', 'inkTranslation', 'inkTertiary']
-S['learn-01-queue'] = ['Learn: today’s queue', header('Learn') +
+const searchIb = `<div class="ib" style="width:48px;height:48px">${icon('magnifyingglass', 22)}</div>`
+S['learn-01-queue'] = ['Learn: today’s queue', header('Learn', searchIb) +
   `<div class="body" style="padding-top:${space.s24}px"><div class="zh-wall" style="display:flex;flex-wrap:wrap;column-gap:24px;row-gap:4px">${wall.flat().map((x, i) => `<span style="color:var(--${wallInks[Math.floor(i / 4)]})">${x}</span>`).join('')}</div>
   <div class="en-sec" style="color:var(--inkTertiary);margin-top:16px">15 words and 3 phrases from this week</div></div>` + bottomPill('Review 18')]
-S['learn-02-empty'] = ['Learn: nothing due', header('Learn') +
-  `<div class="center" style="top:330px"><div class="en-title">Nothing due</div><div class="en-sec" style="color:var(--inkTertiary);margin-top:6px">Next review on Tuesday, 9 words</div></div>` + bottomPill(`${icon('mic', 20)}Practise speaking`)]
+S['learn-02-empty'] = ['Learn: nothing due', header('Learn', searchIb, true, true) +
+  mid(`<div class="en-title">Nothing due</div><div class="en-sec" style="color:var(--inkTertiary)">Next review on Tuesday, 9 words</div>`, FREE_TOP.header, FREE_BOTTOM.bar, 6) + bottomPill(`${icon('mic', 20)}Practise speaking`)]
 const sessionTop = (n, of) => `<div class="header" style="gap:12px"><div class="ib" style="width:48px;height:48px">${icon('chevron.left', 22, 2)}</div>
   <div class="progress"><b style="width:${(n / of) * 100}%"></b><u></u><s></s></div><span class="en-meta tab" style="color:var(--inkTertiary);width:56px;text-align:right;margin-right:14px">${n} of ${of}</span></div>`
 const grades = () => `<div class="bar" style="gap:8px">${['Again', 'Hard', 'Good', 'Easy'].map((g) => g === 'Good' ? `<div class="pill flex en-button" style="padding:0">${g}</div>` : `<div class="tbtn en-button" style="flex:1;justify-content:center;height:56px">${g}</div>`).join('')}</div>`
 S['learn-03-listen-card'] = ['Learn: listening card, before reveal', sessionTop(4, 18) +
-  `<div class="center" style="top:290px;align-items:center;gap:14px"><div class="ib" style="width:96px;height:96px;border:2px solid var(--outline);border-radius:50%">${icon('speaker.wave.2', 32)}</div>
-   <div class="en-meta" style="color:var(--inkTertiary)">Lin, Tuesday</div></div>
-   <div style="position:absolute;left:0;right:0;bottom:${BAR_BOTTOM + size.bottomBarHeight + space.s16}px;display:flex;justify-content:center"><span class="tbtn en-button" style="color:var(--inkSecondary)">${icon('tortoise', 22)}Slower</span></div>` + bottomPill('Show')]
+  mid(`${soundPair({ large: true, centred: true })}<div class="en-meta" style="color:var(--inkTertiary)">Lin, Tuesday</div>`, FREE_TOP.header, FREE_BOTTOM.bar, 14) + bottomPill('Show')]
 S['learn-04-listen-revealed'] = ['Learn: listening card, revealed, grading', sessionTop(4, 18) +
   `<div class="center" style="top:230px"><div class="speaker en-meta">Lin, Tuesday</div>${words([w('我', 'wǒ'), w('做了', 'zuòle', 'heard'), w('红烧肉', 'hóngshāoròu', 'new', '，'), w('做', 'zuò', 'heard'), w('多了', 'duōle', 'known', '。')])}
    <div class="trans en-tr">I made braised pork, and made too much.</div>
-   <div style="display:flex;gap:4px;margin-top:20px;margin-left:-14px"><div class="ib" style="width:48px;height:48px;color:var(--inkSecondary)">${icon('speaker.wave.2')}</div><div class="ib" style="width:48px;height:48px;color:var(--inkSecondary)">${icon('tortoise', 22)}</div></div></div>` + grades()]
+   <div style="margin-top:20px">${soundPair({ edge: 'start' })}</div></div>` + grades()]
 const contour = (target, yours) => `<svg width="40" height="22" viewBox="0 0 40 22" fill="none" stroke-linecap="round"><path d="${target}" stroke="${css(color.inkQuiet)}" stroke-width="2" stroke-dasharray="0.1 4.5"/>${yours ? `<path d="${yours}" stroke="${css(color.ink)}" stroke-width="2.2"/>` : ''}</svg>`
 const TONE = { 1: 'M4 5H36', 2: 'M4 17L36 4', 3: 'M4 9Q16 22 36 4', 4: 'M4 4L36 18', 5: 'M10 13H30' }
 const speakCard = (mode) => {
-  const syl = [['吃', 'chī', 1, mode === 'result' ? 'M4 6Q20 4 36 6' : mode === 'recording' ? 'M4 7Q20 4 36 6' : ''], ['了', 'le', 5, mode === 'result' ? 'M10 13H30' : mode === 'recording' ? 'M10 14H22' : ''], ['你', 'nǐ', 3, mode === 'result' ? 'M4 16L36 5' : '', 'née'], ['呢', 'ne', 5, mode === 'result' ? 'M10 12H30' : '']]
+  const syl = [['吃', 'chī', 1, mode === 'result' ? 'M4 6Q20 4 36 6' : mode === 'recording' ? 'M4 7Q20 4 36 6' : ''], ['了', 'le', 5, mode === 'result' ? 'M10 13H30' : mode === 'recording' ? 'M10 14H22' : ''], ['你', 'nǐ', 3, mode === 'result' ? 'M4 16L36 5' : '', 'nee'], ['呢', 'ne', 5, mode === 'result' ? 'M10 12H30' : '']]
   const top = `<div class="center" style="top:150px"><div class="speaker en-meta">Lin asked</div><div class="zh-row" style="color:var(--inkSecondary)">你吃饭了吗？</div><div class="en-sec" style="color:var(--inkTertiary);margin-top:2px">Have you eaten?</div></div>`
-  const phrase = `<div class="center" style="top:330px"><div style="display:flex;gap:10px;align-items:flex-end">${syl.map(([h, p, tn, y, heard], i) => `<div style="display:flex;flex-direction:column;align-items:center;width:52px">${mode !== 'idle' ? contour(TONE[tn], y) : ''}<span class="py-syl" style="color:var(--inkSecondary);margin-top:4px">${sayIt(h, p)}</span><span class="zh-live">${h}</span><span class="en-meta" style="color:var(--inkTertiary);height:18px;white-space:nowrap">${heard && mode === 'result' ? 'you: ' + heard : ''}</span></div>${i === 1 ? '<span class="zh-live" style="margin:0 -6px 18px">，</span>' : ''}`).join('')}<span class="zh-live" style="margin-bottom:18px">？</span></div>
-   <div class="en-tr" style="color:var(--inkTranslation);margin-top:10px">I have. And you?</div>${mode === 'result' ? `<div class="en-sec" style="color:var(--inkTertiary);margin-top:20px">3 of 4 tones. 你 dips, then rises.</div>` : ''}</div>`
+  const phrase = `<div class="center" style="top:330px"><div style="display:flex;gap:10px;align-items:flex-end">${syl.map(([h, p, tn, y, heard], i) => `<div style="display:flex;flex-direction:column;align-items:center;width:52px">${mode !== 'idle' ? contour(TONE[tn], y) : ''}<span class="py-syl" style="color:var(--inkSecondary);margin-top:4px">${mode === 'idle' ? aidHtml(p, PITCH.large) : respellText(p)}</span><span class="zh-live">${h}</span><span class="en-meta" style="color:var(--inkTertiary);height:18px;white-space:nowrap">${heard && mode === 'result' ? 'you: ' + heard : ''}</span></div>${i === 1 ? '<span class="zh-live" style="margin:0 -6px 18px">，</span>' : ''}`).join('')}<span class="zh-live" style="margin-bottom:18px">？</span></div>
+   <div class="en-tr" style="color:var(--inkTranslation);margin-top:10px">I have. And you?</div>${mode === 'result' ? `<div class="en-sec" style="color:var(--inkTertiary);margin-top:20px">3 of 4 tones. 你 dips, then rises.</div>` : ''}
+   <div style="margin-top:16px">${soundPair({ edge: 'start', disabled: mode === 'recording' })}</div></div>`
   let bottom
-  if (mode === 'idle') bottom = `<div class="bar" style="justify-content:center;height:96px;bottom:${BAR_BOTTOM}px"><div class="ib" style="position:absolute;left:0;color:var(--inkSecondary)">${icon('speaker.wave.2')}</div><div style="width:96px;height:96px;border-radius:48px;background:var(--primary);color:var(--onPrimary);display:flex;align-items:center;justify-content:center">${icon('mic', 32, 2)}</div></div>`
+  if (mode === 'idle') bottom = `<div class="bar" style="justify-content:center;height:96px;bottom:${BAR_BOTTOM}px"><div style="width:96px;height:96px;border-radius:48px;background:var(--primary);color:var(--onPrimary);display:flex;align-items:center;justify-content:center">${icon('mic', 32, 2)}</div></div>`
   if (mode === 'recording') bottom = `<div class="bar" style="justify-content:center;height:96px;bottom:${BAR_BOTTOM}px"><div style="width:96px;height:96px;border-radius:${radius.extraLarge}px;background:var(--primary);color:var(--onPrimary);display:flex;align-items:center;justify-content:center">${icon('stop.fill', 32)}</div></div>`
   if (mode === 'result') bottom = `<div class="bar"><div class="ib">${icon('arrow.counterclockwise')}</div><div class="pill flex en-button">Next</div></div>`
   return sessionTop(9, 18) + top + phrase + bottom
@@ -289,15 +374,16 @@ const speakCard = (mode) => {
 S['learn-05-speak-card'] = ['Learn: speaking card, ready', speakCard('idle')]
 S['learn-06-speak-recording'] = ['Learn: speaking card, recording (live pitch)', speakCard('recording')]
 S['learn-07-speak-result'] = ['Learn: speaking card, tone feedback', speakCard('result')]
-S['learn-08-done'] = ['Learn: end of session', `<div class="center" style="top:150px"><div class="en-title">You know 4 more words</div>
-  <div style="margin-top:36px;display:flex;flex-direction:column;gap:22px">${[['红烧肉', 'hóngshāoròu', 'braised pork'], ['冰箱', 'bīngxiāng', 'fridge'], ['过期', 'guòqī', 'expire'], ['在家', 'zàijiā', 'at home']].map(([h, p, m]) => `<div style="display:flex;align-items:baseline;gap:14px"><span class="zh-wall">${h}</span><span style="display:flex;flex-direction:column"><span class="py-ruby" style="color:var(--inkTertiary)">${sayIt(h, p)}</span><span class="en-body" style="color:var(--inkSecondary)">${m}</span></span></div>`).join('')}</div>
-  <div class="en-sec" style="color:var(--inkTertiary);margin-top:36px">14 more reviewed. Next review on Tuesday.</div></div>` + bottomPill('Done')]
+// Session end: one centred reward. The words sit in a two-column grid; each is a centred stack of aid, glyphs, meaning.
+S['learn-08-done'] = ['Learn: end of session', mid(`<div class="en-title">You know 4 more words</div>
+  <div style="margin-top:${space.s40}px;width:100%;display:grid;grid-template-columns:1fr 1fr;column-gap:${space.s20}px;row-gap:${space.s32}px">${[['红烧肉', 'hóngshāoròu', 'braised pork'], ['冰箱', 'bīngxiāng', 'fridge'], ['过期', 'guòqī', 'expire'], ['在家', 'zàijiā', 'at home']].map(([h, p, m]) => `<div style="display:flex;flex-direction:column;align-items:center"><span class="py-ruby" style="color:var(--inkTertiary)">${sayIt(p)}</span><span class="zh-wall">${h}</span><span class="en-body" style="color:var(--inkSecondary)">${m}</span></div>`).join('')}</div>
+  <div class="en-sec" style="color:var(--inkTertiary);margin-top:${space.s40}px">14 more reviewed. Next review on Tuesday.</div>`, FREE_TOP.plain, FREE_BOTTOM.bar) + bottomPill('Done')]
 
 // Phrase bank
-const phrases = [['你好', 'Hello', 'you good', 'Lin, Tuesday'], ['吃了吗？', 'Hi, how’s it going?', 'eaten yet?', 'Lin, today'], ['做多了', 'made too much', 'made many', 'Lin, today'], ['快过期了', 'about to go off', 'quickly past the date', 'Speaker 2, today'], ['辛苦了', 'thanks for all your work', 'it was bitter work', 'Lin, Monday'], ['慢慢来', 'take your time', 'slowly slowly come', 'Lin, Sunday']]
+const phrases = [['你好', 'níhǎo', 'Hello', 'you good'], ['吃了吗？', 'chīle ma', 'Hi, how’s it going?', 'eaten yet?'], ['做多了', 'zuò duōle', 'made too much', 'made many'], ['快过期了', 'kuài guòqī le', 'about to go off', 'quickly past the date'], ['辛苦了', 'xīnkǔ le', 'thanks for all your work', 'it was bitter work'], ['慢慢来', 'mànmàn lái', 'take your time', 'slowly slowly come']]
 S['phrases-01-list'] = ['Phrase bank', header('Phrases', `<div class="ib" style="width:48px;height:48px">${icon('magnifyingglass', 22, 2)}</div>`) +
-  `<div class="body" style="padding-top:${space.s16}px">${phrases.map(([z, m, l, s]) => `<div style="margin-bottom:24px"><div style="display:flex;align-items:baseline;flex-wrap:wrap;column-gap:12px"><span class="zh-row">${z}</span><span class="py-row" style="color:var(--inkTertiary)">${sayIt(z, '')}</span></div><div class="en-body" style="color:var(--inkSecondary)">${m}</div><div class="en-sec" style="color:var(--inkTertiary)">literally “${l}”</div></div>`).join('')}</div>`]
-S['phrases-02-empty'] = ['Phrase bank, empty', header('Phrases') + `<div class="center" style="top:330px"><div class="en-title">No phrases yet</div></div>`]
+  `<div class="body" style="padding-top:${space.s16}px">${phrases.map(([z, py, m, l]) => resultRow({ zh: z, py, meaning: m, literal: l, state: 'plain' })).join('')}</div>`]
+S['phrases-02-empty'] = ['Phrase bank, empty', header('Phrases', '', true, true) + mid(`<div class="en-title">No phrases yet</div>`, FREE_TOP.header, FREE_BOTTOM.none)]
 
 // History
 const hist = { Today: [['9:40 PM', '冰箱里的牛奶是谁的？', 'Lin and Speaker 2, 14 min'], ['8:12 AM', '早上好，你要喝咖啡吗？', 'Lin, 3 min']], Yesterday: [['10:05 PM', '周末我们一起打扫一下厨房吧', 'Lin, 26 min'], ['7:30 PM', '你今天晚上在家吃饭吗？', 'Lin, 9 min']], 'Monday, 1 December': [['8:14 PM', '快递到了，在门口。', 'Speaker 2, 2 min']] }
@@ -307,10 +393,10 @@ S['history-02-conversation'] = ['History: one conversation', header('Today, 9:40
 S['history-03-search'] = ['History: search by word',
   `<div class="header" style="left:${M}px;right:${M - 4}px;gap:12px"><div class="field focus" style="flex:1">${icon('magnifyingglass', 20, 2)}<span class="en-body">牛奶</span></div><span class="tbtn en-button">Cancel</span></div>
   <div class="body" style="padding-top:${space.s24}px"><div class="day en-meta">3 lines</div>${[['Today, 9:40 PM', [['冰箱里的', 'dim'], ['牛奶', 'match'], ['是谁的？', 'dim']], 'Whose milk is in the fridge?'], ['Today, 8:12 AM', [['你要', 'dim'], ['牛奶', 'match'], ['还是咖啡？', 'dim']], 'Do you want milk or coffee?'], ['Saturday, 29 November', [['我去买', 'dim'], ['牛奶', 'match'], ['。', 'dim']], 'I’m going to buy milk.']].map(([d, segs, e]) => `<div style="margin:12px 0 18px"><div class="en-meta" style="color:var(--inkTertiary)">${d}</div><div class="flow" style="column-gap:0">${segs.map(([h, s]) => `<span class="w ${s}"><span class="g zh-row"><span class="h">${h}</span></span></span>`).join('')}</div><div class="en-sec" style="color:var(--inkTranslation)">${e}</div></div>`).join('')}</div>`]
-S['history-04-empty'] = ['History, empty', header('History') + `<div class="center" style="top:350px"><div class="en-title">No conversations yet</div></div>`]
+S['history-04-empty'] = ['History, empty', header('History', '', true, true) + mid(`<div class="en-title">No conversations yet</div>`, FREE_TOP.header, FREE_BOTTOM.none)]
 
 // Settings
-const chev = icon('chevron.left', 16, 2).replace('<svg', '<svg style="transform:scaleX(-1);color:var(--inkQuiet)"')
+const chev = `<span style="color:var(--inkQuiet)">${icon('chevron.right', 16)}</span>`
 const srow = (label, value, trail = chev) => `<div class="row en-body"><span class="lbl">${label}</span><span class="val">${value}${trail}</span></div>`
 S['settings-01-main'] = ['Settings', header('Settings') + `<div class="body" style="padding-top:${space.s16}px">
   <div class="group">${srow('Gemini key', '<span class="tab">•••• 7Qx</span>')}</div>
@@ -329,22 +415,57 @@ S['settings-03-speakers'] = ['Settings: speakers, renaming one', header('Speaker
   <div class="row" style="min-height:${size.rowTwo}px"><div class="lbl"><div class="field focus" style="height:44px"><span class="en-body">Lin</span><span style="width:2px;height:22px;background:var(--ink)"></span></div></div></div>
   ${[['Speaker 2', 'Heard today'], ['Speaker 3', 'Heard Sunday']].map(([n, m]) => `<div class="row" style="min-height:${size.rowTwo}px"><div class="lbl"><div class="en-body">${n}</div><div class="en-sec" style="color:var(--inkTertiary)">${m}</div></div></div>`).join('')}</div>`]
 S['settings-04-hsk'] = ['Settings: words you know', header('Words you know') + `<div class="body" style="padding-top:${space.s16}px">${['None', 'HSK 1', 'HSK 2', 'HSK 3', 'HSK 4', 'HSK 5', 'HSK 6'].map((l, i) => `<div class="row en-body" style="color:${i === 2 ? 'var(--ink)' : 'var(--inkQuiet)'};font-weight:${i === 2 ? 500 : 400}"><span class="lbl">${l}</span><span class="en-sec tab" style="color:var(--inkQuiet)">${['', '150', '300', '600', '1,200', '2,500', '5,000'][i]}</span><span style="width:24px">${i === 2 ? icon('checkmark', 20, 2.4) : ''}</span></div>`).join('')}</div>`]
-S['settings-07-reading-aid'] = ['Settings: reading aid', header('Reading aid') + `<div class="body" style="padding-top:${space.s16}px">${[['Sound it out', 'shyèh-shyeh'], ['Pinyin', 'xièxie'], ['Both', 'shyèh-shyeh / xièxie'], ['None', '']].map(([l, ex], i) => `<div class="row en-body" style="color:${i === 0 ? 'var(--ink)' : 'var(--inkQuiet)'};font-weight:${i === 0 ? 500 : 400}"><span class="lbl">${l}</span><span class="en-sec" style="color:var(--inkQuiet)">${ex}</span><span style="width:24px">${i === 0 ? icon('checkmark', 20, 2.4) : ''}</span></div>`).join('')}</div>`]
-S['settings-05-data'] = ['Settings: data and privacy, clips deleted', header('Data and privacy') + `<div class="body" style="padding-top:${space.s16}px">
-  <div class="group"><div class="row en-body"><span class="lbl">Saved clips</span><span class="val tab">0 MB</span></div><div class="row en-body" style="color:var(--inkDisabled)">${icon('trash', 22)}<span class="lbl">Delete clips</span></div></div>
+S['settings-07-reading-aid'] = ['Settings: reading aid', header('Reading aid') + `<div class="body" style="padding-top:${space.s16}px">${[['Sound it out', aidHtml('xièxie')], ['Pinyin', 'xièxie'], ['Both', `${aidHtml('xièxie')}<span>/ xièxie</span>`], ['None', '']].map(([l, ex], i) => `<div class="row en-body" style="color:${i === 0 ? 'var(--ink)' : 'var(--inkQuiet)'};font-weight:${i === 0 ? 500 : 400}"><span class="lbl">${l}</span><span class="en-sec" style="color:var(--inkQuiet);display:flex;align-items:flex-end;gap:4px">${ex}</span><span style="width:24px">${i === 0 ? icon('checkmark', 20, 2.4) : ''}</span></div>`).join('')}</div>`]
+const dataBody = (clips) => header('Data and privacy') + `<div class="body" style="padding-top:${space.s16}px">
+  <div class="group"><div class="row en-body"><span class="lbl">Saved clips</span><span class="val tab">${clips}</span></div><div class="row en-body" style="${clips === '0 MB' ? 'color:var(--inkDisabled)' : ''}">${icon('trash', 22)}<span class="lbl">Delete clips</span></div></div>
   <div class="group"><div class="row en-body"><span class="lbl">Conversations</span><span class="val tab">41</span></div><div class="row en-body">${icon('trash', 22)}<span class="lbl">Delete all conversations</span></div></div>
-  <div class="en-sec" style="color:var(--inkTertiary)">Transcripts, clips and your key stay on this iPhone. Audio goes to Google only while Ting is listening.</div></div>
+  <div class="en-sec" style="color:var(--inkTertiary)">Transcripts, clips and your key stay on this iPhone. Audio goes to Google only while Ting is listening.</div></div>`
+S['settings-05-data'] = ['Settings: data and privacy, clips deleted', dataBody('0 MB') + `
   <div class="snack en-sec">Clips deleted<span class="tbtn en-button" style="color:var(--ink)">Undo</span></div>`]
+// Confirm sheet: one question, centred. Equal gaps above and below the text block (between the handle zone and the
+// actions row); Cancel and Delete are equal halves, so the actions sit on the same centre line.
+S['settings-08-delete-confirm'] = ['Settings: confirm deleting all conversations', dataBody('214 MB') + `<div class="scrim"></div>
+<div class="sheet"><div class="handle"><i></i></div>
+ <div data-block style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:${space.s8}px;margin:${space.s24}px 0">
+  <div class="en-title">Delete all conversations?</div>
+  <div class="en-sec" style="color:var(--inkTertiary)">41 conversations and their clips will be deleted. This can’t be undone.</div></div>
+ <div data-acts style="display:flex;gap:${space.s8}px"><span class="tbtn en-button" style="flex:1 1 0;padding:0;justify-content:center;height:${size.pill}px;color:var(--inkSecondary)">Cancel</span><div class="pill en-button" style="flex:1 1 0;padding:0;background:var(--error);color:var(--onPrimary)">Delete</div></div></div>`]
 S['settings-06-latency'] = ['Settings: latency readout', header('Latency') + `<div class="body" style="padding-top:${space.s24}px">
   <div class="en-display">0.62 s</div><div class="en-sec" style="color:var(--inkTertiary)">behind the speaker, last 10 minutes</div>
   <div style="margin-top:32px">${[['Microphone to Google', '0.11 s'], ['First translated audio', '0.38 s'], ['Audio to your ear', '0.13 s']].map(([l, v]) => `<div class="row en-body"><span class="lbl">${l}</span><span class="val tab">${v}</span></div>`).join('')}</div></div>`]
 
 // First run
-const first = (title, inner, bar) => `<div class="center" style="top:250px"><div class="en-title" style="font-size:${en.title.size}px">${title}</div>${inner}</div>` + bar
-S['first-01-key'] = ['First run: paste key', first('Paste your Gemini key', `<div class="field" style="margin-top:28px"><span class="en-body" style="color:var(--inkQuiet)">API key</span></div><div class="en-sec" style="color:var(--inkTertiary);margin-top:10px">Stored only on this iPhone.</div><div style="display:flex;justify-content:space-between;margin-top:20px;margin-left:-4px"><span class="tbtn en-button">Get a key</span><span class="tbtn en-button" style="color:var(--inkSecondary)">Try the demo</span></div>`, bottomPill(`${icon('doc.on.clipboard', 20)}Paste key`))]
-S['first-02-key-checking'] = ['First run: checking the key', first('Paste your Gemini key', `<div class="field focus" style="margin-top:28px"><span class="en-body tab">AIzaSyD4••••••••••••••7Qx</span></div><div class="en-sec" style="color:var(--inkTertiary);margin-top:10px">Stored only on this iPhone.</div>`, bottomPill('<span class="spin"></span>Checking'))]
+const EAR_SLACK = (176 - (64 + 16 + en.title.lineHeight)) / 2
+const first = (title, inner, bar) => mid(`<div class="en-title">${title}</div>${inner}`, FREE_TOP.plain, bar ? FREE_BOTTOM.bar : FREE_BOTTOM.none) + bar
+S['first-01-key'] = ['First run: paste key', first('Paste your Gemini key', `<div class="field mid-f" style="margin-top:28px;width:100%"><span class="en-body" style="color:var(--inkQuiet)">API key</span></div><div class="en-sec" style="color:var(--inkTertiary);margin-top:10px">Stored only on this iPhone.</div><div style="display:flex;justify-content:center;gap:${space.s32}px;margin:20px 0 -${(size.minTarget - en.button.lineHeight) / 2}px"><span class="tbtn en-button">Get a key</span><span class="tbtn en-button" style="color:var(--inkSecondary)">Try the demo</span></div>`, bottomPill(`${icon('doc.on.clipboard', 20)}Paste key`))]
+S['first-02-key-checking'] = ['First run: checking the key', first('Paste your Gemini key', `<div class="field focus mid-f" style="margin-top:28px;width:100%"><span class="en-body tab">AIzaSyD4••••••••••••••7Qx</span></div><div class="en-sec" style="color:var(--inkTertiary);margin-top:10px">Stored only on this iPhone.</div><div style="display:flex;justify-content:center;gap:${space.s32}px;margin:20px 0 -${(size.minTarget - en.button.lineHeight) / 2}px;color:var(--inkDisabled)"><span class="tbtn en-button" style="color:inherit">Get a key</span><span class="tbtn en-button" style="color:inherit">Try the demo</span></div>`, bottomPill('<span class="spin"></span>Checking'))]
 S['first-03-mic'] = ['First run: microphone', first('Allow the microphone', '', bottomPill(`${icon('mic', 20)}Allow`))]
-S['first-04-ear'] = ['First run: which ear', first('Which ear is yours?', `<div style="display:flex;gap:12px;margin-top:40px">${[['airpod.left', 'Left'], ['airpod.right', 'Right']].map(([i, l]) => `<div style="flex:1;height:176px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px">${icon(i, 64, 1.4)}<span class="en-title">${l}</span></div>`).join('')}</div>`, '')]
+S['first-04-ear'] = ['First run: which ear', first('Which ear is yours?', `<div style="display:flex;gap:12px;margin:${40 - EAR_SLACK}px 0 -${EAR_SLACK}px;width:100%">${[['airpod.left', 'Left'], ['airpod.right', 'Right']].map(([i, l]) => `<div style="flex:1;height:176px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px">${icon(i, 64, 1.4)}<span class="en-title">${l}</span></div>`).join('')}</div>`, '')]
+
+// Search screens. Recent searches are plain rows; results are result rows; opening one is the word sheet.
+S['search-01-recent'] = ['Search: empty field, recent searches', searchField('') + results(['fridge', '红烧肉', 'where is the charger'].map((q) => `<div class="row en-body" style="gap:14px"><span style="color:var(--inkQuiet)">${icon('clock.arrow.circlepath', 18)}</span><span class="lbl" style="color:var(--inkSecondary)">${q}</span></div>`).join(''), true) + keyboard()]
+S['search-02-english'] = ['Search: typing English', searchField('fridge') + results(FRIDGE.map(resultRow).join(''), true) + keyboard()]
+S['search-03-chinese'] = ['Search: Chinese characters, keyboard down', searchField('牛奶', { focused: false }) + results([
+  { zh: '牛奶', py: 'niúnǎi', meaning: 'milk', meta: 'Heard from Speaker 2, today', state: 'practising' },
+  { zh: '奶', py: 'nǎi', meaning: 'milk; breast', state: 'known' },
+  { zh: '奶茶', py: 'nǎichá', meaning: 'milk tea', meta: 'Heard from Lin, Sunday', state: 'heard' },
+  { zh: '酸奶', py: 'suānnǎi', meaning: 'yogurt', state: 'new' },
+  { zh: '豆奶', py: 'dòunǎi', meaning: 'soy milk', state: 'new' },
+  { zh: '牛奶糖', py: 'niúnǎitáng', meaning: 'milk toffee', state: 'new' },
+].map(resultRow).join(''), false)]
+S['search-04-sound'] = ['Search: typing how it sounds', searchField(respellText('xie')) + results([
+  { zh: '谢谢', py: 'xièxie', meaning: 'thank you', meta: 'Heard from Lin, Monday', state: 'known' },
+  { zh: '鞋', py: 'xié', meaning: 'shoe', state: 'new' },
+  { zh: '写', py: 'xiě', meaning: 'to write', state: 'new' },
+  { zh: '谢', py: 'xiè', meaning: 'to thank', state: 'known' },
+].map(resultRow).join(''), true) + keyboard()]
+S['search-05-sentence'] = ['Search: a sentence, translated', searchField('where is the charger', { focused: false }) + results([CHARGER, ...CHARGER_WORDS].map(resultRow).join(''), false)]
+S['search-06-no-result'] = ['Search: no match', searchField('qwzx') + mid(`<div class="en-title">No match for “qwzx”</div>`, FREE_TOP.header, KB.height) + keyboard()]
+S['search-07-offline'] = ['Search: offline, sentence needs a connection', searchField('where is the charger', { focused: false }) + results(`<div class="en-sec" style="display:flex;align-items:flex-start;gap:8px;color:var(--inkSecondary);margin-bottom:${space.s24}px"><span style="color:var(--inkTertiary);margin-top:1px">${icon('wifi.slash', 18)}</span>Translating a sentence needs a connection.</div>` + CHARGER_WORDS.map(resultRow).join(''), false)]
+S['search-08-word-sheet'] = ['Search: a result opened in the word sheet', searchField('fridge', { focused: false }) + results(FRIDGE.map(resultRow).join(''), false) +
+  sheet({ zh: '冰箱', py: 'bīngxiāng', meaning: 'fridge', literal: 'ice box', source: { who: 'Speaker 2, 9:40 PM', segs: [['冰箱', 'match'], ['里的牛奶是谁的？', 'dim']], en: 'Whose milk is in the fridge?' } })]
+S['search-09-phrase-saved'] = ['Search: a translated sentence, saved', searchField('where is the charger', { focused: false }) + results([CHARGER, ...CHARGER_WORDS].map(resultRow).join(''), false) +
+  sheet({ ...CHARGER, phrase: true, saved: true, markKnown: false })]
 
 // ---------- rejected directions ----------
 const R = {}
@@ -353,9 +474,9 @@ R['live-B-floating-dock'] = ['Rejected Live B: speaker gutter + tonal floating t
   `<div class="bar" style="left:${(390 - 300) / 2}px;right:auto;width:300px;background:var(--raised);border-radius:32px;padding:0 8px;gap:4px"><div class="ib">${icon('book')}</div><div class="listen" style="height:48px">${meter([10, 22, 28, 16, 8])}</div><div class="ib">${icon('clock')}</div><div class="ib">${icon('ellipsis')}</div></div>`]
 R['live-C-focus-line'] = ['Rejected Live C: one focused line, history faded above', `<div class="ib" style="position:absolute;top:${SAFE_TOP}px;left:${M - 16}px">${icon('ellipsis')}</div>` +
   `<div class="feed" style="top:${SAFE_TOP + 56}px;bottom:${CONTENT_BOTTOM}px"><div style="opacity:.35">${T.dinner + T.pork}</div><div style="transform-origin:left bottom">${T.milk.replace(/zh-live/g, 'zh-live" style="font-size:40px;line-height:50px')}</div></div>` + `<div class="bar" style="justify-content:center"><div class="listen" style="flex:none;width:220px">${meter([10, 22, 28, 16, 8])}</div></div>`]
-R['sheet-B-full-page'] = ['Rejected sheet B: word opens as a full page', header('红烧肉') + `<div class="body" style="padding-top:${space.s24}px"><div class="zh-card">红烧肉</div><div class="py-inline" style="color:var(--inkSecondary)">hóong-shāow-ròh</div><div class="en-meaning" style="margin-top:20px">braised pork</div><div class="en-sec" style="color:var(--inkTertiary)">literally “red-cooked meat”</div><div class="en-meta" style="color:var(--inkTertiary);margin-top:32px">Lin, 9:40 PM</div><div class="zh-row">我做了红烧肉，做多了。</div></div>` + bottomPill('Save', `<div class="ib">${icon('speaker.wave.2')}</div>`)]
+R['sheet-B-full-page'] = ['Rejected sheet B: word opens as a full page', header('红烧肉') + `<div class="body" style="padding-top:${space.s24}px"><div class="zh-card">红烧肉</div><div class="py-inline" style="color:var(--inkSecondary)">${aidHtml('hóngshāoròu', PITCH.large)}</div><div class="en-meaning" style="margin-top:20px">braised pork</div><div class="en-sec" style="color:var(--inkTertiary)">literally “red-cooked meat”</div><div class="en-meta" style="color:var(--inkTertiary);margin-top:32px">Lin, 9:40 PM</div><div class="zh-row">我做了红烧肉，做多了。</div></div>` + bottomPill('Save', `<div class="ib">${icon('speaker.wave.2')}</div>`)]
 R['sheet-C-popover'] = ['Rejected sheet C: popover anchored to the word', ear(false, false) + feed(T.dinner + T.pork + T.you) + liveBar('idle') +
-  `<div class="menu" style="left:${M}px;top:330px;width:300px;padding:16px;z-index:11"><div style="display:flex;align-items:center;gap:10px"><span class="zh-row">红烧肉</span><span class="en-sec" style="color:var(--inkSecondary);flex:1">hóong-shāow-ròh</span>${icon('speaker.wave.2', 20)}</div><div class="en-body" style="margin-top:4px">braised pork</div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><span class="tbtn en-button" style="color:var(--inkSecondary)">Known</span><span class="pill en-button" style="height:40px">Save</span></div></div>`]
+  `<div class="menu" style="left:${M}px;top:330px;width:300px;padding:16px;z-index:11"><div style="display:flex;align-items:center;gap:10px"><span class="zh-row">红烧肉</span><span class="en-sec" style="color:var(--inkSecondary);flex:1">${aidHtml('hóngshāoròu')}</span>${icon('speaker.wave.2', 20)}</div><div class="en-body" style="margin-top:4px">braised pork</div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><span class="tbtn en-button" style="color:var(--inkSecondary)">Known</span><span class="pill en-button" style="height:40px">Save</span></div></div>`]
 R['card-B-flashcard'] = ['Rejected card B: flashcard surface', sessionTop(4, 18) + `<div style="position:absolute;left:${M}px;right:${M}px;top:140px;bottom:180px;background:var(--raised);border-radius:${radius.extraLarge}px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px"><div class="ib" style="width:96px;height:96px;border:2px solid var(--outline);border-radius:50%">${icon('speaker.wave.2', 32)}</div><div class="en-meta" style="color:var(--inkTertiary)">Tap to show</div></div>` + grades()]
 R['card-C-swipe-stack'] = ['Rejected card C: swipe stack with peeking cards', sessionTop(4, 18) + `<div style="position:absolute;left:${M + 16}px;right:${M + 16}px;top:132px;bottom:196px;background:var(--raisedHigh);border-radius:${radius.extraLarge}px"></div><div style="position:absolute;left:${M}px;right:${M}px;top:148px;bottom:180px;background:var(--raised);border-radius:${radius.extraLarge}px;padding:28px;transform:rotate(-3deg)"><div class="speaker en-meta">Lin, Tuesday</div><div class="zh-live">我做了红烧肉，做多了。</div><div class="trans en-tr">I made braised pork, and made too much.</div></div>` + `<div class="bar" style="justify-content:space-between"><span class="tbtn en-button">← Again</span><span class="tbtn en-button">Good →</span></div>`]
 
@@ -363,8 +484,7 @@ AID = 'both'
 S['live-13-reading-aid-both'] = ['Live: reading aid set to Both', ear(true, false) + feed(T0().pork + T0().you + T0().milk) + liveBar('idle')]
 AID = 'soundItOut'
 
-// fix the empty-state feed: it grows from the top
-S['live-01-listening-empty'] = ['Live: listening, nothing said yet', ear(false, false) + `<div class="feed" style="top:${SAFE_TOP + size.earStatusHeight + space.s8}px;bottom:${CONTENT_BOTTOM}px;justify-content:flex-start"><div class="en-tr" style="color:var(--inkQuiet);padding-top:18px">Listening</div></div>` + liveBar('idle')]
+S['live-01-listening-empty'] = ['Live: listening, nothing said yet', ear(false, false) + mid(`<div class="en-tr" style="color:var(--inkQuiet)">Listening</div>`, FREE_TOP.ear, FREE_BOTTOM.bar) + liveBar('idle')]
 
 // ---------- write + render ----------
 const out = (dir, set) => {
