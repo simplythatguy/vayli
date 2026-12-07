@@ -58,9 +58,25 @@ export interface TranscriptChunk {
   readonly acks?: readonly TranscriptAck[]
   /**
    * This language has not arrived yet and one line of its role's size is held for it, so nothing moves when it
-   * comes (the translation arrives about two seconds after what was said).
+   * comes (the translation arrives about two seconds after what was said). Ignored while the chunk is staged.
    */
   readonly reserve?: 'zh' | 'en'
+  /** How the chunk arrives on Live (set by the app's stager, src/app/stage.ts); absent: everything is simply there. */
+  readonly stage?: ChunkStage
+}
+
+/**
+ * Settled reveal (docs/MOTION.md, "How text arrives"). Times are `performance.now()` milliseconds; the native line
+ * starts each word's resolve at its time, on the render server's clock.
+ */
+export interface ChunkStage {
+  /**
+   * When each word of the lead line starts to resolve, in order. The rest of the lead's known text is laid out in
+   * its final place but hidden.
+   */
+  readonly lead: readonly number[]
+  /** When the said line (and the chunk's acknowledgements) start to resolve; `step` ms between its words (0: one piece). Absent: not drawn yet. */
+  readonly said?: { readonly at: number; readonly step: number }
 }
 
 /**
@@ -127,6 +143,8 @@ export interface TranscriptLineData {
    */
   readonly gloss?: { readonly wordId: string; readonly meaning: string }
   readonly glossVisible?: boolean
+  /** Staged on Live (src/app/stage.ts): when the speaker line resolves (`performance.now()` ms). */
+  readonly speakerAt?: number
   /** @deprecated The chunk's hierarchy no longer depends on the reading stage (owner, 2026-12-07); ignored. */
   readonly stage?: 'beginner' | 'reading'
 }

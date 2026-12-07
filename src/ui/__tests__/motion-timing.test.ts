@@ -103,7 +103,9 @@ describe('kit sources', () => {
     const { readFileSync } = await import('node:fs')
     const { join } = await import('node:path')
     const text = readFileSync(join(import.meta.dir, '..', 'motion', 'chunkAdvance.ts'), 'utf8')
-    expect(text.match(/translateY/g)?.length).toBe(2) // put back down by the jump, then to rest
+    // glide and soft: put back down by the jump, then to rest (focus has no travel at all)
+    expect(text.match(/translateY/g)?.length).toBe(4)
+    expect(text.match(/translateY: 0/g)?.length).toBe(2)
     expect(text).toContain('dy <= 0')
     expect(stepOf('chunkAdvance').duration).toBe(0.28)
     expect(stepOf('chunkAdvance').ease).toBe('glide')

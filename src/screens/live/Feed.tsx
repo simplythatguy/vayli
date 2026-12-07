@@ -1,30 +1,36 @@
 // The live transcript: a native List with one row per turn and the reply suggestion last.
-// Feed changes are applied to the List's data source one row at a time, so a caption update rebinds
-// only the row being spoken; this component itself does not re-render for captions.
 //
-// Calm transcript, sections 10 and 12:
-// - Placement (12.4): while following, the newest chunk's top rests 272 above the bottom of the area and its said
-//   line never moves. NitroUI's List anchors whole rows, so the newest row is bottom-anchored and the room under it
-//   is computed from the newest chunk (its said lines, sound line, gloss): a lead line filling in moves only what is
-//   above, and the said line wrapping grows down into the room.
-// - The advance (12.5): when a chunk opens, the column steps up once, 280 ms (`chunkAdvance`).
-// - The focus transcript: chunks before the focus take the "said" tone (one ink step down). The focus is the
-//   newest chunk while someone speaks, the last roommate turn onward at a pause, and everything while scrolling.
-// - Following stops when the owner drags back ("Latest" shows, live-12); the view returns to live by itself 3 s
-//   after the scrolling stops if the newest turn is still on screen.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+// How text arrives (docs/MOTION.md; calm transcript 10, 12): the live feed's turns go through the stager
+// (src/app/stage.ts), which decides when each chunk opens, when each lead word resolves and when each said line
+// appears. This component draws what the stager says, and keeps the column still between chunk openings:
+// - Placement (12.4): while following, the newest turn row is anchored at the bottom and is at least "its newest
+//   chunk's top + the room" tall, so that chunk's top rests on the rest line (272 above the bottom of the area) and
+//   everything it grows (lead words, then the said line) goes down into empty room. The row's height, and so the
+//   column, changes only when a chunk opens.
+// - The step (12.5): when a chunk opens, the column makes room once (`STEP_STYLE`: glide, soft or focus).
+// - List changes are applied without animation (`replaceData`): an animated update makes UIKit slide rows to their new
+//   places, which is text travelling.
+// - The focus transcript: chunks before the focus take the "said" tone (one ink step down). The focus is the newest
+//   chunk while someone speaks, the last roommate turn onward at a pause, and everything while scrolling.
+// - Following stops when the owner drags back ("Latest" shows, live-12); the view returns to live by itself 3 s after
+//   the scrolling stops if the newest turn is still on screen.
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createListDataSource, List, View, type ListRenderers, type ScrollEvent, type ViewRef } from 'nitro-ui-renderer'
-import type { FeedChange } from '../../app/liveFeed'
+import { STEP_STYLE } from '../../app/devLaunch'
 import type { LiveSession, SuggestionData } from '../../app/liveSession'
-import { chunkLine, gloss, size, soundLine, space, transcript, type ReadingAid } from '../../theme/tokens'
+import { StagedFeed } from '../../app/stage'
+import { size, space, transcript, type ReadingAid } from '../../theme/tokens'
 import {
   chunkAdvance,
   closePeek,
   DEFAULT_VIEW,
+  isReducedMotion,
   MotionViewHost,
   onPeekChange,
-  scaledType,
   SoftEdges,
+  stepDefocus,
+  stepLeadIn,
+  stepRefocus,
   TranscriptTurn,
   useSoftEdges,
   turnContentEqual,
@@ -34,7 +40,6 @@ import {
   type TranscriptLineData,
   type TranscriptView,
 } from '../../ui'
-import { restRoomFor } from './placement'
 import { SuggestionRow } from './SuggestionRow'
 
 interface Rows {
@@ -46,6 +51,8 @@ interface Rows {
     readonly renaming: boolean
     readonly view: TranscriptView
     readonly pressedWordId: string | undefined
+    /** The newest turn while following: the room kept under its newest chunk's top. */
+    readonly room: number | undefined
   }
   suggestion: { readonly suggestion: SuggestionData; readonly mode: ReadingAid }
 }
@@ -102,8 +109,17 @@ export function saidChunks(lines: readonly TranscriptLineData[], index: number, 
   return index < from ? Number.POSITIVE_INFINITY : 0
 }
 
+/** The room under the newest chunk's top while following: the rest line, less the list's own bottom padding. */
+export const REST_ROOM = transcript.rest.fromBottom - space.s16
+
+/** The newest chunk's identity: when it changes, a chunk opened (the column's step). */
+function newestKey(lines: readonly TranscriptLineData[]): string | undefined {
+  const tail = lines[lines.length - 1]
+  return tail === undefined ? undefined : `${tail.id}#${tail.chunks?.[tail.chunks.length - 1]?.id ?? ''}`
+}
+
 /** How long after a row changes the List may still correct its offset (ms), and the smallest real drag (pt). */
-const SETTLE_MS = 400
+const SETTLE_MS = 500
 const DRAG_BACK = 8
 
 export const Feed = memo(function Feed(props: FeedProps) {
@@ -121,187 +137,117 @@ export const Feed = memo(function Feed(props: FeedProps) {
           a.data.renaming === b.data.renaming &&
           a.data.view === b.data.view &&
           a.data.pressedWordId === b.data.pressedWordId &&
+          a.data.room === b.data.room &&
           turnContentEqual(a.data.line, b.data.line),
         suggestion: (a, b) => a.data.suggestion === b.data.suggestion && a.data.mode === b.data.mode,
       },
     }),
   )
-  const modeRef = useRef(mode)
-  const focusRef = useRef(props.focus)
+  // What shows when (src/app/stage.ts): one stager per session.
+  const staged = useMemo(
+    () =>
+      new StagedFeed(
+        { getLines: () => session.feed.getLines(), subscribe: (fn) => session.feed.subscribe(() => fn()) },
+        { stepMs: stepLeadIn(STEP_STYLE), reduced: isReducedMotion },
+      ),
+    [session],
+  )
+  useEffect(() => () => staged.dispose(), [staged])
+
+  const box = useRef<ViewRef | null>(null)
+  const column = useRef<MotionView | null>(null)
   /** When a row last changed (performance.now()), for telling the List's own offset corrections from drags. */
   const lastChange = useRef(0)
-  const viewRef = useRef(props.view ?? DEFAULT_VIEW)
-  const pressedRef = useRef(props.pressedWordId)
-  const renamingId = useRef<string | undefined>(props.renaming?.lineId)
-  renamingId.current = props.renaming?.lineId
-  const turnItem = useCallback(
-    (line: TranscriptLineData, mode: ReadingAid, last: boolean): Item => {
-      const lines = session.feed.getLines()
-      const index = lines.findIndex((l) => l.id === line.id)
+  /** A chunk opened while following: the next upward jump of the List is its step. */
+  const stepArmed = useRef(0)
+  const newCount = useRef(0)
+  const shownKey = useRef<string | undefined>(undefined)
+  const [anchorKey, setAnchorKey] = useState<{ type: 'turn' | 'suggestion'; key: string } | undefined>(undefined)
+
+  /** Every row from what the stager shows now. Unchanged rows compare equal and keep their binding. */
+  const build = useCallback((): Item[] => {
+    const p = latest.current
+    const lines = staged.getLines()
+    const suggestion = session.suggestion.get()
+    const view = p.view ?? DEFAULT_VIEW
+    const out: Item[] = lines.map((line, i) => {
+      const last = i === lines.length - 1
+      const pressed = p.pressedWordId !== undefined && line.words.some((w) => w.id === p.pressedWordId) ? p.pressedWordId : undefined
       return {
         type: 'turn',
         key: line.id,
         data: {
           line,
-          mode,
-          said: index < 0 ? 0 : saidChunks(lines, index, focusRef.current),
+          mode: p.mode,
+          said: saidChunks(lines, i, p.focus),
           last,
-          renaming: renamingId.current === line.id,
-          view: viewRef.current,
-          pressedWordId: pressedRef.current !== undefined && line.words.some((w) => w.id === pressedRef.current) ? pressedRef.current : undefined,
+          renaming: p.renaming?.lineId === line.id,
+          view,
+          pressedWordId: pressed,
+          room: last && p.following && suggestion === undefined ? REST_ROOM : undefined,
         },
       }
-    },
-    [],
-  )
-  /** Rebind the turns whose said count changed (a new chunk, a new turn, a new focus): only those rows. */
-  const refreshSaid = useCallback(() => {
-    const lines = session.feed.getLines()
-    for (let i = 0; i < source.itemCount && i < lines.length; i++) {
-      const item = source.getItem(i)
-      if (item.type !== 'turn') continue
-      const said = saidChunks(lines, i, focusRef.current)
-      if (item.data.said !== said) source.updateItem(i, { ...item, data: { ...item.data, said } })
-    }
-  }, [session, source])
+    })
+    if (suggestion !== undefined) out.push({ type: 'suggestion', key: suggestion.id, data: { suggestion, mode: p.mode } })
+    return out
+  }, [session, staged])
 
-  // Placement (12.4) and the advance (12.5). The room under the newest row follows the newest chunk; a chunk opening
-  // while following arms the one glide, which the scroll event carrying the jump plays.
-  const box = useRef<ViewRef | null>(null)
-  const column = useRef<MotionView | null>(null)
-  const [restRoom, setRestRoom] = useState<number>(space.s16)
-  const newestKey = useRef<string | undefined>(undefined)
-  const advanceArmed = useRef(0)
-  const newCount = useRef(0)
-  const place = useCallback(() => {
-    const lines = session.feed.getLines()
-    const tail = lines[lines.length - 1]
-    const count = source.itemCount
-    const suggestionLast = count > 0 && source.getItem(count - 1).type === 'suggestion'
-    const width = (box.current?.getFrame().width ?? 390) - 2 * space.margin
-    // Something after the newest chunk (the reply suggestion) is shown whole: the column moves up just enough.
-    const room = suggestionLast ? space.s16 : restRoomFor(tail, viewRef.current, width)
-    setRestRoom((current) => (current === room ? current : room))
-    const key = tail === undefined ? undefined : `${tail.id}#${tail.chunks?.[tail.chunks.length - 1]?.id ?? ''}`
-    if (key !== newestKey.current) {
-      if (newestKey.current !== undefined && key !== undefined) {
-        if (latest.current.following) advanceArmed.current = performance.now()
-        else {
-          newCount.current += 1
-          latest.current.onNewChunks?.(newCount.current)
-        }
-      }
-      newestKey.current = key
-    }
-  }, [session, source])
+  /** Applies what shows now to the List, at once (no row animation). */
+  const commit = useCallback(() => {
+    lastChange.current = performance.now()
+    const items = build()
+    source.replaceData(items)
+    const last = items[items.length - 1]
+    setAnchorKey((current) => (last === undefined ? undefined : current?.key === last.key ? current : { type: last.type, key: last.key }))
+    latest.current.onEmptyChange(items.length === 0)
+  }, [build, source])
 
-  const [anchorKey, setAnchorKey] = useState<{ type: 'turn' | 'suggestion'; key: string } | undefined>(undefined)
-
-  // Load what the session already holds, then follow its changes.
+  // Follow the stager. A chunk opening is the column's step: armed for `glide` and `soft`; for `focus`, the column goes
+  // out of focus first, the change is applied unseen, and the column comes back into focus.
+  const pendingFocus = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => {
-    const items = (): Item[] => {
-      const lines = session.feed.getLines()
-      const out: Item[] = lines.map((line, i) => turnItem(line, modeRef.current, i === lines.length - 1))
-      const suggestion = session.suggestion.get()
-      if (suggestion !== undefined) out.push({ type: 'suggestion', key: suggestion.id, data: { suggestion, mode: modeRef.current } })
-      return out
-    }
-    const anchorLast = () => {
-      const count = source.itemCount
-      if (count === 0) {
-        setAnchorKey(undefined)
+    shownKey.current = newestKey(staged.getLines())
+    commit()
+    const onChange = () => {
+      if (pendingFocus.current !== undefined) return // applied when the defocus is done
+      const key = newestKey(staged.getLines())
+      const opened = shownKey.current !== undefined && key !== shownKey.current
+      shownKey.current = key
+      if (opened && !latest.current.following) {
+        newCount.current += 1
+        latest.current.onNewChunks?.(newCount.current)
+      }
+      if (opened && latest.current.following && STEP_STYLE === 'focus' && !isReducedMotion()) {
+        const ms = stepDefocus(column.current)
+        pendingFocus.current = setTimeout(() => {
+          pendingFocus.current = undefined
+          shownKey.current = newestKey(staged.getLines())
+          // The jump this causes is the step, drawn by the defocus: nothing glides.
+          stepArmed.current = performance.now()
+          commit()
+          setTimeout(() => stepRefocus(column.current), transcript.step.focusHoldMs)
+        }, ms)
         return
       }
-      const last = source.getItem(count - 1)
-      setAnchorKey((current) => (current?.key === last.key ? current : { type: last.type, key: last.key }))
+      if (opened && latest.current.following) stepArmed.current = performance.now()
+      commit()
     }
-    const reportEmpty = () => latest.current.onEmptyChange(source.itemCount === 0)
-
-    lastChange.current = performance.now()
-    source.replaceData(items())
-    anchorLast()
-    reportEmpty()
-    place()
-
-    const apply = (changes: readonly FeedChange[]) => {
-      lastChange.current = performance.now()
-      for (const change of changes) {
-        if (change.kind === 'update') {
-          const lastTurn = change.index === session.feed.size - 1
-          source.updateItem(change.index, turnItem(change.line, modeRef.current, lastTurn))
-        } else if (change.kind === 'insert') {
-          // The previous last turn now has a turn after it.
-          if (change.index > 0) {
-            const before = source.getItem(change.index - 1)
-            if (before.type === 'turn' && before.data.last) source.updateItem(change.index - 1, turnItem(before.data.line, modeRef.current, false))
-          }
-          source.insertItem(change.index, turnItem(change.line, modeRef.current, true))
-          anchorLast()
-        } else {
-          source.removeItem(change.index)
-        }
-      }
-      // A new chunk or turn moves the focus: earlier chunks take the said tone.
-      const lines = session.feed.getLines()
-      const tail = lines[lines.length - 1]
-      const shape = `${lines.length}|${tail?.chunks?.length ?? 0}`
-      if (shape !== lastShape) {
-        lastShape = shape
-        refreshSaid()
-      }
-      reportEmpty()
-      place()
-    }
-    let lastShape = ''
-    const stopFeed = session.feed.subscribe(apply)
-
-    const stopSuggestion = session.suggestion.subscribe(() => {
-      lastChange.current = performance.now()
-      const count = source.itemCount
-      const tail = count > 0 ? source.getItem(count - 1) : undefined
-      if (tail?.type === 'suggestion') source.removeItem(count - 1)
-      const suggestion = session.suggestion.get()
-      if (suggestion !== undefined) source.insertItem(source.itemCount, { type: 'suggestion', key: suggestion.id, data: { suggestion, mode: modeRef.current } })
-      anchorLast()
-      reportEmpty()
-      place()
-    })
+    const stopStaged = staged.subscribe(onChange)
+    const stopSuggestion = session.suggestion.subscribe(commit)
     return () => {
-      stopFeed()
+      stopStaged()
       stopSuggestion()
+      if (pendingFocus.current !== undefined) clearTimeout(pendingFocus.current)
+      pendingFocus.current = undefined
     }
-  }, [session, source, turnItem, refreshSaid, place])
+  }, [session, staged, commit])
 
-  // The focus moved (speaking, a pause, scrolling): rebind the rows whose tone changes.
-  useEffect(() => {
-    if (focusRef.current === props.focus) return
-    focusRef.current = props.focus
-    refreshSaid()
-  }, [props.focus, refreshSaid])
-
-  // Starting or ending a rename rebinds only the turns it touches.
+  // The focus, a rename, the spelling, quick view or the pressed word changed: rebuild (only rows that differ rebind).
   const renamingLine = props.renaming?.lineId
+  const view = props.view ?? DEFAULT_VIEW
   useEffect(() => {
-    for (let i = 0; i < source.itemCount; i++) {
-      const item = source.getItem(i)
-      if (item.type !== 'turn') continue
-      const renaming = item.data.line.id === renamingLine
-      if (item.data.renaming !== renaming) source.updateItem(i, { ...item, data: { ...item.data, renaming } })
-    }
-  }, [renamingLine, source])
-
-  // A new spelling (it shows in peeks and glosses) rebinds every row once.
-  useEffect(() => {
-    if (modeRef.current === mode) return
-    modeRef.current = mode
-    lastChange.current = performance.now()
-    const items: Item[] = []
-    for (let i = 0; i < source.itemCount; i++) {
-      const item = source.getItem(i)
-      items.push(item.type === 'turn' ? { ...item, data: { ...item.data, mode } } : { ...item, data: { ...item.data, mode } })
-    }
-    source.replaceData(items)
-  }, [mode, source])
+    commit()
+  }, [props.focus, renamingLine, mode, view, props.pressedWordId, following, commit])
 
   const onWordPress = useCallback((word: LineWord, line: TranscriptLineData) => latest.current.onWordPress(word, line), [])
   const onSentencePress = useCallback((line: TranscriptLineData) => latest.current.onSentencePress(line), [])
@@ -323,6 +269,7 @@ export const Feed = memo(function Feed(props: FeedProps) {
           onAckPress={onAckPress}
           {...(latest.current.holdWord === undefined ? {} : { holdWord: latest.current.holdWord })}
           spacing={item.data.last ? 0 : size.turnGap}
+          {...(item.data.room === undefined ? {} : { room: item.data.room })}
           {...(item.data.line.source === 'roommate' ? { onSpeakerPress } : {})}
           {...(item.data.renaming ? { speakerEditor: latest.current.renaming?.editor } : {})}
         />
@@ -350,15 +297,14 @@ export const Feed = memo(function Feed(props: FeedProps) {
   }), [])
   const onScroll = useCallback((event: ScrollEvent) => {
     const y = event.contentOffset.y
-    // A chunk just opened: this scroll is the List's jump to the new placement. Play it as one calm step.
-    if (advanceArmed.current > 0) {
-      if (performance.now() - advanceArmed.current > 400) advanceArmed.current = 0
-      else if (y > lastY.current + 0.5 && latest.current.following) {
-        advanceArmed.current = 0
-        chunkAdvance(column.current, y - lastY.current)
-      }
-    }
     const settling = performance.now() - lastChange.current < SETTLE_MS
+    // The List moved the column up on its own while following (a chunk opened): that jump is the step. Draw it.
+    if (latest.current.following && settling && y > lastY.current + 0.5) {
+      // An armed jump is a chunk opening (drawn in the chosen style; `focus` already hid it). Any other jump while
+      // following (the List settling a row's height) glides, so the column never jumps.
+      const armed = performance.now() - stepArmed.current < SETTLE_MS
+      chunkAdvance(column.current, y - lastY.current, armed ? STEP_STYLE : STEP_STYLE === 'focus' ? 'glide' : STEP_STYLE)
+    }
     if (!settling && y < lastY.current - DRAG_BACK && latest.current.following) latest.current.onScrolledBack()
     // Where the view sits while following: the newest turn is on screen while the offset is within about half a
     // viewport of it. 3 s after the last scroll there, the view goes back to live by itself.
@@ -390,23 +336,6 @@ export const Feed = memo(function Feed(props: FeedProps) {
     latest.current.onNewChunks?.(0)
   }, [following])
 
-  // Quick view or the pressed word changed: rebind the rows whose data differ (each closed chunk re-renders once).
-  const view = props.view ?? DEFAULT_VIEW
-  const pressedWordId = props.pressedWordId
-  useEffect(() => {
-    if (viewRef.current === view && pressedRef.current === pressedWordId) return
-    viewRef.current = view
-    pressedRef.current = pressedWordId
-    lastChange.current = performance.now()
-    for (let i = 0; i < source.itemCount; i++) {
-      const item = source.getItem(i)
-      if (item.type !== 'turn') continue
-      const pressed = pressedWordId !== undefined && item.data.line.words.some((w) => w.id === pressedWordId) ? pressedWordId : undefined
-      if (item.data.view !== view || item.data.pressedWordId !== pressed) source.updateItem(i, { ...item, data: { ...item.data, view, pressedWordId: pressed } })
-    }
-    place()
-  }, [view, pressedWordId, source, place])
-
   // A word sheet over the feed keeps the tapped turn near the top, above the sheet (14.3); otherwise the newest
   // row stays at the bottom while following.
   const focus = props.focusTurnId
@@ -427,7 +356,7 @@ export const Feed = memo(function Feed(props: FeedProps) {
             layout={{ flex: 1 }}
             estimatedItemSize={120}
             showsVerticalScrollIndicator={false}
-            contentPadding={{ top: space.s8, bottom: restRoom, left: space.margin, right: space.margin }}
+            contentPadding={{ top: space.s8, bottom: space.s16, left: space.margin, right: space.margin }}
             onScroll={onScroll}
             {...(anchorItem === undefined ? {} : { anchorItem })}
           />

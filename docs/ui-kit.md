@@ -134,7 +134,7 @@ The app builds these in `src/app/lineWords.ts` and `src/app/liveFeed.ts` (spotli
 | Peek band (13.7) | The held row's character boxes take a 27 pt top margin (`readingAid.peekBand`): lines above move up, nothing below moves. The peek starts at the word's first character, or ends at its last when the word sits past 55% of the line. Respelling with pitch lines (accent for New/Heard, white otherwise), pinyin beside it in Both, then the meaning |
 | Gloss (5) | Word (`gloss.zh`), respelling with pitch lines (`gloss.aid`), meaning (`gloss.meaning`), `gloss.partGap` apart, `size.chunk.gloss` under the chunk's English; inks one step down when the chunk is said |
 | One size (owner, 2026-12-07) | Chinese `zh.transcript` 34/46 semibold, English `en.transcript` 24/31; chunk gap `size.chunk.between` 28, turn gap `size.turnGap` 56; no hand/table switch |
-| Chunks (calm-transcript 10) | `size.chunk` (`inner` 2, `gloss` 4, `between` 28, `ownerInset` 32); the core decides the chunks (`snapshot.chunks`); a closed chunk is frozen; an open chunk reserves its English line (`reserveEnglish`) so nothing moves when it arrives |
+| Chunks (calm-transcript 10) | `size.chunk` (`inner` 2, `gloss` 4, `between` 28, `ownerInset` 32); the core decides the chunks (`snapshot.chunks`); a closed chunk is frozen; on Live a chunk arrives by settled reveal (lead words one at a time, the said line once it has closed; `docs/MOTION.md`) |
 
 ### Hot path
 
@@ -271,9 +271,9 @@ The app's material (owner, 2026-12-07: "transparent + blur effect but not too st
 
 Three icon toggles for the top of the ⋯ menu: `toggles: { key, label, icon, on }[]`, `onToggle(key)`. 56 tall, 64 apart, glyph 22; on = `ink` with a 16 × 2 bar 6 under the glyph, off = `inkQuiet`. A switch for VoiceOver. `Menu` takes it as `top` and stays open when it is tapped. The state is `TranscriptView` (`sound`, `marks`, `said`; `transcriptView()` gives the shared object), passed to `TranscriptTurn` as `view`.
 
-### How text arrives: MotionReveal, MotionText, useFlowFront
+### How text arrives: MotionReveal, MotionText, useWordReveal
 
-The one way streaming text appears (`docs/MOTION.md`, "How text arrives"). A Chinese line's character boxes sit in a `MotionRevealHost`; an English line is one native `MotionTextHost` (TextKit, measured in the layout pass; iOS). Both show the text up to one flowing front, paced natively; React passes how much is stable (`useFlowFront(target, live)` for the boxes, `stableLength` for the English) and never animates. Words have no entrance of their own. `measureFronts` / `takeFrontSamples` are for measurement runs only.
+The one way streaming text appears (`docs/MOTION.md`, "How text arrives"). A Chinese line's character boxes sit in a `MotionRevealHost`; an English line is one native `MotionTextHost` (TextKit, measured in the layout pass; iOS). The whole known text is laid out at once in its final place; with a `reveal` list (`performance.now()` ms per word, from the app's stager, `src/app/stage.ts`) a word shows only from its time, resolving in place (blur 5 → 0 and opacity, 320 ms), started natively at that exact media time. Words have no entrance of their own. `TranscriptLine` and `EnglishLine` take `reveal`; without it the line is simply there. `TranscriptChunk.stage` (`lead` times, `said: { at, step }`) and `TranscriptLineData.speakerAt` carry the stager's plan; `TranscriptTurn` `room` keeps the newest chunk's growth inside its row. `useWordReveal(times, boxEnds?)` hands times to a native line once per word. `measureFronts` / `takeFrontSamples` are for measurement runs only.
 
 ### Pressed shapes (calm transcript 13.3)
 

@@ -7,7 +7,7 @@ import com.margelo.nitro.renderer.NitroViewGroup
 import com.margelo.nitro.renderer.ViewOperations
 import com.margelo.nitro.renderer.ViewState
 
-/** Android: the text shows at once (no flowing front yet; docs/MOTION.md, "How text arrives"). */
+/** Android: the text shows at once (no word reveal yet; docs/MOTION.md, "How text arrives"). */
 internal class RevealGroup(context: Context) : NitroViewGroup(context)
 
 class HybridMotionReveal
@@ -19,7 +19,9 @@ private constructor(
     nativeState.bind(this)
   }
 
-  override fun setTarget(count: Double, flow: Boolean) {}
+  override fun setFlow(flow: Boolean) {}
+
+  override fun reveal(from: Double, to: Double, delay: Double, duration: Double) {}
 
   override fun takeSamples(): DoubleArray = DoubleArray(0)
 

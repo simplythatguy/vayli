@@ -3,29 +3,28 @@ internal import NitroUIRenderer
 internal import NitroLayout
 internal import UIKit
 
-/// How text arrives, for a line of English (docs/MOTION.md): the whole string is laid out with TextKit in its final
-/// place, and a mask shows it up to a front that flows along its line fragments at a buffered pace. The view measures
-/// itself in the layout pass, so it is never drawn at a stale size.
+/// How text arrives, for a line of English (docs/MOTION.md): the whole known text is laid out with TextKit in its final
+/// place, and words come into focus one at a time, each in place (blur and opacity together, no movement), at the
+/// media time the app scheduled. A word at rest is drawn in the view's own backing store; only a word that is
+/// resolving has a layer of its own (its glyphs drawn once into an image), so a finished line costs one draw.
 final class FlowTextView: UIView {
-  static let lead: Double = 0.22
-  static let maxSpeed: Double = 120 // characters a second: a clump still flows
-  static let speedSmoothing: Double = 0.09
-  static let featherCharacters: CGFloat = 2.2
-
   private let storage = NSTextStorage()
   private let manager = NSLayoutManager()
   private let container = NSTextContainer(size: .zero)
-  private let maskLayer = CALayer()
-  private var rowLayers: [CALayer] = []
-  private let feather = CAGradientLayer()
-  private var front: Double = 0
-  private var speed: Double = 0
-  private var target: Double = 0
-  private var flowing = false
-  private var link: CADisplayLink?
-  private var lastTime: CFTimeInterval = 0
-  private var samples: [Double] = []
   private var fontSize: CGFloat = 17
+  private var flowing = false
+
+  /// The text's words (`/\S+\s*/`) as UTF-16 ranges, with their texts.
+  private var words: [(range: NSRange, text: String)] = []
+  /// Per word: when it starts to show (media time); missing = hidden.
+  private var begins: [Int: CFTimeInterval] = [:]
+  private var durations: [Int: Double] = [:]
+  /// Words drawn in the backing store (at rest): the first `restCount`.
+  private var restCount = 0
+  /// Words resolving, each on its own layer.
+  private var resolving: [Int: CALayer] = [:]
+  private var samples: [Double] = []
+  private var laidOutWidth: CGFloat = -1
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -36,16 +35,14 @@ final class FlowTextView: UIView {
     container.lineBreakMode = .byWordWrapping
     manager.addTextContainer(container)
     storage.addLayoutManager(manager)
-    feather.startPoint = CGPoint(x: 0, y: 0.5)
-    feather.endPoint = CGPoint(x: 1, y: 0.5)
-    feather.colors = [UIColor.black.cgColor, UIColor.black.withAlphaComponent(0).cgColor]
-    maskLayer.addSublayer(feather)
     isAccessibilityElement = true
   }
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) is not supported")
   }
+
+  // MARK: Text
 
   func configure(text: String, font: UIFont, lineHeight: CGFloat, color: UIColor, quietFrom: Int, quietColor: UIColor) {
     fontSize = font.pointSize
@@ -58,10 +55,60 @@ final class FlowTextView: UIView {
     if quietFrom < length {
       attributed.addAttribute(.foregroundColor, value: quietColor, range: NSRange(location: quietFrom, length: length - quietFrom))
     }
+    let oldText = storage.string
+    let oldWords = words
+    let sameText = oldText == text
+    // A word on screen whose text changed (the stream revised it): out, then in with its new text. The space after a
+    // word is not part of it (it arrives with the next word), and a word whose time has not come changes unseen.
+    var rewritten: [(index: Int, image: CALayer)] = []
+    if !sameText && laidOutWidth > 0 {
+      let newWords = Self.split(text)
+      let now = CACurrentMediaTime()
+      for (i, old) in oldWords.enumerated() where isVisible(i, at: now) {
+        let next = i < newWords.count ? newWords[i].text.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        if next != old.text.trimmingCharacters(in: .whitespacesAndNewlines), let snapshot = makeLayer(for: i) {
+          rewritten.append((i, snapshot))
+        }
+      }
+    }
     storage.setAttributedString(attributed)
+    words = Self.split(text)
     accessibilityLabel = text
+    if sameText {
+      // Only the ink changed (a chunk stepping down in tone): the glyphs are the same, so a cross-fade is allowed.
+      let fade = CATransition()
+      fade.type = .fade
+      fade.duration = 0.2
+      fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0, 0, 1)
+      layer.add(fade, forKey: "text.ink")
+      for (i, l) in resolving { l.contents = image(for: i)?.cgImage }
+    }
+    if !rewritten.isEmpty {
+      let now = CACurrentMediaTime()
+      for (i, snapshot) in rewritten {
+        samples.append(contentsOf: [now, Double(i), 2])
+        layer.addSublayer(snapshot)
+        let out = CABasicAnimation(keyPath: "opacity")
+        out.fromValue = 1
+        out.toValue = 0
+        out.duration = 0.14
+        out.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 1, 1)
+        snapshot.opacity = 0
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { snapshot.removeFromSuperlayer() }
+        snapshot.add(out, forKey: "word.out")
+        CATransaction.commit()
+        // The new text resolves once the old is gone.
+        begins[i] = now + 0.14
+        durations[i] = 0.24
+        resolving[i]?.removeFromSuperlayer()
+        resolving[i] = nil
+        restCount = min(restCount, i)
+      }
+    }
+    restCount = min(restCount, words.count)
     setNeedsDisplay()
-    updateMask()
+    setNeedsLayout()
   }
 
   /// The size the text needs at `width`.
@@ -72,18 +119,30 @@ final class FlowTextView: UIView {
     return CGSize(width: ceil(used.width), height: ceil(used.height))
   }
 
-  func setTarget(_ count: Double, flow: Bool) {
-    target = max(0, count)
-    flowing = (flow || link != nil) && !UIAccessibility.isReduceMotionEnabled
-    if !flowing {
-      front = target
-      speed = 0
-      stop()
-    } else {
-      if front > target { front = target }
-      if front < target { start() }
+  // MARK: Words
+
+  func setFlow(_ flow: Bool) {
+    guard flow != flowing else { return }
+    flowing = flow
+    if !flow {
+      // Everything shows; words already resolving finish their resolve.
+      let now = CACurrentMediaTime()
+      for i in 0..<words.count where begins[i] == nil {
+        begins[i] = now - 10
+        durations[i] = 0
+      }
     }
-    updateMask()
+    setNeedsLayout()
+    setNeedsDisplay()
+  }
+
+  func reveal(_ index: Int, delay: Double, duration: Double) {
+    guard index >= 0, begins[index] == nil else { return }
+    let begin = CACurrentMediaTime() + delay
+    begins[index] = begin
+    durations[index] = delay < 0 || UIAccessibility.isReduceMotionEnabled ? 0 : duration
+    if samples.count < 30_000 { samples.append(contentsOf: [begin, Double(index), 1]) }
+    setNeedsLayout()
   }
 
   func takeSamples() -> [Double] {
@@ -91,117 +150,137 @@ final class FlowTextView: UIView {
     return samples
   }
 
+  private func isVisible(_ i: Int, at now: CFTimeInterval) -> Bool {
+    guard flowing else { return true }
+    guard let begin = begins[i] else { return false }
+    return begin <= now
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
-    if container.size.width != bounds.width {
+    if container.size.width != bounds.width || laidOutWidth != bounds.width {
       container.size = CGSize(width: bounds.width, height: .greatestFiniteMagnitude)
+      manager.ensureLayout(for: container)
+      if laidOutWidth >= 0 && laidOutWidth != bounds.width {
+        for (i, l) in resolving { l.frame = frame(for: i) }
+      }
+      laidOutWidth = bounds.width
       setNeedsDisplay()
     }
-    updateMask()
+    guard bounds.width > 0 else { return }
+    schedule()
+  }
+
+  /// Gives each scheduled word its layer and moves finished words into the backing store.
+  private func schedule() {
+    let now = CACurrentMediaTime()
+    var changedRest = false
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    for i in 0..<words.count {
+      guard let begin = begins[i] else { continue }
+      let duration = durations[i] ?? 0
+      let done = !flowing || duration == 0 || now >= begin + duration
+      if done {
+        if i == restCount {
+          restCount += 1
+          changedRest = true
+          resolving[i]?.removeFromSuperlayer()
+          resolving[i] = nil
+          // Later words that are also done join in the same pass.
+          continue
+        }
+      }
+      if i >= restCount && resolving[i] == nil && !(done && i < restCount) {
+        guard let l = makeLayer(for: i) else { continue }
+        layer.addSublayer(l)
+        resolving[i] = l
+        if !done { WordResolve.apply(to: l, begin: begin, duration: duration) }
+        // When it is at rest, fold it into the backing store.
+        let wait = max(0, begin + duration - now) + 0.02
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.setNeedsLayout() }
+      }
+    }
+    CATransaction.commit()
+    if changedRest { setNeedsDisplay() }
   }
 
   override func draw(_ rect: CGRect) {
-    let range = manager.glyphRange(for: container)
-    manager.drawGlyphs(forGlyphRange: range, at: .zero)
+    guard restCount > 0 else { return }
+    let end = restCount >= words.count ? storage.length : words[restCount].range.location
+    guard end > 0 else { return }
+    let glyphs = manager.glyphRange(forCharacterRange: NSRange(location: 0, length: end), actualCharacterRange: nil)
+    manager.drawGlyphs(forGlyphRange: glyphs, at: .zero)
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if window == nil { stop() } else if flowing && front < target { start() }
+    if window != nil { setNeedsLayout() }
   }
 
-  private func start() {
-    guard link == nil, window != nil else { return }
-    let link = CADisplayLink(target: FlowTextTarget(self), selector: #selector(FlowTextTarget.tick(_:)))
-    link.add(to: .main, forMode: .common)
-    self.link = link
-    lastTime = 0
+  // MARK: Word layers
+
+  private static let bleed: CGFloat = 12
+
+  private func frame(for i: Int) -> CGRect {
+    guard i < words.count else { return .zero }
+    let range = trimmed(words[i].range)
+    let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+    let box = manager.boundingRect(forGlyphRange: glyphs, in: container)
+    return box.insetBy(dx: -Self.bleed, dy: -Self.bleed).integral
   }
 
-  private func stop() {
-    link?.invalidate()
-    link = nil
-  }
-
-  fileprivate func tick(_ link: CADisplayLink) {
-    let now = link.targetTimestamp
-    let dt = lastTime == 0 ? link.duration : min(0.05, max(0, now - lastTime))
-    lastTime = now
-    let wanted = min(Self.maxSpeed, max(0, (target - front) / Self.lead))
-    speed += (wanted - speed) * min(1, dt / Self.speedSmoothing)
-    front = min(target, front + speed * dt)
-    if target - front < 0.01 && speed < 1 {
-      front = target
-      speed = 0
-      stop()
+  private func trimmed(_ range: NSRange) -> NSRange {
+    let s = storage.string as NSString
+    var length = range.length
+    while length > 0, let scalar = UnicodeScalar(s.character(at: range.location + length - 1)), CharacterSet.whitespacesAndNewlines.contains(scalar) {
+      length -= 1
     }
-    if samples.count < 30_000 { samples.append(contentsOf: [CACurrentMediaTime(), front, target]) }
-    updateMask()
+    return NSRange(location: range.location, length: max(1, length))
   }
 
-  private func updateMask() {
-    let length = storage.length
-    if front >= Double(length) || length == 0 {
-      if layer.mask != nil { layer.mask = nil }
-      return
+  private func image(for i: Int) -> UIImage? {
+    guard i < words.count else { return nil }
+    let rect = frame(for: i)
+    guard rect.width > 0, rect.height > 0 else { return nil }
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = window?.screen.scale ?? UIScreen.main.scale
+    format.opaque = false
+    let glyphs = manager.glyphRange(forCharacterRange: trimmed(words[i].range), actualCharacterRange: nil)
+    return UIGraphicsImageRenderer(bounds: rect, format: format).image { _ in
+      manager.drawGlyphs(forGlyphRange: glyphs, at: .zero)
     }
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    if layer.mask !== maskLayer { layer.mask = maskLayer }
-    maskLayer.frame = bounds
-    let glyphs = manager.glyphRange(for: container)
-    let character = min(length - 1, Int(front.rounded(.down)))
-    let fraction = CGFloat(front - Double(character))
-    let glyph = manager.glyphIndexForCharacter(at: character)
-    let box = manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
-    let frontX = box.minX + fraction * box.width
-    let featherWidth = max(12, min(48, fontSize * 0.55 * Self.featherCharacters))
-    let wide: CGFloat = 40
-    var used = 0
-    var placedFeather = false
-    manager.enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, range, stop in
-      if NSMaxRange(range) <= glyph {
-        self.place(&used, CGRect(x: -wide, y: rect.minY, width: self.bounds.width + 2 * wide, height: rect.height))
-      } else if NSLocationInRange(glyph, range) {
-        self.place(&used, CGRect(x: -wide, y: rect.minY, width: max(0, frontX - featherWidth + wide), height: rect.height))
-        self.feather.frame = CGRect(x: frontX - featherWidth, y: rect.minY, width: featherWidth, height: rect.height)
-        placedFeather = true
-        stop.pointee = true
-      } else {
-        stop.pointee = true
-      }
-    }
-    feather.isHidden = !placedFeather
-    for k in used..<rowLayers.count { rowLayers[k].isHidden = true }
-    CATransaction.commit()
   }
 
-  private func place(_ used: inout Int, _ rect: CGRect) {
-    if used == rowLayers.count {
-      let l = CALayer()
-      l.backgroundColor = UIColor.black.cgColor
-      maskLayer.insertSublayer(l, below: feather)
-      rowLayers.append(l)
-    }
-    rowLayers[used].isHidden = false
-    rowLayers[used].frame = rect
-    used += 1
+  private func makeLayer(for i: Int) -> CALayer? {
+    guard let picture = image(for: i) else { return nil }
+    let l = CALayer()
+    l.contentsScale = picture.scale
+    l.contents = picture.cgImage
+    l.frame = frame(for: i)
+    return l
   }
 
-  deinit {
-    link?.invalidate()
-  }
-}
-
-private final class FlowTextTarget: NSObject {
-  weak var view: FlowTextView?
-  init(_ view: FlowTextView) { self.view = view }
-  @objc func tick(_ link: CADisplayLink) {
-    guard let view else {
-      link.invalidate()
-      return
+  /// `/\S+\s*/` over UTF-16, like the app's word split.
+  static func split(_ text: String) -> [(range: NSRange, text: String)] {
+    let s = text as NSString
+    var out: [(NSRange, String)] = []
+    var i = 0
+    let n = s.length
+    func space(_ c: unichar) -> Bool {
+      guard let scalar = UnicodeScalar(c) else { return false }
+      return CharacterSet.whitespacesAndNewlines.contains(scalar)
     }
-    view.tick(link)
+    while i < n {
+      while i < n && space(s.character(at: i)) { i += 1 }
+      if i >= n { break }
+      let start = i
+      while i < n && !space(s.character(at: i)) { i += 1 }
+      while i < n && space(s.character(at: i)) { i += 1 }
+      let range = NSRange(location: start, length: i - start)
+      out.append((range, s.substring(with: range)))
+    }
+    return out
   }
 }
 
@@ -241,7 +320,6 @@ final class HybridMotionText: HybridMotionTextSpec {
   }
 
   var text: String = "" { didSet { if text != oldValue { needsUpdate = true } } }
-  var stableLength: Double = 0
   var flow: Bool = false
   var fontSize: Double = 17 { didSet { if fontSize != oldValue { needsUpdate = true } } }
   var fontWeight: MotionTextWeight = .regular { didSet { if fontWeight != oldValue { needsUpdate = true } } }
@@ -251,6 +329,7 @@ final class HybridMotionText: HybridMotionTextSpec {
   var quietColor: Double = 0xffffffff { didSet { if quietColor != oldValue { needsUpdate = true } } }
 
   func afterUpdate() throws {
+    view.setFlow(flow)
     if needsUpdate {
       needsUpdate = false
       let weight: UIFont.Weight = fontWeight == .bold ? .bold : fontWeight == .semibold ? .semibold : fontWeight == .medium ? .medium : .regular
@@ -265,7 +344,10 @@ final class HybridMotionText: HybridMotionTextSpec {
       )
       NLMarkDirty(layoutNode.ref)
     }
-    view.setTarget(min(stableLength, 1e9), flow: flow)
+  }
+
+  func reveal(index: Double, delay: Double, duration: Double) throws {
+    view.reveal(Int(index), delay: delay, duration: duration)
   }
 
   func takeSamples() throws -> [Double] {

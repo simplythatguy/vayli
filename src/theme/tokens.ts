@@ -325,6 +325,22 @@ export const transcript = {
   read: { cps: 15, minS: 1.5, takeInS: 1.0 },
   /** The one calm step per new chunk (12.5): a scroll of the transcript, never mid-growth, never down. */
   advance: { durationMs: 280, minOpenS: 1.2 },
+  /**
+   * How text arrives (docs/MOTION.md; owner, 2026-12-07: "just the words fade/blur in one by one … it doesnt look like
+   * lag but its intentional"). Whole words go through a short queue and resolve in place at an even cadence.
+   * `intervalMs`: the gap between word starts when the queue is steady, eased toward the stream's own word rate within
+   * `minIntervalMs`–`maxIntervalMs`; past `backlog` queued words each further word shortens it by `speedUp`.
+   * `wordMs`: one word's resolve (blur 5 → 0 and opacity, `resolve` curve), so consecutive words overlap slightly.
+   * `queueMs`: the least a word waits after it is known (the translated voice runs about this far behind its text).
+   * `saidBeatMs`: after the lead line's last word, before the said line resolves (`saidMs`, as one piece).
+   */
+  cadence: { intervalMs: 330, minIntervalMs: 190, maxIntervalMs: 450, backlog: 3, speedUp: 0.15, wordMs: 320, queueMs: 200, saidBeatMs: 60, saidMs: 340, saidRunMs: 60 },
+  /**
+   * The between-chunk step, three ways (owner to choose; docs/design/built/motion/after2-stream-step-*):
+   * `glide` the column eases up; `soft` the same with the moving column briefly softened; `focus` no travel: the
+   * column goes out of focus, is moved while nothing readable moves, and comes back into focus in its new place.
+   */
+  step: { glideMs: 280, softBlur: 2.5, softOpacity: 0.85, focusOutMs: 150, focusHoldMs: 50, focusInMs: 230, focusBlur: 6, focusOpacity: 0.35 },
   /** Reserved lead line while the translation has not arrived (10.17). */
   reserve: { en: 35, zh: 46 },
   /** The focus transcript: every chunk before the focus is `step` tones down this ladder; 0 is the plain list. */
@@ -478,6 +494,7 @@ export const choreo = {
   gloss: step({ opacity: 0, blur: 6 }, 0.42, 'resolve'), // the spotlight's gloss line arriving at a pause
   peekOut: step({ opacity: 0, blur: 3 }, 0.14, 'depart'), // holding another word: the old peek goes out first…
   chunkAdvance: step({}, 0.28, 'glide'), // the one sanctioned programmatic scroll: a new chunk's step up (12.5)
+  said: step({ opacity: 0, blur: 5 }, 0.34, 'resolve'), // a chunk's said line once it has closed, its acknowledgement, a new turn's speaker line: in place
   focusAll: step({}, 0.2, 'settle'), // scrolling starts: every chunk to full ink (a cross-fade of ink in place)
   // Out-then-in replacement (`Swap`): the old content is fully gone before the new begins to resolve
   swapOut: step({ opacity: 0, blur: 6 }, 0.16, 'depart'),

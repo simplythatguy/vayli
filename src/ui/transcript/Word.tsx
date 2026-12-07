@@ -143,6 +143,8 @@ interface CharBoxProps {
   readonly latest: { readonly current: LineWord }
   readonly arrival: ReturnType<typeof entranceOf> | undefined
   readonly label: string | undefined
+  /** The line reveals word by word (MotionReveal owns this box's visibility): no refocus of its own. */
+  readonly steady: boolean
 }
 
 const CharBox = memo(function CharBox(props: CharBoxProps) {
@@ -158,7 +160,11 @@ const CharBox = memo(function CharBox(props: CharBoxProps) {
   const textBefore = useRef(cell.text)
   const rewritten = textBefore.current !== cell.text
   textBefore.current = cell.text
-  useChange(cell.text, () => stepIn(ref.current, 'revise')) // the recogniser rewrote it: refocus in place
+  useChange(cell.text, () => {
+    // The recogniser rewrote it: refocus in place. In a line that reveals word by word, a box is hidden until its
+    // word's time, and only settled words get one, so it changes unseen.
+    if (!props.steady) stepIn(ref.current, 'revise')
+  })
   const wasPartial = useRef(ink === 'inkTertiary')
   useChange(`${ink}|${underline}`, () => {
     // Partial grey settling to its final ink, or a mark arriving (the spotlight, the dots, a held underline).
@@ -282,6 +288,7 @@ export const Word = memo(
             latest={latest}
             arrival={arrival}
             label={i === 0 ? label : undefined}
+            steady={steady}
           />
         ))}
       </>

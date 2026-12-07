@@ -19,7 +19,7 @@ import { useColors, type ColorRole } from '../../theme/scheme'
 import { haptic } from '../haptics'
 import { stepOut } from '../motion/animate'
 import { MotionRevealHost, MotionViewHost, type MotionView } from '../motion/native'
-import { useFlowFront } from '../motion/flow'
+import { useWordReveal } from '../motion/flow'
 import { entranceOf } from '../motion/timing'
 import { isReducedMotion } from '../settings'
 import { aidContent, charCells, lineMetrics, metricsFor } from './layout'
@@ -39,10 +39,11 @@ export interface TranscriptLineProps {
   /** The peek opened on a word, moved to another, or closed (`null`). */
   readonly onPeek?: (word: LineWord | null) => void
   /**
-   * The line is being spoken now: characters that mount resolve into focus (docs/MOTION.md, "Live caption").
-   * Off for scrolled-back and saved lines, which simply are there. Read by each word when it mounts.
+   * On Live: when each word starts to resolve (`performance.now()` ms; src/app/stage.ts, docs/MOTION.md "How text
+   * arrives"). Every word is laid out at once in its final place; words past the end stay hidden. Absent: the line is
+   * simply there (saved lines, History, the sheet).
    */
-  readonly live?: boolean
+  readonly reveal?: readonly number[]
   /** The plain ink of the line: the owner's quieter Chinese, or a "said" chunk one step down. Default `ink`. */
   readonly base?: ColorRole
   /** The last word's punctuation hangs past its character into the margin (a chunk's closing punctuation). */
@@ -63,9 +64,9 @@ function wordsEqual(a: readonly LineWord[], b: readonly LineWord[]): boolean {
 }
 
 function propsEqual(a: TranscriptLineProps, b: TranscriptLineProps): boolean {
-  // `live` is not compared: it only matters to words mounting, and a turn ending must not re-render.
   return (
     wordsEqual(a.words, b.words) &&
+    a.reveal === b.reveal &&
     a.mode === b.mode &&
     a.variant === b.variant &&
     a.base === b.base &&
@@ -216,18 +217,18 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
 
   const lift = peek?.lift ?? NO_LIFT
   const reduced = isReducedMotion()
-  // How text arrives (docs/MOTION.md): every character is laid out at once in its final place, and one front
-  // flows along the line up to the last stable character. The recogniser's unstable tail stays hidden.
-  const flowing = props.live === true && variant === 'live'
-  let stable = 0
-  for (const word of words) {
-    if (flowing && word.isPartial) break
-    stable += charCells(word).length
-  }
-  const front = useFlowFront(stable, flowing)
+  // How text arrives (docs/MOTION.md): every character is laid out at once in its final place, hidden, and each word's
+  // boxes resolve together at the word's time.
+  const reveal = variant === 'live' ? props.reveal : undefined
+  const flowing = reveal !== undefined
+  const boxEnds = useMemo(() => {
+    let end = 0
+    return words.map((word) => (end += charCells(word).length))
+  }, [words])
+  const front = useWordReveal(reveal, boxEnds)
   return (
     <View ref={container}>
-      <MotionRevealHost ref={front} layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+      <MotionRevealHost ref={front as never} layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' }}>
       {words.map((word, i) => (
         <Word
           key={word.id}

@@ -2,58 +2,90 @@ internal import NitroModules
 internal import NitroUIRenderer
 internal import UIKit
 
-/// How text arrives (docs/MOTION.md): the children (character or word boxes) are laid out in their final places,
-/// and a mask shows them up to a front that flows along the rows. The front is paced like a buffer: its speed
-/// follows `backlog / lead` (so a steady stream is shown `lead` seconds behind, and a clump flows in over a few
-/// hundred milliseconds), capped, and the speed itself is smoothed so it never jumps or stops dead.
-final class RevealView: UIView {
-  /// Seconds the front trails a steady stream (the smoothing delay).
-  static let lead: Double = 0.22
-  /// Fastest flow, in boxes a second (a clump of English words still flows, it does not pop).
-  static let maxSpeed: Double = 40
-  /// How quickly the speed follows its target (seconds): no step changes in speed.
-  static let speedSmoothing: Double = 0.09
-  /// The feathered edge, in boxes (a character or a word), clamped in points.
-  static let featherBoxes: Double = 1.6
+/// Word reveal for a row of text boxes (docs/MOTION.md, "How text arrives"). The children (one box per Chinese
+/// character, laid out by React in their final places) are hidden while the line flows; `reveal` brings a run of boxes
+/// (one word) into focus together: opacity and blur on each box's own layer, on the render server's clock, starting
+/// at an exact media time so the cadence stays even however busy the main thread is. Nothing moves.
+enum WordResolve {
+  /// Blur a word starts from, in points.
+  static let blur: Double = 5
+  /// The arrival curve (`resolve`: legible within a fifth of the duration).
+  static let curve = CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
 
-  private let maskLayer = CALayer()
-  private var rowLayers: [CALayer] = []
-  private let feather = CAGradientLayer()
-  private var front: Double = 0
-  private var speed: Double = 0
-  private var target: Double = 0
-  private var link: CADisplayLink?
-  private var lastTime: CFTimeInterval = 0
-  private var samples: [Double] = []
-  private var flowing = false
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    feather.startPoint = CGPoint(x: 0, y: 0.5)
-    feather.endPoint = CGPoint(x: 1, y: 0.5)
-    feather.colors = [UIColor.black.cgColor, UIColor.black.withAlphaComponent(0).cgColor]
-    maskLayer.addSublayer(feather)
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not supported")
-  }
-
-  func setTarget(_ count: Double, flow: Bool) {
-    target = max(0, count)
-    // A line that stops being live while its front still flows (its chunk just closed) keeps flowing to the end:
-    // nothing pops in. Only a line that was never flowing shows at once.
-    flowing = (flow || link != nil) && !UIAccessibility.isReduceMotionEnabled
-    if !flowing {
-      front = target
-      speed = 0
-      stop()
-    } else {
-      // A revision reached text already shown: the front steps back to it, and it flows in again.
-      if front > target { front = target }
-      if front < target { start() }
+  /// Shows `layer` at once, or resolves it from blur and transparency starting at `begin` (media time).
+  static func apply(to layer: CALayer, begin: CFTimeInterval, duration: Double) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    layer.removeAnimation(forKey: "word.opacity")
+    layer.removeAnimation(forKey: "word.blur")
+    layer.opacity = 1
+    guard duration > 0, !UIAccessibility.isReduceMotionEnabled else {
+      if LayerBlur.hasBlur(layer) { LayerBlur.remove(from: layer) }
+      CATransaction.commit()
+      return
     }
-    updateMask()
+    let start = layer.convertTime(begin, from: nil)
+    let opacity = CABasicAnimation(keyPath: "opacity")
+    opacity.fromValue = 0
+    opacity.toValue = 1
+    opacity.duration = duration
+    opacity.timingFunction = curve
+    opacity.beginTime = start
+    opacity.fillMode = .backwards
+    let blurred = LayerBlur.install(on: layer)
+    CATransaction.setCompletionBlock { [weak layer] in
+      guard let layer, layer.animation(forKey: "word.blur") == nil else { return }
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      LayerBlur.remove(from: layer)
+      CATransaction.commit()
+    }
+    layer.add(opacity, forKey: "word.opacity")
+    if blurred {
+      layer.setValue(0, forKeyPath: LayerBlur.keyPath)
+      let blur = CABasicAnimation(keyPath: LayerBlur.keyPath)
+      blur.fromValue = Self.blur
+      blur.toValue = 0
+      blur.duration = duration
+      blur.timingFunction = curve
+      blur.beginTime = start
+      blur.fillMode = .backwards
+      blur.isRemovedOnCompletion = true
+      layer.add(blur, forKey: "word.blur")
+    }
+    CATransaction.commit()
+  }
+}
+
+final class RevealView: UIView {
+  private var flowing = false
+  /// Per box: the media time it starts to show (`.infinity`: hidden; `-.infinity`: shown).
+  private var shownAt: [CFTimeInterval] = []
+  private var samples: [Double] = []
+
+  func setFlow(_ flow: Bool) {
+    guard flow != flowing else { return }
+    flowing = flow
+    if !flow {
+      // Everything shows; words still resolving finish their resolve.
+      for (i, sub) in subviews.enumerated() where i >= shownAt.count || shownAt[i] == .infinity {
+        show(sub, at: i, begin: 0, duration: 0)
+      }
+    } else {
+      hideUnrevealed()
+    }
+  }
+
+  func reveal(from: Int, to: Int, delay: Double, duration: Double) {
+    guard to > from, from >= 0 else { return }
+    let begin = CACurrentMediaTime() + max(0, delay)
+    ensureCount(to)
+    let subs = subviews
+    for i in from..<to where shownAt[i] == .infinity {
+      shownAt[i] = begin
+      if i < subs.count { show(subs[i], at: i, begin: begin, duration: delay < 0 ? 0 : duration) }
+    }
+    if samples.count < 30_000 { samples.append(contentsOf: [begin, Double(from), 1]) }
   }
 
   func takeSamples() -> [Double] {
@@ -61,132 +93,44 @@ final class RevealView: UIView {
     return samples
   }
 
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    updateMask()
-  }
-
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    if window == nil { stop() } else if flowing && front < target { start() }
-  }
-
-  private func start() {
-    guard link == nil, window != nil else { return }
-    let link = CADisplayLink(target: WeakTarget(self), selector: #selector(WeakTarget.tick(_:)))
-    link.add(to: .main, forMode: .common)
-    self.link = link
-    lastTime = 0
-  }
-
-  private func stop() {
-    link?.invalidate()
-    link = nil
-  }
-
-  fileprivate func tick(_ link: CADisplayLink) {
-    let now = link.targetTimestamp
-    let dt = lastTime == 0 ? link.duration : min(0.05, max(0, now - lastTime))
-    lastTime = now
-    let backlog = target - front
-    let wanted = min(Self.maxSpeed, max(0, backlog / Self.lead))
-    speed += (wanted - speed) * min(1, dt / Self.speedSmoothing)
-    front = min(target, front + speed * dt)
-    if target - front < 0.002 && speed < 0.5 {
-      front = target
-      speed = 0
-      stop()
+  override func didAddSubview(_ subview: UIView) {
+    super.didAddSubview(subview)
+    // A box laid out ahead of its word's turn is hidden before its first frame.
+    if let i = subviews.firstIndex(of: subview), i < shownAt.count, i < subviews.count - 1 {
+      shownAt.insert(.infinity, at: i)
     }
-    if samples.count < 30_000 { samples.append(contentsOf: [CACurrentMediaTime(), front, target]) }
-    updateMask()
+    guard flowing else { return }
+    hideUnrevealed()
   }
 
-  /// The boxes in reading order, grouped into rows by their top.
-  private func rows() -> [[CGRect]] {
-    var out: [[CGRect]] = []
-    var lastY: CGFloat = .nan
-    for sub in subviews where !sub.isHidden {
-      let f = sub.frame
-      if out.isEmpty || abs(f.minY - lastY) > 1 {
-        out.append([f])
-        lastY = f.minY
-      } else {
-        out[out.count - 1].append(f)
-      }
+  override func willRemoveSubview(_ subview: UIView) {
+    super.willRemoveSubview(subview)
+    // The recogniser rewrote a hidden word: indices after it move; hidden stays hidden, shown stays shown.
+    if let i = subviews.firstIndex(of: subview), i < shownAt.count {
+      shownAt.remove(at: i)
     }
-    return out
   }
 
-  private func updateMask() {
-    let count = subviews.count
-    // Everything shown: no mask at all (finished text costs nothing, and hanging punctuation shows).
-    if front >= Double(count) || count == 0 {
-      if layer.mask != nil { layer.mask = nil }
-      return
-    }
+  private func ensureCount(_ n: Int) {
+    if shownAt.count < n { shownAt.append(contentsOf: Array(repeating: .infinity, count: n - shownAt.count)) }
+  }
+
+  private func hideUnrevealed() {
+    let subs = subviews
+    ensureCount(subs.count)
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    if layer.mask !== maskLayer { layer.mask = maskLayer }
-    maskLayer.frame = bounds
-    let all = rows()
-    var index = 0
-    var used = 0
-    let wide: CGFloat = 80
-    var placedFeather = false
-    for row in all {
-      let first = index
-      index += row.count
-      let top = row.map(\.minY).min() ?? 0
-      let bottom = row.map(\.maxY).max() ?? 0
-      if Double(index) <= front {
-        // A whole row behind the front: shown, with room either side for hanging punctuation and dots.
-        place(&used, CGRect(x: -wide, y: top, width: bounds.width + 2 * wide, height: bottom - top))
-        continue
-      }
-      if Double(first) > front { break }
-      // The front's row: shown up to the front, then the feather.
-      let i = Int(front.rounded(.down))
-      let box = row[i - first]
-      let x = box.minX + CGFloat(front - Double(i)) * box.width
-      let featherWidth = min(56, max(14, box.width * CGFloat(Self.featherBoxes)))
-      place(&used, CGRect(x: -wide, y: top, width: max(0, x - featherWidth + wide), height: bottom - top))
-      feather.frame = CGRect(x: x - featherWidth, y: top, width: featherWidth, height: bottom - top)
-      placedFeather = true
-      break
+    for (i, sub) in subs.enumerated() where shownAt[i] == .infinity && sub.layer.opacity != 0 {
+      sub.layer.removeAnimation(forKey: "word.opacity")
+      sub.layer.opacity = 0
     }
-    feather.isHidden = !placedFeather
-    for k in used..<rowLayers.count { rowLayers[k].isHidden = true }
     CATransaction.commit()
   }
 
-  private func place(_ used: inout Int, _ rect: CGRect) {
-    if used == rowLayers.count {
-      let l = CALayer()
-      l.backgroundColor = UIColor.black.cgColor
-      maskLayer.insertSublayer(l, below: feather)
-      rowLayers.append(l)
-    }
-    let l = rowLayers[used]
-    l.isHidden = false
-    l.frame = rect
-    used += 1
-  }
-
-  deinit {
-    link?.invalidate()
-  }
-}
-
-/// The display link holds its target strongly; this keeps the view free to go.
-private final class WeakTarget: NSObject {
-  weak var view: RevealView?
-  init(_ view: RevealView) { self.view = view }
-  @objc func tick(_ link: CADisplayLink) {
-    guard let view else {
-      link.invalidate()
-      return
-    }
-    view.tick(link)
+  private func show(_ sub: UIView, at i: Int, begin: CFTimeInterval, duration: Double) {
+    ensureCount(i + 1)
+    if shownAt[i] == .infinity { shownAt[i] = -.infinity }
+    WordResolve.apply(to: sub.layer, begin: begin == 0 ? CACurrentMediaTime() : begin, duration: duration)
   }
 }
 
@@ -198,8 +142,12 @@ final class HybridMotionReveal: HybridMotionRevealSpec {
   var parentReference: (any HybridViewSpec)?
   var gestureRecognizers: [any HybridGestureRecognizerSpec] = []
 
-  func setTarget(count: Double, flow: Bool) throws {
-    view.setTarget(count, flow: flow)
+  func setFlow(flow: Bool) throws {
+    view.setFlow(flow)
+  }
+
+  func reveal(from: Double, to: Double, delay: Double, duration: Double) throws {
+    view.reveal(from: Int(from), to: Int(to), delay: delay, duration: duration)
   }
 
   func takeSamples() throws -> [Double] {

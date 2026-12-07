@@ -8,9 +8,9 @@ The owner asked for motion that feels "very beautiful … prestigious and modern
 
 ## 1. The rules
 
-1. **One arrival gesture: the blur resolve.** Content comes into focus where it rests: blur and opacity together, short, with no movement and no scale. It leaves by going out of focus. There is no other way for anything to appear or disappear, except live text, which arrives behind one flowing front per line (section 3, "How text arrives").
+1. **One arrival gesture: the blur resolve.** Content comes into focus where it rests: blur and opacity together, short, with no movement and no scale. It leaves by going out of focus. There is no other way for anything to appear or disappear. Live text uses the same gesture one whole word at a time (section 3, "How text arrives").
 2. **No scale and no zoom, anywhere.** Nothing grows, shrinks, zooms or pops: not entrances, not exits, not presses, not the page behind a sheet (it recedes by defocus and dim only). A test fails if any step scales or translates (`src/ui/__tests__/motion-timing.test.ts`).
-3. **Nothing slides.** No view moves along the screen as an animation: no sheet sliding up, no menu growing from a corner, no check gliding between options, no peek gliding along a line, no card sliding sideways. The same test scans the kit's sources for any scale or translation call (the Switch handle's size is its state, 13.12, and is one exception). **The one named movement exception is `chunkAdvance`** (calm transcript 12.5): when a new chunk opens, the transcript steps up once, 280 ms on `glide`. It is the same movement as the owner's own scroll: the whole column moves as one and nothing moves against its neighbours. It only ever moves up, never while a chunk grows, and under Reduce Motion it is instant. It lives in `src/ui/motion/chunkAdvance.ts`, the only kit file the scan allows a translation in, and a test pins it (up only, 280 ms, `glide`).
+3. **Nothing slides.** No view moves along the screen as an animation: no sheet sliding up, no menu growing from a corner, no check gliding between options, no peek gliding along a line, no card sliding sideways. The same test scans the kit's sources for any scale or translation call (the Switch handle's size is its state, 13.12, and is one exception). **The one named movement exception is `chunkAdvance`** (calm transcript 12.5): when a new chunk opens, the transcript steps up once, 280 ms on `glide` (or one of the two other step styles in section 3). It is the same movement as the owner's own scroll: the whole column moves as one and nothing moves against its neighbours. It only ever moves up, never while a chunk grows, and under Reduce Motion it is instant. It lives in `src/ui/motion/chunkAdvance.ts`, the only kit file the scan allows a translation in, and a test pins it (up only, 280 ms, `glide`).
 4. **Two pieces of text are never visible in the same place at the same time.** Every replacement is either one element refocusing in place (the old content is gone in the same frame and the new one resolves), or strictly out-then-in: the old content goes fully out of focus (opacity 0) before the new content begins (`Swap`). No cross-fade of overlapping glyphs, nothing arriving over something still leaving, no row passing through its neighbour. A colour cross-fade is allowed only when the glyphs themselves did not change.
 5. **Calm: few things at once, no cascades.** Siblings arrive together, not one after another; no stagger reads as a run of pops. (Pitch lines and tone traces still draw in time order, left to right, because that is the direction the voice moved.)
 6. **Text is readable at once.** Live text is legible on its second or third frame (34 ms on the curve) and sharp by 200 ms. A reveal never holds a word back.
@@ -54,7 +54,8 @@ A step has a look (where an arrival starts, or where a departure ends), a durati
 
 | Step | Look | Duration | Curve | Delay |
 |---|---|---|---|---|
-| `caption` | opacity 0.2, blur 4 | 0.2 | resolve | |
+| `caption` | opacity 0.2, blur 4 | 0.2 | resolve | (no longer used for live text: words resolve natively, section 3) |
+| `said` | opacity 0, blur 5 | 0.34 | resolve | a closed chunk's said line, its acknowledgement, a new turn's speaker line |
 | `translation` | opacity 0.2, blur 3 | 0.2 | resolve | |
 | `revise` | opacity 0.6, blur 2.5 | 0.16 | resolve | |
 | `final` | cross-fade (unchanged glyph only) | 0.2 | settle | |
@@ -99,33 +100,64 @@ Tests (`src/ui/__tests__/motion-timing.test.ts`) enforce: no step scales or tran
 
 ## 3. Choreography
 
-### How text arrives (the one way; owner, 2026-12-07: "the animation as the text is generating is so glitchy and not smooth")
+### How text arrives (the one way)
 
-Streaming text arrives behind **one flowing front per line**, paced by the app, not by the network.
+The owner, on the first live version: "the animation as the text is generating is so glitchy and not smooth". On the continuous front that replaced it (Release recording): "it looks very choppy, maybe should there be a slight delay until it appears visually so it doesnt change the text midway or?", then "it looks weird how it stops mid word … rather than the letters fading in one by one, just the words fade/blur in one by one that way it doesnt look like lag but its intentional", and "the text coming in from the top and sliding down to its place, i dont want that, it should appear where it needs to right away". The rule they offered is the one built: a slight delay, in exchange for text that never changes and never moves (**settled reveal**).
 
-- **Laid out first, shown second.** The moment text is known it is laid out, invisible, in its final place: Chinese as one fixed-width box per character (`TranscriptLine`, inside `MotionReveal`), English as one native TextKit line (`MotionText`), which measures itself in the layout pass, so it is never drawn at a stale size. Nothing reflows under the front: a wrap is the front carrying on to the next row, which was already laid out.
-- **One front.** A mask shows the line up to the front; behind it the text is sharp and at full ink, and the last 1.6 boxes (Chinese) or about two characters (English) before it are a feathered edge from opaque to clear. Ahead of the front nothing shows. No glyph has an entrance of its own; finished text simply stays.
-- **Paced like a buffer.** The front's target speed is `backlog / 0.22 s`, capped at 40 boxes a second for Chinese and 120 characters a second for English. The speed eases toward that target with a 90 ms time constant, so it never jumps or stops dead. A steady stream is shown 0.22 s behind its stable text; a clump of five words flows in over a few hundred milliseconds instead of popping. It runs on a display link in MotionKit; React only sets the text and how much of it is stable.
-- **Only stable text shows.** The front stays behind the recogniser's unstable tail. For Chinese that is the core's last 4 characters of the open chunk (`STABLE_LOOKBACK`, the line's `partial`) until the text is final. The translation only grows, so for English only a last word that may still be cut short is held. Those still-unstable characters are drawn in their final ink, so nothing changes once it shows. If a revision does reach shown text, the front steps back to it and flows on from there.
-- **Structure gets its own beats.** A translation fills its reserved line with the same front. The column's one step per new chunk (`chunkAdvance`, 280 ms) moves everything together, the fronts with it. A line that stops being live while its front still flows (its chunk just closed) keeps flowing to the end; a line that never flowed (saved, scrolled back, History) is simply there.
-- **Reduce Motion:** no front; stable text shows at once.
-- **Android:** the same layout, with no mask (text shows as it becomes stable); English is drawn word by word there.
+**Whole words, one at a time, in place.** A word (an English word with its punctuation; a Chinese word as the learning core splits it, punctuation riding with it) shows only when it is complete and settled, and comes into focus as one piece: blur 5 → 0 and opacity 0 → 1 together, 320 ms on `resolve` (legible in its first fifth), no movement, no scale. A word is never shown in part, and nothing sweeps through letters.
 
-**Measured** on the paragraph (Lin's 16 chunks, 44 s, iOS simulator, `docs/design/built/motion/after-stream-*`):
+**An even cadence, not the network's rhythm.** Words go through a short queue (`Cadence` in `src/app/stage.ts`, tokens `transcript.cadence`): each starts at least 200 ms after it is known (`queueMs`, about how far the translated voice runs behind its text), at an even gap that follows the stream's own word rate (eased, 190–450 ms), shortened gently once more than 3 words wait (each further word by 15%), never under 190 ms. Consecutive resolves overlap slightly (320 ms each at ~200–330 ms apart), so the line reads as one steady flow. The native line starts each word at its exact media time on the render server's clock, so a busy main thread does not make the rhythm uneven.
 
-| | Release | Debug |
+**One thing grows at a time, into empty space** (the stager, `src/app/stage.ts`):
+1. A chunk opens with its **lead line** (the translation) only, as the last thing in the column. Its whole known text is laid out at once in its final place, hidden; words resolve into that layout, so a wrap never moves a word that shows. The translation is append-only; a word is released only once it will stay over this chunk (the aligner can move arriving text to the next chunk only from a clause mark, a cue word or 0.9 of the expected length; the stager stops before the first of those).
+2. When the chunk has **closed** (its translation complete, what was said final), its **said line** resolves under the lead in one beat (as one piece, 340 ms; a quick word-by-word run was tried as `saidStepMs` and is kept as an option), 60 ms after the lead's last word is half resolved. Its acknowledgement line, if any, resolves with it. Nothing below it exists yet.
+3. Only then does the **next chunk** open: the column's one step, then its first word.
+4. A new turn's speaker line resolves with its first word.
+
+**The column moves only between chunks.** While following, the newest turn row is at least "its newest chunk's top + the room" tall (`TranscriptTurn` `room`, `REST_ROOM` = 256), and bottom-anchored, so the newest chunk's top sits on the rest line and its growth stays inside the row: the List never re-lays out while a chunk grows. The row grows, and the column steps, only when a chunk opens. List changes are applied without row animation (`replaceData`): an animated update made UIKit slide rows into their new places, which read as text travelling down.
+
+**The step** (three ways, `STEP_STYLE` in `src/app/devLaunch.ts`; recordings `after2-stream-step-*`):
+- `glide` (shipped): the column eases up 280 ms on `glide`; everything stays legible.
+- `soft`: the same, with the moving column softened (blur 2.5, 85% opacity) and resolving as it lands.
+- `focus`: no travel: the column goes out of focus (blur 6, 35%, 150 ms), is moved while nothing is readable, and comes back into focus (230 ms) in its new place; the next word starts after it (430 ms).
+Until this pass the glide never played: it animated from the presentation layer, which in the frame of the jump still shows the old transform, so it ran from rest to rest and the column jumped. `chunkAdvance` now passes the start look.
+
+**Nothing shown changes.** A word whose time has not come can change unseen. If a word already on screen is rewritten, only that word goes out (140 ms) and comes back with its new text; a word that only gains the space before the next word is not a change. Revisions after release on the scripted paragraph and back-and-forth: 0.
+
+**Reduce Motion:** nothing is staged or queued; settled text shows at once, the step is instant. **Android:** the same staging and layout; words with a time simply show (no resolve).
+
+**Measured** (Release, iOS simulator; `tools/reveal-check/measure.ts` on the recordings at 20 frames a second, `tools/reveal-check/simulate.ts` for the delays; recordings `docs/design/built/motion/after2-stream-*`):
+
+| | Before (`after-stream-release`, continuous front) | Paragraph, dark | Paragraph, light | Back-and-forth, dark | Back-and-forth, light |
+| --- | --- | --- | --- | --- | --- |
+| Layout shifts outside the between-chunk steps | 1 (10 before the step window covered the glide's tail) | 0 | 0 | 0 | 0 |
+| Column moves (16 chunks in the paragraph) | 30, of them 19 instant jumps (wraps pushing the column) | 15 glides | 15 | 5 | 5 |
+| Shown text that changed | 9 | 0 | 0 | 0 | 0 |
+| Partly revealed words | 71 | 0 | 0 | 3* | 3* |
+| Word-start interval within a run, p10 / p50 / p90 (ms) | 150 / 200 / 300 | 200 / 200 / 400 | 200 / 200 / 400 | 200 / 250 / 350 | 200 / 200 / 350 |
+
+\* The pixel check splits words at blank columns; Chinese has none between words, so two adjacent Chinese words, one in and one arriving, read as one word half in. All three are the owner's Chinese lead resolving word by word (好。/ 我们 / 吃 / 什么？), checked frame by frame.
+
+Delays (the real feed, core and stager on the fixtures' timing model, fake clock; the voice taken as text + 600 ms, the demo engine's measured offset):
+
+| | Paragraph | Back-and-forth |
 | --- | --- | --- |
-| Frames during the stream | 2,639 in 44.0 s; 0 hitches, 0 dropped; p99 16.7 ms, max 16.7 ms | 2,629; 10 hitches, 10 dropped; p99 16.7 ms, max 35.3 ms |
-| The front behind stable text (smoothing delay) | p50 233 ms, p95 550 ms (866 boxes) | p50 217 ms, p95 550 ms |
-| Change in the front's speed between consecutive frames | p99 6.3 boxes/s, max 46.8 | p99 7.3, max 46.9 |
-| Before (per-glyph blur entrances; the demo conversation, Release) | 7 hitches, 8 dropped in 30 s; p99 16.7 ms; visible pops, a row drawn twice for a few frames | |
+| Lead word behind its text, p50 / p95 | 600 / 1,260 ms | 698 / 1,200 ms |
+| … waiting to be settled (could still move chunk) | 300 / 900 ms | 400 / 1,000 ms |
+| … in the queue | 280 / 719 ms | 280 / 549 ms |
+| Lead word behind its voice, p50 / p95 | 0 / 660 ms | 98 / 600 ms |
+| Gap between word starts in a chunk, p50 / p95 | 190 / 400 ms | 320 / 720 ms |
+| Said line behind its chunk closing, p50 / p95 | 623 / 1,180 ms | 612 / 800 ms |
+| Shown words revised | 0 | 0 |
 
-The visible delay behind speech is the engine's own (text about 0.9 s after the voice) plus the settle window (Chinese: the last 4 characters, about 0.8 s at 4.8 characters a second, until more text or the final arrives) plus the front's 0.22 s. The settle window is the one lever: a stable-prefix signal from the engine (which characters will not be revised) would let the front run up to it.
+Frame pacing, Release, the paragraph (48 s): 2,873 frames, 0 hitches, 0 dropped, p99 16.7 ms. With the ⋯ menu's material open over the stream: 7 hitches, 9 dropped, p99 16.7 ms, max 59.5 ms.
+
+The one large lever left is the settle wait: a stable-prefix signal for the translation (which words will stay over which chunk) from the core would remove most of it.
 
 ### The calm transcript
 
 - **The gloss** at a pause (1.5 s of silence after a turn with a spotlight) resolves under its chunk's English (`gloss`, blur 6 → sharp, 420 ms); its pitch lines then draw left to right. The rows above make room at once (a layout change, not an animation); nothing slides.
-- **A chunk opening** (12.5): the column steps up once (`chunkAdvance`, 280 ms, `glide`). NitroUI 0.4.0 has no programmatic scroll and its List moves its anchor at once, so the step is drawn by putting the list's container back down by the jump, on the same main-thread pass, and letting it glide to rest. Between openings nothing moves except a lead line filling in above the said line (at once, a layout change).
+- **A chunk opening** (12.5): the column steps up once (`chunkAdvance`, 280 ms, `glide`). NitroUI 0.4.0 has no programmatic scroll and its List moves its anchor at once, so the step is drawn by putting the list's container back down by the jump, on the same main-thread pass, and letting it glide to rest. Between openings nothing moves (section 3).
 - **Holding a word** opens a 64 pt band above its row at once (layout, 13.1), and the peek resolves in it (`aid`); its pitch lines draw in. The soft edges stand down while a peek is open, so a peek near an edge is never faded. NitroUI 0.4.0 cannot animate a layout height, so the band itself does not grow; nothing slides either way. Holding another word: the old peek goes out (`peekOut`, 140 ms) and only then does the new one resolve. Closing: the peek goes out (`aidLeave`), then the band closes.
 - **Quick view** (14.3): a toggle re-lays out the transcript at once, behind the open menu, with the newest said line held where it is. A layout change the owner asked for; nothing animates.
 - **The ear row** resolves in its reserved band (`snackbar`) and goes out of focus after 4 s (`leave`).

@@ -32,6 +32,11 @@ export interface LiveView {
    * offers the one-tap correction.
    */
   readonly budsGuessed: boolean
+  /**
+   * Why listening stopped by itself, said in the ear row (calm transcript 11.9, live-28): another app on this iPhone
+   * plays sound (engine `paused`, issue `otherAudio`). Ting resumes when it stops.
+   */
+  readonly reason?: string
   /** One centred line above the bar (route problem, connection problem), with an optional fix. */
   readonly notice?: { readonly message: string; readonly fix?: { readonly label: string; readonly action: LiveAction } }
 }
@@ -148,6 +153,10 @@ function baseView(snapshot: LiveSnapshot): LiveView {
     return { page: 'feed', ears, budsGuessed, control: { state: 'action', action: 'retry', label: 'Try again', icon: 'retry' }, ...(notice ? { notice } : {}) }
   }
 
+  if (state === 'paused') {
+    // The engine stopped by itself for another app's sound and resumes by itself; the owner can still pause.
+    return { page: 'feed', ears, budsGuessed, control: { state: 'paused', action: 'toggle' }, reason: 'Paused while another app plays sound' }
+  }
   if (state === 'idle') {
     return { page: 'feed', ears, budsGuessed, control: { state: snapshot.paused ? 'paused' : 'connecting', action: 'toggle' } }
   }

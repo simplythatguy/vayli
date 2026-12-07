@@ -5,10 +5,9 @@ import { MotionText, type MotionTextWeight } from './MotionText.nitro'
 import type { MotionEntrance } from './MotionTypes'
 import { MotionView } from './MotionView.nitro'
 
-/** Props of the `MotionText` host: the text, how much is stable, and its type. */
+/** Props of the `MotionText` host: the text, whether it flows, and its type. */
 export interface MotionTextProps extends SharedViewProps {
   text: string
-  stableLength: number
   flow: boolean
   fontSize: number
   fontWeight: MotionTextWeight
@@ -53,19 +52,16 @@ export const MotionBackdropHost = registerView('MotionBackdrop', () => new Motio
   },
 })
 
-/** A row of text boxes shown behind one flowing front (docs/MOTION.md, "How text arrives"). */
+/** A row of text boxes whose words resolve into focus one at a time (docs/MOTION.md, "How text arrives"). */
 export const MotionRevealHost = registerView('MotionReveal', () => new MotionReveal(), {
   ...viewPropsSetters,
 })
 
-/** A line of English laid out natively and shown behind one flowing front (docs/MOTION.md, "How text arrives"). */
+/** A line of English laid out natively whose words resolve into focus one at a time (docs/MOTION.md, "How text arrives"). */
 export const MotionTextHost = registerView('MotionText', () => new MotionText(), {
   ...viewPropsSetters,
   text: (view, value) => {
     view.text = value
-  },
-  stableLength: (view, value) => {
-    view.stableLength = value
   },
   flow: (view, value) => {
     view.flow = value

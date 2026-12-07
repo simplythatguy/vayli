@@ -82,6 +82,12 @@ describe('live status', () => {
     expect(liveView(snap({ state: 'listening', route: route() })).control.state).toBe('listening')
     expect(liveView(snap({ state: 'connecting' })).control.state).toBe('connecting')
     expect(liveView(snap({ state: 'reconnecting' })).control.state).toBe('reconnecting')
+    // Another app took the audio (engine E3): the paused control, the reason in the ear row, still one tap to toggle.
+    const other = liveView(snap({ state: 'paused', issue: 'otherAudio', route: route() }))
+    expect(other.control.state).toBe('paused')
+    expect(other.control.action).toBe('toggle')
+    expect(other.reason).toBe('Paused while another app plays sound')
+    expect(liveView(snap({ state: 'listening', route: route() })).reason).toBeUndefined()
     expect(liveView(snap({ state: 'idle', paused: true })).control.state).toBe('paused')
     expect(liveView(snap({ kind: 'demo', state: 'listening' })).control).toEqual({ state: 'action', action: 'addKey', label: 'Add your key', icon: 'key' })
     const mic = liveView(snap({ state: 'error', issue: 'microphonePermission' }))

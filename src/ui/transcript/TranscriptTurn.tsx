@@ -21,11 +21,15 @@ import { useColors, type ColorRole } from '../../theme/scheme'
 import { a11yProps } from '../a11y'
 import { press } from '../../theme/tokens'
 import { Reveal } from '../motion/Reveal'
-import { stepOf } from '../motion/timing'
+import { MotionViewHost } from '../motion/native'
+import { entranceOf, stepOf } from '../motion/timing'
+import { isReducedMotion } from '../settings'
+import type { ViewRef } from 'nitro-ui-renderer'
 import { aidContent, PITCH_ROOM, scaledType, stepInk } from './layout'
 import { closePeek } from './peek'
 import { RespelledLine } from './ReadingAid'
-import { EnglishLine } from './EnglishLine'
+import { EnglishLine, joinEnglish } from './EnglishLine'
+import { splitWords } from './words'
 import { TranscriptLine } from './TranscriptLine'
 import { DEFAULT_VIEW, type LineWord, type TranscriptAck, type TranscriptChunk, type TranscriptLineData, type TranscriptView } from './types'
 import { usePress } from '../press'
@@ -55,11 +59,11 @@ export interface TranscriptTurnProps {
   /** Space after the turn. Defaults to the 56 pt turn gap; pass 0 for the last turn. */
   readonly spacing?: number
   /**
-   * Words and English arriving in this turn resolve into focus as they mount. Defaults to true while the
-   * turn is still being spoken (`line.endedAt` unset), so lines scrolled back into view or opened from
-   * History never replay. Pass false to switch it off, true to force it.
+   * Live, the newest turn while following: the empty room kept under the newest chunk's top (calm transcript 12.4).
+   * The turn is at least that top plus this tall, so the newest chunk grows down into empty space and the row's
+   * height, and so the column, changes only when a chunk opens (docs/MOTION.md, "How text arrives").
    */
-  readonly animateArrivals?: boolean
+  readonly room?: number
   /** Tapping the speaker name (14.2: rename in place). Without it the name is plain text. */
   readonly onSpeakerPress?: (line: TranscriptLineData) => void
   /** Drawn in place of the speaker name while it is being renamed (a field with the name). */
@@ -76,6 +80,7 @@ export function turnContentEqual(a: TranscriptLineData, b: TranscriptLineData): 
     a.english !== b.english ||
     a.englishPartial !== b.englishPartial ||
     a.glossVisible !== b.glossVisible ||
+    a.speakerAt !== b.speakerAt ||
     a.gloss?.wordId !== b.gloss?.wordId ||
     a.gloss?.meaning !== b.gloss?.meaning ||
     a.words.length !== b.words.length
@@ -144,7 +149,18 @@ function inkOf(role: ChunkRole, said: boolean): ColorRole {
 }
 
 /** How it sounds (14.2): the respelling of a Chinese line's words, one line under it, with pitch lines. */
-const SoundLine = memo(function SoundLine({ words, mode, said }: { readonly words: readonly LineWord[]; readonly mode: ReadingAid; readonly said: boolean }) {
+const SoundLine = memo(function SoundLine({ words, mode, said, at }: { readonly words: readonly LineWord[]; readonly mode: ReadingAid; readonly said: boolean; readonly at?: number }) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const entrance = useMemo(() => (at === undefined ? undefined : arrivalAt(at)), [])
+  if (entrance === undefined) return <SoundLineBody words={words} mode={mode} said={said} />
+  return (
+    <MotionViewHost entrance={entrance}>
+      <SoundLineBody words={words} mode={mode} said={said} />
+    </MotionViewHost>
+  )
+})
+
+const SoundLineBody = memo(function SoundLineBody({ words, mode, said }: { readonly words: readonly LineWord[]; readonly mode: ReadingAid; readonly said: boolean }) {
   const c = useColors()
   const ink = said ? c.inkQuiet : c.inkTertiary
   const type = scaledType(soundLine.type)
@@ -165,7 +181,7 @@ const SoundLine = memo(function SoundLine({ words, mode, said }: { readonly word
 })
 
 /** An acknowledgement (11.11): one quiet line, 12 under the chunk it fell in and 16 above the next. */
-const AckLine = memo(function AckLine({ acks, onPress }: { readonly acks: readonly TranscriptAck[]; readonly onPress?: (ack: TranscriptAck) => void }) {
+const AckLine = memo(function AckLine({ acks, onPress, at }: { readonly acks: readonly TranscriptAck[]; readonly onPress?: (ack: TranscriptAck) => void; readonly at?: number }) {
   const c = useColors()
   const first = acks[0]!
   const type = scaledType(first.language === 'zh' ? ackStyle.zh : ackStyle.en)
@@ -173,8 +189,12 @@ const AckLine = memo(function AckLine({ acks, onPress }: { readonly acks: readon
   const latest = useRef(onPress)
   latest.current = onPress
   const recognizers = usePress({ mode: 'tap', onPress: () => latest.current?.(acks.at(-1)!) })
+  // On Live it resolves with its chunk's said line, in place.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const entrance = useMemo(() => (at === undefined ? undefined : arrivalAt(at)), [])
   return (
-    <View
+    <MotionViewHost
+      entrance={entrance}
       gestureRecognizers={recognizers}
       layout={{ alignSelf: 'flex-start', marginTop: ackStyle.above - size.chunk.between, marginBottom: ackStyle.below - size.chunk.between }}
       {...a11yProps({ label: acks.map((a) => a.text).join(', '), role: 'button' })}
@@ -182,9 +202,23 @@ const AckLine = memo(function AckLine({ acks, onPress }: { readonly acks: readon
       <Text fontSize={type.size} lineHeight={type.lineHeight} color={ink} iosRenderer="label">
         {acks.slice(-3).map((a) => a.text).join(' · ')}
       </Text>
-    </View>
+    </MotionViewHost>
   )
 })
+
+/** A piece of a staged turn resolving at `at` (performance.now() ms): blur and opacity in place, the said line's look. */
+function arrivalAt(at: number) {
+  const reduced = isReducedMotion()
+  const delay = Math.max(0, (at - performance.now()) / 1000)
+  return entranceOf('said', 0, delay, reduced)
+}
+
+/** Each word's time for a line that arrives at `at`, `step` ms apart (0: as one piece). */
+function timesOf(count: number, said: { readonly at: number; readonly step: number }): number[] {
+  const out: number[] = []
+  for (let i = 0; i < count; i++) out.push(said.at + i * said.step)
+  return out
+}
 
 /** A chunk's English: tapping it opens the sentence, pressed as a layer in its own shape (13.3: 8 past each end). */
 const PressableEnglish = memo(function PressableEnglish({ children, onPress }: { readonly children: ReactNode; readonly onPress?: () => void }) {
@@ -252,6 +286,7 @@ function sameChunk(a: TranscriptChunk, b: TranscriptChunk): boolean {
       a.englishPartial === b.englishPartial &&
       a.spoken === b.spoken &&
       a.reserve === b.reserve &&
+      a.stage === b.stage &&
       sameAcks(a.acks, b.acks) &&
       sameWords(a.words, b.words))
   )
@@ -262,7 +297,6 @@ interface ChunkProps {
   readonly owner: boolean
   readonly mode: ReadingAid
   readonly said: boolean
-  readonly live: boolean
   readonly view: TranscriptView
   readonly pressedWordId?: string
   readonly onWordPress?: (word: LineWord) => void
@@ -281,14 +315,23 @@ interface ChunkProps {
  * said line never moves when it comes. The Chinese line's closing punctuation hangs.
  */
 const Chunk = memo(
-  function Chunk({ chunk, owner, mode, said, live, view, pressedWordId, onWordPress, onPeek, onEnglishPress, onAckPress, gloss: due, holdWord }: ChunkProps) {
+  function Chunk({ chunk, owner, mode, said, view, pressedWordId, onWordPress, onPeek, onEnglishPress, onAckPress, gloss: due, holdWord }: ChunkProps) {
     const c = useColors()
     const spoken = chunk.spoken ?? (owner ? 'en' : 'zh')
     const lead = spoken === 'zh' ? 'en' : 'zh'
-    const open = live && !chunk.closed
+    // Staged on Live (docs/MOTION.md, "How text arrives"): the lead's words resolve at their times; the said line is
+    // drawn only once its chunk has closed, and then resolves once, under the lead.
+    const stage = chunk.stage
+    const saidTimes = useMemo(() => {
+      if (stage?.said === undefined) return undefined
+      const count = spoken === 'zh' ? chunk.words.length : splitWords(joinEnglish(chunk.english, chunk.englishPartial)).length
+      return timesOf(count, stage.said)
+    }, [stage?.said, spoken, chunk.words.length, chunk.english, chunk.englishPartial])
     const draw = (language: 'zh' | 'en', role: ChunkRole) => {
       const type = scaledType(chunkLine[role][language])
       const ink = inkOf(role, said)
+      const reveal = stage === undefined ? undefined : role === 'lead' ? stage.lead : saidTimes
+      if (stage !== undefined && reveal === undefined) return null
       if (language === 'zh') {
         if (chunk.words.length > 0) {
           return (
@@ -296,32 +339,34 @@ const Chunk = memo(
               <TranscriptLine
                 words={chunk.words}
                 mode={mode}
-                live={open}
                 base={ink}
                 glyph={chunkLine[role].zh}
                 plain={!view.marks}
                 hangLast
+                {...(reveal === undefined ? {} : { reveal })}
                 {...(pressedWordId === undefined ? {} : { highlightId: pressedWordId })}
                 {...(onWordPress === undefined ? {} : { onWordPress })}
                 {...(onPeek === undefined ? {} : { onPeek })}
                 {...(holdWord === undefined ? {} : { holdWord })}
               />
-              {view.sound ? <SoundLine words={chunk.words} mode={mode} said={said} /> : null}
+              {view.sound && (stage === undefined || stage.said !== undefined) ? (
+                <SoundLine words={chunk.words} mode={mode} said={said} {...(stage?.said === undefined ? {} : { at: stage.said.at })} />
+              ) : null}
             </View>
           )
         }
       } else if (chunk.english.length > 0 || (chunk.englishPartial ?? '').length > 0) {
         return (
           <PressableEnglish key={`${chunk.id}:en`} {...(onEnglishPress === undefined ? {} : { onPress: onEnglishPress })}>
-            <EnglishLine text={chunk.english} partial={chunk.englishPartial} live={open} ink={c[ink]} partialInk={c.inkTertiary} type={type} />
+            <EnglishLine text={chunk.english} partial={chunk.englishPartial} ink={c[ink]} partialInk={c.inkTertiary} type={type} {...(reveal === undefined ? {} : { reveal })} />
           </PressableEnglish>
         )
       }
-      return chunk.reserve === language ? <View layout={{ height: type.lineHeight }} /> : null
+      return stage === undefined && chunk.reserve === language ? <View layout={{ height: type.lineHeight }} /> : null
     }
     const first = draw(lead, 'lead')
     const second = view.said ? draw(spoken, 'secondary') : null
-    const acks = chunk.acks
+    const acks = stage !== undefined && stage.said === undefined ? undefined : chunk.acks
     return (
       <>
         <View>
@@ -330,7 +375,9 @@ const Chunk = memo(
           {second}
           {due !== undefined && view.marks && (view.said || lead === 'zh') ? <GlossLine word={due.word} meaning={due.meaning} mode={mode} said={said} /> : null}
         </View>
-        {acks !== undefined && acks.length > 0 ? <AckLine acks={acks} {...(onAckPress === undefined ? {} : { onPress: onAckPress })} /> : null}
+        {acks !== undefined && acks.length > 0 ? (
+          <AckLine acks={acks} {...(onAckPress === undefined ? {} : { onPress: onAckPress })} {...(stage?.said === undefined ? {} : { at: stage.said.at })} />
+        ) : null}
       </>
     )
   },
@@ -372,7 +419,7 @@ export const TranscriptTurn = memo(
     onPeek,
     onSentencePress,
     spacing = size.turnGap,
-    animateArrivals,
+    room,
     onSpeakerPress,
     speakerEditor,
     holdWord,
@@ -381,7 +428,6 @@ export const TranscriptTurn = memo(
     pressedWordId,
     onAckPress,
   }: TranscriptTurnProps) {
-    const live = animateArrivals ?? line.endedAt === undefined
     const press = useMemo(
       () => (onWordPress === undefined ? undefined : (word: LineWord) => onWordPress(word, line)),
       [onWordPress, line],
@@ -412,16 +458,35 @@ export const TranscriptTurn = memo(
     const glossWord = !owner && line.gloss !== undefined && line.glossVisible === true ? line.gloss : undefined
     const chunks = chunksOf(line)
     const between = size.chunk.between
+    // The room under the newest chunk (Live, following): its top is measured once, when it opens, from the content
+    // laid out before it (the earlier chunks are complete by then), so the row's height changes only at an opening.
+    const content = useRef<ViewRef | null>(null)
+    const tops = useRef(new Map<string, number>())
+    const newest = chunks[chunks.length - 1]
+    let minHeight: number | undefined
+    if (room !== undefined && newest !== undefined) {
+      let top = tops.current.get(newest.id)
+      if (top === undefined) {
+        const speakerTop = line.speaker !== undefined ? scaledType(speakerLine.type).lineHeight + speakerLine.gap : 0
+        const measured = chunks.length > 1 ? content.current?.getFrame().height : undefined
+        top = measured !== undefined && measured > 0 ? measured + between : speakerTop
+        tops.current.set(newest.id, top)
+      }
+      minHeight = top + room
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const speakerEntrance = useMemo(() => (line.speakerAt === undefined ? undefined : arrivalAt(line.speakerAt)), [line.speakerAt])
 
     return (
       // One left edge for every turn (10.17): the lead line's language says whose turn it is.
-      <View layout={{ paddingBottom: spacing, gap: between }}>
+      <View layout={{ paddingBottom: spacing, ...(minHeight === undefined ? {} : { minHeight: minHeight + spacing }) }}>
+      <View ref={content} layout={{ gap: between }}>
         {speakerEditor !== undefined && speakerEditor !== null ? (
           <View layout={{ marginBottom: speakerLine.gap - between }}>{speakerEditor}</View>
         ) : line.speaker !== undefined ? (
-          <View layout={{ marginBottom: -between }}>
+          <MotionViewHost entrance={speakerEntrance} layout={{ marginBottom: -between }}>
             <SpeakerName name={line.speaker} {...(speakerPress === undefined ? {} : { onPress: speakerPress })} />
-          </View>
+          </MotionViewHost>
         ) : null}
         {chunks.map((chunk, i) => {
           const word = glossWord !== undefined ? chunk.words.find((w) => w.id === glossWord.wordId) : undefined
@@ -434,7 +499,6 @@ export const TranscriptTurn = memo(
               owner={owner}
               mode={mode}
               said={said}
-              live={live}
               view={view}
               {...(pressed === undefined ? {} : { pressedWordId: pressed })}
               {...(press === undefined ? {} : { onWordPress: press })}
@@ -447,12 +511,14 @@ export const TranscriptTurn = memo(
           )
         })}
       </View>
+      </View>
     )
   },
   (a, b) =>
     turnContentEqual(a.line, b.line) &&
     a.mode === b.mode &&
     a.spacing === b.spacing &&
+    a.room === b.room &&
     a.saidChunks === b.saidChunks &&
     a.view === b.view &&
     a.pressedWordId === b.pressedWordId &&

@@ -21,6 +21,7 @@ export const LIVE_FIXTURES = [
   'live-04-both-ears',
   'live-05-reconnecting',
   'live-06-paused',
+  'live-28-background-audio',
   'live-07-demo-no-key',
   'live-08-route-problem',
   'live-09-mic-permission',
@@ -46,6 +47,7 @@ export const LIVE_FIXTURES = [
   'live-para',
   'live-para-14-ack',
   'live-para-menu',
+  'live-back-stream',
   'sheet-01-word',
   'sheet-02-word-saved',
 ] as const
@@ -104,7 +106,7 @@ export interface FixtureScreen {
   readonly earRow?: boolean
 }
 
-interface Line {
+export interface Line {
   readonly side: 'owner' | 'roommate'
   readonly zh: string
   readonly en: string
@@ -131,7 +133,7 @@ const OWNER_LONG: Line = { side: 'owner', zh: '好啊，谢谢！我先洗个澡
 const WHAT: Line = { side: 'owner', zh: '怎么了？', en: 'What happened?' }
 
 /** A quick back-and-forth of short turns (live-18). */
-const BACK: readonly Line[] = [
+export const BACK: readonly Line[] = [
   { side: 'roommate', zh: '你吃饭了吗？', en: 'Have you eaten?' },
   { side: 'owner', zh: '还没。', en: 'Not yet.' },
   { side: 'roommate', zh: '那一起吃吧！', en: 'Then let’s eat together!' },
@@ -252,28 +254,47 @@ function mutableStore<T>(initial: T): Store<T> & { set(value: T): void } {
   }
 }
 
+/** What a scripted stream needs from time: milliseconds now, and a repeating tick (returns its stop function). */
+export interface StreamClock {
+  now(): number
+  every(fn: () => void, ms: number): () => void
+  later(fn: () => void, ms: number): void
+}
+
+const realClock: StreamClock = {
+  now: () => performance.now(),
+  every: (fn, ms) => {
+    const timer = setInterval(fn, ms)
+    return () => clearInterval(timer)
+  },
+  later: (fn, ms) => {
+    setTimeout(fn, ms)
+  },
+}
+
 /**
  * Streams the paragraph into the feed as the engine would (one utterance, partial text growing every 100 ms), then
  * the pause: silence, final text, the gloss. With `ack`, the owner's "oh no · seriously?" lands between chunks 5 and
- * 6 when chunk 6 opens (live-para-14-ack). Returns the stop function.
+ * 6 when chunk 6 opens (live-para-14-ack). Returns the stop function. `clock`: tools/reveal-check/simulate.ts runs it
+ * on a fake clock.
  */
-function streamParagraph(feed: LiveFeed, activity: ReturnType<typeof mutableStore<Activity>>, ack: boolean): () => void {
+export function streamParagraph(feed: LiveFeed, activity: Pick<Store<Activity>, 'get'> & { set(value: Activity): void }, ack: boolean, clock: StreamClock = realClock): () => void {
   const id = 'fixture-para'
-  const t0 = performance.now() / 1000 + 1.5
+  const t0 = clock.now() / 1000 + 1.5
   const line = paraTimeline(0)
   let acked = false
   let done = false
   const send = (role: 'source' | 'translation', text: string, isFinal: boolean) => {
     const event: LiveEvent = {
       type: 'transcript',
-      event: { utteranceId: id, role, session: role === 'source' ? 'zh-Hans' : 'en', language: role === 'source' ? 'zh-Hans' : 'en', text, isFinal, timestampMs: Math.round(performance.now()), speechStartMs: Math.round(t0 * 1000) },
+      event: { utteranceId: id, role, session: role === 'source' ? 'zh-Hans' : 'en', language: role === 'source' ? 'zh-Hans' : 'en', text, isFinal, timestampMs: Math.round(clock.now()), speechStartMs: Math.round(t0 * 1000) },
     }
     feed.handle(event)
   }
   let lastZh = ''
   let lastEn = ''
-  const timer = setInterval(() => {
-    const t = performance.now() / 1000 - t0
+  const stop = clock.every(() => {
+    const t = clock.now() / 1000 - t0
     if (t < 0 || done) return
     const zh = line.chars.filter((c) => c.at <= t).map((c) => c.ch).join('')
     const en = line.words.filter((w) => w.at <= t).map((w) => w.word).join(' ')
@@ -291,13 +312,80 @@ function streamParagraph(feed: LiveFeed, activity: ReturnType<typeof mutableStor
     }
     if (final) {
       done = true
-      setTimeout(() => {
+      clock.later(() => {
         activity.set({ silent: true, conversation: true })
         feed.revealGloss(id)
       }, 1500)
     }
   }, 100)
-  return () => clearInterval(timer)
+  return stop
+}
+
+/** The paragraph's model (12.1), for the simulator: each English word's arrival and each chunk's speech, in seconds from the stream's start. */
+export function paragraphModel(): { readonly words: readonly { readonly word: string; readonly at: number }[]; readonly chars: readonly { readonly ch: string; readonly at: number }[]; readonly start: number } {
+  const line = paraTimeline(0)
+  return { words: line.words, chars: line.chars, start: 1.5 }
+}
+
+/**
+ * Streams the quick back-and-forth (live-18) as the engine would: each turn's source text growing every 100 ms at a
+ * natural pace (Chinese 4.8 characters a second, English 2.6 words a second), its translation 2 s behind, a 1.2 s gap
+ * between turns. Returns the stop function.
+ */
+export function streamTurns(feed: LiveFeed, lines: readonly Line[], activity: Pick<Store<Activity>, 'get'> & { set(value: Activity): void }, clock: StreamClock = realClock): () => void {
+  type Piece = { readonly text: string; readonly at: number }
+  const plan = lines.map((line, k) => ({ id: `fixture-back-${k + 1}`, line, src: [] as Piece[], tr: [] as Piece[], end: 0 }))
+  let t = 1.5
+  for (const turn of plan) {
+    const owner = turn.line.side === 'owner'
+    const start = t
+    if (owner) {
+      for (const word of turn.line.en.split(' ')) {
+        t += 1 / 2.6
+        turn.src.push({ text: word, at: t + 0.9 })
+      }
+    } else {
+      for (const ch of turn.line.zh) {
+        t += /[，。？！]/.test(ch) ? (ch === '，' ? PT.clause : PT.sentence) : 1 / PT.cps
+        turn.src.push({ text: ch, at: t + PT.zhLag })
+      }
+    }
+    const pieces = owner ? [...turn.line.zh] : turn.line.en.split(' ')
+    pieces.forEach((p, i) => turn.tr.push({ text: p, at: start + PT.enLag + ((t - start) * (i + 1)) / pieces.length }))
+    turn.end = Math.max(turn.src.at(-1)!.at, turn.tr.at(-1)!.at) + 0.3
+    t += 1.2
+  }
+  const t0 = clock.now() / 1000
+  const sent = new Map<string, { src: string; tr: string; final: boolean }>()
+  let stopped = false
+  const stop = clock.every(() => {
+    if (stopped) return
+    const now = clock.now() / 1000 - t0
+    for (const turn of plan) {
+      const owner = turn.line.side === 'owner'
+      const join = (pieces: Piece[], spaced: boolean) => pieces.filter((p) => p.at <= now).map((p) => p.text).join(spaced ? ' ' : '')
+      const src = join(turn.src, owner)
+      const tr = join(turn.tr, !owner)
+      const final = now >= turn.end
+      const before = sent.get(turn.id) ?? { src: '', tr: '', final: false }
+      if (before.final || (src === '' && tr === '')) continue
+      const send = (role: 'source' | 'translation', text: string) => {
+        const zh = (role === 'source') !== owner
+        feed.handle({
+          type: 'transcript',
+          event: { utteranceId: turn.id, role, session: zh ? 'zh-Hans' : 'en', language: zh ? 'zh-Hans' : 'en', text, isFinal: final, timestampMs: Math.round(clock.now()), speechStartMs: Math.round((t0 + turn.src[0]!.at) * 1000) },
+        })
+      }
+      if (src !== before.src || final) send('source', src)
+      if (tr !== '' && (tr !== before.tr || final)) send('translation', tr)
+      sent.set(turn.id, { src, tr, final })
+    }
+    if (now > plan.at(-1)!.end + 1.5) {
+      stopped = true
+      activity.set({ silent: true, conversation: true })
+    }
+  }, 100)
+  return stop
 }
 
 export function createFixtureSession(name: LiveFixtureName): { session: LiveSession; screen: FixtureScreen; core: LearningCore } {
@@ -339,6 +427,10 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
     case 'live-06-paused':
       snapshot = { ...snapshot, state: 'idle', paused: true }
       activity = { silent: true, conversation: false }
+      break
+    case 'live-28-background-audio':
+      // Another app took the audio: the engine paused by itself (E3) and says why in the ear row.
+      snapshot = { ...snapshot, state: 'paused', issue: 'otherAudio' }
       break
     case 'live-07-demo-no-key':
       snapshot = { ...snapshot, kind: 'demo' }
@@ -429,6 +521,11 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
       // The frame meter's worst case: the menu's material open over the streaming paragraph (with the bar's).
       if (name === 'live-para-menu') screen = { menuOpen: true }
       break
+    case 'live-back-stream':
+      lines = []
+      activity = { silent: false, conversation: true }
+      level = 0.6
+      break
     case 'sheet-01-word':
       lines = [DINNER, YES, PORK]
       screen = { sheetWord: '红烧肉' }
@@ -443,7 +540,12 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
   const feed = feedOf(core, lines, learner)
   if (name === 'live-29-ack-roommate') feed.addAck('fixture-2', 0, { id: 'ack-1', text: '嗯嗯', language: 'zh' })
   const activityStore = mutableStore(activity)
-  const stopStream = name === 'live-para' || name === 'live-para-14-ack' || name === 'live-para-menu' ? streamParagraph(feed, activityStore, name === 'live-para-14-ack') : () => {}
+  const stopStream =
+    name === 'live-para' || name === 'live-para-14-ack' || name === 'live-para-menu'
+      ? streamParagraph(feed, activityStore, name === 'live-para-14-ack')
+      : name === 'live-back-stream'
+        ? streamTurns(feed, BACK, activityStore)
+        : () => {}
   if (name === 'live-10-suggestion') {
     const zh = '是我的，我今天晚上喝完。'
     suggestion = {

@@ -29,6 +29,7 @@ import {
   setTranscriptTextScale,
   ListenControl,
   Menu,
+  motionKit,
   Reveal,
   stepOut,
   TextButton,
@@ -42,6 +43,7 @@ import {
   type TranscriptLineData,
 } from '../../ui'
 import { useTextScale } from '../../platform'
+import { RECORD_FIXTURE } from '../../app/devLaunch'
 import { lineText } from './wordSheetModel'
 import { Feed } from './Feed'
 import { SpeakerRename } from './SpeakerRename'
@@ -147,7 +149,8 @@ function routeKeyOf(session: LiveSession): string {
  * the bud count is a guess, the split is impossible or the demo runs; it comes into focus and defocuses away.
  * Subscribed to per-ear activity by itself so Live does not re-render when audio starts or stops.
  */
-function EarRow({ session, mode, guessed, onPress, ear, always }: { session: LiveSession; mode: LiveView['ears']; guessed: boolean; onPress: () => void; ear?: 'left' | 'right'; always?: boolean }) {
+function EarRow({ session, mode, guessed, onPress, ear, always, reason }: { session: LiveSession; mode: LiveView['ears']; guessed: boolean; onPress: () => void; ear?: 'left' | 'right'; always?: boolean; reason?: string }) {
+  const c = useColors()
   const ears = useStore(session.ears)
   const ownerEar = useSetting('ownerEar')
   const correct = useCallback(() => session.correctBuds(), [session])
@@ -159,7 +162,7 @@ function EarRow({ session, mode, guessed, onPress, ear, always }: { session: Liv
     const timer = setTimeout(() => setRecent(false), EAR_ROW_MS)
     return () => clearTimeout(timer)
   }, [routeKey])
-  const visible = always === true || recent || guessed || mode === 'demo' || mode === 'both'
+  const visible = always === true || recent || guessed || mode === 'demo' || mode === 'both' || reason !== undefined
   const mounted = usePresence(visible, EAR_ROW_LEAVE_MS)
   const row = useRef<MotionView | null>(null)
   useLayoutEffect(() => {
@@ -169,6 +172,14 @@ function EarRow({ session, mode, guessed, onPress, ear, always }: { session: Liv
     <View layout={{ height: size.earStatusHeight }}>
       {mounted ? (
         <Reveal ref={row} step="snackbar">
+          {reason !== undefined ? (
+            // A blocked reason is the one text the ear row carries (calm transcript 11.9).
+            <View layout={{ height: size.earStatusHeight, alignItems: 'center', justifyContent: 'center' }}>
+              <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkSecondary} numberOfLines={1}>
+                {reason}
+              </Text>
+            </View>
+          ) : (
           <EarStatus
             mode={mode}
             ownerEar={ear ?? ownerEar}
@@ -177,6 +188,7 @@ function EarRow({ session, mode, guessed, onPress, ear, always }: { session: Liv
             onPress={onPress}
             {...(guessed ? { onCorrect: correct } : {})}
           />
+          )}
         </Reveal>
       ) : null}
     </View>
@@ -205,12 +217,42 @@ export interface LiveScreenProps {
   readonly route?: { readonly params?: { readonly fixture?: string } }
 }
 
+/**
+ * Release recordings only (`RECORD_FIXTURE`): the frame meter runs for the fixture's first 48 s and its numbers show in
+ * the top corner afterwards, for the screenshot (docs/MOTION.md, "Measured").
+ */
+function RecordMeter() {
+  const c = useColors()
+  const [stats, setStats] = useState('')
+  useEffect(() => {
+    motionKit.startFrameMeter()
+    const timer = setTimeout(() => {
+      const s = motionKit.stopFrameMeter()
+      setStats(`${s.frames} frames ${(s.durationMs / 1000).toFixed(1)} s · hitches ${s.hitches} · dropped ${s.droppedFrames} · p50 ${s.p50Ms.toFixed(1)} p95 ${s.p95Ms.toFixed(1)} p99 ${s.p99Ms.toFixed(1)} max ${s.longestMs.toFixed(1)} ms`)
+    }, 48_000)
+    return () => clearTimeout(timer)
+  }, [])
+  if (stats === '') return null
+  return (
+    <View layout={{ position: 'absolute', top: 60, left: 12, right: 12 }} isUserInteractionEnabled={false}>
+      <Text fontSize={11} lineHeight={14} color={c.accent}>
+        {stats}
+      </Text>
+    </View>
+  )
+}
+
 export function LiveScreen({ route }: LiveScreenProps) {
-  const fixtureName = __DEV__ ? route?.params?.fixture : undefined
+  const fixtureName = __DEV__ ? route?.params?.fixture : RECORD_FIXTURE
   // Fixtures run on their own memory core, so screenshots never touch the owner's learning data.
   const fixture = useMemo(() => (isLiveFixture(fixtureName) ? createFixtureSession(fixtureName) : undefined), [fixtureName])
   useEffect(() => () => fixture?.session.dispose(), [fixture])
-  return <Live session={fixture?.session ?? live} learning={fixture?.core ?? core} fixture={fixture?.screen} />
+  return (
+    <>
+      <Live session={fixture?.session ?? live} learning={fixture?.core ?? core} fixture={fixture?.screen} />
+      {!__DEV__ && RECORD_FIXTURE !== undefined ? <RecordMeter /> : null}
+    </>
+  )
 }
 
 function Live({ session, learning, fixture }: { session: LiveSession; learning: LearningCore; fixture: FixtureScreen | undefined }) {
@@ -382,6 +424,7 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
             onPress={openEarSetting}
             {...(fixture === undefined ? {} : { ear: 'left' as const })}
             {...(fixture?.earRow === true ? { always: true } : {})}
+            {...(view.reason === undefined ? {} : { reason: view.reason })}
           />
           <View layout={{ flex: 1 }}>
             <Feed

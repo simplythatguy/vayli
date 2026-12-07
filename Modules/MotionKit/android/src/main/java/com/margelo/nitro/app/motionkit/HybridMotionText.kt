@@ -20,7 +20,6 @@ private constructor(
   }
 
   override var text: String = ""
-  override var stableLength: Double = 0.0
   override var flow: Boolean = false
   override var fontSize: Double = 17.0
   override var fontWeight: MotionTextWeight = MotionTextWeight.REGULAR
@@ -28,6 +27,8 @@ private constructor(
   override var color: Double = 0.0
   override var quietFrom: Double = 0.0
   override var quietColor: Double = 0.0
+
+  override fun reveal(index: Double, delay: Double, duration: Double) {}
 
   override fun takeSamples(): DoubleArray = DoubleArray(0)
 

@@ -27,6 +27,35 @@ class StubRecognizer {
   dispose() {}
 }
 
+// The screens' shared harness (src/screens/learn/__tests__/nativeHarness.ts) has the same list: `mock.module` is global
+// to the test process, so when this file registers first the screen tests that run after it still render their rows.
+// (Importing the harness itself would register its other stubs over this file's.)
+interface StubSource {
+  items: readonly { type: string; key: string; data: unknown }[]
+  replaceData(next: readonly { type: string; key: string; data: unknown }[]): void
+  subscribe(listener: () => void): () => void
+}
+function createListDataSource(): StubSource {
+  const listeners = new Set<() => void>()
+  const source: StubSource = {
+    items: [],
+    replaceData(next) {
+      source.items = next
+      for (const l of [...listeners]) l()
+    },
+    subscribe(l) {
+      listeners.add(l)
+      return () => void listeners.delete(l)
+    },
+  }
+  return source
+}
+function List({ dataSource, renderers }: { dataSource: StubSource; renderers: Record<string, (info: unknown) => unknown> }) {
+  const react = createRequire(import.meta.url)('react') as typeof import('react')
+  const items = react.useSyncExternalStore(dataSource.subscribe, () => dataSource.items)
+  return react.createElement('View', null, items.map((item, index) => react.createElement('View', { key: `${item.type}:${item.key}` }, renderers[item.type]!({ item, index }) as never)))
+}
+
 mock.module('nitro-ui-renderer', () => ({
   View: 'View',
   Text: 'Text',
@@ -35,6 +64,10 @@ mock.module('nitro-ui-renderer', () => ({
   ScrollView: 'ScrollView',
   ScrollViewContent: 'ScrollViewContent',
   TextInput: 'TextInput',
+  // The shared harness's list, so a screen test that runs after this file in one process still renders its rows.
+  List,
+  createListDataSource,
+  Appearance: { setColorScheme() {} },
   TapGestureRecognizer: StubRecognizer,
   LongPressGestureRecognizer: StubRecognizer,
   PanGestureRecognizer: StubRecognizer,
@@ -42,9 +75,12 @@ mock.module('nitro-ui-renderer', () => ({
   AnimationCurve: { Linear: 0, EaseIn: 1, EaseOut: 2, EaseInOut: 3 },
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
   useKeyboardInset: () => 0,
+  Keyboard: { dismiss: () => Promise.resolve() },
 }))
 mock.module('nitro-ui-renderer/hybrids', () => ({ ImageFactory: { loadFromSymbol: () => ({}) } }))
-mock.module('nitro-ui-core', () => ({ Platform: { OS: 'ios' } }))
+// The same stub as the screens' shared harness (src/screens/learn/__tests__/nativeHarness.ts): `mock.module` is global
+// to the test process, so a narrower stub here broke the screen tests when the whole suite ran in one process.
+mock.module('nitro-ui-core', () => ({ Platform: { OS: 'ios' }, Linking: { openURL: () => Promise.resolve() } }))
 ;(globalThis as { __DEV__?: boolean }).__DEV__ = false
 
 // ---- A counting host renderer --------------------------------------------------------------------
@@ -57,7 +93,7 @@ interface Host {
   updates: number
 }
 
-const log = { created: 0, updated: [] as Host[], motion: [] as { host: Host; call: string }[], fronts: [] as { host: Host; count: number; flow: boolean }[] }
+const log = { created: 0, updated: [] as Host[], motion: [] as { host: Host; call: string }[], fronts: [] as { host: Host; call: string; args: number[] }[] }
 
 function makeRenderer() {
   // react-reconciler is the renderer's own dependency: resolve it from there (same React instance).
@@ -98,8 +134,9 @@ function makeRenderer() {
         }
       }
       if (type === 'MotionReveal') {
-        // The flowing front's one call: how many leading boxes are stable, and whether the line is live.
-        host.setTarget = (count: number, flow: boolean) => log.fronts.push({ host, count, flow })
+        // The word reveal's calls: whether the line flows, and each word's boxes with their delay and duration.
+        host.setFlow = (flow: boolean) => log.fronts.push({ host, call: 'setFlow', args: [flow ? 1 : 0] })
+        host.reveal = (from: number, to: number, delay: number, duration: number) => log.fronts.push({ host, call: 'reveal', args: [from, to, delay, duration] })
       }
       return host
     },
@@ -228,7 +265,7 @@ function w(id: string, text: string, state: LineWord['state'], isPartial = false
 
 // ---- Tests ----------------------------------------------------------------------------------------
 
-let TranscriptLine: ComponentType<{ words: readonly LineWord[]; mode: 'soundItOut' | 'pinyin' | 'both' | 'none'; live?: boolean }>
+let TranscriptLine: ComponentType<{ words: readonly LineWord[]; mode: 'soundItOut' | 'pinyin' | 'both' | 'none'; reveal?: readonly number[] }>
 let createElement: typeof import('react').createElement
 
 beforeAll(async () => {
@@ -313,60 +350,81 @@ describe('caption hot path (calm transcript: one box per character)', () => {
     expect(log.updated.filter((h) => words.has(h)).length).toBe(0)
   })
 
-  test('text arrives behind one front (docs/MOTION.md): no per-character animation, the front stops before the unstable tail', () => {
+  test('words arrive whole, at their times (docs/MOTION.md): one reveal per word over its boxes, none for a word without a time', () => {
     const r = makeRenderer()
-    r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut', live: true }))
-    const earlier = hostsOf(r.root, EARLIER)
-    log.motion = []
     log.fronts = []
-    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '谁', 'practising', true)], mode: 'soundItOut', live: true }))
+    const at = performance.now() + 1000
+    // FINAL is 5 words, 7 boxes; the stager has released the first four.
+    r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut', reveal: [at, at + 300, at + 600, at + 900] }))
+    const reveals = log.fronts.filter((f) => f.call === 'reveal')
+    expect(log.fronts[0]!.call).toBe('setFlow')
+    expect(log.fronts[0]!.args[0]).toBe(1)
+    expect(reveals.length).toBe(4)
+    // Each word's boxes together, in order, back to back; a word is never split.
+    let end = 0
+    for (const f of reveals) {
+      expect(f.args[0]).toBe(end)
+      expect(f.args[1]).toBeGreaterThan(f.args[0]!)
+      end = f.args[1]!
+    }
+    expect(end).toBeLessThan(7)
+    // Delays follow the times (seconds from now), evenly.
+    expect(reveals[1]!.args[2]! - reveals[0]!.args[2]!).toBeCloseTo(0.3, 2)
+    expect(reveals.every((f) => f.args[3]! > 0)).toBe(true)
+
+    // A partial word laid out at the end: no entrance of its own, drawn in its final ink, and no reveal until it has a time.
+    log.fronts = []
+    log.motion = []
+    const earlier = hostsOf(r.root, EARLIER)
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '谁', 'practising', true)], mode: 'soundItOut', reveal: [at, at + 300, at + 600, at + 900] }))
     const box = wordBoxes(r.root, '谁')[0]!
-    // Laid out at once, in its final place, with no entrance of its own.
     expect(box.props.entrance).toBeUndefined()
-    // One front for the line: up to the 7 stable characters, not the partial 谁.
-    expect(log.fronts.at(-1)!.count).toBe(7)
-    expect(log.fronts.at(-1)!.flow).toBe(true)
-    expect(new Set(log.fronts.map((f) => f.host)).size).toBe(1)
+    expect(log.fronts.filter((f) => f.call === 'reveal').length).toBe(0)
     expect(log.motion.filter((m) => earlier.has(m.host)).length).toBe(0)
-    // The unstable word is already drawn in its final ink, so it never changes once the front reaches it.
     expect(box.children[0]!.props.color).toBe(wordBoxes(r.root, '是')[0]!.children[0]!.props.color)
   })
 
-  test('characters of a saved line simply are there: no entrance', () => {
+  test('characters of a saved line simply are there: no entrance, no flow', () => {
     const r = makeRenderer()
     r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut' }))
     const boxes = EARLIER.flatMap((g) => wordBoxes(r.root, g))
     expect(boxes.every((h) => h.props.entrance === undefined)).toBe(true)
+    expect(log.fronts.at(-1)!.call).toBe('setFlow')
+    expect(log.fronts.at(-1)!.args[0]).toBe(0)
   })
 
-  test('finalising touches that word only and draws nothing new; the spotlight cross-fades that word only', () => {
+  test('a word given its time is handed over once; the spotlight cross-fades that word only', () => {
     const r = makeRenderer()
-    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', true)], mode: 'soundItOut', live: true }))
+    const at = performance.now()
+    const times = [at, at, at, at, at]
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', true)], mode: 'soundItOut', reveal: times }))
     const others = hostsOf(r.root, EARLIER)
     const tail = () => hostsOf(r.root, ['打扫'])
 
     log.motion = []
     log.fronts = []
-    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', false)], mode: 'soundItOut', live: true }))
-    // Final: the front may now go to the end; the word's ink was already final, so nothing cross-fades.
-    expect(log.fronts.at(-1)!.count).toBe(9)
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', false)], mode: 'soundItOut', reveal: [...times, at + 300] }))
+    // Only the new word goes to the native line: its two boxes.
+    const reveals = log.fronts.filter((f) => f.call === 'reveal')
+    expect(reveals.length).toBe(1)
+    expect(reveals[0]!.args.slice(0, 2)).toEqual([7, 9])
     expect(log.motion.filter((m) => others.has(m.host)).length).toBe(0)
 
     log.motion = []
-    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', false, { spotlight: true })], mode: 'soundItOut', live: true }))
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '打扫', 'new', false, { spotlight: true })], mode: 'soundItOut', reveal: [...times, at + 300] }))
     expect(log.motion.some((m) => m.call === 'crossfade' && tail().has(m.host))).toBe(true)
     expect(log.motion.filter((m) => others.has(m.host)).length).toBe(0)
   })
   test('the next caption after a flip touches only the tail again', async () => {
     const { setScheme } = await import('../../theme/scheme')
     const r = makeRenderer()
-    r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut', live: true }))
+    r.render(createElement(TranscriptLine, { words: FINAL, mode: 'soundItOut' }))
     setScheme('light')
     await r.flush()
     const earlier = hostsOf(r.root, EARLIER)
     log.updated = []
     log.created = 0
-    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '谁', 'practising', true)], mode: 'soundItOut', live: true }))
+    r.render(createElement(TranscriptLine, { words: [...FINAL, w('6', '谁', 'practising', true)], mode: 'soundItOut' }))
     expect(log.updated.filter((h) => earlier.has(h)).length).toBe(0)
     expect(log.created).toBe(2)
     setScheme('dark')
@@ -393,14 +451,15 @@ describe('appearance flip (docs/design/light-appearance.md): every colour change
     startedAt: 0,
     chunks: [
       { id: 'c1', words: SAID, english: 'The fridge is.', closed: true },
-      { id: 'c2', words: OPEN, english: 'Whose milk', closed: false },
+      // Staged on Live: its said line is drawn (it has a time), so its still-arriving word is in its final ink.
+      { id: 'c2', words: OPEN, english: 'Whose milk', closed: false, stage: { lead: [0], said: { at: 0, step: 0 } } },
     ],
   }
   const glyphColor = (root: Host, glyph: string) => wordBoxes(root, glyph)[0]!.children[0]!.props.color as number
 
   test('a flip re-renders the closed chunk once with the light roles, creates and remounts nothing, and animates no character', async () => {
     const r = makeRenderer()
-    r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut', live: true }))
+    r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut' }))
     const boxes = hostsOf(r.root, ['冰箱', '里', '是', '牛奶'])
     const dark = tokens.colors.dark
     const light = tokens.colors.light
@@ -434,7 +493,7 @@ describe('appearance flip (docs/design/light-appearance.md): every colour change
 
     // Normal use afterwards: rendering the same turn again updates nothing.
     log.updated = []
-    r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut', live: true }))
+    r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut' }))
     expect(log.updated.length).toBe(0)
 
     // And back: the dark numbers return exactly.
@@ -447,7 +506,7 @@ describe('appearance flip (docs/design/light-appearance.md): every colour change
   test('setting the same appearance again re-renders nothing', async () => {
     scheme.setScheme('dark')
     const r = makeRenderer()
-    r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut', live: true }))
+    r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut' }))
     log.updated = []
     scheme.setScheme('dark')
     await r.flush()
@@ -534,7 +593,7 @@ describe('chunk roles (owner, 2026-12-07): the translation leads, what was said 
   test('a line that has not arrived holds one line of its role, above what was said', () => {
     const r = makeRenderer()
     r.render(createElement(TranscriptTurn, { line: turn('roommate', [chunk('c1', MILK, '', { closed: false, reserve: 'en' })]), mode: 'soundItOut' }))
-    const chunkView = r.root.children[0]!.children.at(-1)!
+    const chunkView = r.root.children[0]!.children[0]!.children.at(-1)!
     const held = chunkView.children[0]!
     expect((held.props.layout as { height?: number }).height).toBe(tokens.chunkLine.lead.en.lineHeight)
   })

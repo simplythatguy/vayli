@@ -40,8 +40,8 @@ export { PitchLine, type PitchLineProps } from './transcript/PitchLine'
 export { PeekContent, RespelledLine, RespelledSyllables, type PeekContentProps, type RespelledLineProps, type RespelledSyllablesProps } from './transcript/ReadingAid'
 export { aidContent, lineMetrics, pitchLine, scaledType, setTranscriptTextScale, stepInk, TRANSCRIPT_SCALE, wordAppearance } from './transcript/layout'
 export { closePeek, onPeekChange, isPeekOpen } from './transcript/peek'
-export { chunkAdvance } from './motion/chunkAdvance'
-export { measureFronts, takeFrontSamples, useFlowFront } from './motion/flow'
+export { chunkAdvance, stepDefocus, stepLeadIn, stepRefocus, type StepStyle } from './motion/chunkAdvance'
+export { measureFronts, takeFrontSamples, useWordReveal } from './motion/flow'
 export { QuickViewRow, type QuickViewRowProps, type QuickViewToggle } from './QuickViewRow'
 
 // The Gallery is a development screen: import it from './Gallery' so the app bundle never carries it.
