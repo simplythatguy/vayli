@@ -30,6 +30,11 @@ export interface SpeechSoFar {
   readonly ongoing: boolean
   /** From its onset to its last voiced moment, or to now while it goes on. */
   readonly spokenMs: number
+  /**
+   * The phone's own voice gated the microphone while it was still being said: `spokenMs` is how long it had gone on by
+   * then, and how long it went on after is not known.
+   */
+  readonly cut: boolean
 }
 
 export class SpeechTrack {
@@ -63,7 +68,8 @@ export class SpeechTrack {
   /**
    * The speech of the utterance whose voice began at `startMs`, as known at `atMs`: its stretches joined while the
    * silence between them is shorter than the engine's utterance end. Undefined when the track has no onset for it (no
-   * meter readings, or the phone's voice gated the microphone): nothing is known.
+   * meter readings, or the phone's voice gated the microphone before it began): nothing is known. `cut` when the phone's
+   * voice gated it part-way.
    */
   of(startMs: number, atMs: number): SpeechSoFar | undefined {
     const first = this.stretches.findIndex((s) => s.on >= startMs - ONSET_BEFORE_MS && s.on <= startMs + ONSET_AFTER_MS)
@@ -74,9 +80,8 @@ export class SpeechTrack {
       if (last.end === undefined || next.on > atMs || next.on - last.end >= UTTERANCE_END_SILENCE_MS) break
       last = next
     }
-    if (last.gated) return undefined
-    if (last.end === undefined) return { ongoing: true, spokenMs: Math.max(0, atMs - startMs) }
-    return { ongoing: false, spokenMs: Math.max(0, last.end - startMs) }
+    if (last.end === undefined) return { ongoing: true, spokenMs: Math.max(0, atMs - startMs), cut: false }
+    return { ongoing: false, spokenMs: Math.max(0, last.end - startMs), cut: last.gated }
   }
 
   /**
@@ -86,7 +91,7 @@ export class SpeechTrack {
    */
   resumedAfter(startMs: number, atMs: number, withinMs: number): boolean {
     const speech = this.of(startMs, atMs)
-    if (speech === undefined || speech.ongoing) return false
+    if (speech === undefined || speech.ongoing || speech.cut) return false
     const end = startMs + speech.spokenMs
     return this.stretches.some((s) => s.on - end >= UTTERANCE_END_SILENCE_MS && s.on - end <= withinMs && s.on <= atMs)
   }

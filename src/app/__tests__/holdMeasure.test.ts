@@ -140,14 +140,30 @@ const SHORT_OFFSETS = ALL_RECORDED.filter((u) => ackSize(finalText(u), u.languag
 
 const BLIND = ACK_CASES.filter((c) => c.set.startsWith('blind') || c.set.startsWith('round3'))
 
-function blindScenario(c: AckCase, n: number): Scenario {
+/**
+ * The text of a blind line as Gemini's input transcription gives it. `written`: as the set writes it (mostly with no
+ * mark). `marked`: with the closing mark Gemini puts on a short line already over when its first piece arrives. In the
+ * 13 recorded simulator runs (tools/live-probe/results/simulator-*.json) 18 short lines were whole at their first piece:
+ * 15 ended a sentence ("No way.", "Definitely." twice each, 没错。, "Sure." and "Yes." twice, 不是。 twice, "How much?",
+ * "When?", "Really?", and "Yeah." revised to "Yeah," 10 ms later) and 3 ended on a comma ("Yeah,", 好， twice). So a
+ * line with no mark of its own gets a full stop, and every sixth a comma.
+ */
+type Transcribed = 'written' | 'marked'
+function transcribed(c: AckCase, n: number, form: Transcribed): string {
+  if (form === 'written' || /[.。?？!！…,，]$/u.test(c.text)) return c.text
+  const comma = n % 6 === 5
+  return c.text + (c.language === 'zh' ? (comma ? '，' : '。') : comma ? ',' : '.')
+}
+
+function blindScenario(c: AckCase, n: number, form: Transcribed = 'written'): Scenario {
   const holderLanguage: 'en' | 'zh' = c.language === 'en' ? 'zh' : 'en'
   const holder = statement(holderLanguage, n)
   const start = 3700
   const end = start + speakingMs(c.text, c.language)
   const arrive = start + SHORT_OFFSETS[n % SHORT_OFFSETS.length]!
   const u = { id: 'line', language: c.language, speechStartMs: start }
-  const line: Utterance = { ...u, speechEndMs: end, events: [piece(u, c.text, arrive), piece(u, c.text, Math.max(end, arrive) + 1500, true)] }
+  const text = transcribed(c, n, form)
+  const line: Utterance = { ...u, speechEndMs: end, events: [piece(u, text, arrive), piece(u, text, Math.max(end, arrive) + 1500, true)] }
   const followed = HOLDER[holderLanguage][n % 3]!.followed
   const nextStart = end + 600
   const v = { id: 'next', language: holderLanguage, speechStartMs: nextStart }
@@ -223,10 +239,11 @@ describe('only a line short in speech is held, and it is placed once: lines arri
       for (const r of rows) expect(r.waitMs).toBeLessThanOrEqual(Math.max(0, ACK_RULES.maxSpeechMs - r.firstOffsetMs) + 34)
     }, 60_000)
 
-    test(`blind sets, ${label}`, async () => {
+    for (const form of ['written', 'marked'] as const)
+    test(`blind sets, ${label}, text as ${form === 'written' ? 'written' : 'Gemini marks it'}`, async () => {
       const rows: (Outcome & { testCase: AckCase })[] = []
       for (const [n, testCase] of BLIND.entries()) {
-        const scenario = gate ? gated(blindScenario(testCase, n), n, (u) => u.id !== 'line') : blindScenario(testCase, n)
+        const scenario = gate ? gated(blindScenario(testCase, n, form), n, (u) => u.id !== 'line') : blindScenario(testCase, n, form)
         rows.push(...(await play(LiveFeed, dictionary, scenario, checkMs)).map((r) => ({ ...r, testCase })))
       }
       const reactions = rows.filter((r) => r.expected === 'reaction')
@@ -235,7 +252,7 @@ describe('only a line short in speech is held, and it is placed once: lines arri
       const asAck = turns.filter((r) => r.as === 'reaction')
       console.log(
         [
-          `blind sets, ${label}: ${rows.length} lines (${turns.length} short real turns, ${reactions.length} reactions; first pieces ${SHORT_OFFSETS[0]}–${SHORT_OFFSETS.at(-1)} ms in)`,
+          `blind sets, ${label}, text ${form}: ${rows.length} lines (${turns.length} short real turns, ${reactions.length} reactions; first pieces ${SHORT_OFFSETS[0]}–${SHORT_OFFSETS.at(-1)} ms in)`,
           `  short real turns: ${summary(turns)}; placed as reactions ${asAck.length}${asAck.length > 0 ? ` (${asAck.map((r) => r.testCase.text).join(', ')})` : ''}`,
           `  reactions: ${summary(reactions)}; placed as turns ${asTurn.length} (${asTurn.map((r) => r.testCase.text).join(', ')})`,
         ].join('\n'),

@@ -228,6 +228,11 @@ function scriptOf(text: string): 'zh' | 'en' | undefined {
 }
 
 /** The language said, from one event (see `sideOf`). */
+/** Whether a line's text ends a sentence (。？！.?!…), past closing quotes and brackets. */
+function endsSentence(text: string): boolean {
+  return /[。？！.?!…]$/u.test(text.replace(/[\s」』”"’）)]+$/u, ''))
+}
+
 function spokenOf(event: TranscriptEvent): Spoken {
   return sideOf(event) === 'owner' ? 'en' : 'zh'
 }
@@ -567,14 +572,21 @@ export class LiveFeed {
   /**
    * Whether a line is still short in speech (S2): its voice, as far as the engine's voice activity tells, has not gone
    * on longer than a reaction can last (`ACK_RULES.maxSpeechMs`). The first piece of a reply arrives about a second
-   * into it, while it is still being said; a reaction has usually ended by then (calm transcript 11.11). With no voice
-   * activity for it (no meter readings, or the phone's own voice muted the meter while the line was being said) nothing
-   * is known, and a line not known to be short is never held (round 5: a reply said while the phone speaks would
-   * otherwise wait the whole hold).
+   * into it, while it is still being said; a reaction has usually ended by then (calm transcript 11.11).
+   *
+   * With no voice activity for its end (no meter readings, or the phone's own voice muted the meter while the line was
+   * being said), the transcript's shape tells instead (round 6). Gemini closes a short line that is already over when
+   * its first piece arrives with a sentence mark ("No way.", 没错。, "When?") and leaves a line still being said open
+   * ("Sure,", 好啊,, 几点): in the 13 recorded simulator runs, 15 of 18 short lines whole at their first piece ended a
+   * sentence, and no line that went on did except 可以。, revised to 可以， 17 ms later. So a line whose text ends a
+   * sentence is short and may be held like any other; one that does not is still being said and is placed at once
+   * (`isShort` has already checked the text against the S2 limits). Voice heard past the limit before the phone cut it
+   * still makes it long.
    */
   private shortInSpeech(turn: Turn, atMs: number): boolean {
     const speech = this.speech.of(turn.speechStartMs, atMs)
-    return speech !== undefined && speech.spokenMs <= ACK_RULES.maxSpeechMs
+    if (speech !== undefined && (!speech.cut || speech.spokenMs > ACK_RULES.maxSpeechMs)) return speech.spokenMs <= ACK_RULES.maxSpeechMs
+    return endsSentence(turn.sourceText)
   }
 
   /**
@@ -1060,7 +1072,13 @@ export class LiveFeed {
     const chineseFinal = saidEnglish ? turn.translationFinal : turn.sourceFinal
     const englishText = saidEnglish ? turn.sourceText : turn.translationText
     const englishFinal = saidEnglish ? turn.sourceFinal : turn.translationFinal
-    const partialFrom = chineseFinal ? Number.POSITIVE_INFINITY : Math.max(0, chinese.length - STABLE_LOOKBACK)
+    // Words still being revised. ZH's Chinese for the owner's English says where its words are final (round 6: as soon
+    // as no text still to come can re-split them); what a roommate said keeps the last `STABLE_LOOKBACK` characters open.
+    const partialFrom = chineseFinal
+      ? Number.POSITIVE_INFINITY
+      : saidEnglish
+        ? (snapshot.words.find((word) => word.end > snapshot.stableEnd)?.start ?? Number.POSITIVE_INFINITY)
+        : Math.max(0, chinese.length - STABLE_LOOKBACK)
     const words = toLineWords(turn.id, snapshot.words, partialFrom, turn.words)
     const chunks = this.chunks(turn, snapshot, words, englishFinal)
     const { english, englishPartial } = splitEnglish(englishText, englishFinal)

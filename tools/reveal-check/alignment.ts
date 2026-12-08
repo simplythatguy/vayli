@@ -156,10 +156,13 @@ export function makeCore(): LearningCore {
   return createLearningCore({ dictionary: loadDictionary(), storage: createMemoryStorage(), writeScheduler: { schedule: () => {} }, srs: { enableFuzz: false }, now: () => Date.UTC(2026, 11, 7, 9) })
 }
 
-const translationLine = (chunk: Chunk) => (chunk.lead.said ? chunk.secondary : chunk.lead)
-const lineText = (chunk: Chunk) => `${translationLine(chunk).text}${translationLine(chunk).partial}`.trim()
+export const translationLine = (chunk: Chunk) => (chunk.lead.said ? chunk.secondary : chunk.lead)
+export const lineText = (chunk: Chunk) => `${translationLine(chunk).text}${translationLine(chunk).partial}`.trim()
 
-export function stream(core: LearningCore, testCase: AlignCase, timing: Timing, id: string, base = 0): Streamed {
+/** Called after each delivery with its time (s), the line's chunks and the translation delivered so far (`settle-why.ts`). */
+export type StreamObserver = (t: number, chunks: readonly Chunk[], delivered: string, final: boolean) => void
+
+export function stream(core: LearningCore, testCase: AlignCase, timing: Timing, id: string, base = 0, observe?: StreamObserver): Streamed {
   const { said, translation, end } = timeline(testCase, timing)
   const line = core.createLiveLine(id, testCase.said === 'en' ? { said: 'en' } : undefined)
   const rnd = random(timing.seed + 13)
@@ -177,7 +180,9 @@ export function stream(core: LearningCore, testCase: AlignCase, timing: Timing, 
       const tr = translationLine(chunk)
       const settled = displayWords(tr).filter((w) => w.settled).map((w) => w.text).join(' ')
       const was = shown.get(chunk.index) ?? ''
-      if (!settled.startsWith(was) && !(tr.done && lineText(chunk).replace(/\s+/g, ' ').startsWith(was))) moves.push(`chunk ${chunk.index + 1}: "${was}" → "${settled}"`)
+      // Each shown word stays whole: "下" shown, then "下个", is a moved word (a word that grew), not text added after it.
+      const kept = (now: string) => was === '' || `${now} `.startsWith(`${was} `)
+      if (!kept(settled) && !(tr.done && kept(lineText(chunk).replace(/\s+/g, ' ')))) moves.push(`chunk ${chunk.index + 1}: "${was}" → "${settled}"`)
       if (settled.length >= was.length) shown.set(chunk.index, settled)
       // Live draws a chunk's said line once both its lines are done (src/app/liveFeed.ts), and places a chunk with no
       // translation of its own as the continuation of the one above: that must be known by then and never change.
@@ -226,6 +231,7 @@ export function stream(core: LearningCore, testCase: AlignCase, timing: Timing, 
     }
     check()
     note(event.t * 1000)
+    observe?.(event.t, line.getSnapshot().chunks, lastTr, false)
   }
   const final = base + Math.round((end + 0.4) * 1000)
   updateSaid(said.map((u) => u.text).join(''), { at: final, final: true })
@@ -233,6 +239,7 @@ export function stream(core: LearningCore, testCase: AlignCase, timing: Timing, 
   updateTr((lastTr = translation.map((u) => u.text).join('')), { at: final + 300, final: true })
   check()
   note((end + 0.7) * 1000)
+  observe?.(end + 0.7, line.getSnapshot().chunks, lastTr, true)
   const waits = settledAt.map((t, i) => t - deliveredAt[i]!)
   return { chunks: line.getSnapshot().chunks, translation: translation.map((u) => u.text).join(''), moves, waits }
 }

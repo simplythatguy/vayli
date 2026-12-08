@@ -85,6 +85,8 @@ const fmt = (t: Tally) =>
   const timings = [DESIGN, ...variations(VARIATIONS, SEED)]
   let serial = 0
   const all = { design: empty(), varied: empty() }
+  // The same, per direction: what a roommate said in Chinese (English under it) and what the owner said in English.
+  const direction = { zh: empty(), en: empty() }
   for (const [setName, cases] of Object.entries(SETS)) {
     if (ONLY !== undefined && ONLY !== setName) continue
     const design = empty()
@@ -97,6 +99,7 @@ const fmt = (t: Tally) =>
         const result = stream(core, testCase, timing, `align-${serial}`, serial++ * 600_000)
         const verdict = judge(testCase, result)
         tally(timing === DESIGN ? design : varied, testCase, verdict, result.moves.length, result.waits)
+        if (timing !== DESIGN) tally(direction[testCase.said], testCase, verdict, result.moves.length, result.waits)
         tally(perTiming, testCase, verdict, result.moves.length)
         for (const v of verdict.chunks) {
           if (v.start && v.end && v.right !== false) continue
@@ -125,6 +128,8 @@ const fmt = (t: Tally) =>
   const failed = (t: Tally) => t.groupsRight < t.groups || t.misaligned > 0 || t.moves > 0
   console.log(`all, design timing: ${fmt(all.design)}`)
   console.log(`all, ${VARIATIONS} variations: ${fmt(all.varied)}`)
+  console.log(`  said in Chinese (roommate direction), ${VARIATIONS} variations: ${fmt(direction.zh)}`)
+  console.log(`  said in English (owner direction), ${VARIATIONS} variations: ${fmt(direction.en)}`)
   console.log(failed(all.design) || failed(all.varied) ? `FAIL: ${all.design.groups - all.design.groupsRight + all.varied.groups - all.varied.groupsRight} groups not their pair, ${all.design.misaligned + all.varied.misaligned} off a clause, ${all.design.moves + all.varied.moves} moved` : `OK: every group is its pair, on a clause, and nothing shown moved (${1 + VARIATIONS} timings)`)
   if (failed(all.design) || failed(all.varied)) process.exitCode = 1
 }

@@ -5,7 +5,7 @@
 import '../../screens/learn/__tests__/nativeHarness'
 import { describe, expect, test } from 'bun:test'
 import { createLearningCore, createMemoryStorage, loadDictionary, resetGeminiAvailability, type FetchLike } from '../../core'
-import { DEFAULT_LIVE_CONFIG, type AudioRouteInfo, type LiveEngine, type LiveEvent, type MeterEvent, type OutputMode } from '../../live/types'
+import { DEFAULT_LIVE_CONFIG, type AudioRouteInfo, type LiveEngine, type LiveEvent, type MeterEvent, type OutputMode, type TranscriptEvent } from '../../live/types'
 import { createBudsMemory, createMemoryBudsStorage, type BudsMemory } from '../buds'
 import type { createLiveSession as CreateLiveSession } from '../liveSession'
 
@@ -543,7 +543,7 @@ describe('engine events through the live session', () => {
       for (let at = from; at < to; at += 33) hear(false, at, true)
     }
 
-    test('a line begun while the phone speaks has no voice activity: placed with its first piece, never held', () => {
+    test('a line begun while the phone speaks with no sentence end yet is still being said: placed with its first piece, never held', () => {
       const timers = manualTimers()
       const { live, emit, hear } = session({ kind: 'native', timers, meter: true })
       emit(holderSaid)
@@ -562,6 +562,104 @@ describe('engine events through the live session', () => {
       expect(ids(live)).toEqual(['u1'])
       // The phone starts speaking 900 ms into the line, while it is still being said: its length is now unknown.
       hear(false, 4900, true)
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      live.dispose()
+    })
+
+    // Round 6: with no voice activity, the transcript's shape. (No key here: a line that is no reaction by its form, 没错
+    // or 可以, is a turn at the engine's first report by S7 whatever its shape, so these use reactions by form.) The owner's English statement; its Chinese plays from the
+    // phone over [3000, 7000); the roommate's line begins at 4000 under it.
+    const ownerSaid: LiveEvent = {
+      type: 'transcript',
+      event: { utteranceId: 'u1', role: 'source', session: 'zh-Hans', language: 'en', text: 'I went to the supermarket after work and bought a lot of vegetables.', isFinal: true, timestampMs: 3500, speechStartMs: 500 },
+    }
+    const ownerGoesOn = (at: number): LiveEvent => ({
+      type: 'transcript',
+      event: { utteranceId: 'u3', role: 'source', session: 'zh-Hans', language: 'en', text: 'And then I cooked dinner for everyone.', isFinal: false, timestampMs: at, speechStartMs: at - 1100 },
+    })
+
+    test('a short line under the phone that already ends its sentence is known to be short: held until decided, never a turn on screen', () => {
+      const timers = manualTimers()
+      const { live, emit, hear, resolved } = session({ kind: 'native', timers, meter: true })
+      emit(ownerSaid)
+      phone(hear, 3000, 7000)
+      emit(piece('u2', 'zh', '对对对。', 5100, 4000))
+      emit(run('u2', 'zh', '对对对', 'pending'))
+      expect(ids(live)).toEqual(['u1'])
+      // The owner goes on: the engine reports S4, and the line is the acknowledgement under the owner's chunk.
+      emit(ownerGoesOn(5900))
+      emit(run('u2', 'zh', '对对对', 'reaction'))
+      timers.advance(2000)
+      expect(ids(live)).toEqual(['u1', 'u3'])
+      expect(live.feed.getLines()[0]!.chunks!.flatMap((chunk) => chunk.acks ?? []).map((ack) => ack.text)).toEqual(['对对对'])
+      expect(resolved).toEqual(['r-u2 reaction'])
+      // The next lines of the conversation: the owner's turn goes on as its own line, nothing re-placed.
+      emit({ type: 'transcript', event: { ...(ownerGoesOn(6900).event as TranscriptEvent), text: 'And then I cooked dinner for everyone. It was a lot.' } })
+      expect(ids(live)).toEqual(['u1', 'u3'])
+      live.dispose()
+    })
+
+    test('a marked short line that goes on is placed at the piece that opens it again, as a turn, with its voice', () => {
+      const timers = manualTimers()
+      const { live, emit, hear, resolved } = session({ kind: 'native', timers, meter: true })
+      emit(ownerSaid)
+      phone(hear, 3000, 7000)
+      // Gemini closed it, then reopened it 17 ms later (as it did with the recorded 可以。 → 可以，).
+      emit(piece('u2', 'zh', '好。', 5065, 4000))
+      emit(run('u2', 'zh', '好', 'pending'))
+      expect(ids(live)).toEqual(['u1'])
+      emit(piece('u2', 'zh', '好，', 5082, 4000))
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      expect(resolved).toEqual(['r-u2 turn'])
+      live.dispose()
+    })
+
+    test('a marked short line that grows into a sentence is placed at that piece', () => {
+      const timers = manualTimers()
+      const { live, emit, hear } = session({ kind: 'native', timers, meter: true })
+      emit(ownerSaid)
+      phone(hear, 3000, 7000)
+      emit(piece('u2', 'zh', '好。', 5000, 4000))
+      emit(run('u2', 'zh', '好', 'pending'))
+      expect(ids(live)).toEqual(['u1'])
+      timers.advance(900)
+      emit(piece('u2', 'zh', '好。我明天去买。', 5900, 4000))
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      live.dispose()
+    })
+
+    test('a short line under the phone that ends on a comma is still being said: placed at once', () => {
+      const timers = manualTimers()
+      const { live, emit, hear } = session({ kind: 'native', timers, meter: true })
+      emit(ownerSaid)
+      phone(hear, 3000, 7000)
+      emit(piece('u2', 'zh', '好啊，', 5200, 4000))
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      live.dispose()
+    })
+
+    test('a line heard past a reaction\'s length before the phone cut it is long, whatever its mark', () => {
+      const timers = manualTimers()
+      const { live, emit, hear } = session({ kind: 'native', timers, meter: true })
+      emit(ownerSaid)
+      voiced(hear, 4000, 6000, 5300)
+      phone(hear, 5300, 7000)
+      emit(piece('u2', 'zh', '没错。', 5500, 4000))
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      live.dispose()
+    })
+
+    test('a marked line cut by the phone while still short is held: its shape decides', () => {
+      const timers = manualTimers()
+      const { live, emit, hear } = session({ kind: 'native', timers, meter: true })
+      emit(ownerSaid)
+      voiced(hear, 4000, 6000, 4500)
+      phone(hear, 4500, 7000)
+      emit(piece('u2', 'zh', '对对对。', 5100, 4000))
+      emit(run('u2', 'zh', '对对对', 'pending'))
+      expect(ids(live)).toEqual(['u1'])
+      // Undecided at the hold's end: a turn.
+      timers.advance(1300)
       expect(ids(live)).toEqual(['u1', 'u2'])
       live.dispose()
     })

@@ -66,7 +66,7 @@ engine TranscriptEvent (partial/final, per utterance id)
 ```
 
 - In every chunk the translation leads and what was said is the secondary line, in both directions (owner, 2026-12-07): a roommate's Chinese shows its English first; the owner's English shows the Chinese said for them first. The core decides the roles (`docs/learning-core.md`, 10.17).
-- Words starting within the last `STABLE_LOOKBACK` (4) characters of a Chinese line that is not final are partial.
+- Words starting within the last `STABLE_LOOKBACK` (4) characters of what a roommate said are partial while it is not final. ZH's Chinese for the owner's English is partial from its first word that ends past `LineSnapshot.stableEnd`, the place up to which no text still to come can re-split it (round 6, calm-transcript 10.4).
 - A caption update touches only its own turn; every other turn keeps its `TranscriptLineData` object, and unchanged words keep their `LineWord` object. The List's per-type comparator then skips every other row.
 - A word state change (long-press, Save, Mark known, heard enough times) is republished by the core only for live lines that show the word; the feed rebuilds only those turns.
 - Each final utterance is logged once (`core.finalizeUtterance`, guarded per turn and by the core per id). The translation is added with `core.log.update` when it settles. **The demo conversation is never logged**, so scripted lines never count as heard.

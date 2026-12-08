@@ -215,3 +215,60 @@ describe('a translation breaks only where its own clauses end', () => {
     })
   }
 })
+
+// Round 6: ZH's Chinese for the owner's English keeps a word as soon as no text still to come can re-split it, not four
+// characters later (live.ts, `certainEnd`). Its words must still come out exactly as the whole text splits.
+describe("ZH's Chinese settles its words as soon as they are final", () => {
+  const segmenter = analyzer.segmenter
+  const whole = (text: string) => segmenter.segment(text).map((t) => t.text).join('|')
+  const streamed = (core: LearningCore, id: string, steps: readonly string[]) => {
+    const line = core.createLiveLine(id, { said: 'en' })
+    line.updateEnglish('Could you turn the TV down a bit?', { at: 0 })
+    steps.forEach((text, i) => line.update(text, { at: (i + 1) * 100 }))
+    return line
+  }
+  const prefixes = (text: string, step: number) => Array.from({ length: Math.ceil(text.length / step) }, (_, i) => text.slice(0, Math.min(text.length, (i + 1) * step)))
+  const CASES = [
+    // 把 + object + verb: the rule after the best split reads the clause for a verb (电视 stays whole once 调 comes).
+    '你把电视声音调小一点。',
+    // A word that is a clause of its own after a particle (是的 "yes" is 是 的 inside a clause with other words).
+    '是这个吗是的',
+    '我们都吃完了对了',
+    // Longer words arriving a character at a time (下个星期, 洗衣机), a number and a measure word.
+    '他说下个星期派人来修洗衣机。',
+    '我给房东打了三次电话，他一直没接。',
+    // Latin and digits inside the Chinese.
+    'Amy说她12月3号早上7点45的航班，从JFK起飞。',
+  ]
+
+  test('streamed one, two, three or five characters at a time, and with a wrong last character revised each time, the words are the whole text\'s', () => {
+    const { core } = createTestCore()
+    let n = 0
+    for (const text of CASES) {
+      for (const step of [1, 2, 3, 5]) expect([text, step, streamed(core, `c${n++}`, prefixes(text, step)).getSnapshot().words.map((w) => w.text).join('|')]).toEqual([text, step, whole(text)])
+      const revised = prefixes(text, 1).flatMap((prefix) => [`${prefix.slice(0, -1)}的`, prefix])
+      expect([text, 'revised', streamed(core, `c${n++}`, revised).getSnapshot().words.map((w) => w.text).join('|')]).toEqual([text, 'revised', whole(text)])
+    }
+  })
+
+  test('a word is final once nothing still to come can re-split it, and never before', () => {
+    const { core } = createTestCore()
+    // 下个 may still become 下个星期 or 下个月: the words before it are final, it is not.
+    const line = streamed(core, 'final', ['他说下个'])
+    const { stableEnd, words } = line.getSnapshot()
+    expect(words.filter((w) => w.end <= stableEnd).map((w) => w.text)).toEqual(['他', '说'])
+    // A mark ends every word before it.
+    expect(streamed(core, 'mark', ['我已经发微信给房东了，']).getSnapshot().stableEnd).toBe('我已经发微信给房东了，'.length)
+  })
+
+  test('owner direction: half of the Chinese settles within 0.5 s of arriving, on the design timing and 20 variations (it was 0.97 s)', () => {
+    const { core } = createTestCore()
+    const waits: number[] = []
+    let serial = 0
+    for (const timing of [DESIGN, ...variations(20, 1)]) for (const testCase of SETS.owner!) waits.push(...streamTimed(core, testCase, timing, `settle-${serial}`, serial++ * 600_000).waits)
+    waits.sort((a, b) => a - b)
+    const median = waits[Math.floor(waits.length / 2)]!
+    report(`Owner direction settle wait: median ${Math.round(median)} ms over ${waits.length} characters`)
+    expect(median).toBeLessThan(500)
+  })
+})

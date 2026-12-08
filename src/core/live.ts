@@ -6,7 +6,7 @@ import { ReadBackFilter, type HeardSource, type RecentSaid } from './readback'
 import { splitReactions, type ReactionRun, type SaidSegment } from './reactions'
 import type { Knowledge, WordState } from './knowledge'
 import type { Language } from './log'
-import type { Token } from './segment'
+import { MAX_SEGMENT_LENGTH, type Token } from './segment'
 
 /** One token of a caption line as a screen draws it. */
 export interface WordView extends AnnotatedToken {
@@ -132,6 +132,8 @@ export interface LineSnapshot {
   readonly version: number
   /** Decided at the first chunk (or given when the line was created); null before any text. */
   readonly side: TurnSide | null
+  /** Offset into `text` at or before which a word end is final: no text still to come re-splits a word that ends there. */
+  readonly stableEnd: number
 }
 
 /** What a live line asks the core about its conversation. */
@@ -177,7 +179,7 @@ export const STABLE_LOOKBACK = 4
 export const READING = { cps: 15, minMs: 1500, takeInMs: 1000, hanWeight: 3, enPerHan: 4.2, enPerLine: 25, zhPerLine: 10 } as const
 
 const EMPTY_WORDS: readonly WordView[] = []
-const EMPTY: LineSnapshot = { text: '', words: [], chunks: [], englishWaiting: '', version: 0, side: null }
+const EMPTY: LineSnapshot = { text: '', words: [], chunks: [], englishWaiting: '', version: 0, side: null, stableEnd: 0 }
 
 /** When each character of a growing text arrived. */
 class Arrivals {
@@ -217,6 +219,80 @@ class Arrivals {
   }
 }
 
+const isHanCode = (code: number) => (code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf) || (code >= 0xf900 && code <= 0xfaff)
+
+/**
+ * What the segmenter's rules after its best split test the words after a word for (segment.ts): the clause ending, a
+ * particle, a verb (把 looks for one: 你把电视 + 调), a thing, a title after a surname, a number. A word end that every one
+ * of these continuations keeps does not depend on what those rules will see.
+ */
+const CONTINUATIONS = ['。', '了', '吃', '调', '人', '老师', '一']
+
+/**
+ * The offset of `text` up to which its words are final: no text still to come can re-split them (round 6). The words of
+ * a turn's text are kept once they end `STABLE_LOOKBACK` characters before the arriving edge, which made every
+ * Chinese word of ZH's translation wait for four more characters (owner direction: settle wait p50 966 ms). The edge
+ * of what is certain can be found instead:
+ *
+ * - The segmenter's best split (a Viterbi pass) of the text up to any offset is fixed once that text has arrived. With
+ *   more text, the split's last word that reaches the old end starts at some offset `q` whose text to the end begins a
+ *   longer dictionary word (`Dictionary.continues`), or at the end itself; the words before it are the best split up
+ *   to `q`. So a word end is certain from Viterbi's side when the best split up to every such `q` ends a word there.
+ * - The rules after the split read the words after a word (segment.ts: 把 + object + verb, 最好 + particles, a surname
+ *   + title, 得, 长, numbers), so the word end must also survive each of `CONTINUATIONS`.
+ *
+ * A mark that cannot go on ends every word before it; a Latin word, number, space or run of dots may still go on.
+ */
+function certainEnd(text: string, tokens: readonly Token[], keep: number, analyzer: Analyzer): number {
+  const length = text.length
+  const from = keep === 0 ? 0 : tokens[keep - 1]!.end
+  const last = tokens[tokens.length - 1]
+  if (last === undefined || last.end <= from) return from
+  if (!isHanCode(text.charCodeAt(length - 1))) return last.kind === 'punct' && !'…—.'.includes(last.text.charAt(0)) ? length : last.start
+  const segmenter = analyzer.segmenter
+  const ends = new Set<number>()
+  for (let k = keep; k < tokens.length; k++) if (tokens[k]!.end < length) ends.add(tokens[k]!.end)
+  const keepOnly = (split: readonly Token[], upTo: number) => {
+    const here = new Set<number>()
+    for (let k = keep; k < split.length; k++) here.add(split[k]!.end)
+    for (const end of ends) if (end <= upTo && !here.has(end)) ends.delete(end)
+  }
+  let runStart = length
+  while (runStart > from && isHanCode(text.charCodeAt(runStart - 1))) runStart--
+  let bound = length
+  for (let q = Math.max(runStart, length - MAX_SEGMENT_LENGTH + 1); q < length; q++) {
+    if (!analyzer.dictionary.continues(text, q, length - q)) continue
+    bound = Math.min(bound, q)
+    const split = tokens.slice(0, keep)
+    segmenter.segmentFrom(text.slice(0, q), from, split)
+    keepOnly(split, q)
+  }
+  for (const more of CONTINUATIONS) {
+    const split = tokens.slice(0, keep)
+    segmenter.segmentFrom(text + more, from, split)
+    keepOnly(split, length)
+  }
+  // Every word before the edge is kept with it, so the edge is the last word end before the first one in doubt. The next
+  // update splits the text after the edge on its own, and reads whether the clause already has other words from the word
+  // just before the edge (segment.ts, `joined`): after a particle that is not so (这个吗 | 是的 would keep 是的 "yes"
+  // whole), so the edge never falls after a particle with words before it in the same run.
+  let certain = from
+  for (let k = keep; k < tokens.length; k++) {
+    const token = tokens[k]!
+    if (token.end > bound || !ends.has(token.end)) break
+    const particle = token.kind === 'word' && analyzer.dictionary.isParticle(token.entryId)
+    if (!particle || token.start <= runStartOf(text, token.start)) certain = token.end
+  }
+  return certain
+}
+
+/** Start of the run of Han characters that `at` is in. */
+function runStartOf(text: string, at: number): number {
+  let start = at
+  while (start > 0 && isHanCode(text.charCodeAt(start - 1))) start--
+  return start
+}
+
 /** One text of the turn with its tokens, revised incrementally. */
 class TextStream {
   text = ''
@@ -232,6 +308,25 @@ class TextStream {
   annotatedFor: readonly Token[] = []
   annotated: readonly AnnotatedToken[] = []
 
+  /** Its words are kept as soon as they are final (`certainEnd`), not `STABLE_LOOKBACK` characters later. */
+  private readonly exact: boolean
+  /** With `exact`: the offset up to which no text still to come can re-split its words. */
+  private certain = 0
+  /**
+   * With `exact`: the certain end found for each length the text has had (lengths rising). It holds for any text that
+   * starts with the text of that length, so after a revision the one found for the longest unchanged length still holds.
+   */
+  private readonly certainAt: { readonly length: number; readonly certain: number }[] = []
+
+  constructor(exact = false) {
+    this.exact = exact
+  }
+
+  /** Offset at or before which a word end is final: the next update keeps every word that ends there. */
+  stableEnd(): number {
+    return this.final ? this.text.length : Math.max(this.text.length - STABLE_LOOKBACK, this.certain)
+  }
+
   /** Returns true when the text changed. */
   set(text: string, at: number, analyzer: Analyzer | undefined): boolean {
     const previous = this.text
@@ -243,14 +338,19 @@ class TextStream {
     this.changedFrom = common
     this.text = text
     if (analyzer !== undefined) {
-      const stableEnd = common - STABLE_LOOKBACK
+      // A revision: only what was found certain for a text the new one still starts with holds.
+      while (this.certainAt.length > 0 && this.certainAt[this.certainAt.length - 1]!.length > common) this.certainAt.pop()
+      const certain = this.certainAt[this.certainAt.length - 1]?.certain ?? 0
+      const stableEnd = Math.max(common - STABLE_LOOKBACK, certain)
       let keep = 0
       while (keep < this.tokens.length && this.tokens[keep]!.end <= stableEnd) keep++
       const tokens = this.tokens.slice(0, keep)
       analyzer.segmenter.segmentFrom(text, keep === 0 ? 0 : tokens[keep - 1]!.end, tokens)
       this.tokens = tokens
       this.kept = Math.min(this.kept, keep)
-    }
+      this.certain = this.exact ? certainEnd(text, tokens, keep, analyzer) : 0
+      if (this.exact) this.certainAt.push({ length: text.length, certain: this.certain })
+    } else this.certain = 0
     return true
   }
 }
@@ -327,7 +427,7 @@ export class LiveLine {
   private snapshot: LineSnapshot = EMPTY
   private readonly said = new TextStream()
   private readonly en = new TextStream()
-  private readonly zh = new TextStream()
+  private readonly zh = new TextStream(true)
   private readonly chunker: Chunker
   private readonly enAligner = new TranslationAligner('en')
   private readonly zhAligner = new TranslationAligner('zh')
@@ -675,7 +775,7 @@ export class LiveLine {
       this.zhAligner.update(this.said.text, pick(enIndex), this.zh.text, this.zh.final, this.said.final, {
         moreAfter: enIndex.length > 0 && enIndex[enIndex.length - 1]! < ranges.length - 1,
         wordEnds,
-        stableEnd: this.zh.text.length - STABLE_LOOKBACK,
+        stableEnd: this.zh.stableEnd(),
         openKeeps,
         ...(zhTiming === undefined ? {} : { timing: zhTiming }),
       })
@@ -713,10 +813,12 @@ export class LiveLine {
     const chunks = this.buildChunks(ranges, slot, at)
     const words = this.mode === 'zh' ? saidWords : zhWords
     const text = this.mode === 'zh' ? this.said.text : this.zh.text
+    const stableEnd = (this.mode === 'zh' ? this.said : this.zh).stableEnd()
     const englishWaiting = this.enAligner.englishWaiting
     const previous = this.snapshot
     if (
       previous.text === text &&
+      previous.stableEnd === stableEnd &&
       previous.words === words &&
       previous.englishWaiting === englishWaiting &&
       previous.side === this.side &&
@@ -726,7 +828,7 @@ export class LiveLine {
       this.notifySettled()
       return
     }
-    this.publish({ text, words, chunks, englishWaiting, version: previous.version + 1, side: this.side })
+    this.publish({ text, words, chunks, englishWaiting, version: previous.version + 1, side: this.side, stableEnd })
   }
 
   /** Index into the en-said chunks of the one ZH's text is arriving for. */

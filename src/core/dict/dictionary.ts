@@ -122,6 +122,38 @@ export class Dictionary {
     return map
   }
 
+  /**
+   * True when `text.slice(start, start + length)` is the start of a longer headword: text still to come could make it
+   * part of one word. One binary search per longer word length.
+   */
+  continues(text: string, start: number, length: number): boolean {
+    for (let longer = length + 1; longer < this.data.words.length; longer++) {
+      if (this.counts[longer] === 0) continue
+      const packed = this.data.words[longer]!
+      const range = this.firstCharRange(longer).get(text.charCodeAt(start))
+      if (range === undefined) continue
+      // The first word of this length whose opening `length` characters are not below the prefix.
+      let lo = Math.floor(range / RANGE_SCALE)
+      let hi = lo + (range % RANGE_SCALE) - 1
+      const compare = (index: number) => {
+        const offset = index * longer
+        for (let k = 1; k < length; k++) {
+          const a = packed.charCodeAt(offset + k)
+          const b = text.charCodeAt(start + k)
+          if (a !== b) return a < b ? -1 : 1
+        }
+        return 0
+      }
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        if (compare(mid) < 0) lo = mid + 1
+        else hi = mid
+      }
+      if (compare(lo) === 0) return true
+    }
+    return false
+  }
+
   idOf(word: string): number {
     return this.idAt(word, 0, word.length)
   }
