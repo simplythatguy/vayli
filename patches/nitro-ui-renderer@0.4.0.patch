@@ -1,0 +1,14 @@
+diff --git a/src/registerApp.ts b/src/registerApp.ts
+index 84166ac4eb123464634989d9a265a718f9912fd8..fd054ce3c7aba7015bbbc476b2395a5351012b01 100644
+--- a/src/registerApp.ts
++++ b/src/registerApp.ts
+@@ -14,7 +14,8 @@ import { renderRoot } from './renderRoot'
+ export function registerApp(App: ComponentType): void {
+   Application.registerRoot((scene) => {
+     const controller = new ViewController()
+-    controller.view.setBackgroundColor(0xffffffff)
++    // No fill: a fixed white root showed through in dark appearance until the first screen covered it (a white flash
++    // at launch). Uncovered, the root shows the window's background, which the app sets per appearance.
+     const element = createElement(App)
+     renderRoot(element, controller)
+     return new Window(scene, controller)

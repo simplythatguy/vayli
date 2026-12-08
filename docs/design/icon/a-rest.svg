@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Rest: the five still dots of a quiet room</title>
+  <rect width="1024" height="1024" fill="#000"/>
+  <rect x="260" y="484" width="56" height="56" rx="28" fill="#fff"/>
+  <rect x="372" y="484" width="56" height="56" rx="28" fill="#fff"/>
+  <rect x="484" y="484" width="56" height="56" rx="28" fill="#fff"/>
+  <rect x="596" y="484" width="56" height="56" rx="28" fill="#fff"/>
+  <rect x="708" y="484" width="56" height="56" rx="28" fill="#fff"/>
+</svg>

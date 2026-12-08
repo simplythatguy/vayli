@@ -1,4 +1,6 @@
 <resources>
   <!-- The page colour per appearance (docs/design/light-appearance.md): white in light, black in dark (values-night). -->
   <color name="page">#FFFFFFFF</color>
+  <!-- The app icon's ground: black in both appearances (docs/design/icon). -->
+  <color name="ic_launcher_background">#FF000000</color>
 </resources>

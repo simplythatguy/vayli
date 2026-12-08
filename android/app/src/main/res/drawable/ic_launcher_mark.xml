@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The listen control's meter at rest with its middle band raised (docs/design/icon/b-rise.svg). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="108dp"
+  android:height="108dp"
+  android:viewportWidth="108"
+  android:viewportHeight="108">
+  <path android:fillColor="#FFFFFFFF" android:pathData="M38,52h0a2,2 0 0 1 2,2v0a2,2 0 0 1 -2,2h0a2,2 0 0 1 -2,-2v-0a2,2 0 0 1 2,-2zM46,47.8h0a2,2 0 0 1 2,2v8.4a2,2 0 0 1 -2,2h0a2,2 0 0 1 -2,-2v-8.4a2,2 0 0 1 2,-2zM54,40h0a2,2 0 0 1 2,2v24a2,2 0 0 1 -2,2h0a2,2 0 0 1 -2,-2v-24a2,2 0 0 1 2,-2zM62,47.8h0a2,2 0 0 1 2,2v8.4a2,2 0 0 1 -2,2h0a2,2 0 0 1 -2,-2v-8.4a2,2 0 0 1 2,-2zM70,52h0a2,2 0 0 1 2,2v0a2,2 0 0 1 -2,2h0a2,2 0 0 1 -2,-2v-0a2,2 0 0 1 2,-2z" />
+</vector>
