@@ -79,6 +79,18 @@ final class HybridLiveInterpreter: HybridLiveInterpreterSpec {
     return Promise_swift__String.parallel(queue) { try engine.saveClip(utteranceId: utteranceId) }
   }
 
+  /// On the engine's queue after any `saveClip` called before it, so a clip written for a removed line is deleted.
+  func deleteClip(utteranceId: String) throws -> any Promise<Void> {
+    let engine = self.engine
+    return Promise_void.parallel(queue) { try engine.deleteClip(utteranceId: utteranceId) }
+  }
+
+  func resolveReaction(reactionId: String, decision: ReactionOutcome) throws {
+    let engine = self.engine
+    let resolution: VoiceGuard.Resolution = decision == .reaction ? .reaction : .turn
+    queue.async { engine.resolveReaction(reactionId: reactionId, resolution) }
+  }
+
   func getLatencySummary() throws -> LatencySummary {
     engine.latencySummary()
   }

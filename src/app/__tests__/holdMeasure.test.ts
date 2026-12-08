@@ -12,6 +12,13 @@
 //
 // Wait: from the line's text arriving to it being placed (as a turn on the feed, or as an acknowledgement). Lines whose
 // form makes them turns are never held (wait 0).
+//
+// Voice (round 3 addendum): the engine holds the line's translated voice from its arrival until the feed's answer
+// (`onReactionDecided`, recorded here with its time), at most `VOICE_CAP_MS` from the voice's arrival
+// (`VoiceGuard.appCapMs`), and drops it at once for a line that is a reaction by its own form. The voice is modelled to
+// arrive after the line's text by the offsets measured on the recorded probe runs (the line's own translation: 是的
+// +564 ms, That's right. +727 ms, Okay. +778 ms, No. +1078 ms; docs/live-engine.md §4d): the fastest, the median of
+// the four (750 ms) and the slowest. "App silent" is the cap: the feed never answers.
 import { describe, expect, test } from 'bun:test'
 import { createLearningCore, createMemoryStorage, lineForm, loadDictionary, resetGeminiAvailability, type FetchLike } from '../../core'
 import { ACK_CASES, HOLDER, type AckCase } from '../../core/__tests__/fixtures/ack-lines'
@@ -21,7 +28,17 @@ import type { LiveEvent } from '../../live/types'
 const dictionary = loadDictionary()
 const BLIND = ACK_CASES.filter((c) => c.set.startsWith('blind') || c.set.startsWith('round3'))
 
-type Placed = { readonly as: 'turn' | 'ack'; readonly waitMs: number }
+type Placed = {
+  readonly as: 'turn' | 'ack'
+  readonly waitMs: number
+  /** The feed's answer to the engine about the line's voice, and when (ms after the line's text arrived). */
+  readonly answer?: { readonly outcome: 'reaction' | 'turn'; readonly afterMs: number }
+}
+
+/** The engine's cap on a held voice the app decides (`VoiceGuard.appCapMs`), from the voice's arrival. */
+const VOICE_CAP_MS = 1200
+/** When the line's translated voice arrives after its text, measured on the recorded runs (fastest, median, slowest). */
+const VOICE_OFFSETS = [564, 750, 1078] as const
 
 async function play(testCase: AckCase, n: number, checkMs: number | undefined): Promise<Placed> {
   let t = 0
@@ -44,7 +61,14 @@ async function play(testCase: AckCase, n: number, checkMs: number | undefined): 
     writeScheduler: { schedule: () => {} },
     ...(checkMs === undefined ? {} : { gemini: { apiKey: () => 'test-key', fetch } }),
   })
-  const feed = new LiveFeed({ core, speakerName: () => 'Lin', schedule, now: () => 1_800_000_000_000 + t })
+  let answer: Placed['answer']
+  const feed = new LiveFeed({
+    core,
+    speakerName: () => 'Lin',
+    schedule,
+    now: () => 1_800_000_000_000 + t,
+    onReactionDecided: (_id, outcome) => void (answer ??= { outcome, afterMs: t - 3000 }),
+  })
   const holder = testCase.language === 'en' ? 'zh' : 'en'
   const statement = HOLDER[holder][n % 3]!
   const arrive = 3000
@@ -88,7 +112,22 @@ async function play(testCase: AckCase, n: number, checkMs: number | undefined): 
     for (let i = 0; i < 6; i++) await Promise.resolve()
   }
   feed.dispose()
-  return placed ?? { as: 'turn', waitMs: Number.NaN }
+  return { ...(placed ?? { as: 'turn', waitMs: Number.NaN }), ...(answer === undefined ? {} : { answer }) }
+}
+
+/**
+ * What happens to the line's voice arriving `offsetMs` after its text: the engine never holds a line whose form makes it
+ * a turn, drops at its own decision (0.4 s) a line that is a reaction by its form, and otherwise holds it until the
+ * feed's answer (`silent`: none) or the cap.
+ */
+function voiceOf(testCase: AckCase, placed: Placed, offsetMs: number, silent: boolean): { readonly played: boolean; readonly waitMs: number } {
+  const form = lineForm(testCase.text, testCase.language)
+  if (form.turn) return { played: true, waitMs: 0 }
+  if (form.reacts || form.echo) return { played: false, waitMs: 0 }
+  const answer = silent ? undefined : placed.answer
+  if (answer === undefined) return { played: true, waitMs: VOICE_CAP_MS }
+  const waitMs = Math.min(VOICE_CAP_MS, Math.max(0, answer.afterMs - offsetMs))
+  return answer.outcome === 'reaction' && waitMs < VOICE_CAP_MS ? { played: false, waitMs } : { played: true, waitMs }
 }
 
 const quantile = (values: readonly number[], q: number) => {
@@ -119,6 +158,24 @@ describe('a short line is placed once: wait and wrong placements on the blind se
           `  real turns placed as reactions: ${asAck.length} of ${turns.length}${asAck.length > 0 ? ` (${asAck.map((r) => r.testCase.text).join(', ')})` : ''}`,
         ].join('\n'),
       )
+      // The voice: how long a real short turn's voice waits, and how many reactions are still heard.
+      const voiceLines: string[] = []
+      for (const silent of checkMs === undefined ? [false, true] : [false]) {
+        for (const offset of VOICE_OFFSETS) {
+          // The engine holds the voice of every real turn whose form does not already make it a turn.
+          const turnVoices = turns.map((r) => voiceOf(r.testCase, r, offset, silent))
+          const turnWaits = turns.flatMap((r, i) => (lineForm(r.testCase.text, r.testCase.language).turn ? [] : [turnVoices[i]!.waitMs]))
+          const lost = turnVoices.filter((v) => !v.played).length
+          const heard = reactions.map((r) => voiceOf(r.testCase, r, offset, silent)).filter((v) => v.played).length
+          voiceLines.push(
+            `  voice ${silent ? 'with the app silent (cap)' : 'with the feed answering'}, arriving +${offset} ms: real turns held ${turnWaits.length}, wait median ${quantile(turnWaits, 0.5)} ms, worst ${Math.max(0, ...turnWaits)} ms, lost ${lost}; reactions heard ${heard} of ${reactions.length}`,
+          )
+          // A real turn's voice is never lost, and never waits past the cap.
+          expect(lost).toBe(0)
+          expect(Math.max(0, ...turnWaits)).toBeLessThanOrEqual(VOICE_CAP_MS)
+        }
+      }
+      console.log(voiceLines.join('\n'))
       // Placed once, within the cap, and never a real turn swallowed without a check.
       expect(rows.every((r) => Number.isFinite(r.waitMs) && r.waitMs <= REACTION_HOLD_MS)).toBe(true)
       if (checkMs === undefined) expect(asAck).toEqual([])

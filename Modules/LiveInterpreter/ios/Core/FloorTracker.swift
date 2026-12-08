@@ -53,8 +53,9 @@ struct ReactionSignals: Equatable {
   /// it came mid-clause, with no punctuation before it, so it is theirs, not the listener's.
   /// `candidate`: behaviour says reaction (short, inside the speaker's speech, and they went on), but the line is no
   /// reaction by its own form (`LineForm.reacts`, `echo`): "her phone died", 外卖到了. The engine cannot be sure, so it
-  /// never finalises it: its voice plays as a turn's would, and the app's core decides it (a meaning check, or a turn
-  /// when there is none: rule S7 in src/core/ack.ts). Sent to JS as `reaction`.
+  /// never finalises it: the app's core decides it (a meaning check, or a turn when there is none: rule S7 in
+  /// src/core/ack.ts), and its voice waits for that answer (`VoiceGuard.resolve`, at most `appCapMs`). Sent to JS as
+  /// `reaction`.
   enum Decision: Equatable { case pending, reaction, candidate, turn, embedded }
 
   let session: String
@@ -300,7 +301,7 @@ final class ReactionBook {
         let merged = Self.merge(entry.signals, signal)
         if merged != entry.signals { entry.signals = merged; entry.changed = true }
         // Reaction and turn are final; an embedded word can still grow into a turn, and a reaction that another
-        // session's reading makes a candidate is one (its voice, if not dropped yet, then plays).
+        // session's reading makes a candidate is one (its voice, if not dropped yet, then waits for the app).
         let open = entry.decision == .pending || entry.decision == .embedded || (entry.decision == .reaction && merged.decision == .candidate)
         if open, merged.decision != entry.decision, merged.decision != .pending {
           entry.decision = merged.decision
@@ -348,9 +349,10 @@ final class ReactionBook {
     entries.last { $0.decision == .pending && $0.signals.family != family && $0.signals.family != $0.signals.holderFamily }
   }
 
-  /// A reaction whose translation has not been heard or dropped yet, said within `withinMs` (in another language than the holder's).
-  func unvoicedReaction(otherThan family: String, nowMs: Double, withinMs: Double) -> Entry? {
-    entries.last { $0.decision == .reaction && $0.voice == .none && $0.signals.family != family && $0.signals.family != $0.signals.holderFamily && nowMs - $0.signals.endMs <= withinMs }
+  /// The newest run matching `match` whose translation has not been heard, held or dropped yet, said within `withinMs`
+  /// (in another language than the holder's).
+  func unvoiced(otherThan family: String, nowMs: Double, withinMs: Double, where match: (Entry) -> Bool) -> Entry? {
+    entries.last { $0.voice == .none && $0.signals.family != family && $0.signals.family != $0.signals.holderFamily && nowMs - $0.signals.endMs <= withinMs && match($0) }
   }
 
   /// Entries changed since the last call.

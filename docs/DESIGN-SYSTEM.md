@@ -62,7 +62,7 @@ Each element that used to be always on, with the moment the owner needs it. The 
 | Soft edge (blur and fade into the page) | where content runs past that edge of a scrolling area | when it does not (a short conversation, the top of a list) | n/a |
 | Ear status row | for 4 s after the route changes; while the bud count is a guess (with its correction); while the split is impossible; in the demo | when the route is as expected. Its 32 pt band stays reserved, so nothing moves | ⋯ menu, first row |
 | Quick view (Spelling, Marks, Said) | the top row of the ⋯ menu on Live and in a History conversation | the menu is closed | ⋯ |
-| Acknowledgement ("yeah", 对对对 while someone else talks) | one quiet line between the speaker's chunks, placed when the chunk it fell in closes | never voiced; never opens a turn | tap it for the sheet |
+| Acknowledgement ("yeah", 对对对 while someone else talks) | one quiet line between the speaker's chunks, placed when the chunk it fell in closes | its translation is not voiced once it is decided a reaction (a reaction in the speaker's own language shares that speaker's translation stream and may be heard); never opens a turn | tap it for the sheet |
 | Learn count badge | Live is paused, or nobody has spoken for 2 minutes | from the first speech of a conversation | the book icon itself |
 | Reply suggestion | after a question to the owner and 1.5 s of silence | when anyone speaks | n/a |
 | Latency figure | Settings › Latency | always on Live | Settings |
@@ -607,7 +607,7 @@ Layout, top to bottom:
 - **Not-yet-final text** is `inkTertiary` on either line.
 - **Two tones (focus transcript).** While someone speaks, the chunk being said is in the being-said tones (lead `ink`, secondary `inkSecondary`) and every earlier chunk is one step down. At a pause, the last roommate turn and what follows it come to full tone. While the owner scrolls, everything is at full tone; it settles back after "Latest", or 3 s after the owner lets go with the newest chunk on screen, and never while they are reading further back (`calm-transcript.md` 10.8). Taps and holds work on said text directly. When two people talk at once, both open chunks are in focus (11.8).
 - **Placement and the advance** (`calm-transcript.md` 12.4, 12.5). A new chunk's top opens on the rest line (272 above the area's bottom). If an earlier chunk's English is still being read, it opens lower, never below 116 above the bottom. The column moves once per chunk: one 280 ms scroll on `glide`, older text leaving into the soft top edge, never while a word is resolving. It never crawls. (Two alternatives are recorded for the owner: the same step softened, and no travel at all, the column defocusing while it is moved.)
-- **Acknowledgements** from the other side while someone talks are one quiet line between the speaker's chunks, never voiced, never a new turn (11.11).
+- **Acknowledgements** from the other side while someone talks are one quiet line between the speaker's chunks and never a new turn; their translation is not voiced once the line is decided a reaction, except a reaction in the speaker's own language, which shares that speaker's translation stream and may be heard (11.11).
 - **Quick view:** the ⋯ menu's top row turns Spelling, Marks and Said on or off (`calm-transcript.md` 14).
 
 **States:**

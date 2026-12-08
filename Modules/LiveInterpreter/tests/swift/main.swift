@@ -985,24 +985,89 @@ do {
   check(guardian.audio(target: "en", pcm: voice, voiced: true, receivedMs: 3200) == .play, "a usable piece ends it")
 }
 
-// VoiceGuard with candidates (council round 3, Sol 2): the held translation of a short line with content of its own is
-// played once the speaker goes on, never dropped; a reaction by its form is still dropped.
+// VoiceGuard with candidates (round 3 addendum, R3B-VOICE): the translated voice of a short line the engine cannot
+// finalise (a candidate) follows the app's answer: dropped when the app says reaction, played at once when it says turn,
+// played when `appCapMs` (1.2 s from its first voice) passes with no answer. A reaction by its form is still dropped by
+// the engine, and a line whose form makes it a turn is never held.
 do {
-  func run(_ line: String) -> (held: VoiceGuard.Action, released: Int, voice: ReactionBook.Voice?, decision: ReactionSignals.Decision?) {
+  let voice = [Int16](repeating: 3000, count: 6000)
+  /// The holder speaks Chinese; `line` is said in English in her pause (its voice, ZH, arrives at 2200 unless `voiceAt`
+  /// says otherwise); she goes on at 3000 unless `resumes` is false.
+  func scene(_ line: String, voiceAt: Double? = 2200, resumes: Bool = true) -> (VoiceGuard, VoiceGuard.Action?) {
     let guardian = VoiceGuard(prefix: "v")
-    let voice = [Int16](repeating: 3000, count: 6000)
     guardian.input(session: "en", text: "我们明天去超市，", atMs: 1000, utteranceId: "u1")
     guardian.input(session: "en", text: " \(line)", atMs: 2000, utteranceId: "u1")
     _ = guardian.update(nowMs: 2100, lastSpeechMs: 2050, speechKnownSinceMs: 0)
-    let held = guardian.audio(target: "zh-Hans", pcm: voice, voiced: true, receivedMs: 2200)
-    guardian.input(session: "en", text: "然后做饭。", atMs: 3000, utteranceId: "u1")
-    let released = guardian.update(nowMs: 3100, lastSpeechMs: 3050, speechKnownSinceMs: 0).reduce(0) { $0 + $1.chunks.count }
-    return (held, released, guardian.book.entries.first?.voice, guardian.book.entries.first?.decision)
+    var action: VoiceGuard.Action?
+    if let voiceAt, voiceAt < 3000 { action = guardian.audio(target: "zh-Hans", pcm: voice, voiced: true, receivedMs: voiceAt) }
+    if resumes { guardian.input(session: "en", text: "然后做饭。", atMs: 3000, utteranceId: "u1") }
+    return (guardian, action)
   }
-  let died = run("her phone died")
-  check(died.held == .hold && died.decision == .candidate && died.released == 1 && died.voice == .released, "her phone died: a candidate, its Chinese voice released (\(died))")
-  let yeah = run("yeah")
-  check(yeah.held == .hold && yeah.decision == .reaction && yeah.released == 0 && yeah.voice == .dropped, "yeah: a reaction by form, its voice dropped (\(yeah))")
+  func released(_ guardian: VoiceGuard, at nowMs: Double, lastSpeechMs: Double? = nil) -> Int {
+    guardian.update(nowMs: nowMs, lastSpeechMs: lastSpeechMs ?? nowMs - 50, speechKnownSinceMs: 0).reduce(0) { $0 + $1.chunks.count }
+  }
+
+  // The app silent: the candidate's voice waits, then plays when 1.2 s have passed since its first voice (2200).
+  let (silent, heldSilent) = scene("her phone died")
+  let silentAt3100 = released(silent, at: 3100)
+  let entry = silent.book.entries.first
+  check(heldSilent == .hold && entry?.decision == .candidate && silentAt3100 == 0 && entry?.voice == .held,
+        "her phone died: a candidate, its voice still held once the speaker went on (\(String(describing: entry?.decision)), \(silentAt3100))")
+  check(released(silent, at: 3300) == 0, "still held 1.1 s after its first voice")
+  check(released(silent, at: 3400) == 1 && silent.book.entries.first?.voice == .released && silent.book.entries.first?.heldMs == 1200,
+        "played when the cap passes with no answer (\(String(describing: silent.book.entries.first?.heldMs)))")
+
+  // The app says reaction (its meaning check: "hundred percent" only reacts): dropped.
+  let (dropped, _) = scene("hundred percent")
+  _ = released(dropped, at: 3100)
+  dropped.resolve(reactionId: dropped.book.entries[0].id, .reaction)
+  check(released(dropped, at: 3200) == 0 && dropped.book.entries[0].voice == .dropped && (dropped.reactionDroppedMs["zh-Hans"] ?? 0) == 250,
+        "hundred percent: the app says reaction, its voice is dropped (\(dropped.book.entries[0].voice))")
+
+  // The app says turn (no meaning check: S7 keeps it a turn): played at once.
+  let (played, _) = scene("her phone died")
+  _ = released(played, at: 3100)
+  played.resolve(reactionId: played.book.entries[0].id, .turn)
+  check(released(played, at: 3150) == 1 && played.book.entries[0].heldMs == 950, "her phone died: the app says turn, played at once")
+  // The first answer stands.
+  played.resolve(reactionId: played.book.entries[0].id, .reaction)
+  check(played.book.entries[0].voice == .released, "a later answer changes nothing")
+
+  // The app's turn before the engine decides (its text was placed at the cap): played, whatever the engine says next.
+  let (early, _) = scene("her phone died", resumes: false)
+  early.resolve(reactionId: early.book.entries[0].id, .turn)
+  check(released(early, at: 2300) == 1, "the app's turn while the engine still waits: played at once")
+
+  // Pending, no answer, the engine undecided (someone still making sound, no words yet): a line the app decides waits
+  // at most the cap too.
+  let (undecided, _) = scene("her phone died", resumes: false)
+  check(released(undecided, at: 3300, lastSpeechMs: 3290) == 0 && undecided.book.entries[0].decision == .pending, "pending: held")
+  check(released(undecided, at: 3400, lastSpeechMs: 3390) == 1, "pending past the cap from its first voice: played")
+
+  // Decided before its voice arrived: the next burst waits for the app; once it says reaction, a late burst is dropped.
+  let (late, noVoice) = scene("her phone died", voiceAt: nil)
+  _ = released(late, at: 3100)
+  check(noVoice == nil && late.book.entries[0].decision == .candidate && late.book.entries[0].voice == .none, "candidate before any voice")
+  check(late.audio(target: "zh-Hans", pcm: voice, voiced: true, receivedMs: 3300) == .hold, "its late voice waits for the app")
+  late.resolve(reactionId: late.book.entries[0].id, .turn)
+  check(released(late, at: 3400) == 1, "and plays once the app says turn")
+  let (lateDrop, _) = scene("hundred percent", voiceAt: nil)
+  _ = released(lateDrop, at: 3100)
+  lateDrop.resolve(reactionId: lateDrop.book.entries[0].id, .reaction)
+  check(lateDrop.audio(target: "zh-Hans", pcm: voice, voiced: true, receivedMs: 3300) == .drop && lateDrop.book.entries[0].voice == .dropped,
+        "a late voice of a run the app called a reaction is dropped")
+  let (lateTurn, _) = scene("her phone died", voiceAt: nil)
+  _ = released(lateTurn, at: 3100)
+  lateTurn.resolve(reactionId: lateTurn.book.entries[0].id, .turn)
+  check(lateTurn.audio(target: "zh-Hans", pcm: voice, voiced: true, receivedMs: 3300) == .play, "a late voice of a run the app called a turn plays at once")
+
+  // A reaction by its form: the engine drops it as before.
+  let (yeah, heldYeah) = scene("yeah")
+  check(heldYeah == .hold && released(yeah, at: 3100) == 0 && yeah.book.entries[0].decision == .reaction && yeah.book.entries[0].voice == .dropped,
+        "yeah: a reaction by form, its voice dropped")
+  // A line whose form makes it a turn is never held.
+  let (what, heldWhat) = scene("what time?")
+  check(heldWhat == .play && what.book.entries[0].decision == .turn, "what time?: a turn by form, never held (\(String(describing: heldWhat)))")
 }
 
 // HeldAudio: bounded memory, spill to a file, order kept across memory, file and re-queued front.

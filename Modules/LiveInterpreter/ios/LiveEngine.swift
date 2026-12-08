@@ -702,7 +702,7 @@ final class LiveEngine {
     switch decision {
     case .pending: return .pending
     // A candidate goes to the app's core as a reaction by behaviour; the core decides it (its form, the meaning
-    // check, or rule S7: a turn when there is no check). Its voice was played, never dropped.
+    // check, or rule S7: a turn when there is no check) and answers with `resolveReaction`. Its voice waits for that.
     case .reaction, .candidate: return .reaction
     case .turn: return .turn
     case .embedded: return .embedded
@@ -1304,6 +1304,21 @@ final class LiveEngine {
       try directory.setResourceValues(values)
     }
     return directory
+  }
+
+  /// The app's decision about a run (`resolveReaction`), applied at once: a turn's held voice plays now.
+  func resolveReaction(reactionId: String, _ resolution: VoiceGuard.Resolution) {
+    voiceGuard.resolve(reactionId: reactionId, resolution)
+    guard config != nil else { return }
+    runGuard(nowMs: MonotonicClock.nowMs())
+  }
+
+  /// Deletes the clip `saveClip` wrote for an utterance (its logged line was removed). Nothing to do when there is none.
+  func deleteClip(utteranceId: String) throws {
+    guard !utteranceId.isEmpty, !utteranceId.contains("/") else { throw RuntimeError("Not an utterance id: \(utteranceId)") }
+    let file = try Self.clipDirectory().appendingPathComponent("\(utteranceId).wav")
+    guard FileManager.default.fileExists(atPath: file.path) else { return }
+    try FileManager.default.removeItem(at: file)
   }
 
   /// Writes the utterance's microphone audio (with 200 ms before and 300 ms after) as WAV.

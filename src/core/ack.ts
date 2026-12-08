@@ -102,7 +102,8 @@ export interface AckDecision {
   /**
    * A meaning check for it is in flight. A short line said as a line of its own (`reaction(…, { own: true })`) is not
    * placed while this is set: its answer decides it (react: a reaction; content, or a failure on a line that is no
-   * reaction by its form: a turn).
+   * reaction by its form: a turn). On a run inside the holder's text it means the same for the run's translated voice,
+   * which the engine holds until the answer.
    */
   readonly checking?: boolean
 }
@@ -441,8 +442,10 @@ export class AckDetector {
     else if (run.decision === 'reaction') {
       const chunks = line?.getSnapshot().chunks ?? []
       const chunk = chunks.findIndex((item) => item.ack?.parts.some((part) => part.id === id))
-      decision = { ...base, kind: 'ack', behaviour: 'ack', failed: null, ...(line?.id === undefined ? {} : { holder: line.id }), ...(chunk < 0 ? {} : { chunk, placed: true }) }
       if (before?.kind !== 'ack' && !this.runChecks.has(id) && this.judgeRun(run, line)) this.asked(id)
+      // While its meaning check is out, the check may still make it a turn: its voice waits (`checking`).
+      const checking = this.runChecks.get(id) === 'asking' ? { checking: true } : {}
+      decision = { ...base, kind: 'ack', behaviour: 'ack', failed: null, ...(line?.id === undefined ? {} : { holder: line.id }), ...(chunk < 0 ? {} : { chunk, placed: true }), ...checking }
     } else decision = { ...base, kind: 'turn', behaviour: 'turn', failed: null, inline: true, ...(run.decision === 'embedded' ? { embedded: true } : {}) }
     return this.set(decision)
   }

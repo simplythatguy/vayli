@@ -8,6 +8,7 @@ import type { LiveState } from './types/LiveState'
 import type { MeterEvent } from './types/MeterEvent'
 import type { OutputMode } from './types/OutputMode'
 import type { ReactionEvent } from './types/ReactionEvent'
+import type { ReactionOutcome } from './types/ReactionOutcome'
 import type { SpeakerEvent } from './types/SpeakerEvent'
 import type { StateEvent } from './types/StateEvent'
 import type { TranscriptEvent } from './types/TranscriptEvent'
@@ -77,6 +78,21 @@ export declare class LiveInterpreter extends HybridObject {
    * Needs {@linkcode LiveConfig.enableClipSaving}; recent audio only (about two minutes).
    */
   saveClip(utteranceId: string): Promise<string>
+
+  /**
+   * Deletes the clip `saveClip` wrote for an utterance (an utterance whose logged line was removed, such as a line
+   * decided a reaction). Runs after any `saveClip` called before it. Resolves when no clip is left; never rejects for a
+   * clip that does not exist.
+   */
+  deleteClip(utteranceId: string): Promise<void>
+
+  /**
+   * The app's decision about a run the engine sent as `reaction` that it cannot finalise itself (its voice `held`
+   * while it waits): `reaction` drops its translated voice, `turn` plays it now. The first decision for a run stands.
+   * With no decision the voice plays 1.2 s after it arrived. Any run id may be passed; one the engine is not holding
+   * is remembered for its late voice.
+   */
+  resolveReaction(reactionId: string, decision: ReactionOutcome): void
 
   /** Rolling p50/p95 of each latency stage. */
   getLatencySummary(): LatencySummary

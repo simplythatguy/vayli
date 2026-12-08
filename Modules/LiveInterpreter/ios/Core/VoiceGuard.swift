@@ -4,7 +4,9 @@ import Foundation
 /// translation never talks over the person who is speaking:
 /// - **A possible reaction** (`FloorTracker`): the voice that would translate it holds its new audio
 ///   until the reaction is decided, then drops it (a reaction) or plays it (a turn, an answer, a
-///   reaction that grew). Change E5 in docs/design/calm-transcript.md 11.13.
+///   reaction that grew). Change E5 in docs/design/calm-transcript.md 11.13. A line the engine cannot
+///   finalise (a `candidate`) is the app's to decide (`resolve`): its voice waits for that answer, at most
+///   `appCapMs` from its first voice, and plays when none comes.
 /// - **A repeat** (`RepeatFilter`): a session reading the speaker's own words back to them, while
 ///   that language holds the turn, is dropped.
 /// Pure: the engine feeds it transcripts, audio and the clock, and plays what it releases.
@@ -16,6 +18,9 @@ final class VoiceGuard {
   }
 
   enum Action: Equatable { case play, hold, drop }
+
+  /// The app's answer for a run (`resolveReaction` on the engine): its core decided it a reaction or a turn.
+  enum Resolution: Equatable { case reaction, turn }
 
   struct Release {
     let target: String
@@ -42,6 +47,11 @@ final class VoiceGuard {
   static let longRepeatUnits = 5
   /// A reaction's translation is short; a burst longer than this is something else.
   static let maxReactionAudioMs = 1500.0
+  /// A line the app decides waits at most this long after its first voice for the app's answer, then plays: the
+  /// same 1.2 s the app holds the line's text (`REACTION_HOLD_MS` in src/app/liveFeed.ts).
+  static let appCapMs = 1200.0
+  /// App answers kept (the oldest go first).
+  static let keptResolutions = 256
 
   let floor: FloorTracker
   let book: ReactionBook
@@ -52,6 +62,9 @@ final class VoiceGuard {
   private var lastPlayedVoicedMs: [String: Double] = [:]
   private var lateBursts: [String: (id: String, startedMs: Double)] = [:]
   private var holderCache: String?
+  /// The app's answers by reaction id; the first answer for a run stands.
+  private var resolutions: [String: Resolution] = [:]
+  private var resolutionOrder: [String] = []
   private(set) var repeatDroppedMs: [String: Double] = [:]
   /// Why the last chunk was dropped, for logs.
   private(set) var lastReason = ""
@@ -85,6 +98,24 @@ final class VoiceGuard {
 
   func translation(target: String, usable: Bool, atMs: Double) {
     silencedUntil[target] = usable ? nil : atMs + Self.unusableHoldMs
+  }
+
+  /// The app's answer for a run. The first answer stands: a voice is played or dropped once.
+  func resolve(reactionId: String, _ resolution: Resolution) {
+    guard resolutions[reactionId] == nil else { return }
+    resolutions[reactionId] = resolution
+    resolutionOrder.append(reactionId)
+    if resolutionOrder.count > Self.keptResolutions { resolutions[resolutionOrder.removeFirst()] = nil }
+  }
+
+  /// Its voice is not heard: the app said reaction, or the engine is sure of it and the app has not said turn.
+  private func dropsVoice(_ entry: ReactionBook.Entry) -> Bool {
+    resolutions[entry.id] == .reaction || (resolutions[entry.id] == nil && entry.decision == .reaction)
+  }
+
+  /// Its voice waits for the app: a candidate the app has not answered yet.
+  private func awaitsApp(_ entry: ReactionBook.Entry) -> Bool {
+    resolutions[entry.id] == nil && entry.decision == .candidate
   }
 
   /// One received chunk of the session targeting `target`. On `.hold` the guard keeps it and
@@ -126,9 +157,15 @@ final class VoiceGuard {
         book.setVoice(id: pending.id, .held, heldMs: 0)
         return .hold
       }
-      // The reaction was decided before its translation arrived (the speaker went on quickly):
-      // the next burst from that voice is its translation.
-      if holderCache == family, let late = book.unvoicedReaction(otherThan: family, nowMs: receivedMs, withinMs: Self.lateReactionMs) {
+      // The run was decided before its translation arrived (the speaker went on quickly): the next burst from that
+      // voice is its translation. A reaction's is dropped; a candidate's waits for the app's answer.
+      if holderCache == family,
+         let late = book.unvoiced(otherThan: family, nowMs: receivedMs, withinMs: Self.lateReactionMs, where: { dropsVoice($0) || awaitsApp($0) }) {
+        if awaitsApp(late) {
+          stashes[target] = Stash(reactionId: late.id, startedMs: receivedMs, chunks: [Chunk(pcm: pcm, voiced: voiced, receivedMs: receivedMs)], firstVoicedMs: receivedMs)
+          book.setVoice(id: late.id, .held, heldMs: 0)
+          return .hold
+        }
         lateBursts[target] = (late.id, receivedMs)
         book.setVoice(id: late.id, .dropped, heldMs: 0)
         reactionDroppedMs[target, default: 0] += ms
@@ -146,27 +183,32 @@ final class VoiceGuard {
     holderCache = floor.holderFamily(nowMs: nowMs, lastSpeechMs: lastSpeechMs, speechKnownSinceMs: speechKnownSinceMs)
     var releases: [Release] = []
     for (target, stash) in stashes {
-      let decision = book.entry(id: stash.reactionId)?.decision ?? .turn
+      let entry = book.entry(id: stash.reactionId)
       let heldMs = nowMs - (stash.firstVoicedMs ?? stash.startedMs)
-      switch decision {
-      case .reaction:
+      // A line that is no reaction by its own form is never finalised a reaction here: the app decides it, and its
+      // voice waits at most `appCapMs` from its first voice for that answer.
+      let form = entry.map { LineForm($0.signals.text, family: $0.signals.family) }
+      let appDecides = form.map { !$0.reacts && !$0.echo } ?? true
+      let play: Bool
+      switch (resolutions[stash.reactionId], entry?.decision ?? .turn) {
+      case (.reaction?, _), (nil, .reaction): play = false
+      case (.turn?, _), (nil, .turn), (nil, .embedded): play = true
+      case (nil, .candidate):
+        guard heldMs >= Self.appCapMs else { continue }
+        play = true
+      case (nil, .pending):
+        guard (appDecides && heldMs >= Self.appCapMs) || nowMs - stash.startedMs > Self.maxHoldMs else { continue }
+        play = true
+      }
+      stashes[target] = nil
+      if play {
+        lastPlayedVoicedMs[target] = nowMs
+        releases.append(Release(target: target, reactionId: stash.reactionId, chunks: stash.chunks))
+        book.setVoice(id: stash.reactionId, .released, heldMs: heldMs)
+      } else {
         let ms = stash.chunks.reduce(0.0) { $0 + Double($1.pcm.count) } / Double(LiveProtocol.outputSampleRate) * 1000
         reactionDroppedMs[target, default: 0] += ms
         book.setVoice(id: stash.reactionId, .dropped, heldMs: heldMs)
-        stashes[target] = nil
-      case .turn, .embedded, .candidate:
-        // A candidate is for the app's core to decide; its voice is never dropped here.
-        lastPlayedVoicedMs[target] = nowMs
-        releases.append(Release(target: target, reactionId: stash.reactionId, chunks: stash.chunks))
-        book.setVoice(id: stash.reactionId, .released, heldMs: heldMs)
-        stashes[target] = nil
-      case .pending where nowMs - stash.startedMs > Self.maxHoldMs:
-        lastPlayedVoicedMs[target] = nowMs
-        releases.append(Release(target: target, reactionId: stash.reactionId, chunks: stash.chunks))
-        book.setVoice(id: stash.reactionId, .released, heldMs: heldMs)
-        stashes[target] = nil
-      case .pending:
-        break
       }
     }
     return releases

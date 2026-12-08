@@ -1045,12 +1045,15 @@ core would with none: a line that is a reaction by its form (interjections and r
 a short line led by an interjection; `reacts` in `lineForm`, closed grammatical classes) or an echo question.
 A short line with content of its own that is neither ("her phone died", 外卖到了, "hundred percent",
 "definitely") is a candidate: it is sent to JS as `reaction` with its signals, the app's core decides it (its
-meaning check, or a turn when there is none: rule S7 in `src/core/ack.ts`), and its held voice is **played**,
-never dropped. Before R3 the engine made every such line a reaction as soon as the speaker went on and dropped
-its translation, which the core with no meaning check keeps as a turn. Cost: such a reaction's translation is
-now heard by the other side when it was dropped before; on the core's fixture lines, 136 of the 291 lines that
-behaviour calls a reaction are candidates and 155 are reactions by form (`tests/fixtures/run-decisions.jsonl`).
-Holding the voice until the core decides would need a call from JS back to the engine, which does not exist.
+meaning check, or a turn when there is none: rule S7 in `src/core/ack.ts`), and its held voice **waits for that
+decision** (R3B-VOICE): the app calls `resolveReaction(reactionId, 'reaction' | 'turn')`, the engine drops the voice
+for `reaction` and plays it at once for `turn`, and with no answer it plays the voice 1.2 s after the voice's first
+chunk arrived (`VoiceGuard.appCapMs`, the same 1.2 s the app holds the line's text; checked on the engine's 100 ms
+tick, so 1.2–1.3 s). A real sentence is never lost: only an answer of `reaction` drops it. Before R3 the engine made
+every such line a reaction as soon as the speaker went on and dropped its translation, which the core with no
+meaning check keeps as a turn; in R3 the voice was released at once, so "hundred percent" or "definitely" said over
+the speaker was voiced even when the meaning check called it a reaction. On the core's fixture lines, 136 of the 291
+lines that behaviour calls a reaction are candidates and 155 are reactions by form (`tests/fixtures/run-decisions.jsonl`).
 
 #### A short line's own form (R1-ENGINE, R2-PREP)
 
@@ -1117,13 +1120,21 @@ goes on and turns when the speaker stops; "No way." is still a reaction; 明天�
 
 - **Hold:** voiced translated audio of the voice that would translate a `pending` run (target language =
   the holder's) is kept in memory instead of played, unless that voice was already speaking (the end of
-  an earlier translation is never cut). `reaction` → the held audio is dropped. `turn`, `embedded` or a
-  candidate → it is played at once, through the same jitter buffer. Never held longer than 3.5 s.
-  Tested (`tests/swift`, "VoiceGuard with candidates"): "her phone died" inside Chinese is held, then
-  released when the speaker goes on; "yeah" is held, then dropped.
-- **Late reaction:** a reaction can be decided before its translation arrives (the speaker went on
-  quickly). The next burst (≤ 1.5 s) from that voice within 4 s, while the holder's language still holds
-  the turn, is that translation and is dropped.
+  an earlier translation is never cut). `reaction` → the held audio is dropped. `turn` or `embedded` → it is
+  played at once, through the same jitter buffer. A candidate → it stays held until the app's answer
+  (`resolveReaction`): `reaction` drops it, `turn` plays it at once; the first answer for a run stands, and an
+  answer of `turn` also plays a voice the engine still holds as `pending` (the app placed the line as a turn at its
+  text cap). A run that is no reaction by its own form (`LineForm` neither `reacts` nor `echo`) is never held more
+  than 1.2 s after its first voice, pending or candidate; any other pending run at most 3.5 s. A run whose form
+  makes it a turn is never held (it is `turn` at once).
+  Tested (`tests/swift`, "VoiceGuard with candidates", and the same timelines in Kotlin,
+  `tests/kotlin/VoiceGuardCheck.kt`): "her phone died" inside Chinese is still held when the speaker goes on, played
+  when the app says turn, and played at 1.2 s after its first voice when the app is silent; "hundred percent" is
+  dropped when the app says reaction; "yeah" is held, then dropped by the engine; "what time?" is never held.
+- **Late reaction:** a run can be decided before its translation arrives (the speaker went on
+  quickly). The next burst from that voice within 4 s, while the holder's language still holds the turn, is that
+  translation: a reaction's (≤ 1.5 s) is dropped; a candidate's is held for the app's answer as above (dropped at
+  once if the app already said reaction, played if it said turn).
 - **Read-back (`RepeatFilter`):** a session's output text that copies the input text of the last 4 s in
   its own target script (≥ 2 units) marks that voice as reading back; its audio is dropped while that
   language holds the turn, or at any time when the copy is ≥ 5 units. Any output piece that is not a copy
@@ -1153,6 +1164,32 @@ checked against the output text it belonged to.
 **Added delay for a real short answer:** 0 ms when it follows a question (S5) or when the silence after
 it is seen before its translation arrives; otherwise it waits until the silence rule decides, 519 ms in
 the one case measured. Reactions decided as reactions never play.
+
+#### The candidate's voice and the app's answer (R3B-VOICE), replayed
+
+The same recorded runs through the Swift `VoiceGuard` with a model of the app (`replay/run.sh … --app`): `silent`
+(never answers), `nocheck` (answers `turn` when the engine reports the candidate, as the core does with no meaning
+check, rule S7), `check:624` / `check:819` (the meaning check sent at the run's first report answers after its
+measured p50 / p90 with what the clip says the line is). Replay clock, ticks of 100 ms.
+
+| Run | Clip says | Engine | `silent` | `nocheck` | `check:624` and `check:819` |
+|---|---|---|---|---|---|
+| `ack-zh-spaced` "Definitely." | reaction | candidate, decided before its voice arrived | 当然 held, played after **1270 ms** (cap) | played at once (0 ms) | **dropped** (late burst, 0 ms) |
+| `ack-en-spaced` 没错。 | reaction | pending 278 ms, then candidate | "That's right." held, played after **1278 ms** (cap) | played after 278 ms (the engine's own wait, as in R3) | **dropped** after 278 ms |
+| `ack-zh-para` "100%," | reaction (clip text "hundred percent") | candidate | nothing was voiced | the same | the same |
+| `ack-zh-spaced` yeah, No way. | reaction | reaction by form | dropped (514, 679 ms) under every model | | |
+| `ack-short` "Okay, sure." | turn | pending, then turn by silence | played after 519 ms under every model (the engine's silence rule, not the app) | | |
+| every answer after a question (`ack-turns`, `ack-short`, `ack-zh-spaced`, `ack-en-spaced`: No., 不在。, 好啊, 早上8点。, Eight in the morning., 好的。, Sure, I will…, 可以，我明天…) | turn | turn at once | never held (0 ms) under every model | | |
+
+Before this change (R3, the same replay): "Definitely." played at once and 没错 after 278 ms whatever the app decided.
+On these recordings no real short turn is a candidate, so the app's answer changes no real turn's wait here; the
+two candidates are both reactions, dropped once the meaning check answers and voiced at the cap when the app is
+silent. The real-turn waits for candidates are measured on the blind sets in calm-transcript.md 11.11 ("Placed once",
+voice columns): 0 ms with no check, at most 60 ms (check at p50) and 255 ms (p90) when the app answers, 1200 ms
+with the app silent. Unmeasured: the real engine on the simulator (no key this round) and real voices.
+
+When the translated voice arrives after the short line's own text, measured on these runs (the line's own
+translation, its first voiced chunk): 是的 +564 ms, That's right. +727 ms, Okay. +778 ms, No. +1078 ms.
 
 ### Measured on the simulator (the real engine, `Reactions.ios.harness.ts`)
 
@@ -1590,6 +1627,8 @@ Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/
 | `requestMicrophonePermission()` | shows the system prompt if needed |
 | `requestHeadMotionAccess()` | asks for Motion access, used only to confirm a worn AirPod and its ear (iOS); `false` on Android |
 | `setOutputMode(mode)` | changes the output mode live; a manual choice overrides `auto` until earbuds connect or disconnect |
+| `deleteClip(utteranceId)` | deletes the clip `saveClip` wrote for the utterance (its logged line was removed, such as a line decided a reaction); runs on the engine's queue after any earlier `saveClip`, so a clip still being written is deleted after it is written; resolves when none is left (R3B-VOICE) |
+| `resolveReaction(reactionId, 'reaction' \| 'turn')` | the app's decision about a run the engine cannot finalise (a candidate, sent as `reaction` with voice `held`): drops or plays its held translated voice; applied at once on the engine's queue; the first answer for a run stands; with none the voice plays 1.2 s after it arrived (4d, R3B-VOICE) |
 | `saveClip(utteranceId)` | path to a 16 kHz mono WAV of the utterance's microphone audio (200 ms before to 300 ms after; last ~2 minutes buffered; needs `enableClipSaving`). Saved in storage the system never clears and that is not backed up: iOS `Application Support/TingRecordedClips/` (excluded from backup), Android `noBackupFilesDir/recorded-clips/` (R1-ENGINE; before, Caches / `cacheDir`, which iOS and Android may empty while saved phrases still point at the clip) |
 | `getLatencySummary()` | p50/p95 per stage (capture, model, playout, lag) over the last 50 utterances, plus `playback` health |
 | `getRoute()` | output kind and name, stereo, Mono Audio, output latency, warning, active mode, echo-cancelled input, `speakerTier`, `speakerTierDetail`, `routeSwitchMs`, `budsInEar`, `budsConfidence`, `requestedMode`, `isModeGuess`, `modeReason`, `budSide`, `isHeadMotionActive` |
@@ -1600,7 +1639,7 @@ Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/
 | `addOnMeterListener` | about 30 Hz while listening: `MeterEvent {bands[5], level, isVoice, isPhoneSpeaking, timestampMs}` for the listen control (4g); a still reading is sent once |
 | `addOnTimingListener` | per translated utterance: speech start, first chunk sent, first translation received, first translation heard, `lagMs` |
 | `addOnRouteListener` | `AudioRouteInfo` on start, on route changes and on fallbacks |
-| `addOnReactionListener` | `ReactionEvent` per short run said by the side not holding the turn: S1–S5 signals, decision (`pending`, `reaction`, `turn`, `embedded`; a `reaction` whose voice was `released` or `none` is a candidate for the core, 4d), voice (`none`, `held`, `dropped`, `released`), `heldMs` (4d) |
+| `addOnReactionListener` | `ReactionEvent` per short run said by the side not holding the turn: S1–S5 signals, decision (`pending`, `reaction`, `turn`, `embedded`; a `reaction` whose voice is `held` once the speaker went on, or `none`, is a candidate the app answers with `resolveReaction`, 4d), voice (`none`, `held`, `dropped`, `released`), `heldMs` (4d) |
 | `addOnSpeakerListener` | `SpeakerEvent` per speaker decision (early and final) with `mutedVoice` (4i); iOS only |
 
 `LiveConfig`: `apiKey`, `ownerEar` (used by `splitEars`), `ownerLanguage` (`en`), `otherLanguage` (`zh-Hans`), `ownerGain`,
@@ -1666,7 +1705,10 @@ await engine.start({ ...DEFAULT_LIVE_CONFIG, apiKey })
 
 - `LiveEngine` is the one interface both engines satisfy. Its members are `kind` (`native` or
   `demo`), `start`, `stop`, `subscribe`, `saveClip`, `getLatencySummary`, `getRoute` and
-  `requestMicrophonePermission`.
+  `requestMicrophonePermission`. The native engine also has `deleteClip` and `resolveReaction` (optional on the
+  interface; the demo has neither). The live session calls `resolveReaction` with the feed's decision about every
+  short run (`LiveFeed`'s `onReactionDecided`, once per run) and `deleteClip` when the feed takes a logged line out of
+  the log (`onUnlogged`).
 - `NativeLiveEngine` wraps the module and also has `startFromFile`.
 - `DemoLiveEngine` replays a scripted bilingual conversation. The texts and translations are real
   Gemini output from the probe, and the timing is the measured timeline: captions about 1.3 s in,
@@ -1759,10 +1801,10 @@ slow, or any capture that delivered nothing.
 | `bun tools/live-probe/analyse-wav.ts file.wav …` | holes, abrupt cuts, clicks and repeats per channel |
 | `bun test tools/live-probe/tests` | PCM framing, resampling, levels, stereo routing and mixing, protocol shapes, playback policy, stats, the demo engine timeline (with segments), and the probe's copy of the rotation repeat filter |
 | `bun test Modules/LiveInterpreter/tests/run-decisions.test.ts` | `tests/fixtures/run-decisions.jsonl` is what the core's `lineForm` and `decideByBehaviour` decide (rewrite with `UPDATE_RUN_DECISIONS=1`) |
-| `sh Modules/LiveInterpreter/tests/kotlin/run.sh` (needs `JAVA_HOME`, openjdk 17) | the Android core's `LineForm` and run decisions against the core's fixtures, `HeldAudio`, the rotation rules, the floor tracker's voice boundary, and the utterance tracker on run 1's late translation, on the JVM |
+| `sh Modules/LiveInterpreter/tests/kotlin/run.sh` (needs `JAVA_HOME`, openjdk 17) | the Android core's `LineForm` and run decisions against the core's fixtures, `HeldAudio`, the rotation rules, the floor tracker's voice boundary, the voice guard's candidates (`VoiceGuardCheck.kt`), and the utterance tracker on run 1's late translation, on the JVM |
 | `bun tools/live-probe/mixed-clips.ts` | makes the mixed-language and reaction clips (`mix-*`, `ack-*`, `platform-*`) and a `.json` beside each with where every part was placed |
 | `bun tools/live-probe/timeline.ts results/<run>.json clips/<clip>.json` | what each session returned over time for one probe run of one composed clip (probe with `--gap-ms 1000`) |
-| `sh Modules/LiveInterpreter/tests/swift/replay/run.sh results/<run>.json clips/<clip>.json [--chunks] [--no-hold] [--no-repeats]` | replays a recorded run through the Swift `VoiceGuard`: every reaction decision, held, dropped and released audio, with the reason for each dropped chunk |
+| `sh Modules/LiveInterpreter/tests/swift/replay/run.sh results/<run>.json clips/<clip>.json [--chunks] [--no-hold] [--no-repeats] [--app silent\|nocheck\|check:<ms>]` | replays a recorded run through the Swift `VoiceGuard`: every reaction decision, held, dropped and released audio, with the reason for each dropped chunk; `--app` models the app's answer for candidates (4d) and prints each run's end state |
 | `sh Modules/LiveInterpreter/tests/swift/run.sh` | the Swift core compiled with `swiftc` on macOS: resampler (chunk-edge continuity, anti-aliasing), chunker, routing, jitter buffer, stats, backoff, ring buffer, WAV, VAD, protocol, utterance tracker, output plan, echo gate, script detection, the rotation repeat filter, the run decisions against the core's fixture, the voice guard's candidates, a late translation (run 1), the meter (band split, scaling, attack and release, floor adaptation, voice gate and hangover, muting, pacing, recorded clips) |
 | `sh Modules/LiveInterpreter/tests/swift/capture/run.sh [seconds]` | capture stress: many start/stop and route-change cycles, a slow engine queue and a slow reader; fails on a stale delivery or a waiting audio thread (§7, "Capture") |
 | `sh Modules/LiveInterpreter/tests/swift/voice/run.sh <24 kHz wav> [minutes]` | the real `TranslationVoice` held for minutes (macOS, offline rendering): memory while holding and playing out, and that every held chunk plays (§4.2, "Held audio") |
@@ -1789,8 +1831,8 @@ slow, or any capture that delivered nothing.
 - `earsAndSpeaker` on a real phone (tier chosen, switch time, speaker loudness, echo with a real
   room), the left/right split, AirPods latency and screen-locked listening are untested on a device.
   The simulator cannot show them; §4 has the procedure.
-- The Android engine compiles (`bun run android --build-only`: BUILD SUCCESSFUL, last run in R3 with
-  the R2 and R3 engine changes) but has not been run; there was no emulator or device session.
+- The Android engine compiles (`bun run android --build-only`: BUILD SUCCESSFUL, last run in R3B-VOICE with
+  `resolveReaction` and `deleteClip`) but has not been run; there was no emulator or device session.
 - Bud count: no public API on iOS or Android. `auto` guesses one bud when earbuds are connected and
   says so (`isModeGuess`).
 - `speakerTurns` needs people to let the phone finish (§4).

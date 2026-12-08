@@ -556,7 +556,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
 
   private fun decision(decision: ReactionSignals.Decision): ReactionDecision = when (decision) {
     ReactionSignals.Decision.PENDING -> ReactionDecision.PENDING
-    // A candidate goes to the core as a reaction by behaviour; the core decides it. Its voice was played.
+    // A candidate goes to the core as a reaction by behaviour; the core decides it and answers with resolveReaction.
     ReactionSignals.Decision.REACTION, ReactionSignals.Decision.CANDIDATE -> ReactionDecision.REACTION
     ReactionSignals.Decision.TURN -> ReactionDecision.TURN
     ReactionSignals.Decision.EMBEDDED -> ReactionDecision.EMBEDDED
@@ -766,6 +766,20 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     val lag = record.firstTranslationPlayedMs - record.speechStartMs
     Log.i(TAG, "utterance ${record.utteranceId} lag ${lag.toInt()} ms")
     events.timing.emit(UtteranceTiming(record.utteranceId, record.sourceLanguage, record.speechStartMs, record.firstAudioSentMs, record.firstTranslationReceivedMs, record.firstTranslationPlayedMs, lag))
+  }
+
+  /** The app's decision about a run (resolveReaction), applied at once: a turn's held voice plays now. */
+  fun resolveReaction(reactionId: String, resolution: VoiceGuard.Resolution) {
+    voiceGuard.resolve(reactionId, resolution)
+    if (config == null) return
+    runGuard(MonotonicClock.nowMs())
+  }
+
+  /** Deletes the clip saveClip wrote for an utterance (its logged line was removed); nothing to do when there is none. */
+  fun deleteClip(utteranceId: String) {
+    require(utteranceId.isNotEmpty() && !utteranceId.contains('/')) { "Not an utterance id: $utteranceId" }
+    val file = File(clipDirectory(context()), "$utteranceId.wav")
+    if (file.exists() && !file.delete()) throw IllegalStateException("Could not delete the clip of $utteranceId")
   }
 
   /** Writes the utterance's microphone audio (200 ms before, 300 ms after) as a WAV; returns its path. */

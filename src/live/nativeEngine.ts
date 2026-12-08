@@ -1,6 +1,6 @@
 import { LiveInterpreter } from 'app-liveinterpreter'
 import { LiveListeners } from './listeners'
-import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEvent, MeterEvent, OutputMode, SpeakerEvent } from './types'
+import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEvent, MeterEvent, OutputMode, ReactionOutcome, SpeakerEvent } from './types'
 
 /** The real engine: audio, sockets and playback run natively; this only forwards events. */
 export class NativeLiveEngine implements LiveEngine {
@@ -64,6 +64,14 @@ export class NativeLiveEngine implements LiveEngine {
 
   saveClip(utteranceId: string): Promise<string> {
     return this.native.saveClip(utteranceId)
+  }
+
+  deleteClip(utteranceId: string): Promise<void> {
+    return this.native.deleteClip(utteranceId)
+  }
+
+  resolveReaction(reactionId: string, outcome: ReactionOutcome): void {
+    this.native.resolveReaction(reactionId, outcome)
   }
 
   getLatencySummary(): LatencySummary {

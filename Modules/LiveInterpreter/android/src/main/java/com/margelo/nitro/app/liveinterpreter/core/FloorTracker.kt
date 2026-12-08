@@ -205,7 +205,7 @@ class ReactionBook(private val prefix: String) {
       }
       val merged = merge(entry.signals, signal)
       if (merged != entry.signals) { entry.signals = merged; entry.changed = true }
-      // A reaction that another session's reading makes a candidate is one (its voice, if not dropped yet, then plays).
+      // A reaction that another session's reading makes a candidate is one (its voice, if not dropped yet, then waits for the app).
       val open = entry.decision == ReactionSignals.Decision.PENDING || entry.decision == ReactionSignals.Decision.EMBEDDED ||
         (entry.decision == ReactionSignals.Decision.REACTION && merged.decision == ReactionSignals.Decision.CANDIDATE)
       if (open && merged.decision != entry.decision && merged.decision != ReactionSignals.Decision.PENDING) {
@@ -244,9 +244,10 @@ class ReactionBook(private val prefix: String) {
   fun pending(otherThan: String): Entry? =
     entries.lastOrNull { it.decision == ReactionSignals.Decision.PENDING && it.signals.family != otherThan && it.signals.family != it.signals.holderFamily }
 
-  fun unvoicedReaction(otherThan: String, nowMs: Double, withinMs: Double): Entry? = entries.lastOrNull {
-    it.decision == ReactionSignals.Decision.REACTION && it.voice == Voice.NONE && it.signals.family != otherThan &&
-      it.signals.family != it.signals.holderFamily && nowMs - it.signals.endMs <= withinMs
+  /** The newest run matching `match` whose translation has not been heard, held or dropped yet (FloorTracker.swift). */
+  fun unvoiced(otherThan: String, nowMs: Double, withinMs: Double, match: (Entry) -> Boolean): Entry? = entries.lastOrNull {
+    it.voice == Voice.NONE && it.signals.family != otherThan && it.signals.family != it.signals.holderFamily &&
+      nowMs - it.signals.endMs <= withinMs && match(it)
   }
 
   fun takeChanged(): List<Entry> {

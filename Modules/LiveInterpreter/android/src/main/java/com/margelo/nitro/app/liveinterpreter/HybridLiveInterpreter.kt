@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import androidx.annotation.Keep
 import com.facebook.proguard.annotations.DoNotStrip
+import com.margelo.nitro.app.liveinterpreter.core.VoiceGuard
 import com.margelo.nitro.core.Callback
 import com.margelo.nitro.core.Promise
 import com.margelo.nitro.renderer.AndroidHost
@@ -73,6 +74,25 @@ class HybridLiveInterpreter : HybridLiveInterpreterSpec() {
       }
     }
     return promise
+  }
+
+  /** On the engine's thread after any `saveClip` called before it, so a clip written for a removed line is deleted. */
+  override fun deleteClip(utteranceId: String): Promise<Unit> {
+    val promise = Promise<Unit>()
+    handler.post {
+      try {
+        engine.deleteClip(utteranceId)
+        promise.resolve(Unit)
+      } catch (error: Throwable) {
+        promise.reject(error)
+      }
+    }
+    return promise
+  }
+
+  override fun resolveReaction(reactionId: String, decision: ReactionOutcome) {
+    val resolution = if (decision == ReactionOutcome.REACTION) VoiceGuard.Resolution.REACTION else VoiceGuard.Resolution.TURN
+    handler.post { engine.resolveReaction(reactionId, resolution) }
   }
 
   override fun getLatencySummary(): LatencySummary = engine.latencySummary()

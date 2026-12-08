@@ -1,9 +1,14 @@
 package com.margelo.nitro.app.liveinterpreter.core
 
-/** Holds, drops or plays each translated chunk so the translation never talks over the speaker (VoiceGuard.swift). */
+/**
+ * Holds, drops or plays each translated chunk so the translation never talks over the speaker (VoiceGuard.swift). A
+ * candidate's voice waits for the app's answer (`resolve`), at most `APP_CAP_MS` from its first voice.
+ */
 class VoiceGuard(settings: ReactionSettings = ReactionSettings(), var holdsReactions: Boolean = true, var dropsRepeats: Boolean = true, prefix: String) {
   class Chunk(val pcm: ShortArray, val voiced: Boolean, val receivedMs: Double)
   enum class Action { PLAY, HOLD, DROP }
+  /** The app's answer for a run (`resolveReaction`). */
+  enum class Resolution { REACTION, TURN }
   class Release(val target: String, val reactionId: String, val chunks: List<Chunk>)
   private class Stash(val reactionId: String, val startedMs: Double, val chunks: MutableList<Chunk>, var firstVoicedMs: Double?)
 
@@ -19,6 +24,22 @@ class VoiceGuard(settings: ReactionSettings = ReactionSettings(), var holdsReact
   val reactionDroppedMs = HashMap<String, Double>()
   var lastReason = ""
     private set
+  private val resolutions = HashMap<String, Resolution>()
+  private val resolutionOrder = ArrayDeque<String>()
+
+  /** The app's answer for a run; the first answer stands. */
+  fun resolve(reactionId: String, resolution: Resolution) {
+    if (resolutions.containsKey(reactionId)) return
+    resolutions[reactionId] = resolution
+    resolutionOrder.addLast(reactionId)
+    if (resolutionOrder.size > KEPT_RESOLUTIONS) resolutions.remove(resolutionOrder.removeFirst())
+  }
+
+  private fun dropsVoice(entry: ReactionBook.Entry): Boolean =
+    resolutions[entry.id] == Resolution.REACTION || (resolutions[entry.id] == null && entry.decision == ReactionSignals.Decision.REACTION)
+
+  private fun awaitsApp(entry: ReactionBook.Entry): Boolean =
+    resolutions[entry.id] == null && entry.decision == ReactionSignals.Decision.CANDIDATE
 
   fun input(session: String, text: String, atMs: Double, utteranceId: String) {
     floor.source(session, text, atMs, utteranceId)
@@ -71,7 +92,13 @@ class VoiceGuard(settings: ReactionSettings = ReactionSettings(), var holdsReact
         book.setVoice(pending.id, ReactionBook.Voice.HELD, 0.0)
         return Action.HOLD
       }
-      val late = if (holderFamily == family) book.unvoicedReaction(family, receivedMs, LATE_REACTION_MS) else null
+      // Decided before its translation arrived: a reaction's next burst is dropped, a candidate's waits for the app.
+      val late = if (holderFamily == family) book.unvoiced(family, receivedMs, LATE_REACTION_MS) { dropsVoice(it) || awaitsApp(it) } else null
+      if (late != null && awaitsApp(late)) {
+        stashes[target] = Stash(late.id, receivedMs, mutableListOf(Chunk(pcm, voiced, receivedMs)), receivedMs)
+        book.setVoice(late.id, ReactionBook.Voice.HELD, 0.0)
+        return Action.HOLD
+      }
       if (late != null) {
         lateBursts[target] = Pair(late.id, receivedMs)
         book.setVoice(late.id, ReactionBook.Voice.DROPPED, 0.0)
@@ -89,20 +116,31 @@ class VoiceGuard(settings: ReactionSettings = ReactionSettings(), var holdsReact
     holderFamily = floor.holderFamily(nowMs, lastSpeechMs, speechKnownSinceMs)
     val releases = ArrayList<Release>()
     for ((target, stash) in stashes.entries.toList()) {
-      val decision = book.entry(stash.reactionId)?.decision ?: ReactionSignals.Decision.TURN
+      val entry = book.entry(stash.reactionId)
       val heldMs = nowMs - (stash.firstVoicedMs ?: stash.startedMs)
-      when {
-        decision == ReactionSignals.Decision.REACTION -> {
-          reactionDroppedMs[target] = (reactionDroppedMs[target] ?: 0.0) + stash.chunks.sumOf { it.pcm.size } * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE
-          book.setVoice(stash.reactionId, ReactionBook.Voice.DROPPED, heldMs)
-          stashes.remove(target)
+      // No reaction by its own form: the app decides it, and its voice waits at most APP_CAP_MS from its first voice.
+      val form = entry?.let { LineForm(it.signals.text, it.signals.family) }
+      val appDecides = form == null || (!form.reacts && !form.echo)
+      val decision = entry?.decision ?: ReactionSignals.Decision.TURN
+      val play: Boolean = when (resolutions[stash.reactionId]) {
+        Resolution.REACTION -> false
+        Resolution.TURN -> true
+        null -> when (decision) {
+          ReactionSignals.Decision.REACTION -> false
+          ReactionSignals.Decision.TURN, ReactionSignals.Decision.EMBEDDED -> true
+          ReactionSignals.Decision.CANDIDATE -> if (heldMs >= APP_CAP_MS) true else continue
+          ReactionSignals.Decision.PENDING ->
+            if ((appDecides && heldMs >= APP_CAP_MS) || nowMs - stash.startedMs > MAX_HOLD_MS) true else continue
         }
-        decision != ReactionSignals.Decision.PENDING || nowMs - stash.startedMs > MAX_HOLD_MS -> {
-          lastPlayedVoicedMs[target] = nowMs
-          releases.add(Release(target, stash.reactionId, stash.chunks.toList()))
-          book.setVoice(stash.reactionId, ReactionBook.Voice.RELEASED, heldMs)
-          stashes.remove(target)
-        }
+      }
+      stashes.remove(target)
+      if (play) {
+        lastPlayedVoicedMs[target] = nowMs
+        releases.add(Release(target, stash.reactionId, stash.chunks.toList()))
+        book.setVoice(stash.reactionId, ReactionBook.Voice.RELEASED, heldMs)
+      } else {
+        reactionDroppedMs[target] = (reactionDroppedMs[target] ?: 0.0) + stash.chunks.sumOf { it.pcm.size } * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE
+        book.setVoice(stash.reactionId, ReactionBook.Voice.DROPPED, heldMs)
       }
     }
     return releases
@@ -115,5 +153,8 @@ class VoiceGuard(settings: ReactionSettings = ReactionSettings(), var holdsReact
     const val LATE_REACTION_MS = 4000.0
     const val LONG_REPEAT_UNITS = 5
     const val MAX_REACTION_AUDIO_MS = 1500.0
+    /** The same 1.2 s the app holds the line's text (REACTION_HOLD_MS in src/app/liveFeed.ts). */
+    const val APP_CAP_MS = 1200.0
+    const val KEPT_RESOLUTIONS = 256
   }
 }

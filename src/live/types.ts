@@ -1,14 +1,14 @@
 // The one interface the UI uses for live translation. Both the native engine and the demo
 // engine implement it, so screens never know which one is running.
 import type {
-  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, MeterEvent, OutputMode, ReactionEvent, SpeakerEvent, StateEvent, TranscriptEvent, UtteranceTiming, VoiceMark,
+  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, MeterEvent, OutputMode, ReactionEvent, ReactionOutcome, SpeakerEvent, StateEvent, TranscriptEvent, UtteranceTiming, VoiceMark,
 } from 'app-liveinterpreter'
 
 export type {
   AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, MeterEvent, ReactionEvent, SpeakerEvent, StateEvent, TranscriptEvent, UtteranceTiming, VoiceMark,
 } from 'app-liveinterpreter'
 export type { BudsInEar, Ear, LiveIssue, LiveLanguage, LiveState, OutputMode, PlaybackStats, RouteWarning, SpeakerTier, TranscriptRole } from 'app-liveinterpreter'
-export type { ReactionConfig, ReactionDecision, ReactionVoice, TranscriptSegment } from 'app-liveinterpreter'
+export type { ReactionConfig, ReactionDecision, ReactionOutcome, ReactionVoice, TranscriptSegment } from 'app-liveinterpreter'
 
 export type LiveEvent =
   | { type: 'state'; event: StateEvent }
@@ -31,6 +31,17 @@ export interface LiveEngine {
   /** Receives every event; returns the unsubscribe function. */
   subscribe(listener: (event: LiveEvent) => void): () => void
   saveClip(utteranceId: string): Promise<string>
+  /**
+   * Deletes the clip `saveClip` wrote for an utterance whose logged line was removed; runs after any `saveClip` called
+   * before it. Resolves when no clip is left. The native engine only (the demo saves none).
+   */
+  deleteClip?(utteranceId: string): Promise<void>
+  /**
+   * The app's decision about a short run the engine reported (`ReactionEvent`): `reaction` drops its translated voice,
+   * `turn` plays it now. The engine holds the voice of a run it cannot decide itself until this, at most 1.2 s from
+   * the voice's arrival (docs/live-engine.md §4d). The first decision for a run stands. The native engine only.
+   */
+  resolveReaction?(reactionId: string, outcome: ReactionOutcome): void
   getLatencySummary(): LatencySummary
   getRoute(): AudioRouteInfo
   requestMicrophonePermission(): Promise<boolean>

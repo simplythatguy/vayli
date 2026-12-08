@@ -310,6 +310,12 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
         () => {},
       )
     },
+    // A line decided a reaction leaves the log: its clip goes too (after its save, on the engine's queue).
+    onUnlogged: (id) => {
+      if (engine.kind === 'native') engine.deleteClip?.(id).catch(() => {})
+    },
+    // The engine holds a short line's translated voice until the feed has decided what the line is.
+    onReactionDecided: (id, outcome) => engine.resolveReaction?.(id, outcome),
   })
 
   const seen = new Set<string>()

@@ -17,11 +17,12 @@
 //
 // A short line of its own from someone other than the speaker holding the floor ("对对对" between two of her lines,
 // "yeah" in her pause) may be a reaction. Its text is held off the feed until that is decided, and then placed once:
-// as a turn, or as an acknowledgement after the speaker's newest chunk (calm transcript 11.11). See `hold`.
+// as a turn, or as an acknowledgement after the speaker's newest chunk (calm transcript 11.11). See `hold`. The engine
+// holds the translated voice of a line it cannot decide itself until the feed's decision (`onReactionDecided`).
 import { formatClock } from '../core/time'
 import { ACK_RULES, CONVERSATION_GAP_MS, OWNER_SPEAKER, STABLE_LOOKBACK, ackSize, endsWithQuestion, lineForm, type AckDecision, type LearningCore, type LineSnapshot, type LiveLine, type Utterance } from '../core'
 import { displayWords, type ChunkLine } from '../core'
-import type { LiveEvent, ReactionEvent, TranscriptEvent, VoiceMark } from '../live/types'
+import type { LiveEvent, ReactionEvent, ReactionOutcome, TranscriptEvent, VoiceMark } from '../live/types'
 import { joinEnglish, splitWords } from '../ui/transcript/words'
 import type { LineWord, TranscriptAck, TranscriptChunk, TranscriptLineData } from '../ui'
 import type { TurnSpeakers } from '../speakers/turnSpeakers'
@@ -46,7 +47,8 @@ export const SPEAKER_TIME_AFTER_MS = 5 * 60 * 1000
 
 /**
  * A short line that may be a reaction waits off the feed for its decision at most this long, then is placed as a turn
- * (coordinator's decision, round 3). Only its text waits: its translated voice is the engine's and never waits for this.
+ * (coordinator's decision, round 3). Its translated voice waits for the same decision in the engine (`onReactionDecided`),
+ * at most the same 1.2 s from the voice's arrival (`VoiceGuard.appCapMs`).
  */
 export const REACTION_HOLD_MS = 1200
 
@@ -106,6 +108,14 @@ export interface LiveFeedOptions {
   readonly isOwnerVoice?: (speakerId: string) => boolean
   /** Runs `run` after `ms`; returns the function that cancels it. Defaults to the runtime's timers. */
   readonly schedule?: (run: () => void, ms: number) => () => void
+  /**
+   * The feed's decision about a short run the engine reported (`ReactionEvent.reactionId`), once per run: `reaction`
+   * when it became an acknowledgement, `turn` when it is a turn (placed, kept in what was said, or its hold ran out).
+   * The engine's translated voice for the run follows it (`LiveEngine.resolveReaction`).
+   */
+  readonly onReactionDecided?: (reactionId: string, outcome: ReactionOutcome) => void
+  /** A logged line was taken out of the log (it was decided a reaction): its saved clip goes too. */
+  readonly onUnlogged?: (utteranceId: string) => void
 }
 
 declare function setTimeout(callback: () => void, ms: number): unknown
@@ -365,6 +375,10 @@ export class LiveFeed {
   private readonly runs = new Map<string, string>()
   /** Reaction events that came before their utterance's first text. */
   private readonly early = new Map<string, ReactionEvent>()
+  /** Runs of the other language inside a turn-holder's utterance, decided by the core in place (`reaction`). */
+  private readonly inlineRuns = new Set<string>()
+  /** What the engine was told about each run's voice (`onReactionDecided`): the first answer stands. */
+  private readonly answered = new Set<string>()
   private readonly stopDecisions: () => void
   private offerDue: (() => void) | undefined
 
@@ -376,6 +390,7 @@ export class LiveFeed {
     this.schedule = options.schedule ?? defaultSchedule
     // The meaning check answers after the engine's event: a short line waiting for it is placed then.
     this.stopDecisions = options.core.acks.subscribe((decision) => {
+      if (this.inlineRuns.has(decision.id)) return this.answerInline(decision)
       const id = this.runs.get(decision.id)
       const turn = id === undefined ? undefined : this.byId.get(id)
       if (turn !== undefined) this.decided(turn, decision)
@@ -430,8 +445,12 @@ export class LiveFeed {
     }
     turn.updating = true
     let inline = false
+    this.inlineRuns.add(event.reactionId)
+    if (this.inlineRuns.size > 256) this.inlineRuns.delete(this.inlineRuns.values().next().value as string)
     try {
-      inline = this.options.core.acks.reaction(event, turn.line).inline === true
+      const decision = this.options.core.acks.reaction(event, turn.line)
+      inline = decision.inline === true
+      this.answerInline(decision)
     } finally {
       turn.updating = false
     }
@@ -447,9 +466,10 @@ export class LiveFeed {
    * places it once (`decided`). A turn already on screen stays a turn: nothing shown moves or goes.
    */
   private ownReaction(turn: Turn, event: ReactionEvent): void {
-    if (turn.state === 'placed' && turn.presented) return
+    // On screen as a turn (or with nobody before it), it stays one: so does its voice.
+    if (turn.state === 'placed' && turn.presented) return this.answer(event.reactionId, 'turn')
     const holder = turn.holder ?? this.turns[this.turns.indexOf(turn) - 1]
-    if (holder === undefined) return
+    if (holder === undefined) return this.answer(event.reactionId, 'turn')
     turn.holder = holder
     this.runs.set(event.reactionId, turn.id)
     if (this.runs.size > 256) this.runs.delete(this.runs.keys().next().value as string)
@@ -463,6 +483,21 @@ export class LiveFeed {
     if (decision.kind === 'ack') this.toReaction(turn)
     else if (turn.state === 'held') this.place(turn)
     else if (turn.state === 'reaction') this.upgrade(turn)
+    this.answer(decision.id, turn.state === 'reaction' ? 'reaction' : 'turn')
+  }
+
+  /** A run inside the holder's utterance: its voice follows the core's decision once it no longer waits for a check. */
+  private answerInline(decision: AckDecision): void {
+    if (decision.kind === 'turn') this.answer(decision.id, 'turn')
+    else if (decision.kind === 'ack' && decision.checking !== true) this.answer(decision.id, 'reaction')
+  }
+
+  /** Tells the engine what a run is, once: its held translated voice is dropped (a reaction) or played (a turn). */
+  private answer(reactionId: string, outcome: ReactionOutcome): void {
+    if (this.answered.has(reactionId)) return
+    this.answered.add(reactionId)
+    if (this.answered.size > 512) this.answered.delete(this.answered.values().next().value as string)
+    this.options.onReactionDecided?.(reactionId, outcome)
   }
 
   /**
@@ -519,6 +554,8 @@ export class LiveFeed {
     turn.cancelHold?.()
     turn.cancelHold = undefined
     turn.state = 'placed'
+    // A turn: the voice of every run the engine reported for it plays (a hold that ran out, or a line that grew).
+    for (const [reactionId, turnId] of this.runs) if (turnId === turn.id) this.answer(reactionId, 'turn')
     const changes: FeedChange[] = []
     this.insert(turn, changes)
     this.syncOffer(changes)
@@ -574,6 +611,7 @@ export class LiveFeed {
     if (turn.logged) {
       this.options.core.log.remove([turn.id])
       turn.logged = false
+      this.options.onUnlogged?.(turn.id)
     }
     // After the holder's newest chunk: the holder's turn, or the newest turn of the same speaker after it.
     const target = this.continuing(holder)
