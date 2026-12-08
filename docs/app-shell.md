@@ -150,7 +150,7 @@ Measured on "Ting Motion", Release, launched by tapping the icon (average lumina
 | | Before (HEAD) | After |
 |---|---|---|
 | Light | white launch screen, then 37 → 12 → 0 (3–4 frames of black), then Live | white launch screen straight into Live (two runs) |
-| Dark | black launch screen, then a rise to white held 0.2–1.0 s, cut to black, then Live (two runs) | the same rise to white, held 0.1–0.2 s (two runs) |
+| Dark | black launch screen, then a rise to white held 0.2–1.0 s, cut to black, then Live (two runs) | four runs on two builds: a rise to white held 0.1–0.3 s (three), or a faint two-frame blip (one: luminance 11 then 70) |
 
 **Not fixed: the dark flash.** It is the symptom described above ("cross-faded to white and cut back to black"), still present after the 250 ms settle rule and at HEAD; the status bar turns dark-on-light during it, so for those frames the window's appearance is light. The scheme logged by JavaScript was `dark` throughout one instrumented run, so the white is not the app drawing in the light scheme; the next suspect is a native view NitroUI creates with system colours before its traits resolve. Debug builds also show black between the launch screen and the app: that is NitroUI's development loader (`ReloadAnimation.swift` paints black), not the app.
 
