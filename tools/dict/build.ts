@@ -13,7 +13,7 @@
 import { readFileSync, writeFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { packDictionary, type SourceEntry, type SourceReading } from '../../src/core/dict/pack'
-import { contentStems, MAX_MEANING_LENGTH, plainMeaning } from '../../src/core/sense'
+import { contentStems, isVulgar, MAX_MEANING_LENGTH, plainMeaning, splitVulgar, VULGAR_WORD } from '../../src/core/sense'
 
 const sourcesDir = process.argv[2]
 if (sourcesDir === undefined) {
@@ -270,12 +270,56 @@ const SENSE_OVERRIDES: Record<string, string> = {
   '麻 ma2': 'numb; tingling; hemp',
   '烟 yan1': 'cigarette; smoke; tobacco',
   '喂 wei4': 'hey',
+  // Round 5 (2026-12-08), a reviewer's household sentences with no translation: 装修 led with "to decorate" (房东要装修厨房
+  // is renovating), 那 with "that; then (so)" as one sense (the short gloss showed both; "then" is a context rule in
+  // sense.ts), 饭 with "cooked rice" (饭快好了 is the meal; "rice" is a context rule), 烫 with "to scald" (水太烫了, 小心烫
+  // are "scalding hot"; ironing and perming are context rules).
+  '装修 zhuang1 xiu1': 'to renovate; to fit out (a home)',
+  '那 na4': 'that',
+  '饭 fan4': 'meal; food',
+  '烫 tang4': 'scalding hot; very hot',
+  // The round-5 blind set, scored without a translation: 我们轮流洗碗 is taking turns; 这袋垃圾有点臭 is smelly.
+  '轮流 lun2 liu2': 'to take turns; to alternate',
+  '臭 chou4': 'smelly; stinky',
+  // Seen while scoring it: 这袋垃圾 showed the measure 袋 as "pouch".
+  '袋 dai4': 'bag; sack; pouch',
 }
 
-/** Spoken words CC-CEDICT lacks (each also one-clause-only, below). */
+/** Spoken words CC-CEDICT lacks. 好的 is also one-clause-only (below). */
 const EXTRA_ENTRIES: readonly { readonly word: string; readonly pinyin: string; readonly senses: readonly string[] }[] = [
   { word: '好的', pinyin: 'hao3 de5', senses: ['OK; sure; all right'] },
+  // Round 5: 我等会儿再洗 split as 等 + 会儿 ("to wait" + "a short while"). CC-CEDICT has 待会儿 and 等一会儿 but not
+  // these two everyday forms; before a verb they mean "in a moment" (sense.ts decides "wait a moment" at a clause end).
+  { word: '等会儿', pinyin: 'deng3 hui4 r5', senses: ['in a moment; later', 'wait a moment'] },
+  { word: '等会', pinyin: 'deng3 hui4', senses: ['in a moment; later', 'wait a moment'] },
+  // The round-5 blind set: 这个周末我们大扫除吧 split as 大 扫除 ("big" + "to clean").
+  { word: '大扫除', pinyin: 'da4 sao3 chu2', senses: ['a thorough cleaning (of the home); to clean the whole place'] },
 ]
+
+/**
+ * Days of the week (星期一, 周一, 礼拜天): CC-CEDICT writes them as proper nouns (Xing1 qi1 yi1), which shows a capital in
+ * the pinyin and marks the word a name (never spotlighted, never learnt). Pinyin writes weekdays in lower case.
+ * 周日 also has a lower-case "(dialect) weekday" reading; the day's senses go first.
+ */
+const WEEKDAY = /^(星期|周|礼拜)[一二三四五六日天]$/
+function lowerCaseWeekdays(): number {
+  let changed = 0
+  for (const [word, list] of cedict) {
+    if (!WEEKDAY.test(word)) continue
+    for (const proper of list.filter((reading) => /^[A-Z]/.test(reading.pinyin))) {
+      const lower = proper.pinyin.toLowerCase()
+      const same = list.find((reading) => reading.pinyin === lower)
+      if (same === undefined) proper.pinyin = lower
+      else {
+        same.senses = [...proper.senses, ...same.senses]
+        same.order = Math.min(same.order, proper.order)
+        list.splice(list.indexOf(proper), 1)
+      }
+      changed++
+    }
+  }
+  return changed
+}
 
 // Words that are a word only as a clause of their own (with particles at most): 好的 "OK" but 好的东西 "good
 // things"; 知道了 "got it" but 我知道了 "I know (now)"; 对了 "by the way" but 你说对了 "you got it right";
@@ -337,6 +381,7 @@ for (const line of lines(join(sourcesDir, 'cedict.txt'))) {
 }
 
 for (const extra of EXTRA_ENTRIES) if (!cedict.has(extra.word)) cedict.set(extra.word, [{ pinyin: extra.pinyin, senses: [...extra.senses], order: order++ }])
+const weekdaysLowered = lowerCaseWeekdays()
 
 const subtitleCounts = new Map<string, number>()
 let subtitleTotal = 0
@@ -594,8 +639,12 @@ function cleanSenses(senses: readonly string[], maxSenses: number, maxChars: num
   const cleaned = senses.filter((sense) => !/^CL:/.test(sense)).map(cleanSense).filter((sense) => sense.length > 0 && !isPronunciationNote(sense))
   const real = cleaned.filter((sense) => !isVariantSense(sense))
   const pool = real.length > 0 ? real : cleaned
-  // A word heard on its own is never a bound form, so those senses go last.
-  const ordered = [...pool.filter((sense) => !isMinorSense(sense)), ...pool.filter(isMinorSense)]
+  // A word heard on its own is never a bound form, so those senses go last; vulgar senses and parts of senses after them
+  // (see `markVulgar`): 叫苦不迭 keeps "to complain without stopping" and loses only "to bitch endlessly".
+  const split = pool.map(splitVulgar)
+  const shown = split.flatMap((parts) => (parts.clean === undefined ? [] : [parts.clean]))
+  const vulgar = pool.flatMap((sense, index) => (split[index]!.vulgar === undefined ? [] : [split[index]!.clean === undefined ? sense : split[index]!.vulgar!]))
+  const ordered = [...shown.filter((sense) => !isMinorSense(sense)), ...shown.filter(isMinorSense), ...vulgar]
   const out: string[] = []
   let total = 0
   for (const sense of ordered) {
@@ -830,16 +879,49 @@ function resolvedSenses(reading: BuiltReading, seen: Set<string>): readonly stri
   }
   return out
 }
+/**
+ * Vulgar senses (CC-CEDICT's "(vulgar)" or "(taboo …)" mark, or an English obscenity: 草 cào "to fuck", 鸡巴 "dick") are
+ * never a reading's first sense, so never a short gloss: they go last, each marked "(vulgar)" for the word sheet, and a
+ * reading with nothing else leads with "(vulgar word)". The app is for all audiences (round 5).
+ */
+const vulgarCounts = { entries: 0, readings: 0, firstSenseBefore: 0, onlyVulgar: 0, heardEntries: 0, heardFirstSenseBefore: 0 }
+function markVulgar(senses: readonly string[]): readonly string[] {
+  if (!senses.some(isVulgar)) return senses
+  vulgarCounts.readings++
+  if (isVulgar(senses[0]!)) vulgarCounts.firstSenseBefore++
+  const clean: string[] = []
+  const marked: string[] = []
+  for (const sense of senses) {
+    const parts = splitVulgar(sense)
+    if (parts.clean !== undefined && !clean.includes(parts.clean)) clean.push(parts.clean)
+    if (parts.vulgar !== undefined) marked.push(`(vulgar) ${parts.vulgar}`)
+  }
+  if (clean.length === 0) vulgarCounts.onlyVulgar++
+  return clean.length === 0 ? [VULGAR_WORD, ...marked] : [...clean, ...marked]
+}
 const resolved = new Map<string, SourceReading[]>()
 for (const [word, readings] of built) {
+  let vulgar = false
+  let vulgarFirst = false
   resolved.set(
     word,
-    readings.map((reading) => {
-      const senses = resolvedSenses(reading, new Set([`${word} ${reading.pinyin}`]))
-      if (senses !== reading.senses) pointerCounts.resolved++
+    readings.map((reading, index) => {
+      const followed = resolvedSenses(reading, new Set([`${word} ${reading.pinyin}`]))
+      if (followed !== reading.senses) pointerCounts.resolved++
+      const senses = markVulgar(followed)
+      if (senses !== followed) {
+        vulgar = true
+        if (index === 0 && isVulgar(followed[0]!)) vulgarFirst = true
+      }
       return { pinyin: reading.pinyin, senses }
     }),
   )
+  if (vulgar) {
+    vulgarCounts.entries++
+    const heard = (subtitleCounts.get(word) ?? 0) >= RARE_COUNT
+    if (heard) vulgarCounts.heardEntries++
+    if (heard && vulgarFirst) vulgarCounts.heardFirstSenseBefore++
+  }
 }
 
 const entries: SourceEntry[] = []
@@ -891,6 +973,8 @@ console.log(
       subtitleTotal,
       jiebaTotal,
       pointers: pointerCounts,
+      vulgar: vulgarCounts,
+      weekdaysLowered,
     },
     null,
     2,

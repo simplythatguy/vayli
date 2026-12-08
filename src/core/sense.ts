@@ -117,6 +117,32 @@ export function contentStems(text: string): string[] {
     .filter((word) => !FUNCTION_WORDS.has(word))
 }
 
+/** CC-CEDICT's own mark on a vulgar sense: "to fuck (vulgar)", "(vulgar, offensive) …", "(taboo curse) …". */
+export const VULGAR_MARK = /\s*\((?:[^()]*\b)?(?:vulgar|taboo)\b[^()]*\)\s*/i
+/**
+ * English obscenities CC-CEDICT does not always mark: 鸡巴 "dick", 法克 "fuck (loanword)", 屁话 "bullshit". Lower case
+ * only, so names stay ("Moby Dick", 迪克 "Dick"); "bitching" in an explanation (真香) and "pussy willow" are not.
+ */
+const OBSCENE = /\b([Ff]uck\w*|[Mm]otherfuck\w*|cunt|twat|wank\w*|dick|dickhead|pussy(?! willow)|shit|shits|shitty|bullshit|bitch|bitches|asshole|slut|sluts|whore|whores|schlong)\b/
+/** The first sense the dictionary build gives a reading whose every sense is vulgar (肏, 草 cào). */
+export const VULGAR_WORD = '(vulgar word)'
+/**
+ * A sense, or one part of it between ";", not to show under a word: marked vulgar, or using an obscenity. The build
+ * puts them last and marks them "(vulgar)" (tools/dict/build.ts, `markVulgar`); the line never shows one (the app is
+ * for all audiences). A mark covers its whole sense; an obscenity only its part (拉屎 "to defecate; to shit").
+ */
+export const isVulgar = (sense: string): boolean => VULGAR_MARK.test(sense) || OBSCENE.test(sense)
+
+/** A sense's parts that may be shown, and the vulgar rest: "to defecate; to shit; to crap" → "to defecate", "to shit". */
+export function splitVulgar(sense: string): { readonly clean: string | undefined; readonly vulgar: string | undefined } {
+  if (VULGAR_MARK.test(sense)) return { clean: undefined, vulgar: sense.replace(VULGAR_MARK, ' ').replace(/\s+/g, ' ').trim() }
+  if (!OBSCENE.test(sense)) return { clean: sense, vulgar: undefined }
+  const parts = sense.split('; ')
+  const clean = parts.filter((part) => !OBSCENE.test(part))
+  const vulgar = parts.filter((part) => OBSCENE.test(part))
+  return { clean: clean.length === 0 ? undefined : clean.join('; '), vulgar: vulgar.join('; ') }
+}
+
 /** Senses that are not a meaning a learner wants under a word in conversation. */
 const UNUSABLE = /^(surname|variant of|old variant|abbr\.?|abbreviation|used in|see |cl:|taiwan pr|also pr|erhua variant|japanese|korean|\(tw\)|\(old\)|\(archaic\)|\(onom\.\))/i
 const CLASSIFIER = /^classifier\b|^\(classifier\)/i
@@ -177,7 +203,7 @@ function alternatives(senses: readonly string[], key: string): readonly Alternat
     const marked = BOUND.test(sense.trim()) || RESTRICTED.test(sense)
     for (const raw of sense.split(';')) {
       const part = raw.trim()
-      if (part.length === 0 || UNUSABLE.test(part) || UNUSABLE.test(sense.trim())) continue
+      if (part.length === 0 || UNUSABLE.test(part) || UNUSABLE.test(sense.trim()) || (sense !== VULGAR_WORD && (VULGAR_MARK.test(sense) || isVulgar(part)))) continue
       const text = display(part)
       // "(used in place names) River" leaves "... River": not a meaning.
       if (text.length === 0 || /^(\.\.\.|…)/.test(text) || out.some((alternative) => alternative.text === text)) continue
@@ -317,7 +343,8 @@ const PARTICLES: Record<string, Rule> = {
     const before = c.before.map((t) => t.text)
     if (before.includes('太')) return '(so…!)'
     // 快过期了, 要下雨了: about to. Not 要 inside "what you want" (你要的东西我买到了: 要 + 的).
-    if (c.before.some((t, i) => /^(快|快要|就要|要)$/.test(t.text) && c.before[i + 1]?.text !== '的')) return '(about to happen)'
+    // 马上就好了, 马上就到了: right away, so about to.
+    if (c.before.some((t, i) => (/^(快|快要|就要|要)$/.test(t.text) && c.before[i + 1]?.text !== '的') || (t.text === '马上' && c.before[i + 1]?.text === '就'))) return '(about to happen)'
     // 我得走了, 该睡觉了: what has to happen now, not done.
     if (c.before.some((t) => (t.text === '得' && t.numbered === 'dei3') || /^(该|应该|必须)$/.test(t.text))) return '(change: now)'
     if (c.prev !== undefined && c.attached && (/^(完|好|到|掉|光|走)$/.test(c.prev.text) || isVerbResult(c.dictionary, c.prev.text))) return '(completed action)'
@@ -389,6 +416,12 @@ function togetherOrPiece(c: Context): string | undefined {
   if (c.next?.text === '钱') return 'one yuan; a dollar'
   if (acts(c.next) || (c.clauseEnd && c.prev !== undefined)) return 'together'
   return undefined
+}
+
+/** 等会儿, 等一会儿: "in a moment; later" before what will be done, "wait a moment" ending its clause or before 吧/啊. */
+function laterOrWait(c: Context): string {
+  if (c.after.every((t) => t.particle) || (c.next !== undefined && /^(我|你|他|她)$/.test(c.next.text) && c.after.length === 1)) return 'wait a moment'
+  return 'in a moment; later'
 }
 
 /** A word that acts (its sense is "to …"), helping verbs included: 刚回来, 来帮你, 晚睡. */
@@ -495,6 +528,11 @@ const RULES: Record<string, Rule> = {
   一块儿: (c) => togetherOrPiece(c),
   一块: (c) => togetherOrPiece(c),
   一会: () => 'a moment; in a moment',
+  // Before what will be done it says when (我等会儿再洗, 等一会儿我们吃饭); ending its clause it asks to wait (你等一会儿。).
+  等会儿: (c) => laterOrWait(c),
+  等会: (c) => laterOrWait(c),
+  等一会儿: (c) => laterOrWait(c),
+  等一会: (c) => laterOrWait(c),
   // 把菜热一下, 热热饭, 我去热饭: warming food up. 今天好热, 天热了 stay "hot".
   热: (c) => {
     const next = c.next
@@ -522,6 +560,18 @@ const RULES: Record<string, Rule> = {
     if (!onItsOwn && !(c.next !== undefined && acts(c.next) && !/^(来|去|到|回)/.test(c.next.text))) return undefined
     return subject === '我' || subject === '咱' ? "let me; I'll (do it)" : "let's; we'll (do it)"
   },
+  // 饭 is the meal (饭好了, 做饭); rice only with rice in the line: a bowl of it (一碗饭, 两碗饭), or "rice" in the English.
+  饭: (c) => (c.translation.has(/ rice /) || (c.prev !== undefined && /^(碗|一碗|锅|粒)$/.test(c.prev.text)) ? 'cooked rice' : undefined),
+  // 烫 is scalding hot (水太烫了, 小心烫); before clothes it irons them, before hair it perms it.
+  烫: (c) => {
+    const object = c.object?.text ?? ''
+    if (/^(衣服|衬衫|裤子|裙子|西装)/.test(object) || c.translation.has(/ (iron|irons|ironed|ironing) /)) return 'to iron'
+    if (/^(头发|头)/.test(object) || c.translation.has(/ (perm|permed) /)) return 'to perm (hair)'
+    if (c.object !== undefined && c.translation.has(/ (scald|scalded|burn|burned|burnt) /)) return 'to scald; to burn'
+    return undefined
+  },
+  // 哪 nǎ ending a clause after a verb of going or being asks where (去哪？, 你在哪？, 放哪了): the reading is chosen in annotate.ts.
+  哪: (c) => (c.token.numbered === 'na3' && c.prev !== undefined && c.after.every((t2) => t2.particle) && !NUMERALS.test(c.prev.text) ? 'where' : undefined),
   // 我刚回来, 他刚出去: just now. Before a number it is "only just" (刚十点).
   刚: (c) => {
     if (acts(c.next) || (c.next !== undefined && /^(来|去|到|在|买|吃|走)$/.test(c.next.text))) return 'just (now)'
@@ -625,6 +675,8 @@ const RULES: Record<string, Rule> = {
     const t = c.translation
     const object = c.object?.text ?? ''
     if (TURN_ON_OBJECTS.test(object) || t.has(/ (turn on|switch on|turned on|put on) /)) return 'to turn on'
+    // The thing named first (这个灯怎么开, 空调开了吗): the topic is what is turned on.
+    if (c.object === undefined && c.before.some((t2) => TURN_ON_OBJECTS.test(t2.text) && t2.text !== '火')) return 'to turn on'
     if (object === '车' || t.has(/ (drive|drives|drove|driving) /)) return 'to drive'
     if (object.startsWith('会') || t.has(/ (meeting) /)) return 'to hold (a meeting)'
     if (t.has(/ (boil|boils|boiled|boiling) /)) return 'to boil'
@@ -643,6 +695,12 @@ const RULES: Record<string, Rule> = {
     if (c.attached && isVerb(c.prev)) return RESULT['好']!
     // 饭好了, 衣服好了: what was being made or waited for is ready (the round-4 blind set's 好 "good"). Only with the
     // thing alone before it: 今天天气好了 stays "good".
+    // 饭快好了, 饭马上就好了, 饭还没好: with "about to", "soon" or "not yet" between them it is still being made.
+    const subject = c.before.filter((t2) => !/^(快|快要|就|马上|都|已经|早就|还|还没|没|没有|也)$/.test(t2.text))
+    const waiting = c.before.length > subject.length
+    // A person too (我快好了 "I'm almost ready"), but not on their own (你好了吗 is the rule below).
+    const thing = subject.length === 1 && subject[0]!.learnable && !acts(subject[0]) && !DEGREE_BEFORE.test(subject[0]!.text) && (waiting || !PRONOUNS.has(subject[0]!.text))
+    if (thing && c.after.every((t2) => t2.particle) && (c.next?.text === '了' || (waiting && c.before.some((t2) => /^(没|还没|没有)$/.test(t2.text))))) return 'ready; done'
     if (c.before.length === 1 && c.prev !== undefined && c.prev.learnable && !acts(c.prev) && !DEGREE_BEFORE.test(c.prev.text) && c.next?.text === '了' && c.after.every((t2) => t2.particle)) return 'ready; done'
     // 好多人, 好少: "so many", "so few".
     if (c.next !== undefined && /^(多|少)$/.test(c.next.text)) return 'so (many; much)'
@@ -695,6 +753,8 @@ const RULES: Record<string, Rule> = {
     if (t.has(/ (why|how come) /)) return 'why; how come'
     if (t.has(/ how /)) return 'how'
     if (c.next !== undefined && /^(还|又|不|没|会|这么|那么)$/.test(c.next.text)) return 'why; how come'
+    // 你怎么回来这么早: what was done "so early" asks why.
+    if (c.after.some((t2) => /^(这么|那么)$/.test(t2.text))) return 'why; how come'
     return 'how'
   },
   才: (c) => {
@@ -836,6 +896,8 @@ const RULES: Record<string, Rule> = {
     if (c.token.numbered !== 'na4') return undefined
     // 那我们走吧, 那你呢: then; so.
     if (c.clauseStart && c.next !== undefined && (PRONOUNS.has(c.next.text) || /^(就|还|先|再|也|要|算|好|行)$/.test(c.next.text))) return 'then; so'
+    // 那，你明天来吗？: on its own before more is said, "well then".
+    if (c.clauseStart && c.after.length === 0 && c.tokens.slice(c.index + 1).some((t2) => t2.learnable)) return 'well then; so'
     return undefined
   },
   可: (c) => {
@@ -885,7 +947,10 @@ const RULES: Record<string, Rule> = {
     const thanks = c.after.some((t2) => t2.text === '了') && rest.every((t2) => PRONOUN.test(t2.text)) && !c.before.some((t2) => /^(很|好|太|真|挺|非常|这么|那么|特别|多)$/.test(t2.text))
     return thanks ? 'thanks for your hard work' : undefined
   },
-  地: (c) => (c.token.numbered === 'di4' && c.prev !== undefined && /^(拖|扫|擦|洗)/.test(c.prev.text) ? 'floor' : undefined),
+  // 地 dì on its own at home is the floor (拖地, 我刚把地拖了, 地上): the reading is chosen in annotate.ts.
+  地: (c) => (c.token.numbered === 'di4' ? 'floor; ground' : undefined),
+  // 拖 with the floor in its clause is mopping (我刚把地拖了, 地拖了吗); otherwise "to drag" (拖箱子) or "to delay" (拖了很久).
+  拖: (c) => (c.before.some((t2) => t2.text === '地' && t2.numbered === 'di4') || c.next?.text === '地' ? 'to mop' : undefined),
   喂: (c) => (c.clauseStart && c.clauseEnd ? 'hello? hey' : c.after.length > 0 ? 'to feed' : undefined),
   // 再说吧 "we'll see later"; 你再说一遍 "say it again".
   再说: (c) => (c.after.some((t2) => t2.learnable) || c.translation.has(/ again /) ? 'to say again' : 'later (we will see)'),

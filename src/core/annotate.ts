@@ -57,12 +57,32 @@ type Context = {
   readonly before?: Token | undefined
   /** Whether a token is something done: a verb, or a word that leads into one (先, 马上, 把). */
   readonly doing?: (token: Token | undefined) => boolean
+  /** Whether a token names a thing or a quality, not an action (its everyday sense is not "to …"). */
+  readonly thing?: (token: Token | undefined) => boolean
+  /** The first word of the clause, when it is not this one. */
+  readonly head?: Token | undefined
+  /** The token after `next`. */
+  readonly following?: Token | undefined
 }
 
 /** Words that point at a thing, so the word after them, or they themselves, are a subject (这个得修). */
 const DEMONSTRATIVES = new Set(['这', '那', '这个', '那个', '这些', '那些', '这儿', '那儿', '这里', '那里'])
+/**
+ * Things done to something, which cannot stand bare after the manner 得 (急得哭 "so anxious (s)he cried" is a reaction;
+ * 碗得洗 has nothing that could be so anxious it washes): after a thing, 得 before one of them is děi "have to".
+ */
+const DONE_TO_A_THING = new Set('洗 修 换 扔 交 买 卖 收 收拾 打扫 扫 拖 擦 刷 晒 晾 叠 锁 搬 付 还 补 剪 切 煮 热 充 充电 处理 解决 检查 写 寄 退 订 装 拆 清理 整理 倒 关 冲 泡 做 改 签 带 送 拿 放 准备 打印 吃 喝 交给 洗洗 收好 洗一下'.split(' '))
+/** States and feelings that take the manner 得 before a reaction (气得扔东西, 急得哭, 累得睡着): never "have to" after them. */
+const STATE_BEFORE_DE = new Set('气 急 吓 累 饿 困 忙 冷 热 疼 痛 乐 笑 哭 高兴 开心 难过 伤心 生气 着急 紧张 害怕 激动 感动 烦 慌 怕 渴 撑 晒 冻 胖 瘦'.split(' '))
+
+/** When something is to be done (碗得先洗, 碗得赶紧洗): never what a manner 得 leads into (好得多 is "much better"). */
+const SOON = new Set(['先', '马上', '赶紧', '赶快', '早点', '尽快', '今天', '明天'])
+
 /** Words that lead into what is to be done: 得先…, 得马上…, 得把…. */
 const LEADS_INTO_ACTION = new Set(['先', '马上', '赶紧', '赶快', '快', '早点', '好好', '再', '去', '来', '把', '给', '跟', '自己', '多', '少'])
+
+/** Verbs after which a clause-final 哪 asks where. */
+const WHERE_VERBS = new Set('去 在 到 住 放 回 跑 走 搬 藏 坐 站 躺 买 停 丢 上 下 进 出 来 寄 送 带 拿 扔 挂 装 收'.split(' '))
 
 const isNumeralText = (text: string | undefined) =>
   text !== undefined && text.length > 0 && [...text].every((ch) => NUMERAL_CHARS.includes(ch))
@@ -74,15 +94,21 @@ const isCounting = (token: Token | undefined) =>
  * Picks the reading of a one-character word from its neighbours. Returns
  * numbered pinyin, or undefined to use the dictionary default.
  */
-function contextReading(char: string, { prev, next, before, doing = () => false }: Context): string | undefined {
+function contextReading(char: string, { prev, next, before, doing = () => false, thing = () => false, head, following }: Context): string | undefined {
   const p = prev?.text
   const n = next?.text
   switch (char) {
     case '得':
+      // 好得多, 贵得多, 好得很: "much (more)", "very" ending the clause, never "have to".
+      if ((n === '多' || n === '很') && (following === undefined || following.kind === 'punct' || ['了', '啊', '呢', '吧'].includes(following.text))) return 'de5'
       if (p !== undefined && (PRONOUNS.has(p) || ['就', '还', '也', '都', '必须', '总', '可', '又'].includes(p)) && isHanWord(next)) return 'dei3'
       // "Have to" before what is to be done: opening its clause (得叫人来修) or after a subject that is plainly a thing
       // (这个得修, 这些碗得洗, 我的车得修). The manner 得 follows a verb or a quality (跑得快, 急得哭了), never these.
       if ((prev === undefined || prev.kind === 'punct' || DEMONSTRATIVES.has(p!) || before !== undefined && (isCounting(before) || DEMONSTRATIVES.has(before.text) || before.text === '的')) && doing(next)) return 'dei3'
+      // A bare thing as the subject (碗得洗, 衣服得洗了, 房租得交): told by what follows, something done to a thing, and by
+      // what comes before, neither an action nor a state that reacts (气得扔东西 stays de). A thing and a quality are not
+      // told apart otherwise (no word classes): 急得 + a reaction stays de, and so would a thing before one.
+      if (p !== undefined && n !== undefined && thing(prev) && !STATE_BEFORE_DE.has(p) && (DONE_TO_A_THING.has(n) || SOON.has(n))) return 'dei3'
       return 'de5'
     case '长':
       if (n !== undefined && ['得', '大', '高', '胖', '出', '成'].includes(n)) return 'zhang3'
@@ -108,9 +134,13 @@ function contextReading(char: string, { prev, next, before, doing = () => false 
     case '干':
       if (p !== undefined && ['很', '太', '挺', '真', '特别', '非常', '比较'].includes(p)) return 'gan1'
       if (n === '了' && p !== undefined && isHanWord(prev) && !PRONOUNS.has(p) && !['在', '要', '想', '又', '都', '还'].includes(p)) return 'gan1'
+      // Not yet dry, said of a thing (碗还没干, 衣服没干呢); 我还没干 and 活还没干 are not done yet.
+      if ((p === '没' || p === '不') && (next === undefined || next.kind === 'punct' || ['呢', '啊', '吧', '吗'].includes(n!)) && head !== undefined && head !== prev && thing(head) && !DEMONSTRATIVES.has(head.text)) return 'gan1'
       return 'gan4'
     case '地':
-      if ((n !== undefined && ['了', '上', '下', '里', '板'].includes(n)) || (p !== undefined && ['扫', '拖', '擦', '在', '到', '一', '过', '满'].includes(p)) || next === undefined || next.kind === 'punct')
+      // After 把 or 被 comes a thing (我刚把地拖了: the floor), never the adverb marker; nor does the marker open a clause
+      // (地拖了吗？) or come before mopping or sweeping.
+      if ((n !== undefined && ['了', '上', '下', '里', '板', '拖', '扫', '擦'].includes(n)) || (p !== undefined && ['扫', '拖', '擦', '在', '到', '一', '过', '满', '把', '被'].includes(p)) || prev === undefined || prev.kind === 'punct' || next === undefined || next.kind === 'punct')
         return 'di4'
       return 'de5'
     case '过':
@@ -135,6 +165,8 @@ function contextReading(char: string, { prev, next, before, doing = () => false 
       if (n !== undefined && (PRONOUNS.has(n) || isHanWord(next))) return 'jiao1'
       return undefined
     case '哪':
+      // Ending a clause after a verb of going or being it asks where (去哪？, 你在哪？, 放哪了): nǎ, as 哪儿.
+      if ((next === undefined || next.kind === 'punct' || n === '了' || n === '呢' || n === '啊') && p !== undefined && WHERE_VERBS.has(p)) return 'na3'
       if ((next === undefined || next.kind === 'punct') && prev !== undefined && isHanWord(prev)) return 'na5'
       return undefined
     case '了':
@@ -151,6 +183,13 @@ function doing(dictionary: Dictionary, token: Token | undefined): boolean {
   if (LEADS_INTO_ACTION.has(token.text)) return true
   const entry = dictionary.entry(token.entryId)
   return !entry.particle && entry.gloss.startsWith('to ')
+}
+
+/** A word that names a thing or a quality: a learnable word whose everyday sense is not "to …", and not a pronoun. */
+function isThing(dictionary: Dictionary, token: Token | undefined): boolean {
+  if (token === undefined || token.kind !== 'word' || PRONOUNS.has(token.text)) return false
+  const entry = dictionary.entry(token.entryId)
+  return !entry.particle && !entry.gloss.startsWith('to ') && !LEADS_INTO_ACTION.has(token.text) && !['就', '还', '也', '都', '必须', '总', '可', '又', '不', '没', '很', '太', '真', '只', '才', '刚', '先'].includes(token.text)
 }
 
 function pickReading(dictionary: Dictionary, token: Token, context: Context): string {
@@ -207,14 +246,17 @@ export function annotate(dictionary: Dictionary, tokens: readonly Token[]): Anno
   const glosses: string[] = []
   const syllableOwner: number[] = []
   const syllables: MutableSyllable[] = []
+  let clauseHead: Token | undefined
   for (let t = 0; t < tokens.length; t++) {
     const token = tokens[t]!
+    if (token.kind === 'punct') clauseHead = undefined
+    else if (clauseHead === undefined && token.kind === 'word') clauseHead = token
     let numbered = ''
     let gloss = ''
     let isParticle = false
     if (token.kind === 'word') {
       const prev = tokens[t - 1]
-      const context: Context = { prev, next: tokens[t + 1], before: prev === undefined || prev.kind === 'punct' ? undefined : tokens[t - 2], doing: (other) => doing(dictionary, other) }
+      const context: Context = { prev, next: tokens[t + 1], before: prev === undefined || prev.kind === 'punct' ? undefined : tokens[t - 2], doing: (other) => doing(dictionary, other), thing: (other) => isThing(dictionary, other), head: clauseHead === token ? undefined : clauseHead, following: tokens[t + 2] }
       numbered = pickReading(dictionary, token, context)
       const entry = dictionary.entry(token.entryId)
       const reading = entry.readings.find((item) => item.numbered === numbered) ?? entry.readings[0]
@@ -329,6 +371,8 @@ function yiTone(tokens: readonly Token[], syllables: MutableSyllable[], owner: n
   // Ordinals and counting: 第一, 十一, 一二三, 一九九八.
   if (token.text.startsWith('第') || (prevChar !== undefined && owner[i - 1] === owner[i] && NUMERAL_CHARS.includes(prevChar))) return 1
   if (prevChar === '第') return 1
+  // 一 ending a longer word keeps yī: weekdays (周一, 星期一), 统一, 唯一, 万一, 之一.
+  if (token.kind === 'word' && token.text.length > 1 && token.text.endsWith('一') && owner[i + 1] !== owner[i]) return 1
   if (token.kind === 'number') {
     if (nextChar === '百' || nextChar === '千') return 4
     if (nextChar === '万' || nextChar === '亿') return 2

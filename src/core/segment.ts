@@ -195,6 +195,7 @@ export class Segmenter {
     splitLittle(text, out, firstIndex, dictionary)
     splitObjectFromVerb(text, out, firstIndex, dictionary)
     splitName(text, out, firstIndex, dictionary)
+    splitWeekday(text, out, firstIndex, dictionary)
   }
 
   /** The best path holds a one-clause word and some other word that is not a particle. */
@@ -377,6 +378,27 @@ function splitName(text: string, list: Token[], from: number, dictionary: Dictio
     const family = wordToken(text, word.start, word.start + 1, dictionary)
     const after = wordToken(text, word.start + 1, word.end, dictionary)
     if (family !== undefined && after !== undefined) list.splice(k, 1, family, after)
+  }
+}
+
+/** 下周, 上星期, 这礼拜…: a week word whose unit (周 星期 礼拜) can start a day's name. */
+const WEEK_WORD = /^(上|下|这|本|每|上个|下个|这个)(周|星期|礼拜)$/
+const DAY_NUMBER = /^[一二三四五六日天]$/
+
+/**
+ * A week word + a day number names a day: 下周一 is 下 周一 "next Monday" (yī), not 下周 "next week" + 一 "one". The
+ * week word gives its unit to the day (周一, 星期一, 礼拜天) when the dictionary has that day's name.
+ */
+function splitWeekday(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = Math.max(from, 0); k + 1 < list.length; k++) {
+    const week = list[k]!
+    const day = list[k + 1]!
+    const match = WEEK_WORD.exec(week.text)
+    if (match === null || day.start !== week.end || !DAY_NUMBER.test(day.text)) continue
+    const unitStart = week.end - match[2]!.length
+    const before = wordToken(text, week.start, unitStart, dictionary)
+    const named = wordToken(text, unitStart, day.end, dictionary)
+    if (before !== undefined && named !== undefined) list.splice(k, 2, before, named)
   }
 }
 

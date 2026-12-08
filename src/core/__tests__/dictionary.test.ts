@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { Dictionary, loadDictionary, numberedToMarked, shortGloss } from '../index'
 import { decodeOffset, encodeOffset, escapeNonAscii, unescapeNonAscii } from '../dict/format'
 import { packDictionary } from '../dict/pack'
+import { isVulgar, VULGAR_WORD } from '../sense'
 
 describe('packed format', () => {
   test('offsets round-trip through base 64', () => {
@@ -167,7 +168,8 @@ describe('default reading of a character on its own', () => {
     const d = loadDictionary()
     // "erhua variant of 等一会", "see 他妈的", "variant of 干嘛", "abbr. for 体格检查" are not meanings.
     expect(d.lookup('等一会儿')?.readings[0]?.senses[0]).toMatch(/wait/i)
-    expect(d.lookup('妈的')?.readings[0]?.senses[0]).toMatch(/damn/)
+    // 妈的 follows "see 他妈的" to "(taboo curse) damn it!": a vulgar sense, shown after "(vulgar word)" (round 5).
+    expect(d.lookup('妈的')?.readings[0]?.senses).toEqual(['(vulgar word)', '(vulgar) damn it!'])
     expect(d.lookup('干吗')?.readings[0]?.senses[0]).toMatch(/what/)
     expect(d.lookup('体检')?.readings[0]?.senses[0]).toMatch(/physical exam/)
     expect(d.lookup('玩意儿')?.readings[0]?.senses[0]).toMatch(/toy|thing/)
@@ -179,6 +181,43 @@ describe('default reading of a character on its own', () => {
       for (const reading of d.entry(id).readings) if (pointer.test(reading.senses[0] ?? '')) left.push(`${d.wordOf(id)}: ${reading.senses[0]}`)
     }
     expect(left).toEqual(['面的: abbr. of 面包车的士'])
+  })
+
+  test('no reading leads with a vulgar sense; vulgar senses stay last, marked (round 5)', () => {
+    const d = loadDictionary()
+    const leading: string[] = []
+    let marked = 0
+    for (let id = 0; id < d.size; id++) {
+      for (const reading of d.entry(id).readings) {
+        const [first, ...rest] = reading.senses
+        if (first !== undefined && first !== VULGAR_WORD && isVulgar(first)) leading.push(`${d.wordOf(id)} ${reading.numbered}: ${first}`)
+        // Every vulgar sense carries the mark, after every sense that is not vulgar.
+        const vulgarAt = rest.findIndex(isVulgar)
+        if (vulgarAt >= 0) {
+          marked++
+          expect(rest.slice(vulgarAt).every((sense) => sense.startsWith('(vulgar) '))).toBe(true)
+        }
+      }
+    }
+    expect(leading).toEqual([])
+    expect(marked).toBeGreaterThan(80)
+    // 草 cǎo "grass"; its cào reading (a pointer to 肏) leads with the label, the sense marked.
+    expect(d.lookup('草')?.gloss).toBe('grass')
+    expect(d.lookup('草')?.readings[1]?.senses).toEqual([VULGAR_WORD, '(vulgar) to fuck'])
+    // Only the vulgar part of a sense goes: 拉屎 "to defecate; to crap", "to shit" marked; names and plants stay.
+    expect(d.lookup('拉屎')?.readings[0]?.senses).toEqual(['to defecate; to crap', '(vulgar) to shit'])
+    expect(d.lookup('银柳')?.gloss).toMatch(/pussy willow/)
+    expect(d.lookup('迪克')?.gloss).toBe('Dick')
+  })
+
+  test('days of the week are written in lower case and are not names (round 5)', () => {
+    const d = loadDictionary()
+    for (const word of ['星期一', '星期天', '周一', '周日', '礼拜六']) {
+      expect(d.lookup(word)?.readings[0]?.numbered).toMatch(/^[a-z]/)
+      expect(d.lookup(word)?.properOnly).toBe(false)
+    }
+    expect(d.lookup('周日')?.gloss).toBe('Sunday')
+    expect(d.lookup('星期一')?.readings[0]?.marked).toBe('xīng qī yī')
   })
 
   test('words keep their own reading of the character', () => {

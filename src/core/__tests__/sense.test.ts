@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { loadDictionary, MAX_MEANING_LENGTH, meaningInSentence } from '../index'
 import { Analyzer } from '../analyzer'
 import { decideSpotlight } from '../calm'
-import { BLIND, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
+import { BLIND, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, BLIND7, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
 import { report } from './helpers'
 
 const dictionary = loadDictionary()
@@ -43,7 +43,8 @@ describe('meaning in this sentence', () => {
       ['round-2 blind (70 household sentences written after the round-2 rules, untuned; measured 61/70 and 58/70 without, 2026-12-07; seven targets moved to the word the splitter keeps in round 3)', BLIND3, 0.85],
       ['round-3 blind (78 household sentences written after the round-3 rules, untuned; measured 66/78 and 66/78 without, 2026-12-07; eight targets moved to the word the splitter keeps in round 3B)', BLIND4, 0.75],
       ['round-3B blind (80 household sentences written after the round-3B rules, untuned; measured 68/80 and 67/80 without, 2026-12-08; ten targets moved to the word the splitter keeps in round 4)', BLIND5, 0.8],
-      ['round-4 blind (84 household sentences written after the round-4 rules, untuned)', BLIND6, 0.75],
+      ['round-4 blind (84 household sentences written after the round-4 rules, untuned; measured 77/84 and 77/84 without, 2026-12-08)', BLIND6, 0.75],
+      ['round-5 blind (86 household sentences written after the round-5 rules)', BLIND7, 0.75],
     ] as const) {
       const offline = score(set, true)
       const bare = score(set, false)
@@ -304,6 +305,93 @@ describe('meaning in this sentence', () => {
     expect(wrong).toEqual([])
     // No meaning in these sentences is cut off mid-phrase.
     for (const [zh] of expected) for (const [i, t] of analyzer.split(zh).entries()) expect(meaningInSentence(dictionary, analyzer.split(zh), i, '').meaning).not.toMatch(/…$/)
+  })
+
+  test("round 5: the reviewer's household errors (council round 5, A-3), with no translation", () => {
+    const at = (zh: string, word: string, nth = 0) => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.flatMap((token, i) => (token.text === word ? [i] : []))[nth]
+      return index === undefined ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, '').meaning
+    }
+    const token = (zh: string, word: string) => analyzer.split(zh).find((t) => t.text === word)
+    // 地 after 把 or 在, or opening its clause, is the floor (dì); 拖 with it is mopping. The adverb marker stays de.
+    expect(at('我刚把地拖了。', '地')).toMatch(/floor/)
+    expect(token('我刚把地拖了。', '地')?.pinyin).toBe('dì')
+    expect(at('我刚把地拖了。', '拖')).toBe('to mop')
+    expect(at('地拖了吗？', '地')).toMatch(/floor/)
+    expect(at('地拖了吗？', '拖')).toBe('to mop')
+    expect(token('他高兴地跳起来。', '地')?.pinyin).toBe('de')
+    expect(token('慢慢地走。', '地')?.pinyin).toBe('de')
+    expect(at('别拖了。', '拖')).not.toMatch(/mop/)
+    // 等会儿 / 等一会儿 before what will be done is "in a moment"; ending its clause, "wait a moment".
+    expect(analyzer.split('我等会儿再洗。').map((t) => t.text)).toEqual(['我', '等会儿', '再', '洗', '。'])
+    expect(at('我等会儿再洗。', '等会儿')).toMatch(/in a moment|later/)
+    expect(at('我等一会儿再洗。', '等一会儿')).toMatch(/in a moment|later/)
+    expect(at('等会儿我们去吃饭。', '等会儿')).toMatch(/in a moment|later/)
+    expect(at('你等一会儿。', '等一会儿')).toMatch(/wait/)
+    expect(at('你等会儿啊。', '等会儿')).toMatch(/wait/)
+    // 下周一: next + Monday, 一 read yī; weekdays are written in lower case.
+    expect(analyzer.split('房租下周一交。').map((t) => t.text)).toEqual(['房租', '下', '周一', '交', '。'])
+    expect(at('房租下周一交。', '下')).toBe('next')
+    expect(at('房租下周一交。', '周一')).toBe('Monday')
+    expect(token('房租下周一交。', '周一')?.pinyin).toBe('zhōuyī')
+    expect(token('周一我不在家。', '周一')?.pinyin).toBe('zhōuyī')
+    expect(token('星期一我上班。', '星期一')?.pinyin).toBe('xīngqīyī')
+    expect(token('每周一倒垃圾。', '周一')?.pinyin).toBe('zhōuyī')
+    expect(analyzer.split('下星期三我们去。').map((t) => t.text).slice(0, 2)).toEqual(['下', '星期三'])
+    expect(analyzer.split('下周我不在。').map((t) => t.text)[0]).toBe('下周')
+    expect(token('唯一的办法。', '唯一')?.pinyin).toBe('wéiyī')
+    // 饭快好了: the meal is nearly ready. 饭 is rice only with a bowl of it or rice in the English.
+    expect(at('饭快好了。', '好')).toMatch(/ready/)
+    expect(at('饭快好了。', '饭')).toMatch(/meal/)
+    expect(at('饭马上就好了。', '好')).toMatch(/ready/)
+    expect(at('饭还没好。', '好')).toMatch(/ready/)
+    expect(at('我快好了，等我一下。', '好')).toMatch(/ready/)
+    expect(at('再来一碗饭。', '饭')).toMatch(/rice/)
+    expect(at('今天天气很好。', '好')).toBe('good')
+    // 烫 after a degree word, or said of something, is scalding hot; before clothes it irons them.
+    expect(at('水太烫了。', '烫')).toMatch(/scalding|very hot/)
+    expect(at('汤很烫。', '烫')).toMatch(/scalding|very hot/)
+    expect(at('小心烫。', '烫')).toMatch(/scalding|very hot/)
+    expect(at('我去烫衣服。', '烫')).toBe('to iron')
+    // 装修 is renovating; 那 on its own is "that", and "then" only where a rule says so.
+    expect(at('房东要装修厨房。', '装修')).toMatch(/^to renovate/)
+    expect(at('那是我的。', '那')).toBe('that')
+    expect(at('那我们走吧。', '那')).toMatch(/then/)
+    expect(at('那，你明天来吗？', '那')).toMatch(/then/)
+    // 哪 ending a clause after a verb of going or being asks where.
+    expect(at('你在哪？', '哪')).toBe('where')
+    expect(at('下周末去哪？', '哪')).toBe('where')
+    expect(at('哪个是你的？', '哪个')).toBe('which')
+    // A thing as subject before something done to a thing: 得 děi "have to". After a state it stays de.
+    for (const zh of ['碗得洗了。', '衣服得洗。', '碗得洗一下。', '房租得交了。', '药得吃。']) {
+      expect(token(zh, '得')?.pinyin).toMatch(/^d[ěé]i$/)
+      expect(at(zh, '得')).toMatch(/have to/)
+    }
+    for (const zh of ['他气得扔了手机。', '他急得哭了。', '他跑得快。', '好得很。', '这个好得多。', '这个贵得多了。']) expect(token(zh, '得')?.pinyin).toBe('de')
+    for (const zh of ['碗得先洗。', '碗得赶紧洗。']) expect(token(zh, '得')?.pinyin).toBe('děi')
+    // The round-5 blind set's errors, fixed after it was scored.
+    expect(at('洗碗机里的碗还没干。', '干')).toBe('dry')
+    expect(token('衣服没干呢。', '干')?.pinyin).toBe('gān')
+    expect(token('我还没干。', '干')?.pinyin).toBe('gàn')
+    expect(analyzer.split('这个周末我们大扫除吧。').map((t) => t.text)).toContain('大扫除')
+    expect(at('你今天怎么回来这么早？', '怎么')).toMatch(/why|how come/)
+    expect(at('这个灯怎么开？', '开')).toBe('to turn on')
+    expect(at('门开了。', '开')).toBe('to open')
+    expect(at('我们轮流洗碗怎么样？', '轮流')).toMatch(/take turns/)
+    expect(at('这袋垃圾有点臭。', '臭')).toMatch(/smelly|stink/)
+    expect(at('这袋垃圾有点臭。', '袋')).toMatch(/^bag/)
+  })
+
+  test('round 5: a vulgar sense never shows on the line', () => {
+    const at = (zh: string, word: string, en = '') => {
+      const tokens = analyzer.split(zh)
+      return meaningInSentence(dictionary, tokens, tokens.findIndex((t) => t.text === word), en).meaning
+    }
+    expect(at('草很绿。', '草')).toBe('grass')
+    expect(at('他去拉屎了。', '拉屎', 'He went to take a shit.')).not.toMatch(/shit/)
+    expect(at('妈的，又下雨了。', '妈的', 'Damn it, it is raining again.')).toBe('(vulgar word)')
+    expect(at('牛逼！', '牛逼', 'Fucking awesome!')).toBe('(vulgar word)')
   })
 
   // The same 163 cases through Gemini (`refineLines`) run in gemini-live.test.ts, with the real key.
