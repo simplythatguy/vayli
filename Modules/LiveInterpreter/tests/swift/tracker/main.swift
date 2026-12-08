@@ -112,7 +112,13 @@ for (at, item) in items {
   switch item {
   case .start(let ms): order.append(tracker.speechStarted(atMs: ms, sentAtMs: ms + 40, sample: Int64(ms * 16)).id)
   case .end(let ms): tracker.speechEnded(atMs: ms, sample: Int64(ms * 16))
-  case .input(let session, let text, let language): _ = tracker.source(text: text, language: language, sessionTarget: session, atMs: at)
+  case .input(let session, let text, let language):
+    // A source piece can decide a translation that waited for it.
+    let before = snapshot()
+    tracker.source(text: text, language: language, sessionTarget: session, atMs: at)
+    attribute(since: before, atMs: at)
+    let placed = tracker.takeSourcePlacements().map { "\($0.session == session ? "" : "held \($0.session) ")\(index($0.utteranceId)) \($0.text.debugDescription)" }.joined(separator: " + ")
+    say(String(format: "%7.0f   source %@ %@ => %@", at, session, text.debugDescription, placed.isEmpty ? "held" : placed))
   case .output(let session, let text, let language):
     let before = snapshot()
     pieces.append((at, session, text, nil, nil))
@@ -147,9 +153,10 @@ if let oraclePath {
   // activity joins parts closer than its hangover), or the nearest part for a line made for text with no speech.
   let utterances = order.compactMap { tracker.utterance(id: $0) }
   var partsOf: [String: Set<Int>] = [:]
-  for (index, utterance) in utterances.enumerated() {
-    if byParts { partsOf[utterance.id] = [index + 1]; continue }
-    let end = utterance.speechEndMs ?? max(utterance.speechStartMs + 300, utterance.sourceLastMs - UtteranceTracker.sourceLagMs)
+  for utterance in utterances {
+    // A line discarded for having no text leaves its part with no line, not the next line on it.
+    if byParts, let index = order.firstIndex(of: utterance.id) { partsOf[utterance.id] = [index + 1]; continue }
+    let end = utterance.speechEndMs ?? max(utterance.speechStartMs + 300, utterance.sourceLastMs - 1000)
     let overlapping = clip.parts.indices.filter { clip.parts[$0].startMs < end && clip.parts[$0].endMs > utterance.speechStartMs }
     let nearest = clip.parts.indices.min { abs(clip.parts[$0].startMs - utterance.speechStartMs) < abs(clip.parts[$1].startMs - utterance.speechStartMs) }
     partsOf[utterance.id] = Set((overlapping.isEmpty ? nearest.map { [$0] } ?? [] : overlapping).map { $0 + 1 })

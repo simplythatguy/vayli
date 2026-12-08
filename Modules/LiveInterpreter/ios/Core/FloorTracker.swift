@@ -38,7 +38,8 @@ struct ReactionSettings: Equatable {
   var silenceMs = 700.0
   /// Text in one script with a pause this long inside it is two runs (a new turn).
   var splitGapMs = 2500.0
-  /// How long after the words their transcript arrives (UtteranceTracker.sourceLagMs).
+  /// How long after the words their transcript arrives: a line's last words came 0.52-1.88 s after its speech ended,
+  /// median 1.0-1.1 s (`tests/swift/sourcelag`).
   var sourceLagMs = 900.0
   /// Rough speaking time per unit, to estimate a run's length when its text arrived in one batch.
   var msPerWord = 300.0

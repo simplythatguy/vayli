@@ -109,10 +109,10 @@ do {
   let tracker = UtteranceTracker(runId: "v")
   let chinese = tracker.speechStarted(atMs: 0, sentAtMs: 40, sample: 0)
   _ = tracker.source(text: "Tôi với anh nói ý hạ cái cuối tuần này", language: "vi", sessionTarget: "en", atMs: 1200)
-  let update = tracker.source(text: "我跟你说一下这个周末", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 1250)
+  let update = tracker.source(text: "我跟你说一下这个周末", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 1250).last
   check(update?.text == "我跟你说一下这个周末" && update?.language == "zh-Hans" && chinese.language == "zh-Hans", "clean Chinese wins over Vietnamese mishearing")
   let english = tracker.speechStarted(atMs: 5000, sentAtMs: 5040, sample: 80000)
-  let labelled = tracker.source(text: "So, here is the plan", language: "zh", sessionTarget: "zh-Hans", atMs: 6200)
+  let labelled = tracker.source(text: "So, here is the plan", language: "zh", sessionTarget: "zh-Hans", atMs: 6200).last
   check(labelled?.language == "en" && english.language == "en", "English text mislabelled zh is English")
 }
 
@@ -390,10 +390,10 @@ do {
   let tracker = UtteranceTracker(runId: "t")
   let english = tracker.speechStarted(atMs: 2000, sentAtMs: 2040, sample: 32000)
   // English source arrives from both sessions; only the en-target session's copy is used.
-  let fromOther = tracker.source(text: "Hey, did you", language: "en", sessionTarget: "zh-Hans", atMs: 3400)
+  let fromOther = tracker.source(text: "Hey, did you", language: "en", sessionTarget: "zh-Hans", atMs: 3400).last
   check(fromOther?.text == "Hey, did you" && fromOther?.sessionTarget == "zh-Hans", "en source from zh session shown until the en session reports")
-  check(tracker.source(text: "Hey, did you", language: "en", sessionTarget: "en", atMs: 3420) == nil, "same text from the matching session changes nothing")
-  let first = tracker.source(text: " finish", language: "en", sessionTarget: "en", atMs: 3430)
+  check(tracker.source(text: "Hey, did you", language: "en", sessionTarget: "en", atMs: 3420).isEmpty, "same text from the matching session changes nothing")
+  let first = tracker.source(text: " finish", language: "en", sessionTarget: "en", atMs: 3430).last
   check(first?.utteranceId == english.id && first?.text == "Hey, did you finish" && first?.sessionTarget == "en" && first?.isFinal == false, "matching session preferred")
   let zhText = tracker.translation(text: "嘿，你", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 3570)
   check(zhText.last?.utteranceId == english.id && zhText.last?.role == .translation, "zh translation joins en utterance")
@@ -406,11 +406,11 @@ do {
   // Chinese reply starts 2 s later; its source comes from the zh-Hans session only.
   let chinese = tracker.speechStarted(atMs: 8000, sentAtMs: 8040, sample: 128000)
   _ = tracker.source(text: "你好,今天", language: "zh-Hant", sessionTarget: "en", atMs: 9400)
-  let zhSource = tracker.source(text: "[zh-Already zh-Hans> 你好，今天", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 9430)
+  let zhSource = tracker.source(text: "[zh-Already zh-Hans> 你好，今天", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 9430).last
   check(zhSource?.utteranceId == chinese.id && zhSource?.text == "你好，今天" && zhSource?.language == "zh-Hans", "zh source cleaned, simplified session preferred")
   // The zh-Hans session misses words the en session caught: the more complete text wins.
   _ = tracker.source(text: "晚上我們一起做飯吧", language: "zh-Hant", sessionTarget: "en", atMs: 10400)
-  let fuller = tracker.source(text: "", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 10410)
+  let fuller = tracker.source(text: "", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 10410).last
   check(fuller == nil && chinese.sourceSession == "en" && chinese.source == "你好,今天晚上我們一起做飯吧", "more complete transcript wins")
   let enTranslation = tracker.translation(text: "Hello,", language: "en", sessionTarget: "en", atMs: 9540)
   check(enTranslation.last?.utteranceId == chinese.id, "en translation goes to zh utterance, not the en one")
@@ -637,7 +637,7 @@ do {
   let tracker = UtteranceTracker(runId: "s")
   tracker.speechStarted(atMs: 0, sentAtMs: 40, sample: 0)
   _ = tracker.source(text: "我刚下班,", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 1000)
-  let update = tracker.source(text: " so tired, man.", language: "en", sessionTarget: "zh-Hans", atMs: 2000)
+  let update = tracker.source(text: " so tired, man.", language: "en", sessionTarget: "zh-Hans", atMs: 2000).last
   check(update?.segments.map(\.family) == ["zh", "en"], "switch inside a turn: two segments")
   check(update?.segments.map(\.text).joined() == update?.text, "segments join to the text")
   check(update?.segments[1].startMs == 2000 && update?.segments[0].endMs == 1000, "segment times are arrival times")
@@ -1127,8 +1127,8 @@ do {
   // the English translation is kept; the ZH session's Chinese "translation" is a read-back.
   let tracker = UtteranceTracker(runId: "s")
   let misheard = tracker.speechStarted(atMs: 0, sentAtMs: 40, sample: 0)
-  check(tracker.source(text: " Hóa, sau tan đi học, tôi ra siêu thị mua thức ăn", language: "vi", sessionTarget: "en", atMs: 1300) == nil, "a Vietnamese mishearing is not shown")
-  check(tracker.source(text: "はわ 、仕事 終わっ た 後スーパー で 買っ た 菜", language: "ja", sessionTarget: "zh-Hans", atMs: 1330) == nil, "a Japanese mishearing is not shown")
+  check(tracker.source(text: " Hóa, sau tan đi học, tôi ra siêu thị mua thức ăn", language: "vi", sessionTarget: "en", atMs: 1300).isEmpty, "a Vietnamese mishearing is not shown")
+  check(tracker.source(text: "はわ 、仕事 終わっ た 後スーパー で 買っ た 菜", language: "ja", sessionTarget: "zh-Hans", atMs: 1330).isEmpty, "a Japanese mishearing is not shown")
   check(misheard.language == "zh", "the utterance is Chinese: \(misheard.language ?? "nil")")
   let english = tracker.translation(text: " Hoa, after school, I went to the supermarket", language: "en", sessionTarget: "en", atMs: 1600)
   check(english.last?.role == .translation && english.last?.language == "en" && tracker.lastTranslationUsable, "English translation kept, labelled with its target")
@@ -1158,7 +1158,7 @@ do {
   // A lone phonetic symbol ("Yes." came back as "ə." once) is neither shown nor voiced; the source stays.
   let yes = UtteranceTracker(runId: "p")
   _ = yes.speechStarted(atMs: 0, sentAtMs: 40, sample: 0)
-  check(yes.source(text: "是。", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 1500)?.language == "zh-Hans", "source shown")
+  check(yes.source(text: "是。", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 1500).last?.language == "zh-Hans", "source shown")
   check(yes.translation(text: "ə.", language: "en", sessionTarget: "en", atMs: 1700).isEmpty && !yes.lastTranslationUsable, "ə. is not a translation")
   var closed = yes.tick(nowMs: 5000)
   closed += yes.tick(nowMs: 9000)
@@ -1669,6 +1669,66 @@ do {
   order.decision(sure("u1", speaker: "s1", isOwner: true, final: true))
   order.decision(SpeakerGate.Decision(utteranceId: "u1", speakerId: nil, ownerId: "s1", status: "unknown", confidence: 0, ownerConfidence: 0.9, isOwner: false, isFinal: false))
   check(order.decision(for: "u1")?.isFinal == true, "final kept")
+}
+
+// Source placement (R6B-SOURCE), the recorded cases: steps are (ms, line start/end, or a piece of a session's transcript).
+do {
+  enum Step { case start(String, Double), end(Double), source(String, String), output(String, String) }
+  func replay(_ steps: [(Double, Step)]) -> (UtteranceTracker, [String: String]) {
+    let tracker = UtteranceTracker(runId: "p")
+    var ids: [String: String] = [:]
+    var clock = (steps.first?.0 ?? 0) - 100
+    for (at, step) in steps {
+      while clock + 100 <= at { clock += 100; _ = tracker.tick(nowMs: clock) }
+      switch step {
+      case .start(let name, let ms): ids[name] = tracker.speechStarted(atMs: ms, sentAtMs: ms + 40, sample: Int64(ms * 16)).id
+      case .end(let ms): tracker.speechEnded(atMs: ms, sample: Int64(ms * 16))
+      case .source(let session, let text): tracker.source(text: text, language: SpokenLanguage.family(of: text) == "zh" ? "zh-Hans" : "en", sessionTarget: session, atMs: at)
+      case .output(let session, let text): _ = tracker.translation(text: text, language: session, sessionTarget: session, atMs: at)
+      }
+    }
+    for _ in 0..<100 { clock += 100; _ = tracker.tick(nowMs: clock) }
+    return (tracker, ids)
+  }
+  func text(_ result: (UtteranceTracker, [String: String]), _ line: String, _ session: String = "en") -> String {
+    result.1[line].flatMap { result.0.utterance(id: $0)?.sourceBySession[session] } ?? ""
+  }
+  // ack-questions: one piece ends a Chinese question and begins the English answer ("钱? The"); it is split.
+  let money = replay([(32310, .start("Q", 32310)), (33455, .source("en", "多少")), (33480, .end(33170)), (33790, .start("A", 33790)),
+                      (34437, .source("en", "钱? The")), (35452, .source("en", " ticket was only")), (36260, .end(35660))])
+  check(text(money, "Q") == "多少钱?" && text(money, "A") == " The ticket was only", "a piece split at its sentence end: \(text(money, "Q")) | \(text(money, "A"))")
+  // ack-questions: " She" after 谁啊 that the Chinese session never transcribed (and the English one heard as Vietnamese):
+  // held, then decided by the next pieces; the Chinese session's translation 她 waits for it and goes to the English line.
+  let she = replay([(24660, .start("W", 24660)), (25680, .end(25080)), (25700, .start("S", 25700)), (26413, .source("zh-Hans", " She")),
+                    (26474, .source("en", " Chị à, chị")), (26954, .output("zh-Hans", "她")), (27456, .source("en", " is staying with us for")),
+                    (27471, .source("zh-Hans", " is staying with us for")), (27952, .output("zh-Hans", "要和我们")), (28300, .end(27600))])
+  check(text(she, "S", "zh-Hans") == " She is staying with us for" && text(she, "W", "zh-Hans").isEmpty, "a held first word goes with the piece that continues it: \(text(she, "S", "zh-Hans"))")
+  check(text(she, "W") == " Chị à, chị" && text(she, "S") == " is staying with us for", "a held mishearing goes to the line in its language: \(text(she, "W"))")
+  check(she.1["S"].flatMap { she.0.utterance(id: $0)?.translation } == "她要和我们", "the translation that waited for its source is on that line")
+  // ack-questions: " When?" is the short line's whole text; the next line turns out Chinese.
+  let when = replay([(9790, .start("W", 9790)), (10770, .end(10170)), (10780, .start("C", 10780)), (11470, .source("zh-Hans", " When?")),
+                     (11471, .source("en", " When?")), (11955, .output("zh-Hans", "什么时候？")), (12475, .source("zh-Hans", "这个星期六")),
+                     (12476, .source("en", "这个星期六")), (14310, .end(13710))])
+  check(text(when, "W") == " When?" && text(when, "C") == "这个星期六", "a held piece goes to the older line when the newer one is in another language")
+  check(when.1["W"].flatMap { when.0.utterance(id: $0)?.translation } == "什么时候？", "and its translation follows it")
+  // ack-en-spaced: a 220 ms reaction heard as " One,"; the next piece " he says" cannot also fit in it.
+  let one = replay([(860, .start("L", 860)), (4417, .source("en", " washing machine.")), (4480, .end(3880)), (4600, .start("R", 4600)),
+                    (5420, .end(4820)), (5450, .start("N", 5450)), (5475, .source("en", " One,")), (6449, .source("en", " he says")), (8460, .end(7860))])
+  check(text(one, "R") == " One," && text(one, "N") == " he says", "a short line holds no more words than its speech allows: \(text(one, "R")) | \(text(one, "N"))")
+  // A first word that ends its own short line and a new sentence after it (" Can" + " Please we…"): the older line.
+  let can = replay([(1000, .start("A", 1000)), (2050, .end(1450)), (2450, .start("B", 2450)), (3100, .source("en", " Can")),
+                    (4100, .source("en", " Please we should")), (4850, .end(4250))])
+  check(text(can, "A") == " Can" && text(can, "B") == " Please we should", "a held piece followed by a new sentence stays with the older line")
+  // ack-zh-spaced: the Chinese session says back a long Chinese line 1.7 s after it ended (4.5 s after it began).
+  let late = replay([(6330, .start("Z", 6330)), (7516, .source("zh-Hans", "他说明天上午50点一定会来。")), (9740, .end(9140)),
+                     (9860, .start("E", 9860)), (10797, .output("zh-Hans", "他说明天")), (11040, .end(10440)), (11396, .source("zh-Hans", " No way.")),
+                     (14116, .output("zh-Hans", "不可能。"))])
+  check(late.1["E"].flatMap { late.0.utterance(id: $0)?.translation } == "不可能。", "a late read-back of a long line is not a translation: \(late.1["E"].flatMap { late.0.utterance(id: $0)?.translation } ?? "")")
+  // ack-questions: " $20." goes on with the read-back " The ticket was only"; " She's" says back "She is".
+  let ticket = replay([(30000, .start("T", 30000)), (31200, .source("en", " The ticket was only $20.")), (32600, .end(32000)),
+                       (33000, .output("en", " The ticket was only")), (34000, .output("en", " $20.")), (35500, .start("K", 35500)),
+                       (36700, .source("en", " She is staying with us for two nights.")), (38000, .end(37500)), (38500, .output("en", " She's staying with us for two nights."))])
+  check(ticket.0.utterances.allSatisfy { $0.translation.isEmpty }, "a letterless piece continues a read-back, and a contraction says back the same words")
 }
 
 print("\(passes) passed, \(failures) failed")

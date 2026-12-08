@@ -98,6 +98,57 @@ fun main(args: Array<String>) {
   )
   val caseB2 = replay(shortSkip)
   check(caseB2.first.utterance(caseB2.second["U5"]!!)?.translation == "当然，我今晚可以做饭。" && caseB2.first.utterance(caseB2.second["U3"]!!)?.translation == "", "case B, short skipped line: its length rules it out")
+  // Source placement (R6B-SOURCE), the recorded cases, as in tests/swift/main.swift. A step: (ms, kind, a, b): kind
+  // "start" (a: name, b: speech start), "end" (b: speech end), "source" / "output" (a: session, b: text).
+  fun placement(steps: List<List<Any>>): Pair<UtteranceTracker, Map<String, String>> {
+    val tracker = UtteranceTracker("p")
+    val ids = HashMap<String, String>()
+    var clock = (steps.first()[0] as Number).toDouble() - 100
+    for (step in steps) {
+      val at = (step[0] as Number).toDouble()
+      while (clock + 100 <= at) { clock += 100; tracker.tick(clock) }
+      when (step[1]) {
+        "start" -> { val ms = (step[3] as Number).toDouble(); ids[step[2] as String] = tracker.speechStarted(ms, ms + 40, (ms * 16).toLong()).id }
+        "end" -> { val ms = (step[3] as Number).toDouble(); tracker.speechEnded(ms, (ms * 16).toLong()) }
+        "source" -> { val text = step[3] as String; tracker.source(text, if (com.margelo.nitro.app.liveinterpreter.core.SpokenLanguage.family(text) == "zh") "zh-Hans" else "en", step[2] as String, at) }
+        else -> tracker.translation(step[3] as String, step[2] as String, step[2] as String, at)
+      }
+    }
+    repeat(100) { clock += 100; tracker.tick(clock) }
+    return Pair(tracker, ids)
+  }
+  fun said(result: Pair<UtteranceTracker, Map<String, String>>, line: String, session: String = "en") =
+    result.second[line]?.let { result.first.utterance(it)?.sourceBySession?.get(session) } ?: ""
+  fun shown(result: Pair<UtteranceTracker, Map<String, String>>, line: String) = result.second[line]?.let { result.first.utterance(it)?.translation } ?: ""
+  val money = placement(listOf(listOf(32310, "start", "Q", 32310), listOf(33455, "source", "en", "多少"), listOf(33480, "end", "", 33170),
+    listOf(33790, "start", "A", 33790), listOf(34437, "source", "en", "钱? The"), listOf(35452, "source", "en", " ticket was only"), listOf(36260, "end", "", 35660)))
+  check(said(money, "Q") == "多少钱?" && said(money, "A") == " The ticket was only", "a piece split at its sentence end: ${said(money, "Q")} | ${said(money, "A")}")
+  val she = placement(listOf(listOf(24660, "start", "W", 24660), listOf(25680, "end", "", 25080), listOf(25700, "start", "S", 25700),
+    listOf(26413, "source", "zh-Hans", " She"), listOf(26474, "source", "en", " Chị à, chị"), listOf(26954, "output", "zh-Hans", "她"),
+    listOf(27456, "source", "en", " is staying with us for"), listOf(27471, "source", "zh-Hans", " is staying with us for"),
+    listOf(27952, "output", "zh-Hans", "要和我们"), listOf(28300, "end", "", 27600)))
+  check(said(she, "S", "zh-Hans") == " She is staying with us for" && said(she, "W", "zh-Hans").isEmpty(), "a held first word goes with the piece that continues it")
+  check(said(she, "W") == " Chị à, chị" && said(she, "S") == " is staying with us for", "a held mishearing goes to the line in its language")
+  check(shown(she, "S") == "她要和我们", "the translation that waited for its source is on that line (${shown(she, "S")})")
+  val whenever = placement(listOf(listOf(9790, "start", "W", 9790), listOf(10770, "end", "", 10170), listOf(10780, "start", "C", 10780),
+    listOf(11470, "source", "zh-Hans", " When?"), listOf(11471, "source", "en", " When?"), listOf(11955, "output", "zh-Hans", "什么时候？"),
+    listOf(12475, "source", "zh-Hans", "这个星期六"), listOf(12476, "source", "en", "这个星期六"), listOf(14310, "end", "", 13710)))
+  check(said(whenever, "W") == " When?" && said(whenever, "C") == "这个星期六" && shown(whenever, "W") == "什么时候？", "a held piece goes to the older line when the newer one is in another language")
+  val one = placement(listOf(listOf(860, "start", "L", 860), listOf(4417, "source", "en", " washing machine."), listOf(4480, "end", "", 3880),
+    listOf(4600, "start", "R", 4600), listOf(5420, "end", "", 4820), listOf(5450, "start", "N", 5450), listOf(5475, "source", "en", " One,"),
+    listOf(6449, "source", "en", " he says"), listOf(8460, "end", "", 7860)))
+  check(said(one, "R") == " One," && said(one, "N") == " he says", "a short line holds no more words than its speech allows")
+  val can = placement(listOf(listOf(1000, "start", "A", 1000), listOf(2050, "end", "", 1450), listOf(2450, "start", "B", 2450),
+    listOf(3100, "source", "en", " Can"), listOf(4100, "source", "en", " Please we should"), listOf(4850, "end", "", 4250)))
+  check(said(can, "A") == " Can" && said(can, "B") == " Please we should", "a held piece followed by a new sentence stays with the older line")
+  val lateReadBack = placement(listOf(listOf(6330, "start", "Z", 6330), listOf(7516, "source", "zh-Hans", "他说明天上午50点一定会来。"), listOf(9740, "end", "", 9140),
+    listOf(9860, "start", "E", 9860), listOf(10797, "output", "zh-Hans", "他说明天"), listOf(11040, "end", "", 10440),
+    listOf(11396, "source", "zh-Hans", " No way."), listOf(14116, "output", "zh-Hans", "不可能。")))
+  check(shown(lateReadBack, "E") == "不可能。", "a late read-back of a long line is not a translation (${shown(lateReadBack, "E")})")
+  val ticket = placement(listOf(listOf(30000, "start", "T", 30000), listOf(31200, "source", "en", " The ticket was only $20."), listOf(32600, "end", "", 32000),
+    listOf(33000, "output", "en", " The ticket was only"), listOf(34000, "output", "en", " $20."), listOf(35500, "start", "K", 35500),
+    listOf(36700, "source", "en", " She is staying with us for two nights."), listOf(38000, "end", "", 37500), listOf(38500, "output", "en", " She's staying with us for two nights.")))
+  check(ticket.first.utterances.all { it.translation.isEmpty() }, "a letterless piece continues a read-back, and a contraction says back the same words")
   // The constructed conversations.
   class Conversation(val name: String, val touched: Set<Int>, val skipped: Set<Int>) {
     val lines = ArrayList<String>()

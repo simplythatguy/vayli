@@ -646,17 +646,25 @@ final class LiveEngine {
         if echoGateEnabled, isCaptionEcho(text: text, atMs: receivedMs) {
           return // our own loudspeaker playback, heard by the microphone
         }
-        let update = tracker.source(text: text, language: language, sessionTarget: session.target, atMs: receivedMs, connection: connection)
-        log.info("input \(session.target, privacy: .public) connection \(connection) -> \(update?.utteranceId ?? "-", privacy: .public): \(text, privacy: .private)")
-        let cleaned = TranscriptCleaner.clean(text)
-        if !cleaned.trimmingCharacters(in: .whitespaces).isEmpty {
-          voiceGuard.input(session: session.target, text: cleaned, atMs: receivedMs, utteranceId: tracker.lastSourceUtteranceId)
-        }
-        if let update { publish(update) }
+        let updates = tracker.source(text: text, language: language, sessionTarget: session.target, atMs: receivedMs, connection: connection)
+        let placements = feedSourcePlacements()
+        log.info("input \(session.target, privacy: .public) connection \(connection) -> \(placements.isEmpty ? "held" : placements.joined(separator: ","), privacy: .public): \(text, privacy: .private)")
+        updates.forEach(publish)
         runGuard(nowMs: receivedMs)
       }
     default:
       break
+    }
+  }
+
+  /// Source text the tracker placed (a piece, its two parts when it ended one line's sentence and began the next, a held
+  /// piece once decided) reaches the reaction guard with its line, in arrival order. Returns the lines, for the log.
+  private func feedSourcePlacements() -> [String] {
+    tracker.takeSourcePlacements().map { placement in
+      if !placement.text.trimmingCharacters(in: .whitespaces).isEmpty {
+        voiceGuard.input(session: placement.session, text: placement.text, atMs: placement.atMs, utteranceId: placement.utteranceId)
+      }
+      return placement.utteranceId
     }
   }
 
@@ -1304,6 +1312,7 @@ final class LiveEngine {
       self.updateSwitching()
       self.updateTurns()
       self.tracker.tick(nowMs: nowMs).forEach(self.publish)
+      _ = self.feedSourcePlacements()
       self.logUnplaced(session: "", connection: 0)
       self.runGuard(nowMs: nowMs)
       self.scheduleReleases(self.speakerGate.update(nowMs: nowMs))

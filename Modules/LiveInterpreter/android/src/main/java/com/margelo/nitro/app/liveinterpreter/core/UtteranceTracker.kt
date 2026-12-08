@@ -26,13 +26,19 @@ class UtteranceTracker(private val runId: String) {
     /** A sentence that began with the opening of a line said in the session's own language while a line in the other
      * language was owed: a read-back or that line's translation, decided at its sentence end (UtteranceTracker.swift). */
     var opening: Opening? = null
+    /** A translation whose line depends on where this session's held source piece goes ([heldSources]); routed once that
+     * piece is placed (UtteranceTracker.swift `Lane.waiting`). */
+    var waiting: Waiting? = null
     var lastPieceMs = Double.NEGATIVE_INFINITY
     /** The session's last piece left a sentence open (text after its last sentence end). */
     var midSentence = false
   }
   class Undecided(var text: String, val firstMs: Double, var lastMs: Double, val late: String, val next: String, val onTime: List<String>)
   class Nowhere(val voiced: Boolean, val lastMs: Double)
-  class Opening(var text: String, val firstMs: Double, var lastMs: Double, val sinceLastMs: Double, val line: String)
+  /** [owed]: a line in the other language was owed when it began (the ownership rule decides); otherwise the rule for a
+   * session with nothing owed (UtteranceTracker.swift `Opening`). */
+  class Opening(var text: String, val firstMs: Double, var lastMs: Double, val sinceLastMs: Double, val line: String, val owed: Boolean)
+  class Waiting(var text: String, val firstMs: Double, var lastMs: Double, val sinceLastMs: Double)
   /** [through]: the line the sentence translated if the model skipped the late line, with the lag that reading gives. */
   class Backlog(val late: String, val lateLagMs: Double, val next: String, val through: String, val throughLagMs: Double)
   val lanes = HashMap<String, Lane>()
@@ -58,18 +64,160 @@ class UtteranceTracker(private val runId: String) {
     open.endSample = sample
   }
 
-  /** The id of the utterance the latest source piece went to. */
+  /** The id of the utterance the latest source piece (its last part, when it was split) went to. */
   var lastSourceUtteranceId = ""
     private set
+  /** Source text placed since the engine last took it ([takeSourcePlacements]), with its session, line and arrival time. */
+  class SourcePlacement(val session: String, val utteranceId: String, val text: String, val atMs: Double)
+  private val sourcePlacements = ArrayList<SourcePlacement>()
+  /** Per session: the utterance its latest source piece (its last part) went to, and when that piece came. */
+  private val lastSource = HashMap<String, Pair<String, Double>>()
+  /** Per session: a piece held off screen between a line this session has nothing on and a newer line whose language is
+   * not known yet (UtteranceTracker.swift `heldSources`). */
+  private class HeldSource(val text: String, val language: String, val atMs: Double, val older: String, val newer: String)
+  private val heldSources = HashMap<String, HeldSource>()
 
-  fun source(raw: String, language: String, sessionTarget: String, atMs: Double, connection: Int = 0): TranscriptUpdate? {
+  /**
+   * Places a source piece (UtteranceTracker.swift `source`): by voice activity and the measured lag between speech and its
+   * text, then continuation, language, and the older line's sentence ([sourcePlacement]). Returns what changed: one line,
+   * two when the piece was split between two lines, and a held piece this one decided.
+   */
+  fun source(raw: String, language: String, sessionTarget: String, atMs: Double, connection: Int = 0): List<TranscriptUpdate> {
     val text = TranscriptCleaner.clean(raw)
-    if (text.isBlank()) return null
+    if (text.isBlank()) return emptyList()
+    val updates = ArrayList<TranscriptUpdate>()
+    var next: Triple<String, String, String>? = null
+    when (val placement = sourcePlacement(text, sessionTarget, atMs)) {
+      is Placed.Held -> heldSources[sessionTarget] = HeldSource(text, language, atMs, placement.older.id, placement.newer.id)
+      is Placed.Parts -> {
+        for ((target, part) in placement.parts) updates.addAll(place(part, target, language, sessionTarget, atMs, atMs))
+        next = placement.parts.firstOrNull()?.let { Triple(sessionTarget, it.second, it.first.id) }
+      }
+    }
+    // A held piece decided by this one goes in front of it on the same line: only the last text of each line goes out.
+    val all = updates + decideHeldSources(atMs, next)
+    return all.filterIndexed { index, update -> all.drop(index + 1).none { it.utteranceId == update.utteranceId && it.isSource == update.isSource } }
+  }
+
+  /** The source text placed since the last call, in arrival order. */
+  fun takeSourcePlacements(): List<SourcePlacement> {
+    val taken = sourcePlacements.sortedBy { it.atMs }
+    sourcePlacements.clear()
+    return taken
+  }
+
+  private fun place(text: String, target: Utterance, language: String, session: String, arrivedMs: Double, nowMs: Double): List<TranscriptUpdate> {
+    sourcePlacements.add(SourcePlacement(session, target.id, text, arrivedMs))
+    if ((lastSource[session]?.second ?: Double.NEGATIVE_INFINITY) <= arrivedMs) {
+      lastSource[session] = Pair(target.id, arrivedMs)
+      lastSourceUtteranceId = target.id
+    }
+    return listOfNotNull(appendSource(text, target, language, session, arrivedMs, nowMs))
+  }
+
+  /**
+   * A held piece is decided by the first of (UtteranceTracker.swift `decideHeldSources`): the session's next piece, when it
+   * went to the newer line and is in the held piece's language (with it when it continues the held piece's sentence, to the older line when the held piece
+   * ended its sentence or the next begins a new one); language; after [SOURCE_HOLD_MS], the newer line.
+   */
+  private fun decideHeldSources(nowMs: Double, next: Triple<String, String, String>? = null): List<TranscriptUpdate> {
+    val updates = ArrayList<TranscriptUpdate>()
+    for ((session, held) in heldSources.entries.sortedBy { it.value.atMs }) {
+      val family = familyOf(held.text)
+      val older = utterance(held.older)
+      val newer = utterance(held.newer)
+      val heldEnds = held.text.trim().lastOrNull()?.let { it in SENTENCE_ENDS } == true
+      val target: Utterance? = when {
+        next != null && next.first == session && next.third == held.newer && older != null && newer != null && familyOf(next.second) == family &&
+          (heldEnds || startsSentence(next.second) || startsMidClause(next.second)) ->
+          if (startsMidClause(next.second) && !heldEnds) newer else older
+        newer?.spokenFamily != null -> if (newer.spokenFamily == family) newer else older ?: newer
+        older?.spokenFamily != null && older.spokenFamily != family -> newer ?: older
+        nowMs - held.atMs >= SOURCE_HOLD_MS || newer == null -> newer ?: older
+        else -> null
+      }
+      if (target == null) continue
+      heldSources.remove(session)
+      val split = if (older != null && newer != null && target === older) split(held.text, newer) else null
+      if (split != null && older != null && newer != null) {
+        updates.addAll(place(split.first, older, held.language, session, held.atMs, nowMs))
+        updates.addAll(place(split.second, newer, held.language, session, held.atMs, nowMs))
+      } else {
+        updates.addAll(place(held.text, target, held.language, session, held.atMs, nowMs))
+      }
+      // The session's translation that waited for it now goes where any would.
+      lanes[session]?.let { lane ->
+        lane.waiting?.let { waiting ->
+          lane.waiting = null
+          updates.addAll(route(waiting.text, session, waiting.firstMs, nowMs, waiting.text.any { it in SENTENCE_ENDS }, waiting.sinceLastMs))
+        }
+      }
+    }
+    return updates
+  }
+
+  private sealed class Placed {
+    class Parts(val parts: List<Pair<Utterance, String>>) : Placed()
+    class Held(val older: Utterance, val newer: Utterance) : Placed()
+  }
+
+  /**
+   * Which line a source piece belongs to (UtteranceTracker.swift `sourcePlacement`): the open lines voice activity and the
+   * measured lag allow ([SOURCE_HEAD_MIN_MS], [SOURCE_TAIL_MAX_MS], [SOURCE_PASSED_MS], [MAX_UNITS_PER_SECOND]); between
+   * the older and the newer of two, continuation, then language, then the older line's sentence (held when this session
+   * has nothing on the older line and the newer line's language is unknown); a piece going to the older line is split at
+   * its boundary.
+   */
+  private fun sourcePlacement(text: String, session: String, atMs: Double): Placed {
     val open = utterances.filter { !it.isSourceFinal }
-    val target = open.lastOrNull { it.speechStartMs <= atMs - SOURCE_LAG_MS } ?: open.lastOrNull() ?: synthetic(atMs)
-    lastSourceUtteranceId = target.id
+    val previous = lastSource[session]
+    val head = boundary(text)?.let { text.substring(0, it) } ?: text
+    val headUnits = units(head).size
+    val candidates = open.filter { line ->
+      // A line made for text without detected speech has no speech to hold the words, and no end.
+      if (line.startSample < 0 || line.speechStartMs > atMs - SOURCE_HEAD_MIN_MS) return@filter false
+      val end = line.speechEndMs ?: return@filter true
+      if (atMs - end > SOURCE_TAIL_MAX_MS) return@filter false
+      if (previous != null && previous.second >= end + SOURCE_PASSED_MS) return@filter false
+      val held = units(line.sourceBySession[session] ?: "").size
+      held + headUnits <= 1 + MAX_UNITS_PER_SECOND * maxOf(0.0, end - line.speechStartMs) / 1000
+    }
+    val newer = candidates.lastOrNull()
+      ?: return Placed.Parts(listOf(Pair(open.lastOrNull { it.speechStartMs <= atMs - SOURCE_HEAD_MIN_MS } ?: open.lastOrNull() ?: synthetic(atMs), text)))
+    val previousLine = previous?.let { p -> candidates.firstOrNull { it.id == p.first } }
+    if (candidates.size == 1 || previousLine === newer) return Placed.Parts(listOf(Pair(newer, text)))
+    val older = previousLine ?: candidates[candidates.size - 2]
+    val olderText = (older.sourceBySession[session] ?: "").trim()
+    val olderOpen = olderText.isNotEmpty() && olderText.last() !in SENTENCE_ENDS
+    val headFamily = familyOf(head)
+    val olderFamily = older.spokenFamily
+    val newerFamily = newer.spokenFamily
+    val toOlder = when {
+      olderOpen && startsMidClause(head) -> true
+      olderFamily != null && olderFamily != headFamily && (newerFamily == null || newerFamily == headFamily) -> false
+      newerFamily != null && newerFamily != headFamily && (olderFamily == null || olderFamily == headFamily) -> true
+      olderText.isEmpty() && newerFamily == null -> return Placed.Held(older, newer)
+      else -> olderOpen
+    }
+    if (!toOlder) return Placed.Parts(listOf(Pair(newer, text)))
+    val split = split(text, newer) ?: return Placed.Parts(listOf(Pair(older, text)))
+    return Placed.Parts(listOf(Pair(older, split.first), Pair(newer, split.second)))
+  }
+
+  /** A piece going to the older of two lines, split at its boundary, unless the newer line is known to be in another
+   * language than what follows it. */
+  private fun split(text: String, newer: Utterance): Pair<String, String>? {
+    val at = boundary(text) ?: return null
+    val rest = text.substring(at)
+    if (newer.spokenFamily != null && newer.spokenFamily != familyOf(rest)) return null
+    return Pair(text.substring(0, at), rest)
+  }
+
+  /** Adds a source piece (or part of one) to its utterance, in arrival order; the update to send, if what is shown changed. */
+  private fun appendSource(text: String, target: Utterance, language: String, sessionTarget: String, arrivedMs: Double, atMs: Double): TranscriptUpdate? {
     val shownBefore = target.source
-    target.piecesBySession.getOrPut(sessionTarget) { ArrayList() }.add(Pair(text, atMs))
+    val pieces = target.piecesBySession.getOrPut(sessionTarget) { ArrayList() }
+    pieces.add(pieces.indexOfLast { it.second <= arrivedMs } + 1, Pair(text, arrivedMs))
     if (language.isNotEmpty()) target.languageBySession[sessionTarget] = language
     val spoken = target.sourceLanguage
     if (spoken.isNotEmpty()) target.language = spoken
@@ -79,7 +227,7 @@ class UtteranceTracker(private val runId: String) {
       target.translationSession = ""
       target.translationLanguage = ""
     }
-    target.sourceLastMs = atMs
+    target.sourceLastMs = maxOf(target.sourceLastMs, arrivedMs)
     if (target.source == shownBefore) return null
     return update(target, isSource = true, isFinal = false, atMs = atMs)
   }
@@ -116,6 +264,12 @@ class UtteranceTracker(private val runId: String) {
     lane.lastPieceMs = atMs
     lane.midSentence = text.lastOrNull()?.let { it !in SENTENCE_ENDS } ?: false
     val ends = text.any { it in SENTENCE_ENDS }
+    lane.waiting?.let { waiting ->
+      waiting.text += text
+      waiting.lastMs = atMs
+      lastTranslationUsable = true
+      return emptyList()
+    }
     lane.undecided?.let { held ->
       held.text += text
       held.lastMs = atMs
@@ -145,7 +299,7 @@ class UtteranceTracker(private val runId: String) {
       }
       is ReadBack.Opening -> {
         lane.readBack = null
-        lane.opening = Opening(text, atMs, atMs, sinceLastMs, found.utterance.id)
+        lane.opening = Opening(text, atMs, atMs, sinceLastMs, found.utterance.id, found.owed)
         voicing.remove(sessionTarget)
         lastTranslationUsable = true
         return decideOpening(sessionTarget, atMs, timedOut = false)
@@ -187,6 +341,11 @@ class UtteranceTracker(private val runId: String) {
       }
     }
     when (val placement = translationTarget(text, sessionTarget, firstMs, updates)) {
+      is Placement.WaitForSource -> {
+        lane.waiting = Waiting(text, firstMs, atMs, sinceLastMs)
+        voicing.remove(sessionTarget)
+        lastTranslationUsable = true
+      }
       is Placement.None -> {
         lastTranslationUsable = false
         unplacedTranslations += 1
@@ -294,11 +453,18 @@ class UtteranceTracker(private val runId: String) {
     val end = held.text.indexOfFirst { it in SENTENCE_ENDS }
     if (end < 0 && !timedOut && atMs - held.firstMs < UNDECIDED_HOLD_MS) return emptyList()
     lane.opening = null
-    val sentence = units(if (end >= 0) held.text.substring(0, end + 1) else held.text)
+    val sentence = readBackUnits(if (end >= 0) held.text.substring(0, end + 1) else held.text)
     utterance(held.line)?.let { line ->
-      val words = units(line.source, LanguageFamily.of(sessionTarget))
+      val family = LanguageFamily.of(sessionTarget)
+      val words = units(line.source, family)
       val whole = sentence == words && agreesOnQuestion(line.source, held.text) != false
-      if (whole || (words.size >= sentence.size && words.subList(0, sentence.size) == sentence && atLeast(sentence, 6.0, 8.0))) {
+      val readBack = if (held.owed) {
+        whole || (words.size >= sentence.size && words.subList(0, sentence.size) == sentence && atLeast(sentence, 6.0, 8.0))
+      } else {
+        sentence == words || (sentence.size >= shortestRun(family) && contains(words, sentence)) ||
+          (sentence.size >= 3 && inOrder(sentence, words) >= sentence.size - 1)
+      }
+      if (readBack) {
         if (end < 0) lane.readBack = Pair(line.id, atMs)
         lastTranslationUsable = false
         lastUnplaced = "read-back of a line said in the session's own language (decided at its sentence end)"
@@ -341,8 +507,9 @@ class UtteranceTracker(private val runId: String) {
 
   private sealed class ReadBack {
     class Line(val utterance: Utterance) : ReadBack()
-    /** The piece opens a line said before the owed one: decided at its sentence end ([Lane.opening]). */
-    class Opening(val utterance: Utterance) : ReadBack()
+    /** The piece opens a line said before: decided at its sentence end ([Lane.opening]). [owed]: a line in the other
+     * language was owed and on time. */
+    class Opening(val utterance: Utterance, val owed: Boolean) : ReadBack()
   }
 
   /**
@@ -353,28 +520,47 @@ class UtteranceTracker(private val runId: String) {
    */
   private fun readBack(text: String, sessionTarget: String, atMs: Double, startsSentence: Boolean): ReadBack? {
     val family = LanguageFamily.of(sessionTarget)
-    val piece = units(text)
-    if (piece.isEmpty() || SpokenLanguage.family(text) != family) return null
+    val piece = readBackUnits(text)
+    // A piece without letters (" $20.") is in no script: it can only continue a read-back's sentence.
+    val lettered = SpokenLanguage.family(text)
+    if (piece.isEmpty() || (lettered != null && lettered != family)) return null
     val frontier = utterances.lastOrNull { it.translationSession == sessionTarget && it.translation.isNotEmpty() }?.speechStartMs ?: Double.NEGATIVE_INFINITY
     val horizon = horizon(sessionTarget)
-    val lines = utterances.filter {
-      it.spokenFamily == family && it.speechStartMs > frontier && it.speechStartMs <= atMs - 300 && atMs - it.speechStartMs <= horizon
+    val said = utterances.filter { it.spokenFamily == family && it.speechStartMs > frontier && it.speechStartMs <= atMs - 300 }
+    val lines = said.filter { atMs - it.speechStartMs <= horizon }
+    // Long lines said back late (UtteranceTracker.swift `readBackLateMs`).
+    val late = said.filter {
+      atMs - it.speechStartMs > horizon && atMs - (it.speechEndMs ?: it.sourceLastMs) <= READ_BACK_LATE_MS && atLeast(units(it.source, family), 4.0, 5.0)
     }
     val run = lanes[sessionTarget]?.readBack
     if (!startsSentence && run != null) {
-      utterance(run.first)?.let { line -> if (contains(units(line.source), piece)) return ReadBack.Line(line) }
+      utterance(run.first)?.let { line -> if (contains(readBackUnits(line.source), piece)) return ReadBack.Line(line) }
     }
-    if (!startsSentence) return null
+    if (!startsSentence || lettered == null) return null
     owedOnTime(text, sessionTarget, atMs)?.let { owed ->
-      val earlier = lines.filter { it.speechStartMs < owed.speechStartMs }
+      // Lines said before the owed line, and long lines said after it.
+      val earlier = (late + lines).filter { it.speechStartMs < owed.speechStartMs || atLeast(units(it.source, family), 4.0, 5.0) }
       earlier.lastOrNull { units(it.source, family) == piece && agreesOnQuestion(it.source, text) != false }?.let { return ReadBack.Line(it) }
-      return earlier.lastOrNull { val words = units(it.source, family); words.size > piece.size && words.subList(0, piece.size) == piece }?.let { ReadBack.Opening(it) }
+      // A late line's opening needs two units: one Han character (我, 你) opens too many lines to hold a translation for.
+      return earlier.lastOrNull { line ->
+        val words = units(line.source, family)
+        words.size > piece.size && words.subList(0, piece.size) == piece && (piece.size >= 2 || lines.any { it === line })
+      }?.let { ReadBack.Opening(it, owed = true) }
     }
-    val shortest = if (family == "zh") 3 else 2
-    return lines.lastOrNull { line ->
-      val words = units(line.source)
+    val shortest = shortestRun(family)
+    lines.lastOrNull { line ->
+      val words = readBackUnits(line.source)
       piece == words || (piece.size >= shortest && contains(words, piece)) || (piece.size >= 3 && inOrder(piece, words) >= piece.size - 1)
-    }?.let { ReadBack.Line(it) }
+    }?.let { return ReadBack.Line(it) }
+    late.lastOrNull { line ->
+      val words = readBackUnits(line.source)
+      piece == words || (piece.size >= LATE_RUN_UNITS && contains(words, piece))
+    }?.let { return ReadBack.Line(it) }
+    // Too short to tell (two Han characters), but the opening of a recent line: decided at its sentence end.
+    return (lines + late).lastOrNull { line ->
+      val words = units(line.source, family)
+      piece.size >= 2 && words.size > piece.size && words.subList(0, piece.size) == piece
+    }?.let { ReadBack.Opening(it, owed = false) }
   }
 
   fun translationAudio(sessionTarget: String, receivedMs: Double, playedMs: Double): TimingRecord? {
@@ -389,11 +575,11 @@ class UtteranceTracker(private val runId: String) {
   }
 
   fun tick(nowMs: Double): List<TranscriptUpdate> {
-    val updates = ArrayList<TranscriptUpdate>()
-    for (session in lanes.filterValues { lane -> lane.undecided?.let { nowMs - it.firstMs >= UNDECIDED_HOLD_MS } ?: false }.keys) {
+    val updates = ArrayList(decideHeldSources(nowMs))
+    for (session in lanes.filterValues { lane -> lane.undecided?.let { nowMs - it.firstMs >= UNDECIDED_HOLD_MS } ?: false }.keys.sorted()) {
       updates.addAll(decideUndecided(session, nowMs, timedOut = true))
     }
-    for (session in lanes.filterValues { lane -> lane.opening?.let { nowMs - it.firstMs >= UNDECIDED_HOLD_MS } ?: false }.keys) {
+    for (session in lanes.filterValues { lane -> lane.opening?.let { nowMs - it.firstMs >= UNDECIDED_HOLD_MS } ?: false }.keys.sorted()) {
       updates.addAll(decideOpening(session, nowMs, timedOut = true))
     }
     val discarded = HashSet<String>()
@@ -440,6 +626,8 @@ class UtteranceTracker(private val runId: String) {
     class Line(val utterance: Utterance) : Placement()
     /** More than one line is consistent with everything known: held until its text decides (UtteranceTracker.swift). */
     class Held(val late: Utterance, val next: Utterance, val onTime: List<Utterance>) : Placement()
+    /** The line is the one this session's held source piece may go to: decided when that piece is placed. */
+    object WaitForSource : Placement()
     object None : Placement()
   }
 
@@ -458,7 +646,9 @@ class UtteranceTracker(private val runId: String) {
       val ranLong = oldest.speechEndMs?.let { atMs - it - lateBy > 3500 } ?: false
       val passOver = when {
         oldest.translation.isNotEmpty() -> next.speechStartMs <= atMs - TRANSLATION_LAG_MS && (finishedSentence || ranLong)
-        !owes(oldest, sessionTarget) -> next.speechStartMs <= atMs - TRANSLATION_LAG_MS
+        !owes(oldest, sessionTarget) && heldSources[sessionTarget]?.older == oldest.id -> return Placement.WaitForSource
+        // A session translates only what it transcribed, in order: once it has transcribed a newer line, it will not come back.
+        !owes(oldest, sessionTarget) -> next.speechStartMs <= atMs - TRANSLATION_LAG_MS || candidates.drop(1).any { owes(it, sessionTarget) }
         // This session already translates a newer line: it translates in order, so it has moved past this one.
         candidates.drop(1).any { it.translationSession == sessionTarget && it.translation.isNotEmpty() } -> true
         !fits(oldest, text) -> true
@@ -500,7 +690,18 @@ class UtteranceTracker(private val runId: String) {
   }
 
   private companion object {
-    const val SOURCE_LAG_MS = 900.0
+    /** Source placement, measured on every rebuildable recorded probe run (UtteranceTracker.swift, tests/swift/sourcelag):
+     * a line's first words at least 647 ms after its speech began; its last words 0.52-1.88 s after it ended; a piece 700 ms
+     * or more after a line's end held its last words or came after the piece that did (651 ms at most); at most 6 units a
+     * second of speech in the recordings. */
+    const val SOURCE_HEAD_MIN_MS = 600.0
+    const val SOURCE_TAIL_MAX_MS = 1900.0
+    const val SOURCE_PASSED_MS = 700.0
+    const val MAX_UNITS_PER_SECOND = 8.0
+    const val SOURCE_HOLD_MS = 1500.0
+    /** A long line stays a read-back candidate this long after its end, for a whole-line, opening or 4-unit match. */
+    const val READ_BACK_LATE_MS = 8000.0
+    const val LATE_RUN_UNITS = 4
     const val TRANSLATION_LAG_MS = 1500.0
     const val SOURCE_SETTLE_MS = 1500.0
     const val TRANSLATION_SETTLE_MS = 2500.0
@@ -567,8 +768,53 @@ class UtteranceTracker(private val runId: String) {
 
     fun lengthUnits(text: String): Int = units(text).size
 
+    fun shortestRun(family: String) = if (family == "zh") 3 else 2
+
+    /** Units with English contractions read in full, for comparing a piece with a line (UtteranceTracker.swift). */
+    fun readBackUnits(text: String): List<String> = units(text).flatMap(::expanded)
+
+    private val PRONOUNS = setOf("he", "she", "it", "that", "there", "here", "what", "who", "where", "how")
+    private val SUFFIXES = listOf("n't" to "not", "'re" to "are", "'m" to "am", "'ll" to "will", "'ve" to "have", "'d" to "would")
+    private fun expanded(unit: String): List<String> {
+      when (unit) {
+        "can't" -> return listOf("can", "not")
+        "won't" -> return listOf("will", "not")
+        "let's" -> return listOf("let", "us")
+      }
+      for ((suffix, word) in SUFFIXES) if (unit.endsWith(suffix) && unit.length > suffix.length) return listOf(unit.dropLast(suffix.length), word)
+      if (unit.endsWith("'s") && unit.dropLast(2) in PRONOUNS) return listOf(unit.dropLast(2), "is")
+      return listOf(unit)
+    }
+
+    /** `zh` or `en`: the piece's language, or the one a mishearing most likely was. */
+    fun familyOf(text: String): String = SpokenLanguage.family(text) ?: SpokenLanguage.guess(listOf(text))
+
+    /** After the first sentence end that more words follow, else where the script changes (UtteranceTracker.swift `boundary`). */
+    fun boundary(text: String): Int? {
+      for (index in text.indices) {
+        if (text[index] in SENTENCE_ENDS && units(text.substring(index + 1)).isNotEmpty()) return index + 1
+      }
+      val runs = ScriptRuns.split(text)
+      if (runs.size < 2) return null
+      return text.length - runs.drop(1).sumOf { it.text.length }
+    }
+
+    /** The first word is English with a capital, and not "I". */
+    fun startsSentence(text: String): Boolean {
+      val word = text.trim().takeWhile { it.isLetter() || it == '\'' || it == '’' }
+      val first = word.firstOrNull() ?: return false
+      if (first !in 'A'..'Z') return false
+      return !(word == "I" || word.startsWith("I'") || word.startsWith("I’"))
+    }
+
+    /** The first word is English in lower case. */
+    fun startsMidClause(text: String): Boolean {
+      val first = text.codePoints().toArray().firstOrNull { Character.isLetterOrDigit(it) || ScriptRuns.isHan(it) } ?: return false
+      return first in 'a'.code..'z'.code
+    }
+
     /** The units of what a line said in one language (UtteranceTracker.swift `units(_:in:)`). */
-    fun units(text: String, family: String): List<String> = ScriptRuns.split(text).filter { it.family == family }.flatMap { units(it.text) }
+    fun units(text: String, family: String): List<String> = ScriptRuns.split(text).filter { it.family == family }.flatMap { readBackUnits(it.text) }
 
     /** At least [words] words or [han] Han characters, or the same share of a mix (RotationRepeat.atLeast). */
     fun atLeast(units: List<String>, words: Double, han: Double): Boolean {

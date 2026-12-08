@@ -382,6 +382,21 @@ for this round, so nothing below is a new live run; the Swift and Kotlin tests r
      question and says nothing else; a read-back of a line said after the owed line (taken as the owed line's
      translation, a wrong translation under that line); and a read-back of a long line arriving while a line is owed whose
      sentence is not the line's whole or its six-word opening (shown under the owed line). None of these is in a recording.
+     **Late read-backs (R6B).** Three recorded read-backs came after the horizon (4 s from the line's start, or the lag plus
+     2.5 s) and landed on lines: 他说明天… (ack-zh-spaced, 1.7 s after its line ended, 4.5 s after it began); 可是 + 我明天上午 +
+     … (a read-back whose first piece, two Han characters, was too short to recognise, so its sentence followed it onto a
+     line); " My cousin is coming…" and " She's staying with us for two nights." (ack-questions, the English session 10 s
+     behind, 6.9 s and 4.2 s after their lines ended; the second said with a contraction its line did not have). Now:
+     a line of at least 4 words or 5 Han characters stays a candidate until 8 s after it ended (`readBackLateMs`), but
+     only for what a short answer cannot match by chance: the whole line, a held opening of it (of two units or more),
+     or a run of at least 4 units (`lateRunUnits`); with a line owed, long lines said after the owed line count too (" The ticket was only $20."
+     said back while 多少钱？ was owed: the case listed above as not survived, now caught for long lines only, so "Okay."
+     after a later "Okay." is still a translation); English contractions compare in full (she's = she is, don't = do
+     not); a piece of two Han characters that opens a recent line is held to its sentence end and decided by the rule
+     for a session with nothing owed (a run, or all but one in order: 所以你能帮我开一下门吗？ says back 所以你能不能帮我开一下门?);
+     and a piece without letters (" $20.") continues a read-back in progress. All three recorded cases are caught now except
+     ack-zh-spaced's 早上五点 (the model said back 上午50点 as 早上五点: no run of the line), which still lands under the
+     line after. The 25 echoing pairs (`--echoes`, 5,904 conversations) all pass, as before.
   **Constructed conversations** (`bun Modules/LiveInterpreter/tests/conversations.ts` writes
   `tests/fixtures/conversations.tsv`; replayed by `tests/swift/Conversations.swift` and `tests/kotlin/TrackerLateCheck.kt`):
   36 conversations, 465 lines (R6; R5 had 23 and 269), each with one odd event: the reviewer's three timelines and their stall (probe d); a skip
@@ -455,27 +470,120 @@ for this round, so nothing below is a new live run; the Swift and Kotlin tests r
   the paragraph) into one line each, and in ack-short each reply into the line before it (turns 300 ms apart, under the
   hangover): that is the engine's own segmentation, and one line carries one translation, so the second language's
   translation of a joined line is not shown (ack-short's three partial lines, ack-turns' first). ack-zh-spaced,
-  ack-en-spaced and ack-questions segment exactly as their parts, and their wrong lines stay. The 11 wrong lines, one
-  by one:
-  - **A new line's first source piece goes to the line before (6):** a source piece goes to the newest line that began at
-    least 900 ms before it (`sourceLagMs`); here the first piece came 650-900 ms after its line began. ack-en-spaced U2
-    and U4 (the reactions 嗯 and 真的吗 were not transcribed in Ting's scripts; the next line's first words went to them
-    and the Chinese session's translation followed the words), ack-turns U6 (好 of 好啊 on the English line before, so the
-    read-back 好啊。 matched neither line), ack-questions U9 (" She" of line 10 on 谁啊's line, which was heard as
-    Vietnamese, and line 10's translation followed it), U13 (" The" of line 14 on 多少钱's line; the read-back " $20."
-    followed it).
-  - **Late read-backs, beyond the read-back horizon (3):** ack-zh-spaced U4 and U6 (the Chinese session said back the
-    long Chinese lines 4.5-7.7 s after them; the horizon is 4 s, or the lag plus 2.5 s), ack-questions U11 (the English
-    session said back English lines 8 and 10 nine seconds late).
-  - **A translation closed during a stall (1):** ack-questions U7: the English session's lag had grown to 10.7 s, it
-    paused 3.5 s after " It opens", the tracker closed line 5's translation after 2.5 s without a piece
-    (`translationSettleMs`), and the rest of it went under line 7.
-  - **A misheard reaction (1):** ack-questions U10: 谁啊 heard as Vietnamese left the English line after it marked as
-    another language, so the English session's late " We can go" went under it.
-  None is the replay's cutting; all are the tracker's source placement, read-back horizon or settle rule, which R6 did not
-  change (R6 changed passing and read-backs). mix-words gains an own line because a piece that was a read-back under R5
-  is now its line's translation. The longest a translation waited off screen in these runs was 989 ms on the parts and
-  0 ms on the voice-activity lines (no recorded piece was held as an opening). A held opening holds its text, not its
+  ack-en-spaced and ack-questions segment exactly as their parts. R6 left 11 wrong lines there: 6 where a new line's first
+  source piece went to the line before, 3 late read-backs, 1 translation closed during a stall, 1 misheard reaction.
+
+  **Where a source piece goes (R6B-SOURCE).** Before, a source piece went to the newest line that began at least 900 ms
+  before it (`sourceLagMs`). The lag between speech and its source text, measured on every recorded probe run whose audio
+  can be rebuilt (`sh Modules/LiveInterpreter/tests/swift/sourcelag/run.sh`: 46 runs, the engine's `VoiceActivity` over
+  the stream each run sent; a line's first and last units found by text in each session's input, Traditional read as
+  Simplified; 83 edges unmatched because the speech was misheard or said as digits):
+
+  | edge | spoken | session | n | min | p5 | p50 | p95 | max (ms) |
+  |---|---|---|---|---|---|---|---|---|
+  | first words after the line began | en | en | 95 | 647 | 907 | 1422 | 1854 | 2424 |
+  | | en | zh-Hans | 102 | 695 | 798 | 1384 | 1875 | 2113 |
+  | | zh | en | 93 | 721 | 876 | 1467 | 1996 | 3157 |
+  | | zh | zh-Hans | 102 | 671 | 786 | 1480 | 2016 | 2312 |
+  | last words after the line ended | en | en | 97 | 537 | 602 | 1006 | 1493 | 1884 |
+  | | en | zh-Hans | 103 | 556 | 627 | 998 | 1498 | 1573 |
+  | | zh | en | 96 | 518 | 568 | 1050 | 1530 | 2958 |
+  | | zh | zh-Hans | 103 | 538 | 564 | 1128 | 1551 | 1804 |
+  | a piece after the line ended that did not hold its last words | en | both | 83 | 4 | 17 | 395 | 498 | 651 |
+  | | zh | both | 69 | 43 | 116 | 388 | 623 | 1685 |
+
+  The 3157, 2958 and 1685 ms values are one run (03-40-44) whose Chinese transcript stalled. Speech rate per line: at most
+  6 units a second (真的吗, 500 ms), 2.5-4.8 for longer lines. Sessions send pieces about once a second, so a new line's
+  first words usually share a piece with the previous line's last words or come in the next one; with lines 0.6-1.3 s
+  apart (the usual gap between turns) timing alone cannot place them, which is why 900 ms failed one way and any single
+  number fails the other. `UtteranceTracker.sourcePlacement` (Swift and Kotlin) now decides in the brief's order:
+  1. **Voice activity and the measured lags.** A line is a candidate if it began at least 600 ms before the piece
+     (`sourceHeadMinMs`, measured minimum 647), ended at most 1.9 s before it (`sourceTailMaxMs`, maximum 1884 outside the
+     stall), the session's previous piece did not come 700 ms or more after its end (`sourcePassedMs`: such a piece held
+     the line's last words or came after the one that did, maximum 651), and its speech can hold the words (one session's
+     units on it at most 1 + 8 per second of its voice activity, `maxUnitsPerSecond`; the recordings reach 6). A line
+     made for text without detected speech is never a candidate (it has no speech and never ends; it made the two-sided
+     suite fail two conversations until excluded). One candidate decides; none falls back to the newest line that began
+     600 ms before.
+  2. Between the older and the newer candidate (the older is the line the session's previous piece went to, when it is
+     one): **continuation**: a piece that begins mid-clause (an English word in lower case) after the older line's
+     sentence, in this session's transcript, has not ended stays with it.
+  3. **Language**: a piece in another language than one line and the same as (or unknown for) the other goes to the other.
+  4. Otherwise the newer line when the older one's sentence has ended, the older one when it has not. When this session
+     has nothing on the older line and the newer line's language is unknown, nothing tells them apart at that moment (the
+     recordings have both answers with the same timing: " When?" was the older line's whole text, " But I" and " She"
+     the newer line's first words after reactions no session transcribed), so the piece is held off screen, its voice
+     unaffected, and decided by the session's next piece (it goes with that piece when the next one, in the same
+     language, continues its sentence; to the older line when the held piece ended its sentence or the next one begins a
+     new one), by language once known, or after 1.5 s (`sourceHoldMs`) to the newer line. A translation of that session
+     whose line depends on where the held piece goes waits for it (`Lane.waiting`, voice heard), then goes where any would.
+  A piece that goes to the older line and holds a boundary (a sentence end with more words after it, else a change of
+  script) is split there and the rest goes to the newer line (" noodles? 好", "来? Her", "钱? The" in the recordings): an
+  input piece can now be split between two lines, and the engine sends one update per line it changed (only each
+  line's last text from one piece, so no update shows a line without its first words), and gives the reaction guard
+  each part with its line (`takeSourcePlacements`). With sources placed, one translation rule followed: a line a session
+  never transcribed is passed once that session has transcribed a newer line (a session translates only what it
+  transcribed, in order; it had waited 1.5 s, `translationLagMs`, and the Chinese session's 他说 came 1.17 s after its
+  line began).
+
+  | Run | lines | R6 (d2b6225): own / partial / none / wrong | R6B | parts, R6 | parts, R6B |
+  |---|---|---|---|---|---|
+  | mix-words | 5 | 4 / 1 / 0 / 0 | 4 / 1 / 0 / 0 | 4 / 1 / 0 / 0 | 3 / 1 / 0 / 1 |
+  | mix-overlap | 1 | 1 / 0 / 0 / 0 | 1 / 0 / 0 / 0 | 0 / 1 / 0 / 1 | 1 / 0 / 0 / 1 |
+  | ack-zh-para | 1 | 1 / 0 / 0 / 0 | 1 / 0 / 0 / 0 | 3 / 1 / 0 / 2 | 3 / 1 / 0 / 2 |
+  | ack-en-para | 1 | 1 / 0 / 0 / 0 | 1 / 0 / 0 / 0 | 1 / 0 / 3 / 2 | 1 / 1 / 2 / 2 |
+  | ack-turns | 7 | 4 / 0 / 2 / 1 | 5 / 0 / 2 / 0 | 7 / 0 / 0 / 1 | 8 / 0 / 0 / 0 |
+  | ack-zh-spaced | 8 | 6 / 0 / 0 / 2 | 7 / 0 / 0 / 1 | 6 / 0 / 0 / 2 | 7 / 0 / 0 / 1 |
+  | ack-en-spaced | 8 | 4 / 2 / 0 / 2 | 6 / 0 / 0 / 0 | 4 / 2 / 0 / 2 | 6 / 0 / 0 / 0 |
+  | ack-short | 4 | 0 / 3 / 0 / 1 | 0 / 3 / 0 / 1 | 5 / 1 / 0 / 2 | 8 / 0 / 0 / 0 |
+  | ack-questions | 14 | 7 / 1 / 2 / 4 | 9 / 1 / 1 / 2 | 7 / 1 / 2 / 4 | 9 / 1 / 1 / 2 |
+  | **Total** | **49** | **28 / 7 / 4 / 10** | **34 / 5 / 3 / 4** | **37 / 7 / 5 / 16** | **46 / 4 / 3 / 9** |
+
+  Both columns are scored by the same scorer, fixed in R6B in two ways: it now counts translation text a source piece
+  changes (a read-back cleared, a waiting translation placed; the R6 figures 29 / 7 / 2 / 11 counted cleared text as
+  still placed), and in `--parts` it maps a line to its own part when an empty line before it was discarded. The three
+  R6B lines not counted in the total are reaction lines now correctly left without text (en-spaced U2 and U4, questions
+  U9: nothing is owed to them). The tracker's results were also made independent of dictionary order (held pieces are
+  decided in arrival order, lanes in session order): before, two runs of the same binary could score ack-questions
+  differently. What is left:
+  - **The English session's 10 s backlog (ack-questions U5/U7, U11/U13):** line 5's translation paused 3.5 s and was
+    closed (`translationSettleMs`), so its rest went under line 7; " How much money?", line 13's, came 1.44 s after line 13
+    began and stayed on line 11 because a line is handed over only 1.5 s after the next one began (`translationLagMs`).
+    Neither is source placement; not changed.
+  - **A read-back that changed the words (ack-zh-spaced U4):** 早上五点 for 上午50点 matches no run of the line.
+  - **ack-short:** voice activity joins each reply 300 ms after the line before into that line, and a line carries one
+    translation, so the reply's translation is not shown (3 partial, and 1 wrong where the joined line's translation
+    is the reply's). That is the segmentation, unchanged.
+  - **On the parts (lines that voice activity would join):** mix-words' " Amy" (line 5's first translated word, 1.40 s
+    after it began) stays on line 4 by the same 1.5 s hand-over; the lines 60 ms apart in "Can you pass the | 酱油 |
+    please?" have no right answer by timing.
+  **Attacked** (`sh Modules/LiveInterpreter/tests/swift/sourceattack/run.sh`: two lines in a row, the first ended or not,
+  either language each, a reaction or a long line each, the first heard by no session, the second written in lower case
+  as if continuing the first, pieces on a 1 s tick of every phase holding the words that ended 520, 700 or 900 ms
+  before; 9,000 cases, 52,500 words; lines under 600 ms apart are ones voice activity would join, made here with the
+  first line's end known before the second starts):
+
+  | gap between lines | R6: cases all right / words misplaced | R6B |
+  |---|---|---|
+  | 200 ms | 1,055 / 955 | 1,367 / 458 |
+  | 300 ms | 1,175 / 755 | 1,471 / 347 |
+  | 600 ms | 1,535 / 285 | 1,656 / 145 |
+  | 1 s | 1,785 / 15 | 1,744 / 56 |
+  | 1.5 s | 1,785 / 15 | 1,800 / 0 |
+  | all | 7,335 / 2,025 | 8,038 / 1,006 |
+  | `--stall` (delay 1.4 s: last words up to 2.4 s late) | 1,640 / 2,370 | 1,805 / 1,755 |
+
+  What it does not survive: a first line of one unpunctuated word or Han character whose word arrives together with or
+  just before the second line's (" Can" then " please we…" written in lower case, 我 then 上一起去…): nothing tells
+  them apart, so the held piece goes to the newer line, which is wrong for these and right for the recorded " She" and
+  " But I" (this is the 1 s row's 56 words); a long Chinese line whose last character comes more than 700 ms after the
+  previous piece (a 900 ms delay; 早上 + 上 then the next line); and a transcript stalled beyond the measured lags. The
+  constructed conversation suites are unchanged: the fixture 36 of 36, `--echoes` 5,904 of 5,904, `--random-both` seeds
+  1 and 2 487 and 493 of 500, `--random` seeds 1-6 499, 498, 497, 500, 499, 499 of 500, before and after, Swift and
+  Kotlin failing the same conversations. The longest a translation waited off screen in these runs was 922 ms on the
+  voice-activity lines (the Chinese session's 但我 waiting for its held source " But I") and 1.2 s on the parts. A late
+  line's opening needs two units before a translation is held as a possible read-back: with one (我, 你 opening a long
+  line said 5-7 s before) real translations in ack-questions and ack-turns waited up to 3.0 s off screen. A held opening holds its text, not its
   voice, until its sentence ends, at most 4 s. Run 1's recorded late translation (24 s late after a rotation) still goes to its own
   line and nothing to the newer one (tests in `tests/swift` and `tests/kotlin/TrackerLateCheck.kt`), as do the R4 cases A
   and B.
@@ -485,7 +593,7 @@ for this round, so nothing below is a new live run; the Swift and Kotlin tests r
   the same timings as a skip and is read as one (its lines would show the previous line's translation) unless length or
   a question mark tells them apart. Neither has been seen in a recording (27 simulator runs, 144 utterances in the other
   language: the only line left without a translation while a later one got one is run 1's late line). Not run live: no
-  Gemini key in rounds 5 and 6.
+  Gemini key in rounds 5, 6 and R6B; every R6B figure is from recordings replayed offline and constructed cases.
 
 **Not measured:** the real `goAway`. A probe connection held for 11.3 minutes (`idle-probe.ts`,
 680 s) received no `goAway`, so its `timeLeft` and the real lifetime are still unknown. The deadline
@@ -526,7 +634,7 @@ What the engine now guarantees (`SpokenLanguage`, `Utterance`, `UtteranceTracker
 | source, `language` | the **spoken** language: `en`, or for Chinese `zh-Hans` / `zh-Hant` (the session's label when it agrees) or `zh`. Never another language's label. Decided from the text in Ting's scripts: Han characters against English words, by units, over both sessions' clean texts (a Chinese sentence with "Costco" is Chinese; "Can you pass the 酱油, please?" is English) |
 | source, `text` | the speech as said, in its own script, from one session (the one targeting the spoken language unless another is clearly more complete). **Text heard as another language (kana, Vietnamese letters) is never sent**: such an utterance has no source event, only its translation |
 | source, `segments` | the text by script, joined equal to `text` (unchanged) |
-| source, count | one stream per utterance (`utteranceId`); `session` names the session whose transcript was chosen and must not be used to pick a side |
+| source, count | one stream per utterance (`utteranceId`); `session` names the session whose transcript was chosen and must not be used to pick a side. One input piece can go to two utterances (it ended one line's sentence and began the next), and a piece the evidence cannot yet place is held off screen up to 1.5 s (R6B, "Where a source piece goes" in §1); an utterance's text then grows by that piece in front of later ones, sent once with the later piece |
 | translation, `language` | always the session's target (`en` or `zh-Hans`), the language it is a translation **into**; equals `session` |
 | translation, text | one session per utterance, into the language not spoken. A piece in the spoken language (a read-back) is dropped, and so is a second session's piece once one is kept; a translation taken before the spoken language was known, in that language, is cleared when it becomes known |
 | translation, usable | phonetic symbols are removed; a translation with no word in its target's script ("ə.", "OK" for Chinese) is not sent at all, and the source stands alone |
@@ -2185,6 +2293,8 @@ slow, or any capture that delivered nothing.
 | `bun tools/live-probe/analyse-wav.ts file.wav …` | holes, abrupt cuts, clicks and repeats per channel |
 | `bun tools/live-probe/repeat-replay.ts` | every recorded rotation (both sessions) through the rotation repeat filter, the R5 rule (old output only) and the current one (with the replacement's own transcript), held items released at their deadline in time order: repeated voice heard and new voice cut in ms, the repeated text heard, when the replacement's transcript first shares a run with the old one against the first new piece, how many new pieces were held and the longest any item waited (§1 table) |
 | `sh Modules/LiveInterpreter/tests/swift/tracker/score.sh [--verbose] [--parts]` (`TRACKER=<file>` for another `UtteranceTracker.swift`, `CORE=<dir>` for another `Core`) | the nine recorded conversations through the tracker, lines made by the engine's `VoiceActivity` over each clip's audio (`--parts`: the clip's parts), scored against the hand labels in `tests/swift/tracker/oracle/` (one row per translation piece: the line it translates): lines with their own translation, part of it, none, or another line's (§1, R6 table) |
+| `sh Modules/LiveInterpreter/tests/swift/sourcelag/run.sh [--verbose]` | the lag from speech to its source text on every recorded probe run whose audio can be rebuilt (`runs.tsv`, `texts.tsv`): a line's first words after it began, its last words after it ended, pieces after its end that did not hold them, and speech rate, per spoken language and session (§1, R6B) |
+| `sh Modules/LiveInterpreter/tests/swift/sourceattack/run.sh [--verbose] [--stall]` (`CORE=<dir>` for another `Core`) | source placement attacked with two lines in a row at five gaps, both languages, reactions, an unheard first line, lower-case continuations, every tick phase and three delays (`--stall`: a 1.4 s delay): cases with every word on its line, words misplaced (§1, R6B) |
 | `bun Modules/LiveInterpreter/tests/conversations.ts [--random <n> <seed> <file>] [--random-both <n> <seed> <file>] [--echoes <file>]` | writes `tests/fixtures/conversations.tsv`, the constructed conversations that `tests/swift` and `tests/kotlin/TrackerLateCheck.kt` replay (§1, R5 and R6); `--random` writes random ones with one event, `--random-both` random ones in both languages with an event on each side, echoing answers and read-backs, `--echoes` every echoing question-and-answer pair at every timing and split |
 | `sh Modules/LiveInterpreter/tests/swift/conversations/run.sh <file.tsv> [--all]` (`TRACKER=`, `CORE=` as above) | replays any conversations file through the Swift tracker: how many pass, and the failures |
 | `bun tools/live-probe/length-pairs.ts` | how long translations are against their source in the probe runs, per direction, whole and by sentence, and the first sentence against its line (the tracker's length bounds, §1) |

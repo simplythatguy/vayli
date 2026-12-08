@@ -31,7 +31,6 @@ import com.margelo.nitro.app.liveinterpreter.core.PcmChunker
 import com.margelo.nitro.app.liveinterpreter.core.ScriptFamily
 import com.margelo.nitro.app.liveinterpreter.core.ServerEvent
 import com.margelo.nitro.app.liveinterpreter.core.TimingRecord
-import com.margelo.nitro.app.liveinterpreter.core.TranscriptCleaner
 import com.margelo.nitro.app.liveinterpreter.core.TranscriptUpdate
 import com.margelo.nitro.app.liveinterpreter.core.TurnTaking
 import com.margelo.nitro.app.liveinterpreter.core.UtteranceTracker
@@ -536,16 +535,24 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
       }
       ServerEvent.TranscriptKind.INPUT -> {
         if (!isCaptionEcho(event.text, receivedMs)) {
-          val update = tracker.source(event.text, event.language, session.target, receivedMs, connection)
-          Log.i(TAG, "input ${session.target} connection $connection -> ${update?.utteranceId ?: "-"}")
-          val cleaned = TranscriptCleaner.clean(event.text)
-          if (cleaned.isNotBlank()) voiceGuard.input(session.target, cleaned, receivedMs, tracker.lastSourceUtteranceId)
-          update?.let(::publish)
+          val updates = tracker.source(event.text, event.language, session.target, receivedMs, connection)
+          val placed = feedSourcePlacements()
+          Log.i(TAG, "input ${session.target} connection $connection -> ${if (placed.isEmpty()) "held" else placed.joinToString(",")}")
+          updates.forEach(::publish)
           runGuard(receivedMs)
         }
       }
       ServerEvent.TranscriptKind.INTERIM_INPUT -> Unit
     }
+  }
+
+  /**
+   * Source text the tracker placed (a piece, its two parts when it ended one line's sentence and began the next, a held
+   * piece once decided) reaches the reaction guard with its line, in arrival order. Returns the lines, for the log.
+   */
+  private fun feedSourcePlacements(): List<String> = tracker.takeSourcePlacements().map { placement ->
+    if (placement.text.isNotBlank()) voiceGuard.input(placement.session, placement.text, placement.atMs, placement.utteranceId)
+    placement.utteranceId
   }
 
   /** Schedules one translated chunk on its voice (now, or when the guard releases it). */
@@ -806,6 +813,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
         resumeAfterTalkOver(nowMs)
         updateTurns()
         tracker.tick(nowMs).forEach(::publish)
+        feedSourcePlacements()
         logUnplaced("", 0)
         runGuard(nowMs)
         tickCount += 1

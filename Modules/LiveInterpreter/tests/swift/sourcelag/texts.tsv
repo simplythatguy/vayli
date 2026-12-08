@@ -1,0 +1,19 @@
+# What each single-utterance clip says (tools/live-probe/make-clips.sh, short-clips.sh). Joined clips (conversation, long) are listed by their parts there.
+en-short	Hey, did you finish the groceries? I bought milk and eggs this morning.
+zh-short	你好，今天晚上我们一起做饭吧。你想吃什么？
+en-male	Sure, I can cook tonight. How about noodles with some vegetables?
+zh-male	好啊，我下班以后去超市买菜，大概七点到家。
+en-paragraph	So here is the plan for the weekend. On Saturday morning I want to clean the kitchen and the living room, because the floor is getting really dirty. After that, we could walk to the market near the station and buy fruit for the whole week. In the afternoon my friend from work is coming over, so please don't leave your shoes in the hallway. On Sunday I will probably sleep late, and then maybe we can watch a movie together in the evening.
+zh-paragraph	我跟你说一下这个周末的安排。星期六早上我要打扫厨房和客厅，因为地板真的有点脏了。打扫完以后，我们可以一起走到车站旁边的市场，买一个星期要吃的水果。下午我的同事要来家里玩，所以请你不要把鞋子放在走廊上。星期天我可能会睡懒觉，晚上我们也许可以一起看一部电影。
+short-en-yes	Yes.
+short-en-no	No.
+short-en-okay	Okay.
+short-en-yeah	Yeah.
+short-en-sure	Sure.
+short-en-thanks	Thanks.
+short-zh-hao	好。
+short-zh-dui	对。
+short-zh-bushi	不是。
+short-zh-xing	行。
+short-zh-en	嗯。
+short-zh-xiexie	谢谢。

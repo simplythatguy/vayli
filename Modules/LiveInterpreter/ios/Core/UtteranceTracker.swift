@@ -5,10 +5,9 @@ import Foundation
 ///
 /// Live Translate sends no turn boundaries (measured: no turnComplete events), so utterances come
 /// from microphone voice activity. Both sessions transcribe the speech; each one's text is kept and
-/// `Utterance.sourceSession` picks which to show. Source text arrives about 1 s after the words,
-/// translation text 1.5–2.5 s after. All times are monotonic milliseconds.
+/// `Utterance.sourceSession` picks which to show. Source text arrives 0.5–1.9 s after the words
+/// (`sourcePlacement`), translation text 1.5–2.5 s after. All times are monotonic milliseconds.
 final class UtteranceTracker {
-  static let sourceLagMs = 900.0
   static let translationLagMs = 1500.0
   static let sourceSettleMs = 1500.0
   static let translationSettleMs = 2500.0
@@ -81,6 +80,9 @@ final class UtteranceTracker {
     /// A sentence that began with the opening of a line said in the session's own language while a line in the other
     /// language was owed: a read-back or that line's translation, decided when the sentence ends (`Opening`).
     var opening: Opening?
+    /// A translation whose line depends on where this session's held source piece goes (`heldSources`): its text, when it
+    /// began and last grew, and the time since the piece before it. Routed once that piece is placed.
+    var waiting: (text: String, firstMs: Double, lastMs: Double, sinceLastMs: Double)?
     var lastPieceMs = -Double.infinity
     /// The session's last piece left a sentence open (text after its last sentence end).
     var midSentence = false
@@ -101,6 +103,9 @@ final class UtteranceTracker {
     let sinceLastMs: Double
     /// The line it may say back.
     let line: String
+    /// A line in the other language was owed when it began: the ownership rule decides (the whole line, or its opening of
+    /// six words or eight Han characters); otherwise the rule for a session with nothing owed (a run of the line).
+    let owed: Bool
   }
   struct Backlog {
     let late: String
@@ -136,18 +141,236 @@ final class UtteranceTracker {
     open.endSample = sample
   }
 
-  /// The id of the utterance the latest source piece went to.
+  /// The id of the utterance the latest source piece (its last part, when it was split) went to.
   private(set) var lastSourceUtteranceId = ""
+  /// Source text placed on lines since the engine last took it (`takeSourcePlacements`), in arrival order: a piece, its two
+  /// parts when it was split, or a held piece once decided. The reaction guard reads source text by line from it.
+  private var sourcePlacements: [(session: String, utteranceId: String, text: String, atMs: Double)] = []
+  /// Per session: the utterance its latest source piece (its last part) went to, and when that piece came.
+  private var lastSource: [String: (id: String, atMs: Double)] = [:]
+  /// Per session: a piece held off screen between a line this session has nothing on and a newer line whose language is
+  /// not known yet (`sourcePlacement`, step 4).
+  private var heldSources: [String: (text: String, language: String, atMs: Double, older: String, newer: String)] = [:]
 
-  /// `connection`: which of the session's connections transcribed it (they change at a rotation).
-  func source(text raw: String, language: String, sessionTarget: String, atMs: Double, connection: Int = 0) -> TranscriptUpdate? {
+  /// Where a source piece goes is decided from the lag between speech and its source text, measured on every recorded
+  /// probe run whose audio can be rebuilt (`tests/swift/sourcelag`: 46 runs, the engine's voice activity over the audio
+  /// that was sent; 392 line starts, 399 line ends, both sessions, both languages):
+  /// - A line's first words came at least 647 ms after its speech began (p5 800 ms, p50 1.4-1.5 s, at most 3.2 s): a line
+  ///   that began less than `sourceHeadMinMs` before a piece cannot be in it.
+  static let sourceHeadMinMs = 600.0
+  /// - A line's last words came 0.52-1.88 s after its speech ended (p50 1.0-1.1 s, p95 1.5 s; 2.96 s once, a session whose
+  ///   transcript stalled): a line that ended more than `sourceTailMaxMs` before a piece is not in it.
+  static let sourceTailMaxMs = 1900.0
+  /// - A piece that came `sourcePassedMs` or more after a line ended held that line's last words, or an earlier piece did
+  ///   (pieces after the line's end that did not hold them came at most 651 ms after it, 152 cases; 1.7 s in the stalled
+  ///   run): once a session has sent such a piece, its later pieces are past that line.
+  static let sourcePassedMs = 700.0
+  /// - Speech carries at most 6 units (words, Han characters) per second of voice activity in the recordings (a 500 ms
+  ///   真的吗); a line that ended holds at most 1 unit plus `maxUnitsPerSecond` per second of its speech in one session's
+  ///   transcript, which leaves room for people faster than the recorded voices.
+  static let maxUnitsPerSecond = 8.0
+  /// A held piece waits at most this long for the newer line's language: a session sends a source piece about once a
+  /// second while someone talks, so the next one has come by then.
+  static let sourceHoldMs = 1500.0
+
+  enum SourcePlacement {
+    case parts([(Utterance, String)])
+    case held(older: Utterance, newer: Utterance)
+  }
+
+  /// `connection`: which of the session's connections transcribed it (they change at a rotation). Returns what changed: one
+  /// line, two when the piece was split between two lines, and a held piece this one decided (`sourcePlacement`).
+  @discardableResult
+  func source(text raw: String, language: String, sessionTarget: String, atMs: Double, connection: Int = 0) -> [TranscriptUpdate] {
     let text = TranscriptCleaner.clean(raw)
-    guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+    guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+    var updates: [TranscriptUpdate] = []
+    var next: (session: String, text: String, line: String)?
+    switch sourcePlacement(text, session: sessionTarget, atMs: atMs) {
+    case .held(let older, let newer):
+      heldSources[sessionTarget] = (text, language, atMs, older.id, newer.id)
+    case .parts(let parts):
+      for (target, part) in parts {
+        updates += place(source: part, on: target, language: language, session: sessionTarget, arrivedMs: atMs, nowMs: atMs)
+      }
+      next = parts.first.map { (sessionTarget, $0.1, $0.0.id) }
+    }
+    // A held piece decided by this one goes in front of it on the same line: only the last text of each line goes out, so
+    // no update shows a line without its first words.
+    let all = updates + decideHeldSources(nowMs: atMs, next: next)
+    return all.enumerated().filter { index, update in
+      !all[(index + 1)...].contains { $0.utteranceId == update.utteranceId && $0.role == update.role }
+    }.map(\.element)
+  }
+
+  /// The source text placed since the last call, in arrival order.
+  func takeSourcePlacements() -> [(session: String, utteranceId: String, text: String, atMs: Double)] {
+    defer { sourcePlacements = [] }
+    return sourcePlacements.sorted { $0.atMs < $1.atMs }
+  }
+
+  private func place(source text: String, on target: Utterance, language: String, session: String, arrivedMs: Double, nowMs: Double) -> [TranscriptUpdate] {
+    sourcePlacements.append((session, target.id, text, arrivedMs))
+    if (lastSource[session]?.atMs ?? -.infinity) <= arrivedMs {
+      lastSource[session] = (target.id, arrivedMs)
+      lastSourceUtteranceId = target.id
+    }
+    return appendSource(text, to: target, language: language, sessionTarget: session, arrivedMs: arrivedMs, nowMs: nowMs).map { [$0] } ?? []
+  }
+
+  /// A held piece is decided by the first of:
+  /// - the session's next piece, when it went to the newer line and is in the held piece's language: the held piece goes
+  ///   with it when that piece continues its sentence (the held piece has no sentence end and the next begins mid-clause: " She" + " is staying with us"), and to
+  ///   the older line when the held piece ended its sentence or the next begins a new one (" Can" + " Please we…");
+  /// - language: to the newer line once that line's language is known and is the piece's, to the older line when it is
+  ///   another (" When?" + 这个星期六…), or to the newer line when the older one turns out to be in another language;
+  /// - after `sourceHoldMs` with nothing to tell them apart, the newer line: a session transcribes in order, and a line it
+  ///   sent nothing for is usually one it heard nothing in (an untranscribed reaction).
+  private func decideHeldSources(nowMs: Double, next: (session: String, text: String, line: String)? = nil) -> [TranscriptUpdate] {
+    var updates: [TranscriptUpdate] = []
+    // In arrival order, so the result does not depend on how a dictionary is laid out.
+    for (session, held) in heldSources.sorted(by: { $0.value.atMs < $1.value.atMs }) {
+      let family = Self.family(of: held.text)
+      let older = utterance(id: held.older), newer = utterance(id: held.newer)
+      let target: Utterance?
+      let heldText = held.text.trimmingCharacters(in: .whitespacesAndNewlines)
+      if let next, next.session == session, next.line == held.newer, let older, let newer, Self.family(of: next.text) == family,
+         heldText.last.map(Self.sentenceEnds.contains) == true || Self.startsSentence(next.text) || Self.startsMidClause(next.text) {
+        target = Self.startsMidClause(next.text) && heldText.last.map(Self.sentenceEnds.contains) != true ? newer : older
+      } else if let newer, let known = newer.spokenFamily {
+        target = known == family ? newer : older ?? newer
+      } else if let older, let known = older.spokenFamily, known != family {
+        target = newer ?? older
+      } else if nowMs - held.atMs >= Self.sourceHoldMs || newer == nil {
+        target = newer ?? older
+      } else {
+        target = nil
+      }
+      guard let target else { continue }
+      heldSources[session] = nil
+      // Going to the older line, it splits as any piece does (`sourcePlacement`).
+      if let older, let newer, target === older, let split = Self.split(held.text, older: older, newer: newer) {
+        updates += place(source: split.head, on: older, language: held.language, session: session, arrivedMs: held.atMs, nowMs: nowMs)
+        updates += place(source: split.rest, on: newer, language: held.language, session: session, arrivedMs: held.atMs, nowMs: nowMs)
+      } else {
+        updates += place(source: held.text, on: target, language: held.language, session: session, arrivedMs: held.atMs, nowMs: nowMs)
+      }
+      // The session's translation that waited for it now goes where any would.
+      if let waiting = lanes[session]?.waiting {
+        lanes[session]?.waiting = nil
+        let ends = waiting.text.contains { Self.sentenceEnds.contains($0) }
+        updates += route(waiting.text, sessionTarget: session, firstMs: waiting.firstMs, atMs: nowMs, ends: ends, sinceLastMs: waiting.sinceLastMs)
+      }
+    }
+    return updates
+  }
+
+  /// Which line a source piece belongs to, in this order:
+  /// 1. **Voice activity and the measured lag.** Candidates are the open lines that began at least `sourceHeadMinMs`
+  ///    before the piece, ended no more than `sourceTailMaxMs` before it, that the session's previous piece had not
+  ///    passed (`sourcePassedMs`), and whose speech is long enough for the words (`maxUnitsPerSecond`). One candidate is
+  ///    the answer; with none, the newest line that began `sourceHeadMinMs` before (speech the voice detector missed, a
+  ///    stalled transcript).
+  /// 2. Between the older and the newer of two candidates (the older is the line the session's previous piece went to,
+  ///    if it is a candidate): **continuation**. A piece that starts mid-clause (an English word in lower case) after the
+  ///    older line's sentence (in this session's transcript) has not ended continues it.
+  /// 3. **Language.** A piece in another language than one line's and the same as (or unknown for) the other goes there.
+  /// 4. Otherwise it goes to the newer line when the older one's sentence (in this session's transcript) has ended, and
+  ///    stays with the older one when it has not. When this session has nothing on the older line and nothing is known of
+  ///    the newer line's language, the piece is held off screen until the newer line's language is known (the next piece,
+  ///    about a second later): in the recordings such a piece was the older line's whole text (" When?" after a reply
+  ///    that turned out Chinese) or the newer line's first words (" But I", " She" after reactions no session
+  ///    transcribed), with the same timing.
+  /// A piece that goes to the older line and holds a boundary (a sentence end followed by more words, else a change of
+  /// script) is split there: what follows goes to the newer line, unless its language is not the newer line's. One
+  /// transcript piece often ends one line and begins the next (" noodles? 好", "来? Her", "钱? The" in the recordings).
+  private func sourcePlacement(_ text: String, session: String, atMs: Double) -> SourcePlacement {
     let open = utterances.filter { !$0.isSourceFinal }
-    let target = open.last(where: { $0.speechStartMs <= atMs - Self.sourceLagMs }) ?? open.last ?? synthetic(atMs: atMs)
-    lastSourceUtteranceId = target.id
+    let previous = lastSource[session]
+    let head = Self.boundary(in: text).map { String(text[..<$0]) } ?? text
+    let headUnits = RotationRepeatRule.units(head).count
+    let candidates = open.filter { line in
+      // A line made for text without detected speech (`synthetic`) has no speech to hold the words, and no end.
+      guard line.startSample >= 0, line.speechStartMs <= atMs - Self.sourceHeadMinMs else { return false }
+      guard let end = line.speechEndMs else { return true }
+      if atMs - end > Self.sourceTailMaxMs { return false }
+      if let previous, previous.atMs >= end + Self.sourcePassedMs { return false }
+      let held = RotationRepeatRule.units(line.sourceBySession[session] ?? "").count
+      return Double(held + headUnits) <= 1 + Self.maxUnitsPerSecond * max(0, end - line.speechStartMs) / 1000
+    }
+    guard let newer = candidates.last else {
+      return .parts([(open.last(where: { $0.speechStartMs <= atMs - Self.sourceHeadMinMs }) ?? open.last ?? synthetic(atMs: atMs), text)])
+    }
+    let previousLine = previous.flatMap { previous in candidates.first { $0.id == previous.id } }
+    if candidates.count == 1 || previousLine === newer { return .parts([(newer, text)]) }
+    let older = previousLine ?? candidates[candidates.count - 2]
+    let olderText = (older.sourceBySession[session] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let olderOpen = !olderText.isEmpty && !Self.sentenceEnds.contains(olderText.last!)
+    let headFamily = Self.family(of: head)
+    let toOlder: Bool
+    if olderOpen && Self.startsMidClause(head) {
+      toOlder = true
+    } else if let family = older.spokenFamily, family != headFamily, newer.spokenFamily.map({ $0 == headFamily }) ?? true {
+      toOlder = false
+    } else if let family = newer.spokenFamily, family != headFamily, older.spokenFamily.map({ $0 == headFamily }) ?? true {
+      toOlder = true
+    } else if olderText.isEmpty && newer.spokenFamily == nil {
+      return .held(older: older, newer: newer)
+    } else {
+      toOlder = olderOpen
+    }
+    guard toOlder else { return .parts([(newer, text)]) }
+    guard let split = Self.split(text, older: older, newer: newer) else { return .parts([(older, text)]) }
+    return .parts([(older, split.head), (newer, split.rest)])
+  }
+
+  /// A piece going to the older of two lines, split at its boundary: what follows goes to the newer line, unless the newer
+  /// line is known to be in another language than that part.
+  private static func split(_ text: String, older: Utterance, newer: Utterance) -> (head: String, rest: String)? {
+    guard let at = boundary(in: text) else { return nil }
+    let rest = String(text[at...])
+    guard newer.spokenFamily.map({ $0 == family(of: rest) }) ?? true else { return nil }
+    return (String(text[..<at]), rest)
+  }
+
+  /// Where a source piece may be split between two lines: after its first sentence end that more words follow, else where
+  /// its script changes (the start of its second script run).
+  static func boundary(in text: String) -> String.Index? {
+    if let end = text.indices.first(where: { sentenceEnds.contains(text[$0]) && !RotationRepeatRule.units(String(text[text.index(after: $0)...])).isEmpty }) {
+      return text.index(after: end)
+    }
+    let runs = ScriptRuns.split(text)
+    guard runs.count > 1 else { return nil }
+    // The runs' texts joined are the text without its leading punctuation and spaces.
+    return text.index(text.endIndex, offsetBy: -runs.dropFirst().reduce(0) { $0 + $1.text.count })
+  }
+
+  /// `zh` or `en`: the language a piece is in, or the language a mishearing most likely was.
+  static func family(of text: String) -> String {
+    SpokenLanguage.family(of: text) ?? SpokenLanguage.guess(fromMisheard: [text])
+  }
+
+  /// The piece begins a sentence: its first word is English with a capital, and not "I" (which has one anywhere).
+  static func startsSentence(_ text: String) -> Bool {
+    let word = text.trimmingCharacters(in: .whitespaces).prefix { $0.isLetter || $0 == "'" || $0 == "’" }
+    guard let first = word.unicodeScalars.first, (0x41...0x5A).contains(first.value) else { return false }
+    return !(word == "I" || word.hasPrefix("I'") || word.hasPrefix("I’"))
+  }
+
+  /// The piece begins inside a clause: its first word is English in lower case. (A capital, a digit or a Han character
+  /// says nothing either way.)
+  static func startsMidClause(_ text: String) -> Bool {
+    guard let first = text.unicodeScalars.first(where: { CharacterSet.alphanumerics.contains($0) || ScriptRuns.isHan($0) }) else { return false }
+    return (0x61...0x7A).contains(first.value)
+  }
+
+  /// Adds a source piece (or a part of one) to its utterance; the update to send, if what is shown changed.
+  private func appendSource(_ text: String, to target: Utterance, language: String, sessionTarget: String, arrivedMs: Double, nowMs atMs: Double) -> TranscriptUpdate? {
     let shownBefore = target.source
-    target.piecesBySession[sessionTarget, default: []].append((text, atMs))
+    // In arrival order: a held piece is decided after a later one.
+    var pieces = target.piecesBySession[sessionTarget] ?? []
+    pieces.insert((text, arrivedMs), at: pieces.lastIndex { $0.atMs <= arrivedMs }.map { $0 + 1 } ?? 0)
+    target.piecesBySession[sessionTarget] = pieces
     if !language.isEmpty { target.languageBySession[sessionTarget] = language }
     // The spoken language (`en`, `zh`, `zh-Hans`, `zh-Hant`), never a misheard language's label.
     let spoken = target.sourceLanguage
@@ -158,7 +381,7 @@ final class UtteranceTracker {
       target.translationSession = ""
       target.translationLanguage = ""
     }
-    target.sourceLastMs = atMs
+    target.sourceLastMs = max(target.sourceLastMs, arrivedMs)
     if target.source == shownBefore { return nil }
     return update(target, role: .source, isFinal: false, atMs: atMs)
   }
@@ -205,6 +428,12 @@ final class UtteranceTracker {
     lane.midSentence = text.last.map { !Self.sentenceEnds.contains($0) } ?? false
     lanes[sessionTarget] = lane
     let ends = text.contains { Self.sentenceEnds.contains($0) }
+    if lanes[sessionTarget]?.waiting != nil {
+      lanes[sessionTarget]?.waiting?.text += text
+      lanes[sessionTarget]?.waiting?.lastMs = atMs
+      lastTranslationUsable = true
+      return []
+    }
     if lanes[sessionTarget]?.undecided != nil {
       lanes[sessionTarget]?.undecided?.text += text
       lanes[sessionTarget]?.undecided?.lastMs = atMs
@@ -230,9 +459,9 @@ final class UtteranceTracker {
       lastTranslationUsable = false
       lastUnplaced = "read-back of a line said in the session's own language; voice silenced"
       return []
-    case .opening(let line):
+    case .opening(let line, let owed):
       lanes[sessionTarget]?.readBack = nil
-      lanes[sessionTarget]?.opening = Opening(text: text, firstMs: atMs, lastMs: atMs, sinceLastMs: sinceLastMs, line: line.id)
+      lanes[sessionTarget]?.opening = Opening(text: text, firstMs: atMs, lastMs: atMs, sinceLastMs: sinceLastMs, line: line.id, owed: owed)
       voicing[sessionTarget] = nil
       lastTranslationUsable = true
       return decideOpening(sessionTarget: sessionTarget, atMs: atMs, timedOut: false)
@@ -276,6 +505,11 @@ final class UtteranceTracker {
       }
     }
     switch translationTarget(text: text, sessionTarget: sessionTarget, atMs: firstMs, closing: &updates) {
+    case .waitForSource:
+      lanes[sessionTarget]?.waiting = (text, firstMs, atMs, sinceLastMs)
+      voicing[sessionTarget] = nil
+      lastTranslationUsable = true
+      return updates
     case .none:
       lastTranslationUsable = false
       unplacedTranslations += 1
@@ -383,11 +617,16 @@ final class UtteranceTracker {
     let end = held.text.firstIndex { Self.sentenceEnds.contains($0) }
     guard end != nil || timedOut || atMs - held.firstMs >= Self.undecidedHoldMs else { return [] }
     lanes[sessionTarget]?.opening = nil
-    let sentence = RotationRepeatRule.units(end.map { String(held.text[...$0]) } ?? held.text)
+    let sentence = Self.readBackUnits(end.map { String(held.text[...$0]) } ?? held.text)
     if let line = utterance(id: held.line) {
-      let words = Self.units(line.source, in: LanguageFamily.of(sessionTarget))
+      let family = LanguageFamily.of(sessionTarget)
+      let words = Self.units(line.source, in: family)
       let whole = sentence == words && Self.agreesOnQuestion(line.source, held.text) != false
-      if whole || (words.starts(with: sentence) && RotationRepeatRule.atLeast(sentence, words: 6, han: 8)) {
+      let readBack = held.owed
+        ? whole || (words.starts(with: sentence) && RotationRepeatRule.atLeast(sentence, words: 6, han: 8))
+        : sentence == words || (sentence.count >= Self.shortestRun(family) && Self.contains(words, sentence))
+          || (sentence.count >= 3 && Self.inOrder(sentence, within: words) >= sentence.count - 1)
+      if readBack {
         if end == nil { lanes[sessionTarget]?.readBack = (line.id, atMs) }
         lastTranslationUsable = false
         lastUnplaced = "read-back of a line said in the session's own language (decided at its sentence end)"
@@ -445,40 +684,101 @@ final class UtteranceTracker {
   ///   order (a contraction).
   enum ReadBack {
     case line(Utterance)
-    /// The piece opens a line said before the owed one: decided at its sentence end (`Lane.opening`).
-    case opening(Utterance)
+    /// The piece opens a line said before: decided at its sentence end (`Lane.opening`). `owed`: a line in the other
+    /// language was owed and on time.
+    case opening(Utterance, owed: Bool)
+  }
+
+  /// A read-back usually begins while its line is recent (`horizon`); a long line's (at least 4 words or 5 Han characters)
+  /// was said back as late as 6.9 s after the line ended in the recordings (ack-questions: the English session, 10 s behind,
+  /// said back " My cousin is coming to visit this weekend." and " She's staying with us for two nights."; ack-zh-spaced:
+  /// 他说明天… 1.7 s after its line ended, 4.5 s after it began). Such a line stays a read-back candidate this long after
+  /// its end, for the matches a short answer cannot make by chance: the whole line, a held opening of it, or a run of at
+  /// least `lateRunUnits`.
+  static let readBackLateMs = 8000.0
+  static let lateRunUnits = 4
+
+  /// The shortest run of a line's units that a piece must repeat to be a read-back when nothing is owed.
+  static func shortestRun(_ family: String) -> Int { family == "zh" ? 3 : 2 }
+
+  /// Units for comparing a piece with a line: English contractions read in full, so a line said back with a contraction it
+  /// did not have (" She's staying…" for "She is staying…") still matches.
+  static func readBackUnits(_ text: String) -> [String] {
+    RotationRepeatRule.units(text).flatMap(expanded)
+  }
+
+  private static let pronouns: Set<String> = ["he", "she", "it", "that", "there", "here", "what", "who", "where", "how"]
+  private static func expanded(_ unit: String) -> [String] {
+    switch unit {
+    case "can't": return ["can", "not"]
+    case "won't": return ["will", "not"]
+    case "let's": return ["let", "us"]
+    default: break
+    }
+    for (suffix, word) in [("n't", "not"), ("'re", "are"), ("'m", "am"), ("'ll", "will"), ("'ve", "have"), ("'d", "would")] where unit.hasSuffix(suffix) && unit.count > suffix.count {
+      return [String(unit.dropLast(suffix.count)), word]
+    }
+    if unit.hasSuffix("'s"), pronouns.contains(String(unit.dropLast(2))) { return [String(unit.dropLast(2)), "is"] }
+    return [unit]
   }
 
   private func readBack(_ text: String, sessionTarget: String, atMs: Double, startsSentence: Bool) -> ReadBack? {
     let family = LanguageFamily.of(sessionTarget)
-    let piece = RotationRepeatRule.units(text)
-    guard !piece.isEmpty, SpokenLanguage.family(of: text) == family else { return nil }
+    let piece = Self.readBackUnits(text)
+    // A piece without letters (" $20.") is in no script: it can only continue a read-back's sentence.
+    let lettered = SpokenLanguage.family(of: text)
+    guard !piece.isEmpty, lettered == family || lettered == nil else { return nil }
     let frontier = utterances.last { $0.translationSession == sessionTarget && !$0.translation.isEmpty }?.speechStartMs ?? -Double.infinity
     let horizon = horizon(sessionTarget)
-    let lines = utterances.filter {
-      $0.spokenFamily == family && $0.speechStartMs > frontier && $0.speechStartMs <= atMs - 300 && atMs - $0.speechStartMs <= horizon
+    let said = utterances.filter { $0.spokenFamily == family && $0.speechStartMs > frontier && $0.speechStartMs <= atMs - 300 }
+    let lines = said.filter { atMs - $0.speechStartMs <= horizon }
+    let late = said.filter {
+      atMs - $0.speechStartMs > horizon && atMs - ($0.speechEndMs ?? $0.sourceLastMs) <= Self.readBackLateMs
+        && RotationRepeatRule.atLeast(Self.units($0.source, in: family), words: 4, han: 5)
     }
     // A read-back's sentence goes on while it has not ended; once it has, the next sentence is decided afresh (an answer
     // can follow the question said back: " Noodles." after " Do you want rice or noodles?").
     if !startsSentence, let run = lanes[sessionTarget]?.readBack, let line = utterance(id: run.id),
-       Self.contains(RotationRepeatRule.units(line.source), piece) {
+       Self.contains(Self.readBackUnits(line.source), piece) {
       return .line(line)
     }
-    guard startsSentence else { return nil }
+    guard startsSentence, lettered != nil else { return nil }
     if let owed = owedOnTime(text, sessionTarget: sessionTarget, atMs: atMs) {
-      let earlier = lines.filter { $0.speechStartMs < owed.speechStartMs }
+      // Lines said before the owed line; and long lines said after it (" The ticket was only $20." said back while 多少钱？
+      // before it was owed): a short answer can match a short later line by chance ("Okay."), not a long one.
+      let earlier = (late + lines).filter {
+        $0.speechStartMs < owed.speechStartMs || RotationRepeatRule.atLeast(Self.units($0.source, in: family), words: 4, han: 5)
+      }
       if let line = earlier.last(where: { Self.units($0.source, in: family) == piece && Self.agreesOnQuestion($0.source, text) != false }) {
         return .line(line)
       }
-      return earlier.last { let words = Self.units($0.source, in: family); return words.count > piece.count && words.starts(with: piece) }.map { .opening($0) }
+      // A late line's opening needs two units: one Han character (我, 你) opens too many lines to hold a translation for.
+      return earlier.last { line in
+        let words = Self.units(line.source, in: family)
+        return words.count > piece.count && words.starts(with: piece) && (piece.count >= 2 || lines.contains { $0 === line })
+      }.map { .opening($0, owed: true) }
     }
-    let shortest = family == "zh" ? 3 : 2
-    return lines.last { line in
-      let words = RotationRepeatRule.units(line.source)
+    let shortest = Self.shortestRun(family)
+    if let line = lines.last(where: { line in
+      let words = Self.readBackUnits(line.source)
       if piece == words { return true }
       if piece.count >= shortest, Self.contains(words, piece) { return true }
       return piece.count >= 3 && Self.inOrder(piece, within: words) >= piece.count - 1
-    }.map { .line($0) }
+    }) {
+      return .line(line)
+    }
+    if let line = late.last(where: { line in
+      let words = Self.readBackUnits(line.source)
+      return piece == words || (piece.count >= Self.lateRunUnits && Self.contains(words, piece))
+    }) {
+      return .line(line)
+    }
+    // Too short to tell (two Han characters), but the opening of a recent line: decided at its sentence end (ack-zh-spaced:
+    // 可是 began a read-back of 可是我明天上午要去公司开会… said 3.8 s before).
+    return (lines + late).last { line in
+      let words = Self.units(line.source, in: family)
+      return piece.count >= 2 && words.count > piece.count && words.starts(with: piece)
+    }.map { .opening($0, owed: false) }
   }
 
   /// The oldest line in another language that this session owes and has no translation for yet, that a piece at `atMs` is
@@ -504,7 +804,7 @@ final class UtteranceTracker {
   /// The units of a line said in one language: a read-back says back only what was said in the session's own language (a
   /// line's text can begin with the end of the line before it, or mix languages).
   static func units(_ text: String, in family: String) -> [String] {
-    ScriptRuns.split(text).filter { $0.family == family }.flatMap { RotationRepeatRule.units($0.text) }
+    ScriptRuns.split(text).filter { $0.family == family }.flatMap { readBackUnits($0.text) }
   }
 
   static func contains(_ words: [String], _ run: [String]) -> Bool {
@@ -539,11 +839,11 @@ final class UtteranceTracker {
 
   /// Finalizes settled text and drops utterances that never produced any.
   func tick(nowMs: Double) -> [TranscriptUpdate] {
-    var updates: [TranscriptUpdate] = []
-    for (session, lane) in lanes where lane.undecided.map({ nowMs - $0.firstMs >= Self.undecidedHoldMs }) ?? false {
+    var updates = decideHeldSources(nowMs: nowMs)
+    for (session, lane) in lanes.sorted(by: { $0.key < $1.key }) where lane.undecided.map({ nowMs - $0.firstMs >= Self.undecidedHoldMs }) ?? false {
       updates += decideUndecided(sessionTarget: session, atMs: nowMs, timedOut: true)
     }
-    for (session, lane) in lanes where lane.opening.map({ nowMs - $0.firstMs >= Self.undecidedHoldMs }) ?? false {
+    for (session, lane) in lanes.sorted(by: { $0.key < $1.key }) where lane.opening.map({ nowMs - $0.firstMs >= Self.undecidedHoldMs }) ?? false {
       updates += decideOpening(sessionTarget: session, atMs: nowMs, timedOut: true)
     }
     var discarded: Set<String> = []
@@ -594,6 +894,8 @@ final class UtteranceTracker {
     /// More than one line is consistent with everything known: held until its text decides. `late`: the oldest owed
     /// line, overdue; `next`: the owed line after it; `onTime`: the newer owed lines the piece is on time for.
     case undecided(late: Utterance, next: Utterance, onTime: [Utterance])
+    /// The line is the one this session's held source piece may go to: decided when that piece is placed.
+    case waitForSource
     case none
   }
 
@@ -622,8 +924,12 @@ final class UtteranceTracker {
       let passOver: Bool
       if !oldest.translation.isEmpty {
         passOver = next.speechStartMs <= atMs - Self.translationLagMs && (finishedSentence || ranLong)
+      } else if !owes(oldest, session: sessionTarget), heldSources[sessionTarget]?.older == oldest.id {
+        return .waitForSource
       } else if !owes(oldest, session: sessionTarget) {
-        passOver = next.speechStartMs <= atMs - Self.translationLagMs
+        // A session translates only what it transcribed, in order: once it has transcribed a newer line, it will not
+        // come back to transcribe (or translate) this one.
+        passOver = next.speechStartMs <= atMs - Self.translationLagMs || candidates.dropFirst().contains { owes($0, session: sessionTarget) }
       } else if candidates.dropFirst().contains(where: { $0.translationSession == sessionTarget && !$0.translation.isEmpty }) {
         // This session already translates a newer line: it translates in order, so it has moved past this one.
         passOver = true
