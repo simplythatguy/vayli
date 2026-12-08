@@ -112,6 +112,8 @@ const FUNCTION_WORDS = new Set([
 const UNUSABLE = /^(surname|variant of|old variant|abbr\.?|abbreviation|used in|see |cl:|taiwan pr|also pr|erhua variant|japanese|korean|\(tw\)|\(old\)|\(archaic\)|\(onom\.\))/i
 const CLASSIFIER = /^classifier\b|^\(classifier\)/i
 const BOUND = /^\((bound form|literary|dialect|archaic|old|tw|coll\.)\)/i
+/** A sense that lives only inside set words: "to swim (used mostly in 会水 and 水性)". */
+const RESTRICTED = /\bused (mostly|only|chiefly|mainly) in\b/i
 
 interface Alternative {
   /** Display text, e.g. "to want". */
@@ -120,9 +122,11 @@ interface Alternative {
   readonly stems: readonly string[]
   /** True when only function words remain (给 "for"): weak evidence. */
   readonly weak: boolean
-  /** From a bound, literary or dialect sense: used only on evidence. */
+  /** From a bound, literary or dialect sense, or one used only in set words ("to swim (used mostly in 会水)"): used only on evidence. */
   readonly marked: boolean
   readonly classifier: boolean
+  /** Which dictionary sense it came from: alternatives of one sense are synonyms ("to buy; to purchase"). */
+  readonly sense: number
 }
 
 function display(text: string): string {
@@ -149,8 +153,8 @@ function alternatives(senses: readonly string[], key: string): readonly Alternat
   const cached = alternativesCache.get(key)
   if (cached !== undefined) return cached
   const out: Alternative[] = []
-  for (const sense of senses) {
-    const marked = BOUND.test(sense.trim())
+  for (const [index, sense] of senses.entries()) {
+    const marked = BOUND.test(sense.trim()) || RESTRICTED.test(sense)
     for (const raw of sense.split(';')) {
       const part = raw.trim()
       if (part.length === 0 || UNUSABLE.test(part) || UNUSABLE.test(sense.trim())) continue
@@ -160,7 +164,7 @@ function alternatives(senses: readonly string[], key: string): readonly Alternat
       const words = englishWords(part.replace(/\([^)]*\)/g, ' '))
       const content = words.filter((word) => !FUNCTION_WORDS.has(word)).map(stem)
       const weak = content.length === 0
-      out.push({ text, stems: weak ? words.map(stem) : content, weak, marked, classifier: CLASSIFIER.test(part) || CLASSIFIER.test(sense.trim()) })
+      out.push({ text, stems: weak ? words.map(stem) : content, weak, marked, classifier: CLASSIFIER.test(part) || CLASSIFIER.test(sense.trim()), sense: index })
     }
   }
   if (alternativesCache.size > 4096) alternativesCache.clear()
@@ -190,6 +194,7 @@ interface Context {
   /** The previous word touches this one (no space): a verb + complement pair (吃完, 关上). */
   readonly attached: boolean
   readonly translation: Translation
+  readonly dictionary: Dictionary
 }
 
 const isBreak = (token: AnnotatedToken | undefined) => token === undefined || token.kind === 'punct'
@@ -224,13 +229,16 @@ const RESULT: Record<string, string> = {
   走: '(away)',
   清楚: '(clearly)',
   干净: '(clean)',
+  饱: '(full)',
+  碎: '(to pieces)',
+  醒: '(awake)',
 }
 const DIRECTION: Record<string, string> = { 来: '(here; this way)', 去: '(there; away)', 回: '(back)', 进: '(in)', 出: '(out)', 起: '(up)', 回来: '(back here)', 回去: '(back there)', 起来: '(up; start to)', 出来: '(out)', 下来: '(down)', 下去: '(down; on)', 上来: '(up here)', 进来: '(in here)', 进去: '(in there)' }
 /** Time words that put 再 "then": 等一下我们再吃, 吃完再走. */
 const LATER = /等|一会|待会|以后|之后|回头|明天|晚点|下次|先|完|了/
 const PERIOD = /^(个|次|周|星期|礼拜|月|回|年|半年|辈子)/
 
-function contextOf(tokens: readonly AnnotatedToken[], index: number, translation: Translation): Context {
+function contextOf(dictionary: Dictionary, tokens: readonly AnnotatedToken[], index: number, translation: Translation): Context {
   const token = tokens[index]!
   let prev: AnnotatedToken | undefined
   for (let i = index - 1; i >= 0; i--) {
@@ -268,6 +276,7 @@ function contextOf(tokens: readonly AnnotatedToken[], index: number, translation
     before,
     attached: previous !== undefined && previous.end === token.start,
     translation,
+    dictionary,
   }
 }
 
@@ -284,7 +293,7 @@ const PARTICLES: Record<string, Rule> = {
     const before = c.before.map((t) => t.text)
     if (before.includes('太')) return '(so…!)'
     if (before.some((t) => /^(快|快要|就要|要)$/.test(t))) return '(about to happen)'
-    if (c.prev !== undefined && c.attached && /^(完|好|到|掉|光|走)$/.test(c.prev.text)) return '(completed action)'
+    if (c.prev !== undefined && c.attached && (/^(完|好|到|掉|光|走)$/.test(c.prev.text) || isVerbResult(c.dictionary, c.prev.text))) return '(completed action)'
     return '(change: now)'
   },
   // At a clause end after a pronoun it names whose (这是我的 "mine", 是你的吗 "yours"); after anything else it is emphasis.
@@ -332,9 +341,131 @@ function isDegree(c: Context): boolean {
   return !ATTRIBUTIVE.test(prev.text) && prev.kind !== 'number' && !NUMERALS.test(prev.text) && !isVerb(prev)
 }
 
+/** A verb + result word the dictionary keeps whole (用完, 打碎, 吃饱, 收到): a verb, then a result. Not 放不下 (can or cannot). */
+function isVerbResult(dictionary: Dictionary, text: string): boolean {
+  if (text.length !== 2 || RESULT[text.charAt(1)] === undefined) return false
+  return dictionary.lookup(text.charAt(0))?.gloss.startsWith('to ') === true
+}
+
+/** A word that acts (its sense is "to …"), helping verbs included: 刚回来, 来帮你, 晚睡. */
+const acts = (token: AnnotatedToken | undefined): boolean => token !== undefined && token.learnable && !token.particle && token.gloss.startsWith('to ')
+/** Words that make the next one a quality said of something (很晚, 太晚, 不晚). */
+const DEGREE_BEFORE = /^(很|太|好|这么|那么|挺|真|有点|有些|比较|更|最|不|多|特别|非常|这样|那样)$/
+
+// ---------------------------------------------------------------------------
+// Names: 小 or 老 + a surname is how housemates call each other (小林, 老王, 小李).
+
+/**
+ * The most common surnames (the national surname ranking, top 100 or so): a character after 小 or 老 is a name only
+ * when it is one of these and the dictionary gives it a surname reading. Rarer surnames that are also everyday words
+ * (门, 车, 包) stay words: 开小门 is "open the small door".
+ */
+const COMMON_SURNAMES = new Set(
+  '王 李 张 刘 陈 杨 黄 赵 吴 周 徐 孙 马 朱 胡 郭 何 林 高 罗 郑 梁 谢 宋 唐 许 韩 邓 冯 曹 彭 曾 肖 田 董 潘 袁 蔡 蒋 余 于 杜 叶 程 魏 苏 吕 丁 任 卢 姚 沈 钟 姜 崔 谭 陆 范 汪 廖 石 金 韦 贾 夏 付 傅 方 邹 熊 白 孟 秦 邱 侯 江 尹 薛 闫 段 雷 龙 黎 史 陶 贺 毛 郝 顾 龚 邵 万 覃 武 钱 戴 严 莫 孔 向 常 汤 康 易 乔 赖 文 施 洪 牛'.split(' '),
+)
+const NAME_PREFIX: Record<string, string> = { 小: 'Xiao', 老: 'Lao' }
+/** Before these 小 and 老 describe a thing (一小张纸, 这个老房子, 很小), so what follows is not a name. */
+const NOT_BEFORE_NAME = /^(一|个|这|那|这个|那个|哪|哪个|每|几|的|很|太|好|真|挺|最|更|有点|比较|不|没|多|这么|那么|特别|非常)$/
+
+/** One-character words that follow a name without being a thing it describes: 小刘不在, 老王也来, 小王家. */
+const AFTER_NAME = /^(不|没|也|都|就|还|又|才|刚|先|再|在|是|跟|和|与|给|把|被|让|对|帮|叫|家|们|今|这|那)$/
+
+/** "Lin" from the dictionary's "surname Lin" reading of a common surname. */
+function surname(dictionary: Dictionary, char: string): string | undefined {
+  if (!COMMON_SURNAMES.has(char)) return undefined
+  for (const reading of dictionary.lookup(char)?.readings ?? []) {
+    for (const sense of reading.senses) {
+      const match = /^surname ([A-Z][a-zü:]*)/.exec(sense)
+      if (match !== undefined && match !== null) return match[1]
+    }
+  }
+  return undefined
+}
+
+const previousWord = (tokens: readonly AnnotatedToken[], index: number) => {
+  for (let i = index - 1; i >= 0; i--) if (tokens[i]!.kind !== 'space') return tokens[i]
+  return undefined
+}
+const nextWord = (tokens: readonly AnnotatedToken[], index: number) => {
+  for (let i = index + 1; i < tokens.length; i++) if (tokens[i]!.kind !== 'space') return tokens[i]
+  return undefined
+}
+
+/**
+ * The name this word is part of, "Lao Wang (a name)", or undefined. One word (小林, which the dictionary has only as
+ * the Japanese surname Kobayashi), or 小/老 and a one-character surname split in two: both halves show the name.
+ */
+export function nameAt(dictionary: Dictionary, tokens: readonly AnnotatedToken[], index: number): string | undefined {
+  const token = tokens[index]!
+  const named = (prefix: string, char: string) => {
+    const family = surname(dictionary, char)
+    return family === undefined ? undefined : `${NAME_PREFIX[prefix]} ${family} (a name)`
+  }
+  if (token.text.length === 2 && NAME_PREFIX[token.text.charAt(0)] !== undefined && dictionary.entry(token.entryId).properOnly) {
+    return named(token.text.charAt(0), token.text.charAt(1))
+  }
+  // The prefix and the surname as two words: 老 王.
+  let prefixAt = -1
+  if (NAME_PREFIX[token.text] !== undefined) prefixAt = index
+  else if (token.text.length === 1) {
+    const before = previousWord(tokens, index)
+    if (before !== undefined && before.end === token.start && NAME_PREFIX[before.text] !== undefined) prefixAt = tokens.indexOf(before)
+  }
+  if (prefixAt < 0) return undefined
+  const prefix = tokens[prefixAt]!
+  const family = nextWord(tokens, prefixAt)
+  if (family === undefined || family.kind !== 'word' || family.text.length !== 1 || family.start !== prefix.end) return undefined
+  const ahead = previousWord(tokens, prefixAt)
+  if (ahead !== undefined && ahead.kind !== 'punct' && (ahead.kind === 'number' || NOT_BEFORE_NAME.test(ahead.text))) return undefined
+  // A one-character thing right after makes it a description: 小方桌 "a small square table", 小高个.
+  const after = nextWord(tokens, tokens.indexOf(family))
+  if (after !== undefined && after.start === family.end && after.kind === 'word' && after.text.length === 1 && !after.particle && !after.gloss.startsWith('to ') && !AFTER_NAME.test(after.text)) return undefined
+  return named(prefix.text, family.text)
+}
+
+/**
+ * A verb + 死 word before 了 is an exaggeration, "starving" not "starved to death" (饿死了, 累死了, 笑死了): the sense
+ * without death in it, when the dictionary has one.
+ */
+function exaggeration(c: Context, list: readonly Alternative[]): string | undefined {
+  if (c.token.text.length < 2 || !c.token.text.endsWith('死') || !c.after.some((t) => t.text === '了')) return undefined
+  return list.find((alternative) => !/\b(death|die|dies|died|dead|kill|killed)\b/.test(alternative.text))?.text
+}
+
 const RULES: Record<string, Rule> = {
   // 帮 is "to help" in 你帮我拿一下 even when the English says "for me".
   帮: () => 'to help',
+  // 我来洗碗, 我来吧: taking a job on, said right after 我. 我来了, 我马上就来, 我们下次再来, 他来洗碗 stay "to come".
+  来: (c) => {
+    const t = c.translation
+    if (t.has(/ (come|comes|came|coming) /)) return 'to come'
+    const subject = c.prev?.text
+    if (subject === undefined || !/^(我|我们|咱|咱们)$/.test(subject)) return undefined
+    const onItsOwn = c.after.every((t2) => t2.particle && !/^(了|过|着)$/.test(t2.text))
+    if (!onItsOwn && !(c.next !== undefined && acts(c.next) && !/^(来|去|到|回)/.test(c.next.text))) return undefined
+    return subject === '我' || subject === '咱' ? "let me; I'll (do it)" : "let's; we'll (do it)"
+  },
+  // 我刚回来, 他刚出去: just now. Before a number it is "only just" (刚十点).
+  刚: (c) => {
+    if (acts(c.next) || (c.next !== undefined && /^(来|去|到|在|买|吃|走)$/.test(c.next.text))) return 'just (now)'
+    if (c.next !== undefined && (c.next.kind === 'number' || NUMERALS.test(c.next.text))) return 'only just; barely'
+    return c.translation.has(/ just /) ? 'just (now)' : undefined
+  },
+  // 来晚了, 很晚回家, 太晚了, 起晚了, 晚睡: late. Otherwise the evening (住一晚).
+  晚: (c) => {
+    if (c.attached && c.prev !== undefined && (/^(来|去|到|起|睡|回|走)$/.test(c.prev.text) || isVerb(c.prev))) return 'late'
+    if (c.prev !== undefined && DEGREE_BEFORE.test(c.prev.text)) return 'late'
+    if (c.next !== undefined && (/^(了|点|一点|些)$/.test(c.next.text) || acts(c.next))) return 'late'
+    return c.translation.has(/ late /) ? 'late' : undefined
+  },
+  // The dictionary keeps only 老's prefix sense. Before a verb it is "always" (他老迟到, 老不回家); otherwise "old".
+  老: (c) => (acts(c.next) || (c.next !== undefined && /^(不|没|是|在|跟|这样|那样)$/.test(c.next.text)) ? 'always; keep (doing)' : 'old'),
+  // 还有衣服, 还有饭吗: there is still some. At the start of a clause, or with "also" in the English, it adds: and also.
+  还有: (c) => {
+    if (c.translation.has(/ (also|another|in addition|as well|besides) /) && !c.translation.has(/ (still|left) /)) return 'and also; also have'
+    if (c.after.some((t) => t.learnable && !t.particle)) return "still have; there's still"
+    return c.clauseStart ? 'and also; in addition' : undefined
+  },
   要: (c) => {
     if (c.token.numbered !== 'yao4') return undefined
     const t = c.translation
@@ -726,14 +857,27 @@ function bestByTranslation(list: readonly Alternative[], translation: Translatio
   return best
 }
 
+/** An action sense ("to swim") rather than a thing or a quality ("water", "small"). */
+const isAction = (text: string) => text.startsWith('to ')
+/** Two senses name one idea when content words share a root (one starts the other, or the first four letters match): "to move; movement", "to analyze; analysis". */
+const sharesRoot = (a: Alternative, b: Alternative) =>
+  !a.weak && !b.weak && a.stems.some((x) => b.stems.some((y) => sameRoot(x, y)))
+const sameRoot = (x: string, y: string) =>
+  x === y || (Math.min(x.length, y.length) >= 3 && (x.startsWith(y) || y.startsWith(x))) || (x.length >= 4 && y.length >= 4 && x.slice(0, 4) === y.slice(0, 4))
+
 function fallback(list: readonly Alternative[], classifierOk: boolean): string | undefined {
   const usable = list.filter((alternative) => (classifierOk || !alternative.classifier) && !alternative.marked)
   const pool = usable.length > 0 ? usable : list
   const first = pool[0]
   if (first === undefined) return undefined
-  // Two short synonyms read better than one when they fit: "to buy; to purchase" stays one line.
+  // Two short synonyms read better than one when they fit: "to buy; to purchase" stays one line. The second is a
+  // synonym only when it comes from the same sense, shares a word root ("to analyze; analysis") or says the same kind of
+  // thing ("to borrow; to lend"): 水 is "water", never "water; to swim"; 云 is "cloud", never "cloud; to say".
   const second = pool.find((alternative) => alternative.text !== first.text)
-  if (second !== undefined && first.text.length + second.text.length + 2 <= MAX_MEANING_LENGTH && first.text.length <= 12 && second.text.length <= 12) {
+  const related =
+    second !== undefined &&
+    (second.sense === first.sense || sharesRoot(first, second) || (isAction(second.text) === isAction(first.text) && !second.marked))
+  if (second !== undefined && related && first.text.length + second.text.length + 2 <= MAX_MEANING_LENGTH && first.text.length <= 12 && second.text.length <= 12) {
     return `${first.text}; ${second.text}`
   }
   return first.text
@@ -750,7 +894,9 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
   if (token.kind === 'number' || token.entryId < 0) {
     return { meaning: token.gloss, source: 'dictionary' }
   }
-  const context = contextOf(tokens, index, translationOf(translation))
+  const name = nameAt(dictionary, tokens, index)
+  if (name !== undefined) return { meaning: name, source: 'rule' }
+  const context = contextOf(dictionary, tokens, index, translationOf(translation))
   if (token.particle) {
     const particle = PARTICLES[token.text]
     if (particle !== undefined) {
@@ -771,6 +917,8 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
   const senses = readingSenses(dictionary, token)
   if (senses === undefined) return { meaning: token.gloss, source: 'dictionary' }
   const list = alternatives(senses.senses, senses.key)
+  const exaggerated = exaggeration(context, list)
+  if (exaggerated !== undefined) return { meaning: exaggerated, source: 'rule' }
   const classifierOk = context.prev !== undefined && (context.prev.kind === 'number' || NUMERALS.test(context.prev.text) || /^[这那哪每几]$/.test(context.prev.text))
   const matched = bestByTranslation(list, context.translation, classifierOk)
   if (matched !== undefined) return { meaning: matched.text, source: 'translation' }

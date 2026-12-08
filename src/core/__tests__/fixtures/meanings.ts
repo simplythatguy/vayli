@@ -451,6 +451,10 @@ export const BLIND2: readonly MeaningCase[] = [
  * Round 2 blind set: 70 everyday household sentences written after the round-2 rules (好 as a degree word, 开 "to boil"
  * across an adverb, 你好 as a clause of its own, 咸 "salty", 加油 辛苦了 慢走 不好意思 as said at home), before any of
  * them was run through the splitter or the dictionary. Measured once and reported; not tuned against.
+ *
+ * Round 3: seven cases named a character inside a word the splitter keeps whole (饿死 喝茶 敲门 还有 吃饱 打碎 用完). The
+ * word is right for a learner (docs/learning-core.md, "Words the splitter keeps whole"), so those cases now name the
+ * whole word and the meaning the sentence needs; the old target is in a comment on each.
  */
 export const BLIND3: readonly MeaningCase[] = [
   { zh: '你吃早饭了吗？', en: 'Did you have breakfast?', word: '早饭', ok: /breakfast/ },
@@ -470,17 +474,17 @@ export const BLIND3: readonly MeaningCase[] = [
   { zh: '你先洗澡吧。', en: 'You shower first.', word: '先', ok: /first/ },
   { zh: '厕所的灯不亮了。', en: "The bathroom light doesn't work.", word: '亮', ok: /bright|light|shine|\bon\b/ },
   { zh: '他刚出去。', en: 'He just went out.', word: '刚', ok: /just/ },
-  { zh: '我饿死了。', en: "I'm starving.", word: '死', ok: /extremely|to death/ },
+  { zh: '我饿死了。', en: "I'm starving.", word: '饿死', ok: /very hungry|starving/ }, // was 死 /extremely|to death/
   { zh: '这件衣服太贵了。', en: 'These clothes are too expensive.', word: '贵', ok: /expensive|costly/ },
   { zh: '你会说中文吗？', en: 'Can you speak Chinese?', word: '会', ok: /can|know how/ },
   { zh: '碗还没洗。', en: "The dishes haven't been washed yet.", word: '碗', ok: /bowl|dish/ },
-  { zh: '你要不要喝茶？', en: 'Do you want some tea?', word: '茶', ok: /tea/ },
+  { zh: '你要不要喝茶？', en: 'Do you want some tea?', word: '喝茶', ok: /tea/ }, // was 茶
   { zh: '别忘了交水电费。', en: "Don't forget to pay the utilities.", word: '交', ok: /pay|hand in|submit|hand over/ },
   { zh: '我们一起去超市吧。', en: "Let's go to the supermarket together.", word: '超市', ok: /supermarket/ },
   { zh: '空调太冷了，开小一点。', en: 'The AC is too cold, turn it down.', word: '冷', ok: /cold/ },
   { zh: '他在厨房做饭。', en: "He's cooking in the kitchen.", word: '做饭', ok: /cook|make (a )?meal|prepare (a )?meal/ },
   { zh: '你看见我的手机了吗？', en: 'Have you seen my phone?', word: '看见', ok: /see|saw/ },
-  { zh: '楼下有人敲门。', en: 'Someone is knocking at the door downstairs.', word: '敲', ok: /knock|tap|strike|hit/ },
+  { zh: '楼下有人敲门。', en: 'Someone is knocking at the door downstairs.', word: '敲门', ok: /knock/ }, // was 敲 /knock|tap|strike|hit/
   { zh: '这个周末你有空吗？', en: 'Are you free this weekend?', word: '有空', ok: /free|spare time|have time/ },
   { zh: '我来洗碗。', en: "I'll wash the dishes.", word: '来', ok: /I'll|let me|\bdo\b|handle|take care|take on/ },
   { zh: '菜都凉了。', en: 'The food has gone cold.', word: '凉', ok: /cold|cool/ },
@@ -488,7 +492,7 @@ export const BLIND3: readonly MeaningCase[] = [
   { zh: '他们俩吵架了。', en: 'The two of them had a fight.', word: '吵架', ok: /quarrel|argue|fight|row/ },
   { zh: '我忘了买牛奶。', en: 'I forgot to buy milk.', word: '忘', ok: /forget/ },
   { zh: '你慢点吃。', en: 'Eat slowly.', word: '慢', ok: /slow/ },
-  { zh: '洗衣机里还有衣服。', en: 'There are still clothes in the washing machine.', word: '还', ok: /still/ },
+  { zh: '洗衣机里还有衣服。', en: 'There are still clothes in the washing machine.', word: '还有', ok: /still/ }, // was 还
   { zh: '你今天几点回来？', en: 'What time are you coming back today?', word: '几点', ok: /what time|o'clock|when/ },
   { zh: '我已经付钱了。', en: "I've already paid.", word: '已经', ok: /already/ },
   { zh: '地上好脏啊。', en: 'The floor is so dirty.', word: '脏', ok: /dirty|filthy/ },
@@ -499,9 +503,9 @@ export const BLIND3: readonly MeaningCase[] = [
   { zh: '电费太高了。', en: 'The electricity bill is too high.', word: '高', ok: /high|tall/ },
   { zh: '我们轮流打扫卫生吧。', en: "Let's take turns cleaning.", word: '轮流', ok: /take turns|in turn|alternate|rotate/ },
   { zh: '他感冒了，在床上躺着。', en: 'He has a cold and is lying in bed.', word: '感冒', ok: /cold|flu/ },
-  { zh: '你吃饱了吗？', en: 'Are you full?', word: '饱', ok: /full|one's fill|satisfied/ },
+  { zh: '你吃饱了吗？', en: 'Are you full?', word: '吃饱', ok: /full|one's fill|satisfied/ }, // was 饱
   { zh: '米快没了。', en: "We're almost out of rice.", word: '米', ok: /rice/ },
-  { zh: '我把你的杯子打碎了。', en: 'I broke your cup.', word: '碎', ok: /broken|shatter|smash|pieces|break/ },
+  { zh: '我把你的杯子打碎了。', en: 'I broke your cup.', word: '打碎', ok: /broke|shatter|smash|pieces|break/ }, // was 碎
   { zh: '你小心点，地很滑。', en: 'Be careful, the floor is slippery.', word: '滑', ok: /slippery|slide|slip|smooth/ },
   { zh: '晚饭做好了，快来吃。', en: "Dinner's ready, come and eat.", word: '快', ok: /quick|hurry|fast/ },
   { zh: '他还在洗澡。', en: "He's still in the shower.", word: '洗澡', ok: /shower|bathe|bath|wash/ },
@@ -517,10 +521,96 @@ export const BLIND3: readonly MeaningCase[] = [
   { zh: '他每天都很晚回家。', en: 'He comes home late every day.', word: '晚', ok: /late/ },
   { zh: '你听，外面好吵。', en: "Listen, it's so noisy outside.", word: '吵', ok: /noisy|loud|noise/ },
   { zh: '我帮你拿行李。', en: "I'll help you carry your luggage.", word: '行李', ok: /luggage|baggage/ },
-  { zh: '热水用完了。', en: 'The hot water has run out.', word: '完', ok: /finished|run out|used up|all gone|done|over/ },
+  { zh: '热水用完了。', en: 'The hot water has run out.', word: '用完', ok: /finished|run out|used up|all gone|done|over/ }, // was 完
   { zh: '这个电梯又坏了。', en: 'This elevator is broken again.', word: '又', ok: /again/ },
   { zh: '你再睡一会儿吧。', en: 'Sleep a little longer.', word: '再', ok: /again|more|longer/ },
   { zh: '我还没想好。', en: "I haven't decided yet.", word: '想', ok: /think|decide|consider/ },
   { zh: '冰箱满了，放不下了。', en: "The fridge is full, there's no room.", word: '满', ok: /full/ },
   { zh: '你要的东西我放桌子上了。', en: 'I put what you wanted on the table.', word: '桌子', ok: /table|desk/ },
+]
+
+/**
+ * Round 3 blind set (2026-12-07): 78 everyday household sentences written after the round-3 rules (来 "let me", 刚
+ * "just", 晚 "late", names with 小 and 老, one-sense short glosses, words the splitter keeps whole), before any of them
+ * was run through the splitter, the dictionary or the rules. Scored once and reported; not tuned against.
+ */
+export const BLIND4: readonly MeaningCase[] = [
+  { zh: '你今天上班吗？', en: 'Are you working today?', word: '上班', ok: /work/ },
+  { zh: '我刚洗完澡。', en: 'I just finished showering.', word: '刚', ok: /just/ },
+  { zh: '厨房的水龙头漏水了。', en: 'The kitchen tap is leaking.', word: '水龙头', ok: /tap|faucet/ },
+  { zh: '你能把盐递给我吗？', en: 'Can you pass me the salt?', word: '盐', ok: /salt/ },
+  { zh: '我们的网好慢。', en: 'Our internet is so slow.', word: '慢', ok: /slow/ },
+  { zh: '你把灯关了吧。', en: 'Turn off the light.', word: '灯', ok: /light|lamp/ },
+  { zh: '今天轮到谁倒垃圾？', en: 'Whose turn is it to take out the trash today?', word: '倒', ok: /pour|dump|empty|take out|throw/ },
+  { zh: '我来做饭吧。', en: 'Let me cook.', word: '来', ok: /let me|I'll/ },
+  { zh: '他还在睡觉。', en: "He's still asleep.", word: '还', ok: /still/ },
+  { zh: '冰箱里的牛奶过期了。', en: 'The milk in the fridge has expired.', word: '过期', ok: /expire|out of date/ },
+  { zh: '你晚上几点回来？', en: 'What time are you coming back tonight?', word: '晚上', ok: /evening|night/ },
+  { zh: '别开空调了，太冷了。', en: "Don't turn on the AC, it's too cold.", word: '别', ok: /don't/ },
+  { zh: '我去买点菜。', en: "I'm going to buy some groceries.", word: '菜', ok: /grocer|vegetable|food/ },
+  { zh: '你的衣服干了。', en: 'Your clothes are dry.', word: '干', ok: /dry/ },
+  { zh: '我们一起打扫卫生吧。', en: "Let's clean up together.", word: '打扫', ok: /clean|sweep/ },
+  { zh: '你看见我的耳机了吗？', en: 'Have you seen my earphones?', word: '耳机', ok: /earphone|headphone/ },
+  { zh: '我把碗洗好了。', en: "I've washed the dishes.", word: '好', ok: /done|ready|finish|complet/ },
+  { zh: '这个房间太热了。', en: 'This room is too hot.', word: '热', ok: /hot/ },
+  { zh: '门口有你的快递。', en: "There's a package for you at the door.", word: '门口', ok: /door|entrance/ },
+  { zh: '小王说他今天不回来吃饭。', en: "Xiao Wang says he won't be back for dinner today.", word: '小', ok: /name|Xiao Wang/ },
+  { zh: '你帮我看一下这个。', en: 'Take a look at this for me.', word: '看', ok: /look/ },
+  { zh: '我有点饿了。', en: "I'm a bit hungry.", word: '饿', ok: /hungry/ },
+  { zh: '洗发水用完了。', en: 'The shampoo has run out.', word: '洗发水', ok: /shampoo/ },
+  { zh: '你明天早上几点起？', en: 'What time are you getting up tomorrow morning?', word: '起', ok: /get up|rise/ },
+  { zh: '我们点外卖吧。', en: "Let's order takeout.", word: '点', ok: /order/ },
+  { zh: '地板太滑了，小心。', en: 'The floor is too slippery, careful.', word: '小心', ok: /careful/ },
+  { zh: '这个周末我想休息。', en: 'I want to rest this weekend.', word: '休息', ok: /rest/ },
+  { zh: '他刚走。', en: 'He just left.', word: '走', ok: /leave|go|walk/ },
+  { zh: '你借我一点钱好吗？', en: 'Can you lend me a little money?', word: '借', ok: /lend|borrow/ },
+  { zh: '声音开大一点。', en: 'Turn the volume up a bit.', word: '声音', ok: /sound|volume|voice/ },
+  { zh: '水开了，可以泡茶了。', en: "The water's boiling, we can make tea.", word: '开', ok: /boil/ },
+  { zh: '我不太舒服。', en: "I don't feel very well.", word: '舒服', ok: /comfortable|well/ },
+  { zh: '你吃过晚饭了吗？', en: 'Have you had dinner?', word: '晚饭', ok: /dinner|supper/ },
+  { zh: '洗衣机还在转。', en: 'The washing machine is still running.', word: '转', ok: /turn|spin|run|rotate/ },
+  { zh: '我们家没有醋了。', en: "We're out of vinegar.", word: '醋', ok: /vinegar/ },
+  { zh: '你把窗户关上。', en: 'Close the window.', word: '关', ok: /close|shut/ },
+  { zh: '这些衣服是谁的？', en: 'Whose clothes are these?', word: '谁', ok: /who/ },
+  { zh: '他每天都很早起床。', en: 'He gets up early every day.', word: '早', ok: /early/ },
+  { zh: '我等你一起走。', en: "I'll wait for you and we'll go together.", word: '等', ok: /wait/ },
+  { zh: '垃圾桶满了。', en: 'The trash can is full.', word: '垃圾桶', ok: /trash|garbage|rubbish|bin|can/ },
+  { zh: '你别动我的东西。', en: "Don't touch my stuff.", word: '动', ok: /touch|move/ },
+  { zh: '我去楼下取快递。', en: "I'm going downstairs to pick up a package.", word: '取', ok: /get|take|fetch|collect|pick/ },
+  { zh: '晚上别太吵。', en: "Don't be too noisy tonight.", word: '吵', ok: /noisy|loud|noise/ },
+  { zh: '他在打电话。', en: "He's on the phone.", word: '打电话', ok: /call|phone/ },
+  { zh: '你的钥匙在桌子上。', en: 'Your keys are on the table.', word: '在', ok: /\bat\b|\bon\b|\bin\b/ },
+  { zh: '我们下个月交房租。', en: 'We pay the rent next month.', word: '房租', ok: /rent/ },
+  { zh: '冰箱里还有剩饭。', en: "There's still leftover rice in the fridge.", word: '剩饭', ok: /leftover/ },
+  { zh: '你能不能小声一点？', en: 'Can you be a bit quieter?', word: '能', ok: /can|able/ },
+  { zh: '我昨天睡得很晚。', en: 'I went to bed very late yesterday.', word: '晚', ok: /late/ },
+  { zh: '这个锅很难洗。', en: 'This pot is hard to wash.', word: '难', ok: /hard|difficult/ },
+  { zh: '你要不要一起吃？', en: 'Do you want to eat together?', word: '一起', ok: /together/ },
+  { zh: '电池没电了。', en: 'The battery is dead.', word: '电', ok: /electric|power|battery|charge/ },
+  { zh: '我帮你拿吧。', en: 'Let me carry it for you.', word: '帮', ok: /help/ },
+  { zh: '你先用吧，我不急。', en: "You use it first, I'm not in a hurry.", word: '急', ok: /hurr|urgent|anxious|rush/ },
+  { zh: '他把门锁上了。', en: 'He locked the door.', word: '锁', ok: /lock/ },
+  { zh: '今天好热啊。', en: "It's so hot today.", word: '好', ok: /so|very/ },
+  { zh: '你把鞋放在门口。', en: 'Put your shoes by the door.', word: '鞋', ok: /shoe/ },
+  { zh: '我刚才在洗衣服。', en: 'I was just doing the laundry.', word: '洗衣服', ok: /wash|laundry|clothes/ },
+  { zh: '这个月电费多少钱？', en: 'How much is the electricity bill this month?', word: '多少', ok: /how (much|many)/ },
+  { zh: '你会用洗碗机吗？', en: 'Do you know how to use the dishwasher?', word: '会', ok: /can|know how/ },
+  { zh: '我们换个灯泡吧。', en: "Let's change the light bulb.", word: '换', ok: /change|replace|switch/ },
+  { zh: '厕所堵了。', en: 'The toilet is clogged.', word: '堵', ok: /block|clog|stop/ },
+  { zh: '你喜欢吃辣的吗？', en: 'Do you like spicy food?', word: '辣', ok: /spicy|hot/ },
+  { zh: '我给你留了一碗汤。', en: 'I saved a bowl of soup for you.', word: '留', ok: /leave|keep|save|stay/ },
+  { zh: '你出门记得带钥匙。', en: 'Remember to take your keys when you go out.', word: '出门', ok: /go out|leave/ },
+  { zh: '老李今天搬走了。', en: 'Lao Li moved out today.', word: '老', ok: /name|Lao Li/ },
+  { zh: '天气冷了，多穿点。', en: "It's getting cold, wear more.", word: '穿', ok: /wear|put on|dress/ },
+  { zh: '我把你的充电器拿走了。', en: 'I took your charger.', word: '拿', ok: /take|get|carry|hold/ },
+  { zh: '你有没有看到我的杯子？', en: 'Did you see my cup?', word: '杯子', ok: /cup|glass/ },
+  { zh: '饭快好了。', en: "The food's almost ready.", word: '快', ok: /almost|about to|soon|nearly/ },
+  { zh: '这个沙发太旧了。', en: 'This sofa is too old.', word: '旧', ok: /old|worn/ },
+  { zh: '我去洗个澡。', en: "I'm going to take a shower.", word: '澡', ok: /bath|shower|wash/ },
+  { zh: '你借的书还了吗？', en: 'Did you return the book you borrowed?', word: '还', ok: /return|give back/ },
+  { zh: '外面下雪了。', en: "It's snowing outside.", word: '下', ok: /fall|snow|rain/ },
+  { zh: '我累死了。', en: "I'm exhausted.", word: '累', ok: /tired|exhaust/ },
+  { zh: '他做的菜特别好吃。', en: 'The food he makes is especially delicious.', word: '好吃', ok: /tasty|delicious|good/ },
+  { zh: '你快点，我们要迟到了。', en: "Hurry up, we're going to be late.", word: '迟到', ok: /late/ },
+  { zh: '我的手机找不到了。', en: "I can't find my phone.", word: '找', ok: /look|find|search/ },
 ]

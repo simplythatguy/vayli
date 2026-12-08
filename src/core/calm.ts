@@ -8,6 +8,7 @@
 import type { AnnotatedToken } from './annotate'
 import type { Dictionary } from './dict/dictionary'
 import type { WordState } from './knowledge'
+import { nameAt } from './sense'
 import { dayKey } from './time'
 
 // ---------------------------------------------------------------------------
@@ -179,10 +180,11 @@ export function decideSpotlight(tokens: readonly AnnotatedToken[], facts: Spotli
   const seen = new Set<string>()
   let best: { token: AnnotatedToken; content: boolean; heard: number; cost: number } | undefined
   let candidates = 0
-  for (const token of tokens) {
+  for (const [index, token] of tokens.entries()) {
     if (!token.learnable || token.entryId < 0 || seen.has(token.text)) continue
     seen.add(token.text)
-    const because = rejection(token, facts)
+    // 老王, 小李 split in two: each half is part of a name (sense.ts), whatever the dictionary says of 王 alone.
+    const because = nameAt(facts.dictionary, tokens, index) !== undefined ? 'name' : rejection(token, facts)
     if (because !== null) {
       rejected.push({ word: token.text, start: token.start, because })
       continue
