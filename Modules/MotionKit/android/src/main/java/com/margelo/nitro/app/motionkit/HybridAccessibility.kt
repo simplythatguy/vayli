@@ -102,4 +102,8 @@ class HybridAccessibility : HybridAccessibilitySpec() {
       AccessibilityRole.TEXT, AccessibilityRole.HEADER -> "android.widget.TextView"
       AccessibilityRole.NONE, null -> null
     }
+
+  companion object : HybridAccessibilitySpec.Companion {
+    override fun constructor(): HybridAccessibility = HybridAccessibility()
+  }
 }

@@ -12,7 +12,7 @@ import { Gallery } from '../ui/Gallery' // development screen, not in the barrel
 1. [Rules every component follows](#rules-every-component-follows)
 2. [Transcript](#transcript)
 3. [Components](#components)
-4. [Accessibility: what the native step must add](#accessibility-what-the-native-step-must-add)
+4. [Accessibility](#accessibility)
 5. [Icons: what the native step must add](#icons-what-the-native-step-must-add)
 6. [Haptics and Reduce Motion: what the native step must add](#haptics-and-reduce-motion-what-the-native-step-must-add)
 7. [Deviations from the design system](#deviations-from-the-design-system)
@@ -61,7 +61,7 @@ All frames run natively (Core Animation on iOS). The older helpers stay for exis
 
 **Haptics.** `haptic('selection' | 'success' | 'warning')` is a no-op until a native module calls `setHapticDriver(fn)`. The kit already calls it on: word long-press (selection), segment or switch change (selection), toggle icon buttons (selection). Screens call `success` and `warning` themselves (save, session end, connection lost).
 
-**Accessibility.** Every component takes an `a11y` prop or derives a label (`IconButton` requires `label`). See [Accessibility](#accessibility-what-the-native-step-must-add).
+**Accessibility.** Every component takes an `a11y` prop or derives a label (`IconButton` requires `label`). See [Accessibility](#accessibility).
 
 ---
 
@@ -136,6 +136,14 @@ The app builds these in `src/app/lineWords.ts` and `src/app/liveFeed.ts` (spotli
 | Gloss (5) | Word (`gloss.zh`), respelling with pitch lines (`gloss.aid`), meaning (`gloss.meaning`), `gloss.partGap` apart, `size.chunk.gloss` under the chunk's English; inks one step down when the chunk is said |
 | One size (owner, 2026-12-07) | Chinese `zh.transcript` 34/46 semibold, English `en.transcript` 24/31; chunk gap `size.chunk.between` 28, turn gap `size.turnGap` 56; no hand/table switch |
 | Chunks (calm-transcript 10) | `size.chunk` (`inner` 2, `gloss` 4, `between` 28, `ownerInset` 32); the core decides the chunks (`snapshot.chunks`); a closed chunk is frozen; on Live a chunk arrives by settled reveal (lead words one at a time as the core marks them final, the said line once it has closed; `docs/MOTION.md`) |
+
+### The end of a wrapped Chinese line (round 6)
+
+A wrapped Chinese line never ends with one character alone on its last row (门， 月。 百块， in round 5's recordings). `lineJoins` (`layout.ts`) keeps the line's last two Han characters and its closing mark (CJK and full-width punctuation, curly quotes, the ellipsis) together on a wrap, with flexbox itself: the first character's box reserves the second's glyph width as a right margin and the second takes it back as a negative left margin, so the pair fits on a row together or moves down together. The boxes stay the same views in the same order, so the word reveal and the peek are unchanged.
+
+Nothing shown moves: keeping the pair can only move its first character down, so the pair is kept only if that character is not on screen when the closing mark arrives (in a flowing line, its word's reveal time has not come; in any other line, it has not been drawn), and the decision is made once per pair (keyed by word id, box and character) for the life of the app: a re-created row lays out the same way, and a kept pair keeps its join when the line grows past it. A line with no closing mark yet, a partial word, or a Latin box at the end is left as it is.
+
+Checked: `src/ui/__tests__/keep-line-end.test.ts` (flexbox's row wrap on the boxes: the round 5 cases, every width from 3 to 18 characters, lines that fit unchanged, the decision final either way, a line growing after a kept end, a revised character). On the simulator (Debug, light), fixture `voices-para` recorded for 67 s (`built/motion/after10-voices-para-light.mp4`, frames `after10-keep-end-light-strip.png`): 下门， 百块， 个月。 end their lines in pairs; `tools/reveal-check/measure.ts` at 20 fps from 3 s: 1 shift and 1 change, both on the speaker-name row as the name arrives (the swap the design makes), none in the transcript text. Fixture `live-back-stream` (Chinese lead lines growing): 0 layout shifts, 0 changed text.
 
 ### Hot path
 
@@ -307,35 +315,48 @@ A chunk's `acks` draw one quiet line after it, 12 below the chunk and 16 above t
 
 ---
 
-## Accessibility: what the native step must add
+## Accessibility
 
-NitroUI 0.4.0 exposes no accessibility API: no label, role, state or announcement on any view (checked in `node_modules/nitro-ui-renderer/src/specs/View.nitro.ts`; the only accessibility code in the package is `UILabel`'s own text and a splash window's `accessibilityViewIsModal`).
+NitroUI 0.4.0 has no accessibility API (checked in `node_modules/nitro-ui-renderer/src/specs/View.nitro.ts`). Round 6 added it in two parts.
 
-**What the kit does now.** It uses NitroUI's documented extension point: `ViewPropsExtension` ("Props other packages add to every component through declaration merging", `ViewPropSetters.ts`). `src/ui/a11y.ts` declares these props on every host view, and `a11yProps(a11y)` is the one place the kit maps its `A11y` model onto them. The renderer skips a prop that has no setter (`updatePropsOnView` in `NitroRendererHostConfig.ts`), so they cost nothing today.
+**1. The renderer takes props for every view** (`patches/nitro-ui-renderer@0.4.0.patch`, saved with `bun patch`, so a clean install applies it; checked with `git apply --check` against the pristine 0.4.0 source). NitroUI's `ViewPropsExtension` declares props on every component, but the renderer skipped any prop with no setter of the component's own, and each component copies `viewPropsSetters` when it registers, so a setter added later never reached it. The patch adds `registerViewPropsExtension(setters)` and makes `updatePropsOnView` fall back to those setters for a prop the component has no setter for. It is general (nothing in it is about accessibility) and small enough to offer upstream.
 
-| Prop | Type | UIKit | Android |
+**2. MotionKit applies them natively** (`Modules/MotionKit/src/accessibility.ts`, `Accessibility.nitro.ts`, `ios/HybridAccessibility.swift`, `android/.../HybridAccessibility.kt`). `src/ui/motion/native.ts` calls `installAccessibility()` before the first render. A view's props are gathered during a commit and sent once per view after it (`apply(view, props)`); a state object made anew with the same fields is no change. The kit's model is unchanged: `src/ui/a11y.ts` `a11yProps(a11y)` maps an `A11y` onto these props.
+
+| Prop | iOS | Android |
+|---|---|---|
+| `accessible` | `isAccessibilityElement` | `importantForAccessibility = YES` |
+| `accessibilityLabel` | `accessibilityLabel` | `contentDescription` |
+| `accessibilityRole` | traits: button and tab `.button`; switch and toggle `.button` + `.toggleButton` (iOS 17+); header `.header`; text `.staticText`; image `.image`; link `.link`; adjustable `.adjustable`; progress `.updatesFrequently`; search `.searchField` | the node's class name (`Button`, `Switch`, `ProgressBar`, `SeekBar`, `EditText`, `ImageView`, `TextView`); header sets `isAccessibilityHeading` (Android 9+) |
+| `accessibilityState` | `selected` → `.selected`; `disabled` → `.notEnabled`; `busy` → `.updatesFrequently`; `checked` on a switch or toggle → value "On"/"Off" | `isSelected`, `isCheckable`/`isChecked`, `isEnabled` on the node; "On"/"Off" as the state description |
+| `accessibilityValue` | `accessibilityValue` | state description (Android 11+) |
+| `accessibilityHint` | `accessibilityHint` | hint text (Android 8+) |
+| `accessibilityElementsHidden` | `accessibilityElementsHidden` | `importantForAccessibility = NO_HIDE_DESCENDANTS` |
+| `accessibilityViewIsModal` | `accessibilityViewIsModal`; with a label, a semantic group that names itself when focus enters | pane title (Android 9+) |
+| `accessibilityLiveRegion` | `polite`: a changed label is announced (not the first one) while VoiceOver runs | `ACCESSIBILITY_LIVE_REGION_POLITE` |
+
+Only what the kit sets is written. A text label is an element with its own traits only once VoiceOver's runtime is loaded, so the applier never writes back values it read before that (the first build did, and would have silenced every text the kit had touched under VoiceOver).
+
+**Focus.** `Sheet` and `Menu` put `modal` on their full-screen layer (the page beside it is its sibling, so VoiceOver skips it; on the panel alone, the page stayed reachable), and `useScreenReaderFocus(layer, open)` (`Sheet.tsx`) calls `focusModal(layer)` as they open: what had focus is remembered and focus moves into the layer. As they start to leave (or unmount open) `restoreFocus()` sends focus back to it, the tapped word or the ⋯ button. While leaving, the layer is hidden from the screen reader. Android hides the modal's siblings until it closes.
+
+**The transcript** (`TranscriptTurn`, `chunkA11y`). A chunk that has closed and shown its said line is one element: the lead line, then the said line (when "What was said" is on), then the gloss, e.g. "Dumplings, I made them myself., 饺子，我自己包的。". A chunk still arriving is hidden, so nothing is read word by word while it streams; it becomes readable once, whole. Inside a chunk the words are not reached one by one (the chunk is the element); a double tap acts at the chunk's centre. In the word sheet's sentence, each word is a button ("红烧肉, hóng shāo ròu"), its other character boxes hidden. The respelling is hidden from the screen reader (it is for eyes, DESIGN-SYSTEM.md 12; the first dump read it as "hoong", "-", "shao", "-", "roh"); the pinyin is read.
+
+**Checked on the simulator** (Debug build, "Ting iPhone 14", iOS 27.2, light appearance). Launched with `TING_A11Y_DUMP="<seconds>"` (`SIMCTL_CHILD_TING_A11Y_DUMP=12 xcrun simctl launch …`), MotionKit writes the screen reader's view of the key window to `Documents/a11y-<seconds>.txt`: every element in reading order with its label, value, traits and frame; `!` before a control with no label; `UNREACHABLE` for a view with a tap that holds no element; `TING_A11Y_VERBOSE=1` adds every text label met and every subtree left out. Text labels count as elements, as they are under VoiceOver. Dumps: `docs/design/built/a11y/`.
+
+| Screen (fixture) | Elements | Without a label | Notes |
 |---|---|---|---|
-| `accessible` | `boolean` | `isAccessibilityElement` | `importantForAccessibility = YES` |
-| `accessibilityLabel` | `string` | `accessibilityLabel` | `contentDescription` |
-| `accessibilityRole` | `'button' \| 'toggle' \| 'header' \| 'text' \| 'image' \| 'link' \| 'adjustable' \| 'progress' \| 'switch' \| 'search' \| 'tab' \| 'none'` | `accessibilityTraits` (`.button`, `.header`, `.staticText`, `.image`, `.link`, `.adjustable`, `.updatesFrequently` for progress, `.toggleButton` on iOS 17+) | `AccessibilityNodeInfo.className` (`Button`, `Switch`, `ProgressBar`…) and `setHeading` |
-| `accessibilityState` | `{ selected?, checked?, disabled?, busy?, expanded? }` | `.selected`, `.notEnabled`, `accessibilityValue` "on/off" for checked | `isSelected`, `isChecked`/`isCheckable`, `isEnabled` |
-| `accessibilityValue` | `string` | `accessibilityValue` | `stateDescription` |
-| `accessibilityHint` | `string` | `accessibilityHint` | `tooltipText` / hint |
-| `accessibilityElementsHidden` | `boolean` | `accessibilityElementsHidden` | `importantForAccessibility = NO_HIDE_DESCENDANTS` |
-| `accessibilityViewIsModal` | `boolean` | `accessibilityViewIsModal` | `accessibilityPaneTitle` + hide siblings |
-| `accessibilityLiveRegion` | `'polite' \| 'off'` | post `UIAccessibility.Notification.announcement` with the label when it changes | `accessibilityLiveRegion = POLITE` |
+| Live (`live-18-back-and-forth`) | 7 | 0 | four chunks, each one element with its translation; Learn, Listening (value On, toggle), More |
+| Live while streaming (`voices-para`, 9 s) | 6 | 0 | the chunk still arriving is absent; the speaker name is a button ("Speaker 2 · 4:23 AM, rename") |
+| Word sheet (`sheet-01-word`) | 29 | 0 | modal: nothing of the page behind; Close, the word, Play and Play slowly, the respelling (read as one in this dump, hidden since), pinyin, meanings, the sentence's words, its English, Mark known, Save |
+| ⋯ menu (`live-11-menu-open`) | 9 | 0 | modal; the three view toggles with On/Off; the five rows |
+| Learn review card (`ReviewSession`, `listenRevealed`) | 10 | 0 | Back, Review progress "4 of 20", the card as one element, the sound pair, Again/Hard/Good/Easy. The sound pair says "Play Lin, Sunday": a listening card names whose clip it is, not the text it hides |
+| Search (empty) | 2 | 0 | the field (search trait), Cancel |
+| Settings (`populated`) | 9 | 0 | Back, the title (header), seven rows with their values |
+| First run (`key`) | 6 | 0 | title, the key field, the note, Get a key, Try the demo, Paste key |
 
-**The native step** (per the `nitro-ui-missing-api` skill, which prefers a small patch to the package that owns the capability, saved with the package manager so it survives a clean install):
+Views with a tap and no element in them: the system's floating bar (not the app's), Search's empty results area (a scroll view with a tap), an English line scrolled past the top, and the page under a sheet or menu (the backdrop's close-on-tap, hidden by design: Close is the screen reader's way out).
 
-1. Patch `nitro-ui-renderer` with `bun patch nitro-ui-renderer`:
-   - Add to `View.nitro.ts` (the base `View` spec every host view inherits): `setAccessibility(props: AccessibilityProps): void`, where `AccessibilityProps` is a struct of the nine fields above (all optional).
-   - Implement it in the shared Swift `View` protocol extension (sets the `UIView` properties above) and the Kotlin base view (sets `contentDescription` etc. and an `AccessibilityDelegateCompat` for role and state).
-   - Register one prop setter per field in `viewPropsSetters` (`ViewPropSetters.ts`) that batches into `setAccessibility`. Because each component spreads `viewPropsSetters` at registration (`View.ts`, `Text.tsx`, `Image.tsx`…), the setters must be added in the package source, not at app runtime.
-   - Run `bun run nitro-ui prepare` (Nitrogen regenerates the bindings) and rebuild both platforms.
-2. Focus: when a sheet opens, post `.screenChanged` with the sheet; when it closes, post `.screenChanged` with the tapped word's view (section 12). Expose `focusAccessibility(): void` on `View` for that.
-3. Check with the issue tracker (github.com/margelo/nitro-ui/issues) for the same gap before or after patching; the skill asks for owner approval before opening an issue.
-
-Labels the kit already produces: words "红烧肉, hóng shāo ròu, new word" (pinyin, not the respelling); the listen control "Listening"/"Paused" with a toggle role; Learn "Learn, 12 due"; ⋯ "More"; ear status "English in your left ear, playing. Chinese in the right ear, quiet"; back "Back"; progress "Review progress" with value "4 of 18"; the sheet handle "Close"; the suggestion "Suggested reply". Partial words are hidden from the screen reader. The snackbar and field errors are polite live regions; the transcript is not (section 12).
+**Not checked.** VoiceOver itself was not run: the dump reads the same properties VoiceOver reads, but not what it speaks, nor focus moving into a sheet and back (`focusModal` and `restoreFocus` post `.screenChanged`; no screen reader was on to follow it). Android: compiled (Gradle build), not run with TalkBack. Not built: the two-finger scrub to close a sheet (`accessibilityPerformEscape` needs a view subclass the renderer does not have), the words of a transcript chunk one by one (custom actions or a rotor), and `expanded` (no control uses it). Not dumped: Search with results, History, Phrases, Learn's home and the other Settings pages.
 
 ---
 

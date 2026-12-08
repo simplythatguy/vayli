@@ -241,7 +241,7 @@ const AckLine = memo(function AckLine({ acks, onPress, at }: { readonly acks: re
 /**
  * The screen reader's view of a chunk (section 12): once it has closed and shown its said line, one element that reads
  * the lead line, then the said line, then the gloss; while it is still arriving, nothing, so nothing is read word by
- * word as it streams. The words inside are reached by their sheet from History or a tap, not one by one.
+ * word as it streams. Inside it, the words are not separate elements.
  */
 function chunkA11y(chunk: TranscriptChunk, lead: 'zh' | 'en', said: 'zh' | 'en' | undefined, due: { readonly word: LineWord; readonly meaning: string } | undefined, stage: TranscriptChunk['stage']): A11y {
   if (!chunk.closed || (stage !== undefined && stage.said === undefined)) return { hidden: true }

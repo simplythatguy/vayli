@@ -1,0 +1,9 @@
+  "Search" [search] @48,46 258x56
+  "Cancel" [button] @306,47 76x48
+-- 2 elements, 0 without a label, 6 unreachable controls
+PRUNED NativeContainerView hidden=0 alpha=1.00 axHidden=1 @20,64 20x20
+PRUNED _UIScrollViewScrollIndicator hidden=0 alpha=0.00 axHidden=0 @50,838 289x3
+UNREACHABLE UIScrollView @0,103 390x741
+PRUNED MotionLayerView hidden=0 alpha=0.00 axHidden=0 @0,103 390x72
+PRUNED MotionLayerView hidden=0 alpha=0.00 axHidden=0 @0,796 390x48
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

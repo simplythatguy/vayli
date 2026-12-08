@@ -1,0 +1,13 @@
+  "Back" [button] @6,51 48x48
+  "Review progress" value="4 of 20" [updates] @66,66 304x18
+  "Lin, Sunday" [text] @20,284 350x20
+  "I made braised pork, and made too much., 我做了红烧肉，做多了。, 红烧肉, red braised pork" @20,310 350x176
+  "Play Lin, Sunday" [button] @11,506 52x48
+  "Play Lin, Sunday slowly" [button] @63,506 52x48
+  "Again" [button] @20,738 82x56
+  "Hard" [button] @110,738 81x56
+  "Good" [button] @199,738 82x56
+  "Easy" [button] @289,738 81x56
+-- 10 elements, 0 without a label, 2 unreachable controls
+LABEL "Lin, Sunday" element=0 hidden=0 alpha=1.00 axHidden=0 @20,284 350x20
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

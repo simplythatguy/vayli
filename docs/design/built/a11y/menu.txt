@@ -1,0 +1,11 @@
+  (modal group "Menu")
+  "Spelling" value="Off" [button,toggle] @146,382 72x76
+  "Word marks" value="On" [button,toggle] @218,382 72x76
+  "What was said" value="On" [button,toggle] @290,382 72x76
+  "AirPod and iPhone" [button] @146,458 216x52
+  "Search" [button] @146,510 216x52
+  "Phrases" [button] @146,562 216x52
+  "History" [button] @146,614 216x52
+  "Settings" [button] @146,666 216x52
+-- 9 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

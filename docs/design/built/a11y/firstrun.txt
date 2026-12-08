@@ -1,0 +1,10 @@
+  "Paste your Gemini key" [text] @59,286 273x34
+  "API key" @167,348 57x56
+  "Stored only on this iPhone." [text] @103,416 184x20
+  "Get a key" [button] @83,456 94x48
+  "Try the demo" [button] @185,456 123x48
+  "Paste key" [button] @20,742 350x56
+-- 6 elements, 0 without a label, 3 unreachable controls
+LABEL "Paste your Gemini key" element=0 hidden=0 alpha=1.00 axHidden=0 @59,286 273x34
+LABEL "Stored only on this iPhone." element=0 hidden=0 alpha=1.00 axHidden=0 @103,416 184x20
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

@@ -1,0 +1,8 @@
+  "怎么了？, What happened?" @20,113 350x76
+  "Speaker 2 · 4:23 AM, rename" [button] @20,207 157x44
+  "Listen, the washing machine broke again this afternoon., 跟你说，今天下午洗衣机又坏了。" @20,245 350x143
+  "Learn" [button] @20,738 56x56
+  "Listening" value="On" [button,toggle] @84,734 222x64
+  "More" [button] @314,738 56x56
+-- 6 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

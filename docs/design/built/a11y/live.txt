@@ -1,0 +1,10 @@
+  "好。我们吃什么？, Sure. What are we having?" @20,34 350x76
+  "Dumplings, I made them myself., 饺子，我自己包的。" @20,166 350x108
+  "哇，谢谢你！, Wow, thank you!" @20,330 350x76
+  "You’re welcome. Come and eat!, 不客气。快来！" @20,462 350x108
+  "Learn" [button] @20,738 56x56
+  "Listening" value="On" [button,toggle] @84,734 222x64
+  "More" [button] @314,738 56x56
+-- 7 elements, 0 without a label, 2 unreachable controls
+UNREACHABLE UIView @20,-95 350x129
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

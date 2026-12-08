@@ -63,8 +63,9 @@ export const RespelledSyllables = memo(function RespelledSyllables({
   const gap = pitchLine[size].gap
   const reduced = isReducedMotion()
   return (
-    // Read as one word ("hoong-shao-roh"), not syllable by syllable with the joiners between.
-    <View layout={{ flexDirection: 'row', alignItems: 'flex-end' }} {...a11yProps({ label: syllables.map((s) => s.text).join(readingAid.joiner) })}>
+    // The respelling is for eyes (DESIGN-SYSTEM.md 12): the screen reader reads the word's pinyin, never the syllables
+    // and joiners one by one.
+    <View layout={{ flexDirection: 'row', alignItems: 'flex-end' }} {...a11yProps({ hidden: true })}>
       {syllables.map((s, i) => (
         <View key={i} layout={{ flexDirection: 'row', alignItems: 'flex-end' }}>
           {i > 0 ? <Line text={readingAid.joiner} style={style} ink={ink} /> : null}

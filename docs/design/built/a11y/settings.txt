@@ -1,0 +1,15 @@
+  "Back" [button] @6,51 48x48
+  "Settings" [header,text] @54,58 316x34
+  "Gemini key" value="•••• 7Qx" [button] @0,119 390x56
+  "Speakers" value="2" [button] @0,175 390x56
+  "Words you know" value="HSK 2" [button] @0,255 390x56
+  "Spelling" value="Sound it out" [button] @0,311 390x56
+  "Data and privacy" value="4.2 MB" [button] @0,391 390x56
+  "Latency" value="0.62 s behind" [button] @0,447 390x56
+  "About" [button] @0,503 390x56
+-- 9 elements, 0 without a label, 5 unreachable controls
+LABEL "Settings" element=1 hidden=0 alpha=1.00 axHidden=0 @54,58 316x34
+PRUNED _UIScrollViewScrollIndicator hidden=0 alpha=0.00 axHidden=0 @50,838 289x3
+PRUNED MotionLayerView hidden=0 alpha=0.00 axHidden=0 @0,103 390x72
+PRUNED MotionLayerView hidden=0 alpha=0.00 axHidden=0 @0,796 390x48
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

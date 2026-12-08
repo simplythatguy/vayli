@@ -109,7 +109,7 @@ Checked against the docs and `node_modules/nitro-ui-renderer/src/specs`.
 | Fonts | System weights `regular`, `medium`, `semibold`, `bold`, or a bundled `.ttf`/`.otf`. No font features. | Tabular numerals are not available. Changing numbers sit in fixed-width, end-aligned `Text` frames so they never shift layout. |
 | Navigation | Native stack, bottom tabs, split, shared elements, Android predictive back. | Native stack, `headerShown: false`; Ting draws its own header row. |
 | Safe area, keyboard | `useSafeAreaInsets`, `useKeyboardInset`. | Used on every screen. |
-| **Accessibility labels and traits** | **Not exposed.** No label, role or announcement API. | **Gap.** Needs a native extension (`nitro-ui-missing-api` skill). The labels Ting needs are in section 12. |
+| **Accessibility labels and traits** | **Not exposed.** No label, role or announcement API. | **Added (round 6):** a renderer patch lets props reach every view, and MotionKit applies label, traits, value, state, hidden, modal and live regions natively (`docs/ui-kit.md`, "Accessibility"). The labels are in section 12. |
 | **Haptics** | **Not exposed.** | **Gap.** Needs a small app-local Nitro module (`UIImpactFeedbackGenerator`, `UINotificationFeedbackGenerator`). |
 | **Dynamic Type, Reduce Motion** | **Not exposed.** | **Gap.** The same module should report `UIContentSizeCategory` and `isReduceMotionEnabled`. Until it exists, the text scale is 1.0 and motion is full. |
 
@@ -395,8 +395,8 @@ No haptics for scrolling, routine taps or text arriving.
 - **Contrast**: all text 4.5:1 or more. Large Chinese text and all control edges 3:1 or more (section 4).
 - **Greyscale**: every state survives (section 5 and the evidence file).
 - **Text scaling**: section 6. At large sizes, side-by-side controls stack, nothing truncates except the one-line conversation preview, and the full text is one tap away.
-- **Screen reader** (needs the native label API, section 3). Labels name the purpose, never the picture or the role:
-  - Words: "红烧肉, hóng shāo ròu, braised pork, new word" (VoiceOver reads the pinyin; the respelling is for eyes)
+- **Screen reader** (built in round 6: `docs/ui-kit.md`, "Accessibility", with the element tree of each main screen as checked on the simulator). Labels name the purpose, never the picture or the role:
+  - Words: "红烧肉, hóng shāo ròu, new word" (VoiceOver reads the pinyin; the respelling is for eyes and hidden from it; the meaning is the next element in the sheet)
   - Listen control: "Listening" or "Paused", with a toggle trait
   - Learn: "Learn, 12 due" (the count is spoken even while the badge is hidden)
   - ⋯: "More"
@@ -405,7 +405,8 @@ No haptics for scrolling, routine taps or text arriving.
   - Back: "Back"
   - Progress: "Review progress, 4 of 18"
 - **Live announcements are off by default** so VoiceOver never talks over the translation (GD A2).
-- Focus moves into a sheet when it opens and returns to the tapped word when it closes.
+- Focus moves into a sheet or menu when it opens and returns to what had it (the tapped word, ⋯) when it closes; only the sheet or menu can be reached while it is open. Built; the dump shows the trap, the move itself was not followed with VoiceOver on.
+- **The transcript**: a finished chunk is one element, its lead line then what was said then the gloss; a chunk still arriving is hidden, so nothing is read word by word while it streams.
 
 ---
 
