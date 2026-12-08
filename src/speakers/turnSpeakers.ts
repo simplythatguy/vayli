@@ -13,6 +13,8 @@ export interface TurnSpeaker {
   speakerId?: string
   /** What the turn's speaker line shows now; undefined: nothing. */
   label?: string
+  /** The label is a name someone gave the voice ("Lin"), not a number ("Speaker 2"). */
+  named?: boolean
   /**
    * While no voice is sure: the voice the module heard (provisional, or below `MATCH_SURE`), for "This is me" only.
    * Never shown as an identity.
@@ -131,15 +133,18 @@ export class TurnSpeakers {
     }
     const speakerId = best?.speakerId
     const unsureId = speakerId === undefined ? heard?.speakerId : undefined
-    const label = speakerLabel(this.speakers.find((s) => s.id === speakerId))
-    const changed = turn.speakerId !== speakerId || turn.label !== label || turn.unsureId !== unsureId
+    const speaker = this.speakers.find((s) => s.id === speakerId)
+    const label = speakerLabel(speaker)
+    const named = label !== undefined && speaker?.name !== undefined
+    const changed = turn.speakerId !== speakerId || turn.label !== label || turn.unsureId !== unsureId || turn.named !== named
     turn.speakerId = speakerId
     turn.label = label
+    turn.named = named
     turn.unsureId = unsureId
     return changed ? [{ turnId: turn.turnId, label }] : []
   }
 
   private view(turn: TurnSpeaker): TurnSpeaker {
-    return { turnId: turn.turnId, side: turn.side, basis: turn.basis, speakerId: turn.speakerId, label: turn.label, ...(turn.unsureId === undefined ? {} : { unsureId: turn.unsureId }) }
+    return { turnId: turn.turnId, side: turn.side, basis: turn.basis, speakerId: turn.speakerId, label: turn.label, ...(turn.named === true ? { named: true } : {}), ...(turn.unsureId === undefined ? {} : { unsureId: turn.unsureId }) }
   }
 }

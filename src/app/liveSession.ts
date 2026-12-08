@@ -82,6 +82,8 @@ export interface LiveSessionDeps {
   readonly voices?: Voices
   /** Wall clock (ms); tests pass their own. */
   readonly now?: () => number
+  /** Timers for the feed (a short line's hold). Defaults to the runtime's. */
+  readonly schedule?: (run: () => void, ms: number) => () => void
 }
 
 export interface LiveSession {
@@ -299,6 +301,7 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
       ? {}
       : { speakers: voices.turns, ownerUnknown: () => voices.ownerUnknown(), isOwnerVoice: (id: string) => voices.speakers().some((s) => s.id === id && s.isOwner) }),
     shouldLog: () => engine.kind === 'native',
+    ...(deps.schedule === undefined ? {} : { schedule: deps.schedule }),
     onTurnFinal,
     onLogged: (utterance) => {
       if (!deps.saveClips() || engine.kind !== 'native') return

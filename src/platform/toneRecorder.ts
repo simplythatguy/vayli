@@ -103,6 +103,10 @@ export function createPlatformToneRecorder(options: PlatformToneRecorderOptions 
       current = attempt
       let resume: (() => void) | undefined
       let ended = false
+      let lent: (paused: boolean) => void = () => {}
+      const livePaused = new Promise<boolean>((resolve) => {
+        lent = resolve
+      })
       const end = () => {
         if (ended) return
         ended = true
@@ -112,6 +116,7 @@ export function createPlatformToneRecorder(options: PlatformToneRecorderOptions 
       }
       const started = (async () => {
         const resumeLive = (await options.pauseLive?.()) ?? undefined
+        lent(resumeLive !== undefined && !ended)
         if (ended) {
           resumeLive?.()
           throw new Error('Cancelled')
@@ -125,11 +130,13 @@ export function createPlatformToneRecorder(options: PlatformToneRecorderOptions 
       // A refused start reaches the card at once, as a stop (its finish() rejects with why); the microphone hold goes
       // back now, not when the card asks. Never an unhandled rejection.
       started.catch(() => {
+        lent(false)
         if (ended) return
         end()
         for (const listener of [...stopListeners]) listener('finish')
       })
       return {
+        livePaused,
         async finish() {
           try {
             await started

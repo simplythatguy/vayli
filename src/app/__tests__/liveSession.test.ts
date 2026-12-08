@@ -4,7 +4,7 @@
 // The native stubs first: the session reaches the kit (haptics) and so NitroUI.
 import '../../screens/learn/__tests__/nativeHarness'
 import { describe, expect, test } from 'bun:test'
-import { createLearningCore, createMemoryStorage, loadDictionary } from '../../core'
+import { createLearningCore, createMemoryStorage, loadDictionary, resetGeminiAvailability, type FetchLike } from '../../core'
 import { DEFAULT_LIVE_CONFIG, type AudioRouteInfo, type LiveEngine, type LiveEvent, type OutputMode } from '../../live/types'
 import { createBudsMemory, createMemoryBudsStorage, type BudsMemory } from '../buds'
 import type { createLiveSession as CreateLiveSession } from '../liveSession'
@@ -37,11 +37,41 @@ function fakeEngine(kind: 'demo' | 'native' = 'demo') {
   return { engine, modes, motionRequests: () => motionRequests, emit: (event: LiveEvent) => listeners.forEach((listener) => listener(event)) }
 }
 
-function session(options: { kind?: 'demo' | 'native'; buds?: BudsMemory; now?: () => number } = {}) {
+/** Timers by hand: `advance(ms)` runs what falls due. */
+function manualTimers() {
+  let t = 0
+  const timers: { at: number; run: () => void; dead: boolean }[] = []
+  return {
+    schedule: (run: () => void, ms: number) => {
+      const timer = { at: t + ms, run, dead: false }
+      timers.push(timer)
+      return () => void (timer.dead = true)
+    },
+    advance(ms: number) {
+      const end = t + ms
+      for (;;) {
+        const next = timers.filter((x) => !x.dead && x.at <= end).sort((a, b) => a.at - b.at)[0]
+        if (next === undefined) break
+        t = next.at
+        next.dead = true
+        next.run()
+      }
+      t = end
+    },
+  }
+}
+
+function session(options: { kind?: 'demo' | 'native'; buds?: BudsMemory; now?: () => number; timers?: ReturnType<typeof manualTimers>; fetch?: FetchLike } = {}) {
   const fake = fakeEngine(options.kind)
   const { engine, emit } = fake
-  const core = createLearningCore({ dictionary: loadDictionary(), storage: createMemoryStorage(), writeScheduler: { schedule: () => {} } })
+  const core = createLearningCore({
+    dictionary: loadDictionary(),
+    storage: createMemoryStorage(),
+    writeScheduler: { schedule: () => {} },
+    ...(options.fetch === undefined ? {} : { gemini: { apiKey: () => 'test-key', fetch: options.fetch } }),
+  })
   const live = createLiveSession({
+    ...(options.timers === undefined ? {} : { schedule: options.timers.schedule }),
     engine,
     core,
     config: () => ({ ...DEFAULT_LIVE_CONFIG, apiKey: '' }),
@@ -52,7 +82,7 @@ function session(options: { kind?: 'demo' | 'native'; buds?: BudsMemory; now?: (
     ...(options.buds === undefined ? {} : { buds: options.buds }),
     ...(options.now === undefined ? {} : { now: options.now }),
   })
-  return { live, emit, modes: fake.modes, motionRequests: fake.motionRequests }
+  return { live, emit, core, modes: fake.modes, motionRequests: fake.motionRequests }
 }
 
 const seg = (text: string, language: 'zh' | 'en', startMs: number, endMs = startMs) => ({
@@ -127,6 +157,194 @@ describe('engine events through the live session', () => {
       live.dispose()
     })
   }
+
+  // Round 3 (Opus UX 1, Sol 6): a same-language reaction left its logged line behind, forgot its disposition, and a late
+  // translation for it opened it again as a second turn.
+  test('a same-language reaction leaves the log, is recorded on the holder\'s line, and stays a reaction for every later event', () => {
+    const { live, emit, core } = session({ kind: 'native' })
+    const said = (id: string, text: string, isFinal: boolean, timestampMs: number): LiveEvent => ({
+      type: 'transcript',
+      event: { utteranceId: id, role: 'source', session: 'en', language: 'zh-Hans', text, isFinal, timestampMs, speechStartMs: 1000 },
+    })
+    emit(said('u1', '我给房东打了三次电话，他一直没接。', true, 3000))
+    emit(said('u2', '对对对，', true, 3700))
+    emit({
+      type: 'reaction',
+      event: {
+        reactionId: 'r1', utteranceId: 'u2', language: 'zh', text: '对对对，', holderLanguage: 'zh', startMs: 3400, endMs: 3700, speechMs: 300, units: 3,
+        isShort: true, overlapsHolder: false, holderResumed: true, afterQuestion: false, decision: 'reaction', voice: 'none', heldMs: 0, timestampMs: 4600,
+      },
+    })
+    // A late translation of the reaction, then the holder going on.
+    emit({ type: 'transcript', event: { utteranceId: 'u2', role: 'translation', session: 'en', language: 'en', text: 'Right, right.', isFinal: true, timestampMs: 5200, speechStartMs: 3400 } })
+    emit(said('u3', '后来他说明天来修。', true, 6000))
+    emit({ type: 'transcript', event: { utteranceId: 'u2', role: 'translation', session: 'en', language: 'en', text: 'Right, right, right.', isFinal: true, timestampMs: 9000, speechStartMs: 3400 } })
+    expect(live.feed.getLines().map((line) => line.id)).toEqual(['u1', 'u3'])
+    expect(core.log.get('u2')).toBeUndefined()
+    expect(core.log.get('u1')?.acks?.map((ack) => ack.text)).toEqual(['对对对'])
+    // Nothing in it counts as heard: 对 was said only in the reaction.
+    expect(core.log.byWord('对').map((u) => u.id)).toEqual([])
+    live.dispose()
+  })
+
+  describe('a short line of its own is held off the feed until decided, then placed once (round 3)', () => {
+    const said = (id: string, language: 'zh' | 'en', text: string, timestampMs: number, isFinal = true): LiveEvent => ({
+      type: 'transcript',
+      event: { utteranceId: id, role: 'source', session: language === 'zh' ? 'en' : 'zh-Hans', language: language === 'zh' ? 'zh-Hans' : 'en', text, isFinal, timestampMs, speechStartMs: timestampMs - 800 },
+    })
+    const translated = (id: string, language: 'zh' | 'en', text: string, timestampMs: number): LiveEvent => ({
+      type: 'transcript',
+      event: { utteranceId: id, role: 'translation', session: language === 'zh' ? 'zh-Hans' : 'en', language: language === 'zh' ? 'zh-Hans' : 'en', text, isFinal: true, timestampMs, speechStartMs: timestampMs - 1500 },
+    })
+    const run = (id: string, language: 'zh' | 'en', text: string, decision: 'pending' | 'reaction' | 'turn'): LiveEvent => ({
+      type: 'reaction',
+      event: {
+        reactionId: `r-${id}`, utteranceId: id, language, text, holderLanguage: language === 'zh' ? 'en' : 'zh', startMs: 3400, endMs: 3700, speechMs: 300, units: 1,
+        isShort: true, overlapsHolder: true, holderResumed: decision === 'reaction', afterQuestion: false, decision, voice: 'none', heldMs: 0, timestampMs: 4600,
+      },
+    })
+    const ids = (live: { feed: { getLines(): readonly { id: string }[] } }) => live.feed.getLines().map((line) => line.id)
+    const holderLine = '我给房东打了三次电话，他一直没接。'
+
+    test('the owner\'s "yeah" in her pause: never on the feed, never logged, an acknowledgement on her line', () => {
+      const timers = manualTimers()
+      const { live, emit, core } = session({ kind: 'native', timers })
+      emit(said('u1', 'zh', holderLine, 3000))
+      emit(said('u2', 'en', 'Yeah.', 3700))
+      // Held: not on the feed while undecided.
+      expect(ids(live)).toEqual(['u1'])
+      emit(run('u2', 'en', 'Yeah.', 'pending'))
+      timers.advance(600)
+      emit(run('u2', 'en', 'Yeah.', 'reaction'))
+      emit(translated('u2', 'zh', '是的。', 5000))
+      emit(said('u3', 'zh', '后来他说明天来修。', 5200))
+      timers.advance(5000)
+      expect(ids(live)).toEqual(['u1', 'u3'])
+      expect(live.feed.getLines()[0]!.chunks!.flatMap((chunk) => chunk.acks ?? []).map((ack) => ack.text)).toEqual(['Yeah'])
+      expect(core.log.get('u2')).toBeUndefined()
+      expect(core.log.get('u1')?.acks).toEqual([{ id: 'u2', text: 'Yeah', language: 'en', chunk: live.feed.getLines()[0]!.chunks!.length - 1 }])
+      live.dispose()
+    })
+
+    test('a decision that arrives before the line\'s first text is applied when the text comes', () => {
+      const timers = manualTimers()
+      const { live, emit, core } = session({ kind: 'native', timers })
+      emit(said('u1', 'zh', holderLine, 3000))
+      emit(run('u2', 'en', 'Yeah.', 'reaction'))
+      emit(said('u2', 'en', 'Yeah.', 3700))
+      timers.advance(5000)
+      expect(ids(live)).toEqual(['u1'])
+      expect(core.log.get('u1')?.acks?.map((ack) => ack.text)).toEqual(['Yeah'])
+      live.dispose()
+    })
+
+    test('no decision within the cap: placed as a turn, logged, and a late reaction decision changes nothing', () => {
+      const timers = manualTimers()
+      const { live, emit, core } = session({ kind: 'native', timers })
+      emit(said('u1', 'zh', holderLine, 3000))
+      emit(said('u2', 'en', 'Totally.', 3700))
+      timers.advance(1199)
+      expect(ids(live)).toEqual(['u1'])
+      timers.advance(1)
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      expect(core.log.get('u2')?.text).toBe('Totally.')
+      live.feed.markPresented('u2')
+      emit(run('u2', 'en', 'Totally.', 'reaction'))
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      expect(core.log.get('u2')?.text).toBe('Totally.')
+      live.dispose()
+    })
+
+    test('the engine says turn (the holder stopped): placed at once', () => {
+      const timers = manualTimers()
+      const { live, emit } = session({ kind: 'native', timers })
+      emit(said('u1', 'zh', holderLine, 3000))
+      emit(said('u2', 'en', 'Oh no.', 3700))
+      expect(ids(live)).toEqual(['u1'])
+      emit(run('u2', 'en', 'Oh no.', 'turn'))
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      live.dispose()
+    })
+
+    test('a reaction event the core would keep as a turn is kept as a turn (S7: unsure by form, no meaning check)', () => {
+      const timers = manualTimers()
+      const { live, emit, core } = session({ kind: 'native', timers })
+      emit(said('u1', 'zh', holderLine, 3000))
+      emit(said('u2', 'en', 'Her phone died.', 3700))
+      expect(ids(live)).toEqual(['u1'])
+      emit(run('u2', 'en', 'Her phone died.', 'reaction'))
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      expect(core.log.get('u2')?.text).toBe('Her phone died.')
+      expect(core.log.get('u1')?.acks).toBeUndefined()
+      live.dispose()
+    })
+
+    test('lines whose form already makes them turns are not held: a question, or an answer to one', () => {
+      const timers = manualTimers()
+      const { live, emit } = session({ kind: 'native', timers })
+      emit(said('u1', 'zh', holderLine, 3000))
+      emit(said('u2', 'en', 'What time?', 3700))
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      emit(said('u3', 'zh', '你明天在家吗？', 6000))
+      emit(said('u4', 'en', 'No.', 6600))
+      expect(ids(live)).toEqual(['u1', 'u2', 'u3', 'u4'])
+      live.dispose()
+    })
+
+    test('with a meaning check: the line waits for its answer, and is placed once by it', async () => {
+      resetGeminiAvailability()
+      const answers: ((verdict: 'react' | 'content') => void)[] = []
+      // Only the meaning check answers; other calls (reply suggestions) never do in this test.
+      const fetch: FetchLike = (_url, init) =>
+        new Promise((resolve) => {
+          if (!init.body.includes('person B says')) return
+          answers.push((verdict) => resolve({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: `{"verdict":"${verdict}","confidence":0.9}` }] } }] }) }))
+        })
+      const settle = async () => {
+        for (let i = 0; i < 10; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      }
+      for (const verdict of ['react', 'content'] as const) {
+        const timers = manualTimers()
+        const { live, emit, core } = session({ kind: 'native', timers, fetch })
+        emit(said('u1', 'zh', holderLine, 3000))
+        emit(said('u2', 'en', 'Makes sense.', 3700))
+        emit(run('u2', 'en', 'Makes sense.', 'reaction'))
+        timers.advance(400)
+        // The engine called it a reaction; the check has not answered: still held.
+        expect(ids(live)).toEqual(['u1'])
+        expect(answers.length).toBe(1)
+        answers.shift()!(verdict)
+        await settle()
+        timers.advance(2000)
+        if (verdict === 'react') {
+          expect(ids(live)).toEqual(['u1'])
+          expect(core.log.get('u1')?.acks?.map((ack) => ack.text)).toEqual(['Makes sense'])
+        } else {
+          expect(ids(live)).toEqual(['u1', 'u2'])
+          expect(core.log.get('u2')?.text).toBe('Makes sense.')
+        }
+        live.dispose()
+      }
+    })
+
+    test('a reaction that grows into a turn opens as the newest turn; its acknowledgement, already shown, stays as it is', () => {
+      const timers = manualTimers()
+      const { live, emit, core } = session({ kind: 'native', timers })
+      emit(said('u1', 'zh', holderLine, 3000, false))
+      emit(said('u2', 'en', 'Yeah,', 3700, false))
+      emit(run('u2', 'en', 'Yeah,', 'reaction'))
+      expect(ids(live)).toEqual(['u1'])
+      emit(said('u2', 'en', 'Yeah, but I think we should call him again.', 4800))
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      emit(said('u1', 'zh', holderLine, 5000))
+      expect(core.log.get('u2')?.text).toBe('Yeah, but I think we should call him again.')
+      expect(core.log.get('u1')?.acks).toBeUndefined()
+      // Her chunk had closed, so "Yeah" was placed after it: it stays exactly as it is, and the turn opens under it
+      // (calm transcript 11.11, "When "yeah" becomes a real reply").
+      expect(live.feed.getLines()[0]!.chunks!.flatMap((chunk) => chunk.acks ?? []).map((ack) => ack.text)).toEqual(['Yeah'])
+      live.dispose()
+    })
+  })
 
   test('a voice mark reaches the lead line, so its words keep time with what is heard', () => {
     const { live, emit } = session()

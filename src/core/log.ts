@@ -35,6 +35,21 @@ export interface Utterance {
   readonly chunks?: readonly LoggedChunk[]
   /** Gemini's meaning of each word in this sentence, keyed by the word's start offset (as a string). */
   readonly meanings?: Readonly<Record<string, string>>
+  /**
+   * Short reactions from the other side while this line's speaker kept the turn, said as lines of their own ("对对对"
+   * between two of her lines): each is recorded here, after the chunk it followed, and is not a line of the log.
+   */
+  readonly acks?: readonly LoggedAck[]
+}
+
+/** A reaction recorded on the line it followed (calm-transcript 11.11). */
+export interface LoggedAck {
+  /** The reaction's utterance id. */
+  readonly id: string
+  readonly text: string
+  readonly language: Language
+  /** The chunk of this line it followed. */
+  readonly chunk: number
 }
 
 /** A spotlight as stored with its line, with the gloss meaning once it has been shown. */
@@ -55,12 +70,11 @@ export interface LoggedChunk {
   readonly chinese?: string
 }
 
-/** Fields that can change after a line is logged. */
 /**
  * Fields that may change after a line is logged. `speaker`: who said it, when speaker recognition decides later or the
- * owner says "This is me" (the speaker index follows).
+ * owner says "This is me" (the speaker index follows). `acks`: a reaction decided after the line was logged.
  */
-export type UtterancePatch = Partial<Pick<Utterance, 'translation' | 'audioPath' | 'spotlight' | 'chunks' | 'meanings' | 'speaker'>>
+export type UtterancePatch = Partial<Pick<Utterance, 'translation' | 'audioPath' | 'spotlight' | 'chunks' | 'meanings' | 'speaker' | 'acks'>>
 
 /** What `remove` and `clear` deleted. */
 export interface RemovedLines {

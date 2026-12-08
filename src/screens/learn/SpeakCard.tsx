@@ -9,7 +9,8 @@
 // summary line that speaks only of tones, retry and Next. Next grades Good only when every tone was a strong match;
 // on weaker evidence (an unclear syllable, a weak match, a recording that failed) the grade bar takes Next's place and
 // the owner grades. A recording that is refused, fails or is interrupted ends the attempt at once with an unclear
-// result and the reason in the summary line.
+// result and the reason in the summary line; then Try again is the primary and the grade bar is quiet beside it.
+// While an attempt has borrowed the microphone from live listening, the summary line says "Listening paused".
 //
 // With no tone recorder (a release build before the native recorder exists, see tone.ts) the card is
 // listen-and-self-grade: the same reply and sound pair, and the grade bar in place of the microphone.
@@ -23,6 +24,7 @@ import { haptic, IconButton, Pill, PitchLine, Reveal } from '../../ui'
 import { expectedOf, replyColumns, type ReplyColumn } from './reply'
 import type { SessionItem } from './session'
 import { BottomBar } from './shared/BottomBar'
+import { GradeBar } from './shared/GradeBar'
 import { findHeardContext, isQuestion, meaningOf } from './shared/context'
 import { useDeps } from './shared/deps'
 import { MicButton } from './shared/MicButton'
@@ -49,6 +51,8 @@ const COLUMN = 52
 const SLOT = 22 // tone contour height
 const YOU_LINE = 18
 const MIC = 96
+/** "Try again" as the primary beside the quiet grade bar: its label and the pill's 24 side padding, so the four grades keep room. */
+const TRY_AGAIN = 128
 /** A syllable's trace has drawn by this long after the result (seconds): its "you" resolves then. */
 const traceDone = (index: number) => (choreo.trace.stagger ?? 0) * index + choreo.trace.duration * 0.6
 
@@ -65,13 +69,15 @@ export interface SpeakCardProps {
   /** With `forcePhase: 'result'`: a result with an unclear and a different syllable, the wrong syllable count, or a recording that failed. */
   readonly forceResult?: 'unclear' | 'count' | 'failed'
   readonly forceNoRecorder?: boolean
+  /** Development fixtures: show the attempt as live listening's microphone lent (as when Live was listening). */
+  readonly forceLivePaused?: boolean
   /** Development fixtures: the fake recorder, never the microphone. */
   readonly fixture?: boolean
 }
 
 export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
   const c = useColors()
-  const { item, mode, onGrade, grades, forcePhase, forceResult, forceNoRecorder = false, fixture = false } = props
+  const { item, mode, onGrade, grades, forcePhase, forceResult, forceNoRecorder = false, forceLivePaused = false, fixture = false } = props
   const { core, speakerName } = useDeps()
   const insets = useSafeAreaInsets()
   const recorder: ToneRecorder | null = forceNoRecorder ? null : fixture ? fakeToneRecorder() : getToneRecorder()
@@ -109,6 +115,8 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
   const [result, setResult] = useState<AttemptResult | null>(forced)
   const [failure, setFailure] = useState<string | null>(forceResult === 'failed' ? failureLine(new Error('Recording was interrupted')) : null)
   const attempt = useRef<ReturnType<typeof runAttempt> | null>(null)
+  /** Live listening lent its microphone to the attempt in progress. */
+  const [livePaused, setLivePaused] = useState(forceLivePaused)
 
   // The recorder stops by itself once the owner falls silent, or when it cannot record: the result comes without a tap.
   const start = useCallback(() => {
@@ -124,6 +132,7 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
       })
     const run = runAttempt(recorder, content.expected, onTrace, ({ result: r, failure: why }) => {
       if (attempt.current === run) attempt.current = null
+      setLivePaused(false)
       setResult(r)
       setFailure(why ?? null)
       setTraces(r.syllables.map((s) => (s.contour.length > 0 ? s.contour : undefined)))
@@ -131,6 +140,9 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
       if (why === undefined && toneFeedback(content.expected, r).allMatched) haptic('success')
     })
     attempt.current = run
+    void run.livePaused.then((paused) => {
+      if (paused && attempt.current === run) setLivePaused(true)
+    })
     setPhase('recording')
   }, [recorder, content.expected])
 
@@ -150,7 +162,7 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
   }, [grade, onGrade])
 
   const recording = phase === 'recording'
-  const line = failure ?? feedback?.line
+  const line = recording ? (livePaused || forceLivePaused ? 'Listening paused' : undefined) : (failure ?? feedback?.line)
 
   return (
     <View layout={{ flex: 1 }}>
@@ -194,7 +206,7 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
         {/* Two lines reserved so the summary appearing never moves the reply. It resolves after the last trace. */}
         <View layout={{ marginTop: space.s16, minHeight: en.secondary.lineHeight * 2 }}>
           {line !== undefined ? (
-            <Reveal key={line} step="answer" delay={failure !== null ? 0 : traceDone(content.expected.length)}>
+            <Reveal key={line} step="answer" delay={failure !== null || recording ? 0 : traceDone(content.expected.length)}>
               <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} iosRenderer="label">
                 {line}
               </Text>
@@ -208,10 +220,18 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
         <>
           {/* The bar is lower than the 96 microphone it replaces: the difference stays reserved, so the centred reply does not move when the result comes. */}
           <View layout={{ height: MIC - size.bottomBarHeight }} />
-          <BottomBar gap={space.s12}>
-            <IconButton icon="retry" label="Try again" hit={56} onPress={start} />
-            {grade === null ? grades : <Pill label="Next" onPress={next} />}
-          </BottomBar>
+          {failure !== null ? (
+            // The recording failed: trying again is what to do; grading it is still one tap, quietly.
+            <BottomBar gap={space.s12}>
+              <Pill label="Try again" width={TRY_AGAIN} onPress={start} />
+              <GradeBar onGrade={onGrade} quiet />
+            </BottomBar>
+          ) : (
+            <BottomBar gap={space.s12}>
+              <IconButton icon="retry" label="Try again" hit={56} onPress={start} />
+              {grade === null ? grades : <Pill label="Next" onPress={next} />}
+            </BottomBar>
+          )}
         </>
       ) : (
         // The 96 microphone is alone in the bar; its bottom edge sits on the bar's (learn-05).

@@ -2,6 +2,7 @@
 // dependency for the fixture of that state. See fixtures.ts for the state names.
 
 import { useMemo, type ComponentType } from 'react'
+import { RECORD_LAUNCH } from '../../app/devLaunch'
 import { DepsProvider } from './deps'
 import { createFixtureDeps, isDevState, type DevState } from './fixtures'
 
@@ -16,7 +17,7 @@ export interface ScreenProps<P extends object = object> {
 /** The dev state a screen was opened with, or undefined in release builds and normal use. */
 export function devStateOf(route: ScreenRoute | undefined): DevState | undefined {
   const state = route?.params?.devState
-  return __DEV__ && isDevState(state) ? state : undefined
+  return (__DEV__ || RECORD_LAUNCH !== undefined) && isDevState(state) ? state : undefined
 }
 
 export function withDevState<P extends ScreenProps<any>>(Screen: ComponentType<P>): ComponentType<P> {

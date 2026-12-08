@@ -10,6 +10,7 @@ import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type Rea
 import { View, useSafeAreaInsets } from 'nitro-ui-renderer'
 import { useSetting } from '../../app/services'
 import { useAppNavigation } from '../../app/navigation'
+import { RECORD_LAUNCH } from '../../app/devLaunch'
 import type { ReviewRating } from '../../core'
 import { size, space } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
@@ -37,7 +38,7 @@ const CardFrame = memo(function CardFrame({ first, frame, children }: { readonly
 })
 
 export function ReviewSessionScreen({ route }: { readonly route?: { readonly params?: ReviewSessionParams } }) {
-  const fixture = __DEV__ ? route?.params?.fixture : undefined
+  const fixture = __DEV__ || RECORD_LAUNCH !== undefined ? route?.params?.fixture : undefined
   const deps = useMemo<ScreenDeps | null>(() => (fixture === undefined ? null : queueDeps()), [fixture])
   const body = <SessionBody mode={route?.params?.mode ?? 'review'} fixture={fixture} />
   return deps === null ? body : <DepsProvider value={deps}>{body}</DepsProvider>
@@ -114,6 +115,7 @@ function SessionBody({ mode, fixture }: { readonly mode: 'review' | 'practice'; 
               forcePhase={fixture === 'speakRecording' ? 'recording' : fixture?.startsWith('speakResult') === true ? 'result' : undefined}
               {...(fixture === 'speakResultUnclear' ? { forceResult: 'unclear' as const } : fixture === 'speakResultCount' ? { forceResult: 'count' as const } : fixture === 'speakResultFailed' ? { forceResult: 'failed' as const } : {})}
               forceNoRecorder={fixture === 'speakSelfGrade'}
+              forceLivePaused={fixture === 'speakRecording'}
               fixture={fixture !== undefined}
             />
           )}

@@ -32,7 +32,18 @@ function setup(stage: VoicesFixture) {
   }
   const core: LearningCore = createLearningCore({ dictionary: loadDictionary(), storage: createMemoryStorage(), writeScheduler: { schedule: () => {} } })
   const voices = createVoices(fixtureVoiceBook(stage))
+  // The feed's timers by hand: "This is me" moves a moment after a turn is shown (`flush`).
+  const due: (() => void)[] = []
+  const flush = () => due.splice(0).forEach((run) => run())
   const live = createLiveSession({
+    schedule: (run, ms) => {
+      if (ms > 0) return () => {}
+      due.push(run)
+      return () => {
+        const at = due.indexOf(run)
+        if (at >= 0) due.splice(at, 1)
+      }
+    },
     engine,
     core,
     config: () => ({ ...DEFAULT_LIVE_CONFIG, apiKey: '' }),
@@ -69,7 +80,12 @@ function setup(stage: VoicesFixture) {
     emit({ type: 'transcript', event: { utteranceId: id, role: 'translation', session: other, language: other, text: translation, isFinal: true, timestampMs: 1400, speechStartMs: 0 } })
   }
   const line = (id: string) => live.feed.getLines().find((l) => l.id === id)!
-  return { live, core, voices, say, decide, line }
+  /** The stager shows these turns. */
+  const show = (...ids: string[]) => {
+    for (const id of ids) live.feed.markPresented(id)
+    flush()
+  }
+  return { live, core, voices, say, decide, line, show }
 }
 
 describe('turns by voice', () => {
@@ -133,17 +149,17 @@ describe('turns by voice', () => {
   })
 
   test('while the owner is not known: the language decides, a named turn offers "This is me", and claiming it makes that voice the owner', () => {
-    const { live, voices, say, decide, line } = setup('confirmed')
+    const { live, voices, say, decide, line, show } = setup('confirmed')
     decide('u1', 'v1')
     say('u1', 'zh', '你今天晚上在家吃饭吗？', 'Are you eating at home tonight?')
     decide('u2', 'v3')
     say('u2', 'zh', '在桌子上。', 'On the table.')
-    // The owner's Chinese, by language: a roommate turn for now, with its voice's name and the quiet offer.
+    // The owner's Chinese, by language: a roommate turn for now, with its voice's name; the quiet offer once it is shown.
     expect(line('u2').source).toBe('roommate')
     expect(line('u2').speaker).toBe('Speaker 3')
+    expect(line('u2').offerIsMe).toBeUndefined()
+    show('u1', 'u2')
     expect(line('u2').offerIsMe).toBe(true)
-    live.feed.markPresented('u1')
-    live.feed.markPresented('u2')
     live.claimTurn('u2')
     expect(voices.speakers().find((s) => s.id === 'v3')?.isOwner).toBe(true)
     // The owner's own turns carry no name; the side of a turn already shown does not change.
@@ -209,18 +225,26 @@ describe('turns by voice', () => {
     live.dispose()
   })
 
-  test('"This is me" sits on one turn: the most recent that shows a name', () => {
-    const { live, say, decide, line } = setup('confirmed')
+  test('"This is me" sits on one turn on screen: the most recent that shows a number, never a name', () => {
+    const { live, say, decide, line, show } = setup('confirmed')
     decide('u1', 'v1')
     say('u1', 'zh', '你今天晚上在家吃饭吗？', 'Are you eating at home tonight?')
+    show('u1')
+    // Lin has a name: never "Lin  This is me".
+    expect(line('u1').speaker).toMatch(/^Lin · /)
+    expect(line('u1').offerIsMe).toBeUndefined()
     decide('u2', 'v3')
     say('u2', 'zh', '在桌子上。', 'On the table.')
     expect(line('u2').speaker).toBe('Speaker 3')
+    // Not on a turn that is not on screen yet.
+    expect(line('u2').offerIsMe).toBeUndefined()
+    show('u2')
     expect(line('u1').offerIsMe).toBeUndefined()
     expect(line('u2').offerIsMe).toBe(true)
     // The same voice goes on: its name is not repeated, so the offer stays where the name is.
     decide('u3', 'v3')
     say('u3', 'zh', '我先走了。', 'I’m heading out.')
+    show('u3')
     expect(line('u3').speaker).toBeUndefined()
     expect(line('u3').offerIsMe).toBeUndefined()
     expect(line('u2').offerIsMe).toBe(true)
@@ -228,16 +252,15 @@ describe('turns by voice', () => {
   })
 
   test('the first time a voice the module is unsure of speaks Chinese while the owner is unknown, that turn offers "This is me"', () => {
-    const { live, voices, say, decide, line } = setup('confirmed')
+    const { live, voices, say, decide, line, show } = setup('confirmed')
     say('u0', 'zh', '你今天晚上在家吃饭吗？', 'Are you eating at home tonight?')
     decide('u1', 'v3', { status: 'provisional', confidence: 0.4 })
     say('u1', 'zh', '我想吃饺子。', 'I want to eat dumplings.')
+    show('u0', 'u1')
     // No name (the voice is not sure), only the quiet offer.
     expect(line('u1').speaker).toBeUndefined()
     expect(line('u1').offerIsMe).toBe(true)
     expect(line('u0').offerIsMe).toBeUndefined()
-    live.feed.markPresented('u0')
-    live.feed.markPresented('u1')
     live.claimTurn('u1')
     expect(voices.speakers().find((s) => s.id === 'v3')?.isOwner).toBe(true)
     expect(line('u1').offerIsMe).toBeUndefined()

@@ -63,6 +63,8 @@ export interface RecordingAttempt {
   finish(): Promise<AttemptResult>
   /** Stops and discards (the card left the screen). */
   cancel(): void
+  /** Resolves true once live listening was paused to lend this attempt the microphone (false: nothing was paused). */
+  readonly livePaused?: Promise<boolean>
 }
 
 export interface ToneRecorder {
@@ -144,8 +146,15 @@ export interface ToneFeedback {
   readonly sure: boolean
   /** Per syllable: it sounded right (`calls[i] === 'right'`). */
   readonly matched: readonly boolean[]
+  /** Tones that sounded right on strong evidence (`SURE_MATCH`). */
   readonly right: number
+  /**
+   * Tones the recogniser matched on weak evidence: shown and worded as unclear ("couldn't tell"), never as right; counted
+   * with the right ones only for Hard against Again when another tone was clearly different.
+   */
+  readonly weak: number
   readonly different: number
+  /** Tones Ting could not tell, weak matches included. */
   readonly unclear: number
   readonly total: number
   /** The one line under the reply: what sounded right, what could not be told, then the one tone to fix. */
@@ -190,7 +199,11 @@ function callOf(expected: ExpectedSyllable, heard: SyllableResult | undefined, c
 /** "3 of 4 tones sounded right, 1 unclear. 你 dips, then rises." */
 export function toneFeedback(expected: readonly ExpectedSyllable[], result: AttemptResult): ToneFeedback {
   const countMismatch = result.countMismatch === true
-  const calls = expected.map((s, i) => callOf(s, result.syllables[i], countMismatch))
+  const heard = expected.map((s, i) => callOf(s, result.syllables[i], countMismatch))
+  // A match on weak evidence is not "sounded right": Ting could not tell (round 3).
+  const weakAt = heard.map((call, i) => call === 'right' && (result.syllables[i]?.confidence ?? 0) < SURE_MATCH)
+  const calls = heard.map((call, i): SyllableCall => (weakAt[i] ? 'unclear' : call))
+  const weak = weakAt.filter(Boolean).length
   const count = (call: SyllableCall) => calls.filter((c) => c === call).length
   const right = count('right')
   const different = count('different')
@@ -198,8 +211,8 @@ export function toneFeedback(expected: readonly ExpectedSyllable[], result: Atte
   const total = expected.length
   const nothingHeard = result.nothingHeard ?? result.syllables.every((s) => s.detected === null && s.verdict === undefined)
   const allMatched = total > 0 && right === total
-  const sure = allMatched && expected.every((_, i) => (result.syllables[i]?.confidence ?? 0) >= SURE_MATCH)
-  const base = { calls, sure, matched: calls.map((c) => c === 'right'), right, different, unclear, total, nothingHeard, countMismatch, allMatched }
+  const sure = allMatched
+  const base = { calls, sure, matched: calls.map((c) => c === 'right'), right, weak, different, unclear, total, nothingHeard, countMismatch, allMatched }
   const miss = calls.indexOf('different')
   const fix = miss < 0 ? '' : `${expected[miss]!.text} ${SHAPE_WORDS[expected[miss]!.tone]}.`
   let line: string
@@ -219,8 +232,8 @@ export function toneFeedback(expected: readonly ExpectedSyllable[], result: Atte
  * without a recorder. Easy is never given automatically.
  */
 export function gradeFromFeedback(feedback: ToneFeedback): 1 | 2 | 3 | null {
-  const judged = feedback.right + feedback.different
-  if (feedback.different > 0) return feedback.right / judged >= 0.5 ? 2 : 1
+  const judged = feedback.right + feedback.weak + feedback.different
+  if (feedback.different > 0) return (feedback.right + feedback.weak) / judged >= 0.5 ? 2 : 1
   return feedback.sure ? 3 : null
 }
 
@@ -233,7 +246,8 @@ export function failedAttempt(expected: readonly ExpectedSyllable[]): AttemptRes
 export function failureLine(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
   if (/microphone access is off/i.test(message)) return 'Microphone access is off. Turn it on in Settings.'
-  return 'Recording stopped. Try again.'
+  // The bar's primary is Try again: the line says only what happened.
+  return 'Recording stopped.'
 }
 
 export interface AttemptOutcome {
@@ -252,7 +266,7 @@ export function runAttempt(
   expected: readonly ExpectedSyllable[],
   onTrace: ((trace: SyllableTrace) => void) | undefined,
   onDone: (outcome: AttemptOutcome) => void,
-): { stop(): void; cancel(): void } {
+): { stop(): void; cancel(): void; readonly livePaused: Promise<boolean> } {
   let done = false
   const attempt = recorder.recordAttempt(expected, onTrace)
   let unsubscribe: (() => void) | undefined
@@ -267,6 +281,7 @@ export function runAttempt(
   }
   unsubscribe = recorder.onAutoStop?.(stop)
   return {
+    livePaused: attempt.livePaused ?? Promise.resolve(false),
     stop,
     cancel() {
       if (done) return

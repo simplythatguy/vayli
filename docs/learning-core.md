@@ -797,6 +797,8 @@ The display shows a word only once it can no longer move to another chunk or cha
 
 Measured on the design's paragraph (section 12) streamed in 1 s batches on its timing model (`turns.test.ts`): an English word is settled p50 0 s and p90 1 s after its text arrives; waiting for its chunk's line to be done would be p50 2 s, p90 4 s. 130 of 140 words are settled before their line is done. On the randomly cut streams above, no settled text ever changed or moved (`SettledWatch`), and no settled display word's text changed.
 
+**Placed once (round 3).** A short line said as a line of its own goes through `acks.reaction(event, holderLine, { own: true })`: the same rules decide it, but the app holds its text off screen until the decision no longer waits (`checking` is true while a meaning check is in flight), for at most 1.2 s, and then places it once as a turn or as an acknowledgement. The meaning check is asked at the engine's first `pending` report of the line, not after the holder goes on, so its answer normally arrives inside the cap. Measured numbers are in `docs/design/calm-transcript.md` 11.11.
+
 ### Read-back text
 
 A session that should stay silent sometimes reads the speaker's own words back in the same language; the engine drops that audio but not the text (live-engine 4d). The line drops it from the translation streams it keeps, deciding from the streams alone:

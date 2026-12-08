@@ -13,7 +13,7 @@ import { a11yProps, haptic, usePress } from '../../../ui'
 
 const LABELS: Readonly<Record<ReviewRating, string>> = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' }
 
-const Cell = memo(function Cell({ rating, onGrade, primary = false }: { readonly rating: ReviewRating; readonly onGrade: (r: ReviewRating) => void; readonly primary?: boolean }) {
+const Cell = memo(function Cell({ rating, onGrade, primary = false, quiet = false }: { readonly rating: ReviewRating; readonly onGrade: (r: ReviewRating) => void; readonly primary?: boolean; readonly quiet?: boolean }) {
   const c = useColors()
   const recognizers = usePress({ onPress: () => onGrade(rating), ...(primary ? { rest: c.primary, lightFill: true } : {}) })
   return (
@@ -23,24 +23,25 @@ const Cell = memo(function Cell({ rating, onGrade, primary = false }: { readonly
       style={{ cornerRadius: size.pill / 2, background: primary ? c.primary : undefined }}
       {...a11yProps({ label: LABELS[rating], role: 'button' })}
     >
-      <Text fontSize={en.button.size} lineHeight={en.button.lineHeight} fontWeight={en.button.weight} color={primary ? c.onPrimary : c.ink} numberOfLines={1} iosRenderer="core-text">
+      <Text fontSize={en.button.size} lineHeight={en.button.lineHeight} fontWeight={en.button.weight} color={primary ? c.onPrimary : quiet ? c.inkSecondary : c.ink} numberOfLines={1} iosRenderer="core-text">
         {LABELS[rating]}
       </Text>
     </View>
   )
 })
 
-export const GradeBar = memo(function GradeBar({ onGrade }: { readonly onGrade: (rating: ReviewRating) => void }) {
+/** `quiet`: no primary and quieter labels, beside a primary that is not a grade (Try again after a failed recording). */
+export const GradeBar = memo(function GradeBar({ onGrade, quiet = false }: { readonly onGrade: (rating: ReviewRating) => void; readonly quiet?: boolean }) {
   const choose = (rating: ReviewRating) => {
     haptic('selection')
     onGrade(rating)
   }
   return (
     <View layout={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.s8 }}>
-      <Cell rating={1} onGrade={choose} />
-      <Cell rating={2} onGrade={choose} />
-      <Cell rating={3} onGrade={choose} primary />
-      <Cell rating={4} onGrade={choose} />
+      <Cell rating={1} onGrade={choose} quiet={quiet} />
+      <Cell rating={2} onGrade={choose} quiet={quiet} />
+      <Cell rating={3} onGrade={choose} primary={!quiet} quiet={quiet} />
+      <Cell rating={4} onGrade={choose} quiet={quiet} />
     </View>
   )
 })

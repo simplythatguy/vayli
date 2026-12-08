@@ -308,7 +308,7 @@ describe('never a flush', () => {
           }
         },
       }
-      const feed = new LiveFeed({ core: createFixtureCore('beginner'), speakerName: () => 'Lin', now: () => t })
+      const feed = new LiveFeed({ core: createFixtureCore('beginner'), speakerName: () => 'Lin', now: () => t, schedule: (fn, ms) => (clock as StageClock).later(fn, ms) })
       const activity = { value: { silent: false, conversation: true }, get() { return this.value }, set(v: { silent: boolean; conversation: boolean }) { this.value = v } }
       const staged = new StagedFeed({ getLines: () => feed.getLines(), subscribe: (fn) => feed.subscribe(() => fn()) }, { clock, stepMs: 280 })
       const seen = trace(staged, clock)
@@ -350,7 +350,7 @@ describe('names arriving and changing mid-stream (speaker recognition)', () => {
         },
       }
       const voices = createVoices(fixtureVoiceBook(which === 'voices-para' ? 'owner' : 'confirmed'))
-      const feed = new LiveFeed({ core: createFixtureCore('beginner'), speakerName: () => 'Lin', now: () => t, speakers: voices.turns, ownerUnknown: () => voices.ownerUnknown() })
+      const feed = new LiveFeed({ core: createFixtureCore('beginner'), speakerName: () => 'Lin', now: () => t, speakers: voices.turns, ownerUnknown: () => voices.ownerUnknown(), schedule: (fn, ms) => (clock as StageClock).later(fn, ms) })
       voices.onLabels((updates) => feed.relabel(updates.map((u) => u.turnId)))
       const activity = { value: { silent: false, conversation: true }, get() { return this.value }, set(v: { silent: boolean; conversation: boolean }) { this.value = v } }
       const staged = new StagedFeed({ getLines: () => feed.getLines(), subscribe: (fn) => feed.subscribe(() => fn()) }, { clock, stepMs: 280, onPresented: (id) => feed.markPresented(id) })

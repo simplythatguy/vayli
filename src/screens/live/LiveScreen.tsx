@@ -42,7 +42,7 @@ import {
   type TranscriptLineData,
 } from '../../ui'
 import { useTextScale } from '../../platform'
-import { RECORD_FIXTURE } from '../../app/devLaunch'
+import { RECORD_FIXTURE, RECORD_LAUNCH } from '../../app/devLaunch'
 import { lineText } from './wordSheetModel'
 import { Feed } from './Feed'
 import { SpeakerRename } from './SpeakerRename'
@@ -258,7 +258,7 @@ function RecordMeter() {
 }
 
 export function LiveScreen({ route }: LiveScreenProps) {
-  const fixtureName = __DEV__ ? route?.params?.fixture : RECORD_FIXTURE
+  const fixtureName = __DEV__ || RECORD_LAUNCH !== undefined ? route?.params?.fixture ?? RECORD_FIXTURE : RECORD_FIXTURE
   // Fixtures run on their own memory core, so screenshots never touch the owner's learning data.
   const fixture = useMemo(() => (isLiveFixture(fixtureName) ? createFixtureSession(fixtureName) : undefined), [fixtureName])
   useEffect(() => () => fixture?.session.dispose(), [fixture])

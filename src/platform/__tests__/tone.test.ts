@@ -113,8 +113,17 @@ describe('platform tone recorder', () => {
     await tick()
     expect(log).toEqual(['pause'])
     expect(native.calls).toEqual(['start'])
+    // The card says "Listening paused" while this holds.
+    expect(await run.livePaused).toBe(true)
     await run.finish()
     expect(log).toEqual(['pause', 'resume'])
+  })
+
+  test('nothing to pause (live listening was not running): the attempt says so', async () => {
+    const native = fakeNative(attempt([syllable(2, 'match', 2), syllable(3, 'match', 3)]))
+    const run = createPlatformToneRecorder({ native, pauseLive: async () => undefined }).recordAttempt(NI_HAO)
+    expect(await run.livePaused).toBe(false)
+    await run.finish()
   })
 
   test('a failed start rejects finish and still resumes live listening', async () => {
@@ -203,7 +212,7 @@ describe('platform tone recorder', () => {
     run.stop()
     run.cancel()
     await tick()
-    expect(outcomes.map((o) => o.failure)).toEqual(['Recording stopped. Try again.'])
+    expect(outcomes.map((o) => o.failure)).toEqual(['Recording stopped.'])
     expect(native.calls).toEqual(['start', 'finish'])
     expect(log).toEqual(['resume'])
   })

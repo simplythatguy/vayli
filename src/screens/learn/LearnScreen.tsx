@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ScrollView, ScrollViewContent, Text, View } from 'nitro-ui-renderer'
 import { openRoute, useAppNavigation } from '../../app/navigation'
+import { RECORD_LAUNCH } from '../../app/devLaunch'
 import { space, zh } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import { HeaderRow, Pill, SoftEdges } from '../../ui'
@@ -17,7 +18,7 @@ import { DepsProvider, useDeps, type ScreenDeps } from './shared/deps'
 import { Statement } from './shared/Statement'
 
 export function LearnScreen({ route }: { readonly route?: { readonly params?: LearnRouteParams } }) {
-  const fixture = __DEV__ ? route?.params?.fixture : undefined
+  const fixture = __DEV__ || RECORD_LAUNCH !== undefined ? route?.params?.fixture : undefined
   const deps = useMemo<ScreenDeps | null>(() => {
     if (fixture === 'queue') return queueDeps()
     if (fixture === 'empty') return scheduledDeps()

@@ -13,9 +13,13 @@
 // - Inside a turn, words that did not change keep their `LineWord` object, and chunks that did not change keep
 //   their `TranscriptChunk` object; a closed chunk is never rebuilt.
 // - A word state change reaches only the turns that show that word: the core republishes those live lines.
-// - Each final utterance is logged to the core exactly once.
+// - Each final utterance is logged to the core exactly once, and only once it is a turn on the feed.
+//
+// A short line of its own from someone other than the speaker holding the floor ("对对对" between two of her lines,
+// "yeah" in her pause) may be a reaction. Its text is held off the feed until that is decided, and then placed once:
+// as a turn, or as an acknowledgement after the speaker's newest chunk (calm transcript 11.11). See `hold`.
 import { formatClock } from '../core/time'
-import { CONVERSATION_GAP_MS, OWNER_SPEAKER, STABLE_LOOKBACK, type LearningCore, type LineSnapshot, type LiveLine, type Utterance } from '../core'
+import { ACK_RULES, CONVERSATION_GAP_MS, OWNER_SPEAKER, STABLE_LOOKBACK, ackSize, endsWithQuestion, lineForm, type AckDecision, type LearningCore, type LineSnapshot, type LiveLine, type Utterance } from '../core'
 import { displayWords, type ChunkLine } from '../core'
 import type { LiveEvent, ReactionEvent, TranscriptEvent, VoiceMark } from '../live/types'
 import { joinEnglish, splitWords } from '../ui/transcript/words'
@@ -39,6 +43,23 @@ export { CONVERSATION_GAP_MS }
 
 /** After this much quiet, the speaker line carries the time again (calm transcript 10.2). */
 export const SPEAKER_TIME_AFTER_MS = 5 * 60 * 1000
+
+/**
+ * A short line that may be a reaction waits off the feed for its decision at most this long, then is placed as a turn
+ * (coordinator's decision, round 3). Only its text waits: its translated voice is the engine's and never waits for this.
+ */
+export const REACTION_HOLD_MS = 1200
+
+/**
+ * A short line may be a reaction only when it arrives this soon after the floor-holder's last text (S3 on the arrival
+ * clock: the engine's `ReactionSettings.gapMs`, which includes the ~1 s cadence of transcript batches).
+ */
+export const REACTION_GAP_MS = 2500
+
+/** Reactions kept after they were decided, so that every later event for them keeps their disposition. */
+const KEPT_REACTIONS = 64
+
+type LoggedAck = NonNullable<Utterance['acks']>[number]
 
 export type FeedChange =
   | { readonly kind: 'insert'; readonly index: number; readonly line: TranscriptLineData }
@@ -83,6 +104,15 @@ export interface LiveFeedOptions {
   readonly ownerUnknown?: () => boolean
   /** The voice is the owner's ("This is me", or inferred): its lines are logged as the owner's. */
   readonly isOwnerVoice?: (speakerId: string) => boolean
+  /** Runs `run` after `ms`; returns the function that cancels it. Defaults to the runtime's timers. */
+  readonly schedule?: (run: () => void, ms: number) => () => void
+}
+
+declare function setTimeout(callback: () => void, ms: number): unknown
+declare function clearTimeout(handle: unknown): void
+const defaultSchedule = (run: () => void, ms: number) => {
+  const handle = setTimeout(run, ms)
+  return () => clearTimeout(handle)
 }
 
 /** English words still being revised are drawn quieter: the last few while the text is not final. */
@@ -96,6 +126,19 @@ interface Conversation {
 
 interface Turn {
   readonly id: string
+  /**
+   * `held`: a short line that may be a reaction, off the feed until decided (`hold`). `placed`: a turn on the feed.
+   * `reaction`: decided a reaction; never on the feed, never logged, kept so later events keep that.
+   */
+  state: 'held' | 'placed' | 'reaction'
+  /** While held or a reaction: the turn whose speaker held the floor when it began. */
+  holder: Turn | undefined
+  /** Cancels the hold's cap. */
+  cancelHold: (() => void) | undefined
+  /** As a reaction: the turn its acknowledgement was placed in, and the acknowledgement's id there. */
+  ack: { readonly turn: Turn; readonly id: string } | undefined
+  /** Reactions recorded on this turn's line: written to its logged line (`Utterance.acks`). */
+  readonly reactions: LoggedAck[]
   side: TurnSide
   /** The language said (the first source event's). Fixed with speaker recognition, like the side. */
   spoken: Spoken
@@ -313,12 +356,30 @@ export class LiveFeed {
   private readonly stageNow: () => number
   /** Stager clock minus engine clock (voice marks are on the engine's). */
   private clockOffset = Number.POSITIVE_INFINITY
+  private readonly schedule: (run: () => void, ms: number) => () => void
+  /** Utterances decided reactions, newest last (their turns are kept for later events, up to `KEPT_REACTIONS`). */
+  private readonly reactionIds: string[] = []
+  /** Reactions older than that: every event for them is ignored. */
+  private readonly gone = new Set<string>()
+  /** The engine's run id of each short line of its own, for the core's decisions about it. */
+  private readonly runs = new Map<string, string>()
+  /** Reaction events that came before their utterance's first text. */
+  private readonly early = new Map<string, ReactionEvent>()
+  private readonly stopDecisions: () => void
+  private offerDue: (() => void) | undefined
 
   constructor(options: LiveFeedOptions) {
     this.options = options
     this.now = options.now ?? (() => Date.now())
     this.stageNow = options.stageNow ?? (() => performance.now())
     this.maxTurns = options.maxTurns ?? 200
+    this.schedule = options.schedule ?? defaultSchedule
+    // The meaning check answers after the engine's event: a short line waiting for it is placed then.
+    this.stopDecisions = options.core.acks.subscribe((decision) => {
+      const id = this.runs.get(decision.id)
+      const turn = id === undefined ? undefined : this.byId.get(id)
+      if (turn !== undefined) this.decided(turn, decision)
+    })
   }
 
   /** Every turn, oldest first. The array is new after any change; unchanged turns keep their object. */
@@ -356,9 +417,15 @@ export class LiveFeed {
    */
   private reaction(event: ReactionEvent): void {
     const turn = this.byId.get(event.utteranceId)
-    if (turn === undefined) return
-    if (isChinese(event.language) === isChinese(event.holderLanguage)) {
-      this.sameLanguageReaction(turn, event)
+    if (turn === undefined) {
+      if (this.gone.has(event.utteranceId)) return
+      this.early.set(event.utteranceId, event)
+      if (this.early.size > 32) this.early.delete(this.early.keys().next().value as string)
+      return
+    }
+    // The run is what this utterance said (a line of its own), not a run of the other language inside it.
+    if (isChinese(event.language) === (turn.spoken === 'zh')) {
+      this.ownReaction(turn, event)
       return
     }
     turn.updating = true
@@ -374,27 +441,202 @@ export class LiveFeed {
   }
 
   /**
-   * A reaction in the turn-holder's own language, told apart by a sure change of voice (docs/speaker-id.md §7.7,
-   * docs/live-engine.md §4i). A voice is known per utterance, so the engine sends it for its own utterance, which the
-   * feed made a turn. Decided a reaction while that turn is not on screen yet (the holder's turn before it is still
-   * being presented), it leaves the feed and becomes the acknowledgement after the holder's newest chunk, as a reaction
-   * in the other language does. Once shown, it stays a turn: nothing shown moves or goes.
+   * The engine's decision about a short line said as a line of its own: a reaction in a pause of its own, or one in the
+   * holder's language told apart by a sure change of voice (docs/speaker-id.md §7.7, docs/live-engine.md §4i). The
+   * core applies its rules to it (S6, S7, the meaning check: a line it would keep as a turn is a turn) and the feed
+   * places it once (`decided`). A turn already on screen stays a turn: nothing shown moves or goes.
    */
-  private sameLanguageReaction(turn: Turn, event: ReactionEvent): void {
-    if (event.decision !== 'reaction' || turn.presented) return
-    const index = this.turns.indexOf(turn)
-    const holder = index > 0 ? this.turns[index - 1] : undefined
+  private ownReaction(turn: Turn, event: ReactionEvent): void {
+    if (turn.state === 'placed' && turn.presented) return
+    const holder = turn.holder ?? this.turns[this.turns.indexOf(turn) - 1]
     if (holder === undefined) return
-    this.turns.splice(index, 1)
+    turn.holder = holder
+    this.runs.set(event.reactionId, turn.id)
+    if (this.runs.size > 256) this.runs.delete(this.runs.keys().next().value as string)
+    // The core's decision reaches `decided` through its listener.
+    this.options.core.acks.reaction(event, holder.line, { own: true })
+  }
+
+  /** A short line's decision, from the engine's event or the meaning check's answer. */
+  private decided(turn: Turn, decision: AckDecision): void {
+    if (decision.kind === 'pending' || (decision.kind === 'ack' && decision.checking === true)) return
+    if (decision.kind === 'ack') this.toReaction(turn)
+    else if (turn.state === 'held') this.place(turn)
+    else if (turn.state === 'reaction') this.upgrade(turn)
+  }
+
+  /**
+   * Whether a new utterance is a short line that may be a reaction, and to whom: a short line (S2) whose own form
+   * neither asks nor tells (S6), from someone other than the floor-holder (S1: another language, or with speaker
+   * recognition possibly another voice), arriving inside or just after the holder's speech (S3), and not after a
+   * question (S5: a short line then is an answer). Returns the holder.
+   */
+  private floorHolder(turn: Turn, event: TranscriptEvent): Turn | undefined {
+    if (event.role !== 'source' || !this.isShort(turn)) return undefined
+    const holder = this.turns[this.turns.length - 1]
+    if (holder === undefined || event.timestampMs - holder.lastAt > REACTION_GAP_MS) return undefined
+    if (endsWithQuestion(holder.sourceText)) return undefined
+    if (holder.spoken === turn.spoken) {
+      const speakers = this.options.speakers
+      if (speakers === undefined) return undefined
+      const a = speakers.turn(holder.id)?.speakerId
+      const b = speakers.turn(turn.id)?.speakerId
+      if (a !== undefined && b !== undefined && a === b) return undefined
+    }
+    return holder
+  }
+
+  /** What was said is short (S2) and its form neither asks nor tells (S6). */
+  private isShort(turn: Turn): boolean {
+    const text = turn.sourceText.trim()
+    if (text === '') return false
+    const limit = turn.spoken === 'zh' ? ACK_RULES.maxZh : ACK_RULES.maxEn
+    return ackSize(text, turn.spoken) <= limit && !lineForm(text, turn.spoken).turn
+  }
+
+  /**
+   * Holds a short line off the feed until it is decided (round 3): the meaning check answers, or the engine sees the
+   * holder go on (a reaction) or stop (a turn). After `REACTION_HOLD_MS` it is placed as a turn. Either way it is
+   * placed once and never reclassified on screen.
+   */
+  private hold(turn: Turn, holder: Turn): void {
+    turn.state = 'held'
+    turn.holder = holder
+    turn.cancelHold = this.schedule(() => this.place(turn), REACTION_HOLD_MS)
+  }
+
+  /** A reaction event that came before its utterance's first text, applied once the utterance has a turn. */
+  private applyEarly(id: string): void {
+    const early = this.early.get(id)
+    if (early === undefined) return
+    this.early.delete(id)
+    this.reaction(early)
+  }
+
+  /** Puts a turn on the feed, as its newest turn, and logs it once final. */
+  private place(turn: Turn): void {
+    if (turn.state === 'placed' || !this.byId.has(turn.id)) return
+    turn.cancelHold?.()
+    turn.cancelHold = undefined
+    turn.state = 'placed'
+    const changes: FeedChange[] = []
+    this.insert(turn, changes)
+    this.syncOffer(changes)
+    this.emit(changes)
+    this.settle(turn)
+  }
+
+  private insert(turn: Turn, changes: FeedChange[]): void {
+    // The time goes on the first roommate turn after a start or 5 minutes of quiet (owners have no speaker line).
+    if (turn.side === 'roommate') {
+      turn.timed = turn.conversation.roommates.size === 0 || turn.afterQuiet
+      turn.conversation.roommates.add(ROOMMATE_SPEAKER)
+    }
+    const index = this.turns.length
+    this.turns.push(turn)
+    this.linesDirty = true
+    this.rebuild(turn, index)
+    changes.push({ kind: 'insert', index, line: turn.data })
+    while (this.turns.length > this.maxTurns) {
+      const dropped = this.turns.shift()!
+      this.forget(dropped)
+      changes.push({ kind: 'remove', index: 0, id: dropped.id })
+    }
+  }
+
+  private forget(turn: Turn): void {
+    turn.cancelHold?.()
     this.byId.delete(turn.id)
     turn.unsubscribe()
-    turn.line.dispose()
     this.options.speakers?.closeTurn(turn.id)
-    this.linesDirty = true
-    this.emit([{ kind: 'remove', index, id: turn.id }])
-    const text = event.text.trim().replace(/[,，、;；:：]+$/u, '')
-    const chunks = holder.data.chunks?.length ?? 1
-    this.addAck(holder.id, Math.max(0, chunks - 1), { id: `${holder.id}#${event.reactionId}:ack`, text, language: isChinese(event.language) ? 'zh' : 'en' })
+    turn.line.dispose()
+  }
+
+  /**
+   * Decided a reaction while not on screen: it leaves the feed (and the log, if it was logged before it was decided)
+   * and becomes the acknowledgement after the holder's newest chunk, recorded on that line in the log. Nothing in it
+   * counts as heard. It keeps this disposition for every later event, unless it grows into a turn (`upgrade`).
+   */
+  private toReaction(turn: Turn): void {
+    if (turn.state === 'reaction' || (turn.state === 'placed' && turn.presented)) return
+    const holder = turn.holder
+    if (holder === undefined || !this.byId.has(holder.id)) return
+    turn.cancelHold?.()
+    turn.cancelHold = undefined
+    if (turn.state === 'placed') {
+      const index = this.turns.indexOf(turn)
+      this.turns.splice(index, 1)
+      this.linesDirty = true
+      if (this.offered === turn.id) this.offered = undefined
+      this.emit([{ kind: 'remove', index, id: turn.id }])
+    }
+    turn.state = 'reaction'
+    if (turn.logged) {
+      this.options.core.log.remove([turn.id])
+      turn.logged = false
+    }
+    // After the holder's newest chunk: the holder's turn, or the newest turn of the same speaker after it.
+    const target = this.continuing(holder)
+    // Without the mark that closed it as a line ("Yeah." is "Yeah" between her chunks); a question or exclamation keeps it.
+    const text = turn.sourceText.trim().replace(/[,，、;；:：.。]+$/u, '')
+    const id = `${turn.id}:ack`
+    turn.ack = { turn: target, id }
+    target.line.addAck({ id, text, language: turn.spoken, chunk: Math.max(0, target.line.currentChunk()) })
+    target.reactions.push({ id: turn.id, text, language: turn.spoken, chunk: Math.max(0, target.line.currentChunk()) })
+    this.writeReactions(target)
+    this.reactionIds.push(turn.id)
+    while (this.reactionIds.length > KEPT_REACTIONS) {
+      const old = this.byId.get(this.reactionIds.shift()!)
+      if (old === undefined) continue
+      this.forget(old)
+      this.gone.add(old.id)
+      if (this.gone.size > 500) this.gone.delete(this.gone.values().next().value as string)
+    }
+    const changes: FeedChange[] = []
+    this.syncOffer(changes)
+    this.emit(changes)
+  }
+
+  /**
+   * A reaction that grew into a turn (more words, or words that ask or tell) or that the meaning check made one: its
+   * acknowledgement goes if it was not shown yet (if it was, it stays exactly as it is), and the turn opens as the
+   * newest on the feed.
+   */
+  private upgrade(turn: Turn): void {
+    if (turn.state !== 'reaction') return
+    const ack = turn.ack
+    if (ack !== undefined) {
+      ack.turn.line.upgradeAck(ack.id)
+      const at = ack.turn.reactions.findIndex((item) => item.id === turn.id)
+      if (at >= 0) ack.turn.reactions.splice(at, 1)
+      this.writeReactions(ack.turn)
+      turn.ack = undefined
+    }
+    const at = this.reactionIds.indexOf(turn.id)
+    if (at >= 0) this.reactionIds.splice(at, 1)
+    this.place(turn)
+  }
+
+  /**
+   * Where the acknowledgement goes: after the holder's chunk it followed, unless the holder has gone on in a turn that is
+   * on screen already (then after that turn's newest chunk, once it closes: an acknowledgement never pushes shown text).
+   */
+  private continuing(holder: Turn): Turn {
+    for (let i = this.turns.length - 1; i >= 0; i--) {
+      const turn = this.turns[i]!
+      if (turn === holder) break
+      if (turn.presented && turn.side === holder.side && turn.spoken === holder.spoken) return turn
+    }
+    return holder
+  }
+
+  /** The reactions recorded on a logged line. */
+  private writeReactions(turn: Turn): void {
+    if (!turn.logged) return
+    const log = this.options.core.log
+    const logged = log.get(turn.id)
+    if (logged === undefined || (turn.reactions.length === 0 && logged.acks === undefined)) return
+    log.update(turn.id, { acks: turn.reactions.length === 0 ? undefined : [...turn.reactions] })
   }
 
   /** When a piece of translated voice reaches the ear (§4h): the lead line's words keep time with it. */
@@ -406,7 +648,7 @@ export class LiveFeed {
     if (last !== undefined && mark.textLength <= last.textLength) return
     list.push({ textLength: mark.textLength, playAt: mark.playAtMs + this.clockOffset })
     const index = this.turns.indexOf(turn)
-    if (this.rebuild(turn, index)) this.emit([{ kind: 'update', index, line: turn.data }])
+    if (index >= 0 && this.rebuild(turn, index)) this.emit([{ kind: 'update', index, line: turn.data }])
   }
 
   /**
@@ -421,7 +663,7 @@ export class LiveFeed {
     if (list.some((a) => a.text === ack.text)) return
     turn.acks.set(afterChunk, [...list, ack])
     const index = this.turns.indexOf(turn)
-    if (this.rebuild(turn, index)) this.emit([{ kind: 'update', index, line: turn.data }])
+    if (index >= 0 && this.rebuild(turn, index)) this.emit([{ kind: 'update', index, line: turn.data }])
   }
 
   /**
@@ -473,7 +715,17 @@ export class LiveFeed {
    */
   markPresented(turnId: string): void {
     const turn = this.byId.get(turnId)
-    if (turn !== undefined) turn.presented = true
+    if (turn === undefined || turn.presented) return
+    turn.presented = true
+    // "This is me" goes only on a turn that is on screen: it may move here now. Not from inside the stager's own
+    // update (it calls this while it advances), so a moment later.
+    if (this.options.speakers === undefined || this.offerDue !== undefined) return
+    this.offerDue = this.schedule(() => {
+      this.offerDue = undefined
+      const changes: FeedChange[] = []
+      this.syncOffer(changes)
+      this.emit(changes)
+    }, 0)
   }
 
   /** Re-reads speaker names (after a rename). */
@@ -488,15 +740,11 @@ export class LiveFeed {
 
   clear(): void {
     const changes: FeedChange[] = []
-    for (let index = this.turns.length - 1; index >= 0; index--) {
-      const turn = this.turns[index]!
-      turn.unsubscribe()
-      turn.line.dispose()
-      this.options.speakers?.closeTurn(turn.id)
-      changes.push({ kind: 'remove', index, id: turn.id })
-    }
+    for (let index = this.turns.length - 1; index >= 0; index--) changes.push({ kind: 'remove', index, id: this.turns[index]!.id })
+    for (const turn of [...this.byId.values()]) this.forget(turn)
     this.turns.length = 0
     this.byId.clear()
+    this.reactionIds.length = 0
     this.linesDirty = true
     this.conversation = undefined
     this.offered = undefined
@@ -504,10 +752,13 @@ export class LiveFeed {
   }
 
   dispose(): void {
-    for (const turn of this.turns) {
+    for (const turn of [...this.byId.values()]) {
+      turn.cancelHold?.()
       turn.unsubscribe()
       turn.line.dispose()
     }
+    this.offerDue?.()
+    this.stopDecisions()
     this.turns.length = 0
     this.byId.clear()
     this.listeners.clear()
@@ -518,28 +769,37 @@ export class LiveFeed {
     this.clockOffset = Math.min(this.clockOffset, this.stageNow() - event.timestampMs)
     const changes: FeedChange[] = []
     let turn = this.byId.get(event.utteranceId)
-    let index: number
     if (turn === undefined) {
-      if (event.text.trim() === '') return
+      // A reaction decided long ago: its late translation or a revision opens nothing.
+      if (event.text.trim() === '' || this.gone.has(event.utteranceId)) return
       turn = this.create(event)
-      index = this.turns.length
-      this.turns.push(turn)
       this.byId.set(turn.id, turn)
-      this.linesDirty = true
       this.apply(turn, event)
-      this.rebuild(turn, index)
-      changes.push({ kind: 'insert', index, line: turn.data })
-      while (this.turns.length > this.maxTurns) {
-        const dropped = this.turns.shift()!
-        this.byId.delete(dropped.id)
-        dropped.unsubscribe()
-        this.options.speakers?.closeTurn(dropped.id)
-        dropped.line.dispose()
-        changes.push({ kind: 'remove', index: 0, id: dropped.id })
-        index--
+      const holder = this.floorHolder(turn, event)
+      if (holder !== undefined) {
+        this.hold(turn, holder)
+        this.applyEarly(turn.id)
+        return
       }
+      turn.state = 'placed'
+      this.insert(turn, changes)
+      this.syncOffer(changes)
+      this.emit(changes)
+      this.settle(turn)
+      this.applyEarly(turn.id)
+      return
+    } else if (turn.state === 'held') {
+      this.apply(turn, event)
+      // It grew past the limits, or its words now ask or tell: a turn, at once.
+      if (event.role === 'source' && !this.isShort(turn)) this.place(turn)
+      return
+    } else if (turn.state === 'reaction') {
+      // Every later event keeps it a reaction (its translation is not shown), unless it grows into a turn.
+      this.apply(turn, event)
+      if (event.role === 'source' && !this.isShort(turn)) this.upgrade(turn)
+      return
     } else {
-      index = this.turns.indexOf(turn)
+      const index = this.turns.indexOf(turn)
       this.apply(turn, event)
       if (this.rebuild(turn, index)) changes.push({ kind: 'update', index, line: turn.data })
     }
@@ -570,18 +830,21 @@ export class LiveFeed {
       ...(speaker === undefined ? {} : { side }),
     })
     const { conversation, quietFor } = this.conversationFor(now)
-    // The time goes on the first roommate turn after a start or 5 minutes of quiet (owners have no speaker line).
-    const firstRoommate = side === 'roommate' && conversation.roommates.size === 0
-    if (side === 'roommate') conversation.roommates.add(ROOMMATE_SPEAKER)
     const turn: Turn = {
       id: event.utteranceId,
+      state: 'held',
+      holder: undefined,
+      cancelHold: undefined,
+      ack: undefined,
+      reactions: [],
       side,
       spoken,
       sideFixed: speaker !== undefined,
       presented: false,
       speakerId: ROOMMATE_SPEAKER,
       conversation,
-      timed: side === 'roommate' && (firstRoommate || quietFor > SPEAKER_TIME_AFTER_MS),
+      // Set when it is placed (`insert`): a reaction never takes the conversation's first time line.
+      timed: false,
       afterQuiet: quietFor > SPEAKER_TIME_AFTER_MS,
       sourceText: '',
       sourceFinal: false,
@@ -809,9 +1072,12 @@ export class LiveFeed {
     }
     for (let index = this.turns.length - 1; index >= 0; index--) {
       const turn = this.turns[index]!
+      // Only on a turn on screen, and never beside a voice someone has named ("Lin  This is me").
+      if (!turn.presented) continue
       if (turn.id === this.unsureChinese) return turn.id
-      const label = speakers.turn(turn.id)?.label
-      if (label !== undefined && this.nameLine(turn, index).speaker?.startsWith(label) === true) return turn.id
+      const voice = speakers.turn(turn.id)
+      const label = voice?.label
+      if (label !== undefined && voice?.named !== true && this.nameLine(turn, index).speaker?.startsWith(label) === true) return turn.id
     }
     return undefined
   }
@@ -877,6 +1143,7 @@ export class LiveFeed {
       if (turn === undefined) continue
       const index = this.turns.indexOf(turn)
       if (!turn.presented) this.reside(turn)
+      if (index < 0) continue
       if (this.rebuild(turn, index)) changes.push({ kind: 'update', index, line: turn.data })
       // A line already logged takes the correction too: the voice decided late, or "This is me".
       if (turn.logged) {
@@ -925,6 +1192,7 @@ export class LiveFeed {
 
   /** Logs the utterance once its source is final, and adds the translation when that is final too. */
   private settle(turn: Turn): void {
+    if (turn.state !== 'placed') return
     const core = this.options.core
     if (turn.sourceFinal && !turn.logged && (this.options.shouldLog?.() ?? true)) {
       turn.logged = true
@@ -940,6 +1208,7 @@ export class LiveFeed {
         line: turn.line,
       })
       if (utterance !== undefined) this.options.onLogged?.(utterance)
+      this.writeReactions(turn)
     }
     if (turn.logged && turn.translationFinal && turn.translationText !== '') {
       // The kept translation (read-back text dropped), not the raw stream.

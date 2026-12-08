@@ -99,6 +99,12 @@ export interface AckDecision {
    */
   readonly inline?: boolean
   readonly embedded?: boolean
+  /**
+   * A meaning check for it is in flight. A short line said as a line of its own (`reaction(…, { own: true })`) is not
+   * placed while this is set: its answer decides it (react: a reaction; content, or a failure on a line that is no
+   * reaction by its form: a turn).
+   */
+  readonly checking?: boolean
 }
 
 /** The behaviour signals for one short utterance, as measured. `resumed`: undefined until S4 can be told. */
@@ -361,6 +367,8 @@ export class AckDetector {
   private readonly inFlight = new Set<Promise<void>>()
   private readonly options: AckDetectorOptions
   private readonly habitCache = new Map<string, number>()
+  /** The meaning check of each run the engine reported, by run id: asked at its first report, answered once. */
+  private readonly runChecks = new Map<string, 'asking' | 'answered' | 'failed'>()
 
   constructor(options: AckDetectorOptions = {}) {
     this.options = options
@@ -405,20 +413,27 @@ export class AckDetector {
    * behaviour; a `reaction` then goes to the meaning check, which may only turn it into a turn (before it is placed it
    * is never drawn; after, its line stays and the decision says `upgraded`).
    */
-  reaction(event: ReactionRun, line?: LiveLine): AckDecision {
+  reaction(event: ReactionRun, line?: LiveLine, options?: { readonly own?: boolean }): AckDecision {
     if (this.options.runs !== undefined) this.options.runs.seen = true
     this.options.heard?.noteText(`reaction:${event.reactionId}`, event.text, event.endMs)
     const id = event.reactionId
     const before = this.decisions.get(id)
     // A reaction the meaning check made a turn stays a turn.
     if (before !== undefined && before.upgraded) return before
+    if (options?.own === true) return this.ownReaction(event, line, before)
     // The same form rules as a separate line (S6, S7): a run that asks or tells something, or that is neither a reaction
     // by its form nor an echo question while no meaning check can judge it, stays in what was said, where it was said.
     const language: Language = event.language.toLowerCase().startsWith('zh') ? 'zh' : 'en'
     // Once kept as words of the turn, it stays (what is shown never changes).
     const kept = before !== undefined && before.kind === 'turn' && before.inline === true && before.embedded !== true
+    const byForm = lineForm(event.text, language).turn
+    // The meaning check is asked as soon as the engine reports the run (`pending`), so that its answer is usually in
+    // before the run is placed: the engine decides only when the holder's next words arrive.
+    if (event.decision === 'pending' && !byForm && !this.runChecks.has(id) && this.judgeRun({ ...event, decision: 'reaction' }, line)) this.asked(id)
+    const content = before?.judged !== undefined && before.judged.verdict === 'content' && before.judged.confidence >= ACK_RULES.contentConfidence
+    const noCheck = !this.meaningAvailable() || this.runChecks.get(id) === 'failed'
     const run: ReactionRun =
-      event.decision === 'reaction' && (kept || lineForm(event.text, language).turn || (!this.reactionWithoutCheck(language, event.text, language) && !this.meaningAvailable())) ? { ...event, decision: 'turn' } : event
+      event.decision === 'reaction' && (kept || byForm || content || (!this.reactionWithoutCheck(language, event.text, language) && noCheck)) ? { ...event, decision: 'turn' } : event
     line?.reaction(run)
     const base = { id, placed: false, upgraded: false, ...(before?.judged === undefined ? {} : { judged: before.judged }) }
     let decision: AckDecision
@@ -427,16 +442,60 @@ export class AckDetector {
       const chunks = line?.getSnapshot().chunks ?? []
       const chunk = chunks.findIndex((item) => item.ack?.parts.some((part) => part.id === id))
       decision = { ...base, kind: 'ack', behaviour: 'ack', failed: null, ...(line?.id === undefined ? {} : { holder: line.id }), ...(chunk < 0 ? {} : { chunk, placed: true }) }
-      if (before?.kind !== 'ack') this.judgeRun(run, line)
+      if (before?.kind !== 'ack' && !this.runChecks.has(id) && this.judgeRun(run, line)) this.asked(id)
     } else decision = { ...base, kind: 'turn', behaviour: 'turn', failed: null, inline: true, ...(run.decision === 'embedded' ? { embedded: true } : {}) }
     return this.set(decision)
   }
 
-  /** The meaning check for a reaction inside the holder's utterance: the holder's last chunk, the reaction, and what the holder said after it. */
-  private judgeRun(run: ReactionRun, line: LiveLine | undefined): void {
-    if (this.options.meaning === false || this.options.gemini === undefined) return
-    const gemini = this.options.gemini()
-    if (gemini.apiKey === undefined || gemini.apiKey.trim().length === 0) return
+  /**
+   * A run said as a line of its own (a reaction in a pause of its own, or told apart by a sure change of voice): the
+   * engine's utterance is the run. The same rules as a run inside the holder's text (S6, S7, the meaning check), but
+   * the core does not touch `line` (the turn-holder's, read only for the check's context): the screen places the line
+   * once, as a turn or as an acknowledgement, when the decision no longer waits (`checking`).
+   */
+  private ownReaction(event: ReactionRun, line: LiveLine | undefined, before: AckDecision | undefined): AckDecision {
+    const id = event.reactionId
+    const language: Language = event.language.toLowerCase().startsWith('zh') ? 'zh' : 'en'
+    // Decided: a turn stays a turn; an acknowledgement changes only by the meaning check's answer or by growth (the
+    // engine's later `turn`, or words that ask or tell).
+    if (before !== undefined && before.kind === 'turn') return before
+    const base = { id, placed: false, upgraded: false, ...(before?.judged === undefined ? {} : { judged: before.judged }), ...(line?.id === undefined ? {} : { holder: line.id }) }
+    const isTurn = event.decision === 'turn' || event.decision === 'embedded' || lineForm(event.text, language).turn
+    if (before?.kind === 'ack') {
+      if (!isTurn) return before
+      return this.set({ ...before, kind: 'turn', upgraded: true, checking: false })
+    }
+    if (isTurn) return this.set({ ...base, kind: 'turn', behaviour: 'turn', failed: null })
+    // The check is asked as soon as the engine reports the line (its first `pending`), not after the holder went on:
+    // the line's text waits for the answer, so every millisecond the check starts earlier is one the text waits less.
+    const check = this.runChecks.get(id)
+    if (check === undefined && this.judgeRun({ ...event, decision: 'reaction' }, line, true)) this.asked(id)
+    if (event.decision !== 'reaction') return this.set({ ...base, kind: 'pending', behaviour: 'pending', failed: null })
+    const judged = before?.judged
+    if (judged !== undefined) {
+      // Answered before the engine decided: the answer decides.
+      if (judged.verdict === 'content' && judged.confidence >= ACK_RULES.contentConfidence) return this.set({ ...base, kind: 'turn', behaviour: 'ack', failed: null, upgraded: true })
+      return this.set({ ...base, kind: 'ack', behaviour: 'ack', failed: null })
+    }
+    if (this.runChecks.get(id) === 'asking') return this.set({ ...base, kind: 'ack', behaviour: 'ack', failed: null, checking: true })
+    // No check (none available, or it failed): a reaction only by its form (S7).
+    if (!this.reactionWithoutCheck(language, event.text, language)) return this.set({ ...base, kind: 'turn', behaviour: 'turn', failed: 'S7' })
+    return this.set({ ...base, kind: 'ack', behaviour: 'ack', failed: null })
+  }
+
+  private asked(id: string): void {
+    this.runChecks.set(id, 'asking')
+    if (this.runChecks.size > 256) this.runChecks.delete(this.runChecks.keys().next().value as string)
+  }
+
+  /**
+   * The meaning check for a reaction inside the holder's utterance: the holder's last chunk, the reaction, and what the
+   * holder said after it. `own`: the run is a line of its own; the answer only changes the decision (the screen places
+   * it). Returns whether a check was sent.
+   */
+  private judgeRun(run: ReactionRun, line: LiveLine | undefined, own = false): boolean {
+    if (!this.meaningAvailable()) return false
+    const gemini = this.options.gemini!()
     const chunks = line?.getSnapshot().chunks ?? []
     const at = chunks.findIndex((chunk) => chunk.ack?.parts.some((part) => part.id === run.reactionId))
     const held = line?.heldAck(run.reactionId)
@@ -450,19 +509,20 @@ export class AckDetector {
       .join(' ')
     const started = Date.now()
     const task = requestJson({ task: 'ack', prompt: ackPrompt({ holderSaid: said, holderTranslation: translation, line: run.text, followed }), schema: ACK_SCHEMA, parse: parseJudgement }, gemini).then((result) => {
+      this.runChecks.set(run.reactionId, result.ok ? 'answered' : 'failed')
+      const current = this.decisions.get(run.reactionId)
+      if (current === undefined) return
+      const { checking: _, ...answered } = current
       if (!result.ok) {
         // No meaning after all: a run that is not a reaction by its form is a turn (S7).
-        const current = this.decisions.get(run.reactionId)
         const language: Language = run.language.toLowerCase().startsWith('zh') ? 'zh' : 'en'
-        if (current?.kind === 'ack' && !this.reactionWithoutCheck(language, run.text, language)) {
-          const placed = line?.upgradeAck(run.reactionId) ?? false
-          this.set({ ...current, kind: 'turn', upgraded: true, placed: current.placed || placed })
-        }
+        if (current.kind === 'ack' && !this.reactionWithoutCheck(language, run.text, language)) {
+          const placed = own ? false : (line?.upgradeAck(run.reactionId) ?? false)
+          this.set({ ...answered, kind: 'turn', upgraded: true, placed: current.placed || placed })
+        } else if (current.checking === true) this.set(answered)
         return
       }
       const judged: AckJudgement = { ...result.value, ms: Date.now() - started }
-      const current = this.decisions.get(run.reactionId)
-      if (current === undefined) return
       if (judged.verdict === 'react') {
         const key = `${HABIT}${run.language}/${habitKey(run.text)}`
         const count = this.habitCount(run.language, run.text) + 1
@@ -470,14 +530,15 @@ export class AckDetector {
         this.options.storage?.set(key, String(count))
       }
       if (current.kind === 'ack' && judged.verdict === 'content' && judged.confidence >= ACK_RULES.contentConfidence) {
-        const placed = line?.upgradeAck(run.reactionId) ?? false
-        this.set({ ...current, kind: 'turn', upgraded: true, placed: current.placed || placed, judged })
+        const placed = own ? false : (line?.upgradeAck(run.reactionId) ?? false)
+        this.set({ ...answered, kind: 'turn', upgraded: true, placed: current.placed || placed, judged })
         return
       }
-      this.set({ ...current, judged })
+      this.set({ ...answered, judged })
     })
     const tracked = task.finally(() => this.inFlight.delete(tracked))
     this.inFlight.add(tracked)
+    return true
   }
 
   /** Decides what has waited `resumeMs` after it ended. Call it on a timer (every 100–250 ms) or with the level events. */

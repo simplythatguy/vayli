@@ -126,9 +126,31 @@ describe('tone feedback', () => {
       score: 0,
     })
     // The recogniser's confidence on a match is reliability × the expected tone's probability; at 0.10 it still says match.
-    expect(toneFeedback(reply, weak(0.1)).line).toBe('4 of 4 tones sounded right.')
-    expect(gradeFromFeedback(toneFeedback(reply, weak(0.1)))).toBeNull()
+    // Round 3: that is not "sounded right". The card says Ting couldn't tell, and draws each as unclear.
+    const f = toneFeedback(reply, weak(0.1))
+    expect(f.line).toBe("Ting couldn't tell these tones. Try again.")
+    expect(f.calls).toEqual(['unclear', 'unclear', 'unclear', 'unclear'])
+    expect(f.allMatched).toBe(false)
+    expect(gradeFromFeedback(f)).toBeNull()
+    expect(toneFeedback(reply.slice(0, 1), { ...weak(0.1), syllables: weak(0.1).syllables.slice(0, 1) }).line).toBe("Ting couldn't tell this tone. Try again.")
+    expect(toneFeedback(reply, weak(SURE_MATCH)).line).toBe('4 of 4 tones sounded right.')
     expect(gradeFromFeedback(toneFeedback(reply, weak(SURE_MATCH)))).toBe(3)
+  })
+
+  test('weak matches beside a clearly different tone: worded unclear, still counted for Hard against Again', () => {
+    const mixed: AttemptResult = {
+      syllables: [
+        { detected: 4, contour: toneContour(4), confidence: 0.8, verdict: 'mismatch' },
+        { detected: 5, contour: toneContour(1), confidence: 0.1, verdict: 'match' },
+        { detected: 3, contour: toneContour(3), confidence: 0.1, verdict: 'match' },
+        { detected: 5, contour: toneContour(1), confidence: 0.9, verdict: 'match' },
+      ],
+      score: 0,
+    }
+    const f = toneFeedback(reply, mixed)
+    expect(f.line).toBe('1 of 4 tones sounded right, 2 unclear. 吃 stays high and level.')
+    expect(f.line).not.toMatch(/3 of 4/)
+    expect(gradeFromFeedback(f)).toBe(2)
   })
 
   test('under half of the judged tones right is Again', () => {

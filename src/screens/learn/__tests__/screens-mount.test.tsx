@@ -233,14 +233,21 @@ describe('every state mounts and shows what its mockup shows', () => {
     for (const s of ['Lin asked', '你吃饭了吗？', 'Have you eaten?', '吃', '你', '呢', 'I have. And you?']) expect(t).toContain(s)
     expect(t).not.toContain('Again')
   })
-  test('learn-06 recording: traces arrive', async () => {
+  test('learn-06 recording: traces arrive; with the microphone lent by live listening, it says so', async () => {
     const t = await mount('ReviewSession', { fixture: 'speakRecording' }, 900)
     expect(t).toContain('吃')
+    expect(t).toContain('Listening paused')
+  })
+  test('learn-05 ready: no paused state before an attempt', async () => {
+    const t = await mount('ReviewSession', { fixture: 'speak' })
+    expect(t).not.toContain('Listening paused')
   })
   test('learn-07 result: one summary line, retry and Next', async () => {
     const t = await mount('ReviewSession', { fixture: 'speakResult' })
     expect(t).toMatch(/\d of 4 tones sounded right/)
     expect(t).toContain('Next')
+    // A result: retry is the quiet icon, not the labelled primary.
+    expect(t).not.toMatch(/\| Try again \|/)
   })
   test('result with a syllable Ting could not tell: named unclear, never "you"', async () => {
     const t = await mount('ReviewSession', { fixture: 'speakResultUnclear' })
@@ -256,10 +263,12 @@ describe('every state mounts and shows what its mockup shows', () => {
   })
   test('result of a recording that failed: the reason once, no per-syllable calls, the owner grades', async () => {
     const t = await mount('ReviewSession', { fixture: 'speakResultFailed' })
-    expect(t).toContain('Recording stopped. Try again.')
+    expect(t).toContain('Recording stopped.')
     expect(t).not.toMatch(/\| unclear \|/)
     expect(t).toContain('Good')
     expect(t).not.toContain('Next')
+    // Try again is the primary: a labelled pill, not the bare retry icon.
+    expect(t).toMatch(/\| Try again \|/)
   })
   test('the wrong number of syllables is not graded automatically: the grade bar, not Next', async () => {
     const t = await mount('ReviewSession', { fixture: 'speakResultCount' })
