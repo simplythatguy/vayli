@@ -57,6 +57,10 @@ export const SUGGESTION_DELAY_MS = 1500
 export const PAUSE_MS = 1500
 /** Without speech this long, the conversation is over for the screen (the Learn count returns). */
 export const CONVERSATION_QUIET_MS = 2 * 60 * 1000
+/** How long after the last voiced moment the meter still says voice (`VoiceActivity.presenceHangoverSamples`). */
+const METER_VOICE_HANGOVER_MS = 250
+/** The same for the level events' `isSpeechDetected` (the detector's own end, `VoiceActivity.hangoverFrames`). */
+const LEVEL_VOICE_HANGOVER_MS = 600
 
 /** What the room is doing, for what Live shows (section 1, "What shows when"). */
 export interface Activity {
@@ -338,6 +342,8 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
           const l = level.inputLevel
           const frame: MeterFrame = { bands: [l, l, l, l, l], voice: level.isSpeechDetected }
           for (const set of meterSetters) set(frame)
+          // The detector itself: voice until 600 ms after the last voiced moment.
+          feed.hear(level.isSpeechDetected, level.timestampMs, LEVEL_VOICE_HANGOVER_MS)
         }
         ears.set({ english: level.isOwnerEarPlaying, chinese: level.isOtherEarPlaying })
         if (level.isSpeechDetected && !speaking && (suggestion.get() !== undefined || pendingSuggestion !== undefined)) clearSuggestion()
@@ -409,6 +415,8 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
   const stopMeter = engine.subscribeMeter?.((m) => {
     const frame: MeterFrame = { bands: m.bands, voice: m.isVoice && !m.isPhoneSpeaking }
     for (const set of meterSetters) set(frame)
+    // How long each line has been spoken, so that only a line short in speech is held (calm transcript 11.11).
+    feed.hear(m.isVoice, m.timestampMs, METER_VOICE_HANGOVER_MS, m.isPhoneSpeaking)
   })
 
   const start = async () => {

@@ -217,3 +217,28 @@ describe('acknowledgements by behaviour (11.11, no network)', () => {
     expect(fresh.update({ id: 'x', language: 'zh', text: '真的假的呀', speechStartMs: 3300, speechEndMs: 4800, atMs: 4900 }).kind).toBe('turn')
   })
 })
+
+describe('why the meaning check cannot answer (the Latency page, round 4)', () => {
+  const quota: FetchLike = async () => ({
+    ok: false,
+    status: 429,
+    json: async () => ({ error: { code: 429, message: 'Quota exceeded, limit: 0', details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } }),
+  })
+  const offline: FetchLike = async () => {
+    throw new Error('The Internet connection appears to be offline.')
+  }
+
+  test('no key; on; the day\'s quota used up; offline', async () => {
+    resetGeminiAvailability()
+    expect(new AckDetector({ gemini: () => ({ apiKey: '' }) }).meaningState()).toBe('no-key')
+    expect(new AckDetector({ gemini: () => ({ apiKey: 'k1' }) }).meaningState()).toBeUndefined()
+    for (const [fetch, state] of [[quota, 'quota'], [offline, 'offline']] as const) {
+      resetGeminiAvailability()
+      const acks = new AckDetector({ gemini: () => ({ apiKey: `key-${state}`, fetch }) })
+      acks.reaction({ reactionId: `r-${state}`, language: 'en', text: 'Totally.', holderLanguage: 'zh', startMs: 0, endMs: 400, decision: 'pending' }, undefined, { own: true })
+      await acks.settle()
+      expect(acks.meaningState()).toBe(state)
+    }
+    resetGeminiAvailability()
+  })
+})

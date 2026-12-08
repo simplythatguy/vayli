@@ -10,6 +10,7 @@ export type SessionFixture =
   | 'speakResult'
   | 'speakResultUnclear'
   | 'speakResultCount'
+  | 'speakResultWeak'
   | 'speakResultFailed'
   | 'speakSelfGrade'
   | 'done'

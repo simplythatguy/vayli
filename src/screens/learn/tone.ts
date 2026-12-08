@@ -3,9 +3,10 @@
 // src/platform/toneRecorder.ts and registered at startup by installToneRecorder.
 //
 // What the recogniser can honestly say (platform.md §10.3): it almost never calls a right tone wrong, and it
-// catches only a minority of wrong ones. So a result reads as what sounded right, what was clearly different,
-// and what it could not tell; an unclear syllable is never shown or graded as a mistake. Good is given
-// automatically only when every tone is a strong match (`SURE_MATCH`); on weaker evidence the owner grades.
+// catches only a minority of wrong ones; on real conversation only about 7 % of right attempts are strong matches
+// (round 4 review). So words are kept for strong evidence: every tone a strong match (`SURE_MATCH`), or a tone
+// clearly different. Anything weaker says nothing in words: the card draws the owner's pitch over each syllable's
+// target and the owner grades from the picture. An unclear syllable is never shown or graded as a mistake.
 //
 // Which recorder a card gets (`getToneRecorder`):
 // - the native one, once startup code registers it with `setToneRecorder`;
@@ -157,7 +158,10 @@ export interface ToneFeedback {
   /** Tones Ting could not tell, weak matches included. */
   readonly unclear: number
   readonly total: number
-  /** The one line under the reply: what sounded right, what could not be told, then the one tone to fix. */
+  /**
+   * The one line under the reply, on strong evidence only: every tone sounded right, or the one tone to fix. Empty when
+   * the evidence is weak (a weak match or an unclear syllable and nothing clearly different): no verdict in words.
+   */
   readonly line: string
   /** Every syllable sounded right. */
   readonly allMatched: boolean
@@ -218,9 +222,12 @@ export function toneFeedback(expected: readonly ExpectedSyllable[], result: Atte
   let line: string
   if (nothingHeard) line = 'Nothing heard. Hold the phone closer and try again.'
   else if (countMismatch) line = total === 1 ? `Say ${expected[0]!.text} once.` : `Say all ${total} syllables once.`
-  else if (right + different === 0) line = total === 1 ? "Ting couldn't tell this tone. Try again." : "Ting couldn't tell these tones. Try again."
+  // Weak evidence and nothing clearly different: the drawn pitches say it, not a sentence.
+  else if (different === 0 && !allMatched) line = ''
   else if (total === 1) line = right === 1 ? 'That tone sounded right.' : fix
-  else line = `${right} of ${total} tones sounded right${unclear > 0 ? `, ${unclear} unclear` : ''}.${fix === '' ? '' : ` ${fix}`}`
+  // A tone to fix beside syllables it could not tell: only the fix, never a count that reads the rest as wrong.
+  else if (unclear > 0) line = fix
+  else line = `${right} of ${total} tones sounded right.${fix === '' ? '' : ` ${fix}`}`
   return { ...base, line }
 }
 
@@ -293,7 +300,15 @@ export function runAttempt(
 }
 
 /** Fixed results for the development fixtures (learn-07 and its unclear and count states). */
-export function fixtureAttempt(expected: readonly ExpectedSyllable[], kind: 'unclear' | 'count'): AttemptResult {
+export function fixtureAttempt(expected: readonly ExpectedSyllable[], kind: 'unclear' | 'count' | 'weak'): AttemptResult {
+  // `weak`: every tone matched on weak evidence (the common case on real speech), each pitch near its target but not on it.
+  if (kind === 'weak') {
+    const syllables = expected.map((s, i): SyllableResult => {
+      const shape = toneContour(s.tone === 5 ? 1 : s.tone).map((y, k) => (s.tone === 5 ? 0.45 : Math.max(0, Math.min(1, y * 0.8 + 0.1 + (k % 2 === 0 ? 0.04 : -0.03) * (i % 2 === 0 ? 1 : -1)))))
+      return { detected: s.tone, contour: s.tone === 5 ? shape.slice(0, 3) : shape, confidence: 0.12, verdict: 'match' }
+    })
+    return { syllables, score: 0.4, countMismatch: false, nothingHeard: false }
+  }
   // The last full tone is one Ting could not tell, the first other full tone is clearly different, the rest sounded right.
   const full = expected.flatMap((s, i) => (s.tone === 5 ? [] : [i]))
   const unclearAt = full[full.length - 1]

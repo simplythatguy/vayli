@@ -7,7 +7,7 @@
  * only turn an acknowledgement into a turn, never the reverse; one already
  * placed stays exactly where it is and the turn opens under it.
  */
-import { geminiAvailable, requestJson, type GeminiOptions } from './gemini'
+import { geminiAvailable, recentGeminiCalls, requestJson, type GeminiOptions } from './gemini'
 import type { LiveLine } from './live'
 import type { Language } from './log'
 import type { RecentSaid } from './readback'
@@ -350,6 +350,9 @@ export interface AckDetectorOptions {
   readonly runs?: { seen: boolean }
 }
 
+/** Why the meaning check cannot judge short lines now (`AckDetector.meaningState`). */
+export type MeaningState = 'no-key' | 'quota' | 'offline' | 'limited' | 'rejected'
+
 const HABIT = 'a/h/'
 /** A decided reaction is kept this long after it ends (it can still grow, and the meaning check can still answer). */
 const KEEP_MS = 30_000
@@ -473,6 +476,10 @@ export class AckDetector {
     // the line's text waits for the answer, so every millisecond the check starts earlier is one the text waits less.
     const check = this.runChecks.get(id)
     if (check === undefined && this.judgeRun({ ...event, decision: 'reaction' }, line, true)) this.asked(id)
+    // With no check to judge it (none available, or it failed), a line that is no reaction by its form is a turn whatever
+    // the holder does next (S7): decided now, so its text and voice wait for nothing.
+    const unjudged = !this.meaningAvailable() || this.runChecks.get(id) === 'failed'
+    if (unjudged && before?.judged === undefined && !this.reactionWithoutCheck(language, event.text, language)) return this.set({ ...base, kind: 'turn', behaviour: 'turn', failed: 'S7' })
     if (event.decision !== 'reaction') return this.set({ ...base, kind: 'pending', behaviour: 'pending', failed: null })
     const judged = before?.judged
     if (judged !== undefined) {
@@ -535,6 +542,12 @@ export class AckDetector {
       if (current.kind === 'ack' && judged.verdict === 'content' && judged.confidence >= ACK_RULES.contentConfidence) {
         const placed = own ? false : (line?.upgradeAck(run.reactionId) ?? false)
         this.set({ ...answered, kind: 'turn', upgraded: true, placed: current.placed || placed, judged })
+        return
+      }
+      // A line of its own the check says tells something: a turn now, whatever the holder does next (the screen places it
+      // once; a turn is never made a reaction again). A `react` answer still waits for S4: the holder going on.
+      if (own && current.kind === 'pending' && judged.verdict === 'content' && judged.confidence >= ACK_RULES.contentConfidence) {
+        this.set({ ...answered, kind: 'turn', behaviour: 'pending', failed: null, judged })
         return
       }
       this.set({ ...answered, judged })
@@ -700,6 +713,23 @@ export class AckDetector {
     const decision: AckDecision = { ...candidate.decision, kind: 'turn', upgraded: true, placed: candidate.decision.placed || placed }
     candidate.decision = decision
     return this.set(decision)
+  }
+
+  /**
+   * Why the meaning check cannot judge short lines now, for the Latency page (undefined: it can). Without it a short line
+   * is a reaction only by its form (S7). `no-key`: no key; `quota`: the day's quota is used up; `offline`: Google could
+   * not be reached; `limited`: the per-minute limit; `rejected`: the key or the request was refused.
+   */
+  meaningState(): MeaningState | undefined {
+    if (this.options.meaning === false) return undefined
+    const gemini = this.options.gemini?.()
+    if (gemini === undefined || (gemini.apiKey?.trim() ?? '') === '') return 'no-key'
+    const last = [...recentGeminiCalls()].reverse().find((call) => call.task === 'ack')
+    const kind = last?.ok === false ? last.error?.kind : undefined
+    if (geminiAvailable('ack', gemini)) return kind === 'rejected' ? 'rejected' : undefined
+    if (kind === 'network' || kind === 'timeout') return 'offline'
+    if (kind === 'rate-limited') return 'limited'
+    return 'quota'
   }
 
   /** A meaning check can be sent now: on, a key, and the free-tier limit not hit. */

@@ -1,0 +1,5671 @@
+[
+ {
+  "run": "simulator-2026-12-07T09-32-33-912Z",
+  "clip": "ack-zh-spaced",
+  "utterances": [
+   {
+    "id": "F6C0021D-1",
+    "startMs": 0,
+    "endMs": 3736,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "我跟你说，房东今天又没来修洗衣机。",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "F6C0021D-2",
+    "startMs": 4430,
+    "endMs": 4871,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "yeah.",
+      "kind": "ack-spaced"
+     }
+    ]
+   },
+   {
+    "id": "F6C0021D-3",
+    "startMs": 5470,
+    "endMs": 8305,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "他说明天上午十点一定会来。",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "F6C0021D-4",
+    "startMs": 9000,
+    "endMs": 9602,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "no way.",
+      "kind": "ack-spaced"
+     }
+    ]
+   },
+   {
+    "id": "F6C0021D-5",
+    "startMs": 10200,
+    "endMs": 15284,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "可是我明天上午要去公司开会，没办法在家等他。",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "F6C0021D-6",
+    "startMs": 15970,
+    "endMs": 16643,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "definitely.",
+      "kind": "ack-spaced"
+     }
+    ]
+   },
+   {
+    "id": "F6C0021D-7",
+    "startMs": 17240,
+    "endMs": 19871,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "所以你能不能帮我开一下门？",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "F6C0021D-8",
+    "startMs": 20570,
+    "endMs": 22454,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "Sure, I will be home all morning.",
+      "kind": "answer"
+     }
+    ]
+   }
+  ],
+  "events": [
+   {
+    "utteranceId": "F6C0021D-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,",
+    "isFinal": false,
+    "timestampMs": 1656,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,",
+      "language": "zh",
+      "units": 4,
+      "startMs": 1356519134.07125,
+      "endMs": 1356519134.07125
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell",
+    "isFinal": false,
+    "timestampMs": 1779,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "F6C0021D-1",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "我跟你說,房東今天",
+    "isFinal": false,
+    "timestampMs": 2601,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你說,房東今天",
+      "language": "zh",
+      "units": 8,
+      "startMs": 1356519137.9524584,
+      "endMs": 1356520079.1302917
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,房东今天",
+    "isFinal": false,
+    "timestampMs": 2677,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,房东今天",
+      "language": "zh",
+      "units": 8,
+      "startMs": 1356519134.07125,
+      "endMs": 1356520155.6159167
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, the landlord",
+    "isFinal": false,
+    "timestampMs": 2775,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "F6C0021D-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,房东今天又没来",
+    "isFinal": false,
+    "timestampMs": 3755,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,房东今天又没来",
+      "language": "zh",
+      "units": 11,
+      "startMs": 1356519134.07125,
+      "endMs": 1356521233.715125
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, the landlord didn't come",
+    "isFinal": false,
+    "timestampMs": 4642,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "F6C0021D-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,房东今天又没来收拾衣机。",
+    "isFinal": false,
+    "timestampMs": 4657,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,房东今天又没来收拾衣机。",
+      "language": "zh",
+      "units": 15,
+      "startMs": 1356519134.07125,
+      "endMs": 1356522135.67175
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, the landlord didn't come to fix the washing",
+    "isFinal": false,
+    "timestampMs": 5220,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "F6C0021D-2",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah,",
+    "isFinal": false,
+    "timestampMs": 5580,
+    "speechStartMs": 4430,
+    "segments": [
+     {
+      "text": "Yeah,",
+      "language": "en",
+      "units": 1,
+      "startMs": 1356523058.1815834,
+      "endMs": 1356523058.1815834
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-2",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "是的，",
+    "isFinal": false,
+    "timestampMs": 5713,
+    "speechStartMs": 4430
+   },
+   {
+    "utteranceId": "F6C0021D-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, the landlord didn't come to fix the washing machine again",
+    "isFinal": false,
+    "timestampMs": 5775,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "F6C0021D-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,房东今天又没来收拾衣机。",
+    "isFinal": true,
+    "timestampMs": 6640,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,房东今天又没来收拾衣机。",
+      "language": "zh",
+      "units": 15,
+      "startMs": 1356519134.07125,
+      "endMs": 1356522135.67175
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "他说明",
+    "isFinal": false,
+    "timestampMs": 6664,
+    "speechStartMs": 5470,
+    "segments": [
+     {
+      "text": "他说明",
+      "language": "zh",
+      "units": 3,
+      "startMs": 1356524142.2670834,
+      "endMs": 1356524142.2670834
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, the landlord didn't come to fix the washing machine again today.",
+    "isFinal": false,
+    "timestampMs": 6732,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "F6C0021D-2",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah,",
+    "isFinal": true,
+    "timestampMs": 7140,
+    "speechStartMs": 4430,
+    "segments": [
+     {
+      "text": "Yeah,",
+      "language": "en",
+      "units": 1,
+      "startMs": 1356523058.1815834,
+      "endMs": 1356523058.1815834
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "他说明天上有50",
+    "isFinal": false,
+    "timestampMs": 7616,
+    "speechStartMs": 5470,
+    "segments": [
+     {
+      "text": "他说明天上有50",
+      "language": "zh",
+      "units": 6,
+      "startMs": 1356524142.2670834,
+      "endMs": 1356525094.3229167
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, the landlord didn't come to fix the washing machine again today.",
+    "isFinal": true,
+    "timestampMs": 7714,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "F6C0021D-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah, he said",
+    "isFinal": false,
+    "timestampMs": 7714,
+    "speechStartMs": 5470
+   },
+   {
+    "utteranceId": "F6C0021D-2",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "是的，",
+    "isFinal": true,
+    "timestampMs": 8241,
+    "speechStartMs": 4430
+   },
+   {
+    "utteranceId": "F6C0021D-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "他说明天上有50点一定会",
+    "isFinal": false,
+    "timestampMs": 8564,
+    "speechStartMs": 5470,
+    "segments": [
+     {
+      "text": "他说明天上有50点一定会",
+      "language": "zh",
+      "units": 10,
+      "startMs": 1356524142.2670834,
+      "endMs": 1356526042.203375
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah, he said he'd definitely",
+    "isFinal": false,
+    "timestampMs": 8741,
+    "speechStartMs": 5470
+   },
+   {
+    "utteranceId": "F6C0021D-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "他说明天上有50点一定会来。",
+    "isFinal": false,
+    "timestampMs": 9617,
+    "speechStartMs": 5470,
+    "segments": [
+     {
+      "text": "他说明天上有50点一定会来。",
+      "language": "zh",
+      "units": 11,
+      "startMs": 1356524142.2670834,
+      "endMs": 1356527095.262
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah, he said he'd definitely be here by 5:00",
+    "isFinal": false,
+    "timestampMs": 9970,
+    "speechStartMs": 5470
+   },
+   {
+    "utteranceId": "F6C0021D-4",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "No way.",
+    "isFinal": false,
+    "timestampMs": 10621,
+    "speechStartMs": 9000,
+    "segments": [
+     {
+      "text": "No way.",
+      "language": "en",
+      "units": 2,
+      "startMs": 1356528099.183875,
+      "endMs": 1356528099.183875
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah, he said he'd definitely be here by 5:00 tomorrow.",
+    "isFinal": false,
+    "timestampMs": 10741,
+    "speechStartMs": 5470
+   },
+   {
+    "utteranceId": "F6C0021D-4",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "绝不可能。",
+    "isFinal": false,
+    "timestampMs": 10777,
+    "speechStartMs": 9000
+   },
+   {
+    "utteranceId": "F6C0021D-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "他说明天上有50点一定会来。",
+    "isFinal": true,
+    "timestampMs": 11140,
+    "speechStartMs": 5470,
+    "segments": [
+     {
+      "text": "他说明天上有50点一定会来。",
+      "language": "zh",
+      "units": 11,
+      "startMs": 1356524142.2670834,
+      "endMs": 1356527095.262
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "可是我",
+    "isFinal": false,
+    "timestampMs": 11639,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我",
+      "language": "zh",
+      "units": 3,
+      "startMs": 1356529116.9922085,
+      "endMs": 1356529116.9922085
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可是我明",
+    "isFinal": false,
+    "timestampMs": 11643,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明",
+      "language": "zh",
+      "units": 4,
+      "startMs": 1356529121.164875,
+      "endMs": 1356529121.164875
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah, he said he'd definitely be here by 5:00 tomorrow.",
+    "isFinal": true,
+    "timestampMs": 11740,
+    "speechStartMs": 5470
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way.",
+    "isFinal": false,
+    "timestampMs": 11740,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "F6C0021D-4",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "No way.",
+    "isFinal": true,
+    "timestampMs": 12241,
+    "speechStartMs": 9000,
+    "segments": [
+     {
+      "text": "No way.",
+      "language": "en",
+      "units": 2,
+      "startMs": 1356528099.183875,
+      "endMs": 1356528099.183875
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "可是我明天上午要",
+    "isFinal": false,
+    "timestampMs": 12619,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要",
+      "language": "zh",
+      "units": 8,
+      "startMs": 1356529116.9922085,
+      "endMs": 1356530097.1716251
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But",
+    "isFinal": false,
+    "timestampMs": 12760,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "F6C0021D-4",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "绝不可能。",
+    "isFinal": true,
+    "timestampMs": 13340,
+    "speechStartMs": 9000
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可是我明天上午要去公司开",
+    "isFinal": false,
+    "timestampMs": 13591,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要去公司开",
+      "language": "zh",
+      "units": 12,
+      "startMs": 1356529121.164875,
+      "endMs": 1356531069.5459168
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But I have to go to the",
+    "isFinal": false,
+    "timestampMs": 13718,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可是我明天上午要去公司开会,没",
+    "isFinal": false,
+    "timestampMs": 14600,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要去公司开会,没",
+      "language": "zh",
+      "units": 14,
+      "startMs": 1356529121.164875,
+      "endMs": 1356532078.4779167
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But I have to go to the company for a meeting",
+    "isFinal": false,
+    "timestampMs": 14818,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可是我明天上午要去公司开会,没办法在家等",
+    "isFinal": false,
+    "timestampMs": 15647,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要去公司开会,没办法在家等",
+      "language": "zh",
+      "units": 19,
+      "startMs": 1356529121.164875,
+      "endMs": 1356533125.9095001
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But I have to go to the company for a meeting tomorrow morning,",
+    "isFinal": false,
+    "timestampMs": 15717,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可是我明天上午要去公司开会,没办法在家等他。",
+    "isFinal": false,
+    "timestampMs": 16656,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要去公司开会,没办法在家等他。",
+      "language": "zh",
+      "units": 20,
+      "startMs": 1356529121.164875,
+      "endMs": 1356534134.0580833
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But I have to go to the company for a meeting tomorrow morning, so I can't wait",
+    "isFinal": false,
+    "timestampMs": 16767,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "F6C0021D-6",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Definitely.",
+    "isFinal": false,
+    "timestampMs": 17609,
+    "speechStartMs": 15970,
+    "segments": [
+     {
+      "text": "Definitely.",
+      "language": "en",
+      "units": 1,
+      "startMs": 1356535087.9620001,
+      "endMs": 1356535087.9620001
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-6",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然。",
+    "isFinal": false,
+    "timestampMs": 17739,
+    "speechStartMs": 15970
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But I have to go to the company for a meeting tomorrow morning, so I can't wait for him at home.",
+    "isFinal": false,
+    "timestampMs": 17739,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可是我明天上午要去公司开会,没办法在家等他。",
+    "isFinal": true,
+    "timestampMs": 18241,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要去公司开会,没办法在家等他。",
+      "language": "zh",
+      "units": 20,
+      "startMs": 1356529121.164875,
+      "endMs": 1356534134.0580833
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-7",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "所以你能",
+    "isFinal": false,
+    "timestampMs": 18639,
+    "speechStartMs": 17240,
+    "segments": [
+     {
+      "text": "所以你能",
+      "language": "zh",
+      "units": 4,
+      "startMs": 1356536117.3337083,
+      "endMs": 1356536117.3337083
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But I have to go to the company for a meeting tomorrow morning, so I can't wait for him at home. Definitely.",
+    "isFinal": false,
+    "timestampMs": 18726,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "F6C0021D-6",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Definitely.",
+    "isFinal": true,
+    "timestampMs": 19140,
+    "speechStartMs": 15970,
+    "segments": [
+     {
+      "text": "Definitely.",
+      "language": "en",
+      "units": 1,
+      "startMs": 1356535087.9620001,
+      "endMs": 1356535087.9620001
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-7",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "所以你能不能幫我開",
+    "isFinal": false,
+    "timestampMs": 19616,
+    "speechStartMs": 17240,
+    "segments": [
+     {
+      "text": "所以你能不能幫我開",
+      "language": "zh",
+      "units": 9,
+      "startMs": 1356536117.3337083,
+      "endMs": 1356537094.1081667
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-7",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "所以你能不能帮我开",
+    "isFinal": false,
+    "timestampMs": 19645,
+    "speechStartMs": 17240,
+    "segments": [
+     {
+      "text": "所以你能不能帮我开",
+      "language": "zh",
+      "units": 9,
+      "startMs": 1356536123.97575,
+      "endMs": 1356537123.5471668
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But I have to go to the company for a meeting tomorrow morning, so I can't wait for him at home. Definitely.",
+    "isFinal": true,
+    "timestampMs": 19736,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "F6C0021D-7",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "So,",
+    "isFinal": false,
+    "timestampMs": 19736,
+    "speechStartMs": 17240
+   },
+   {
+    "utteranceId": "F6C0021D-6",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然。",
+    "isFinal": true,
+    "timestampMs": 20241,
+    "speechStartMs": 15970
+   },
+   {
+    "utteranceId": "F6C0021D-7",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "所以你能不能幫我開一下門?",
+    "isFinal": false,
+    "timestampMs": 20619,
+    "speechStartMs": 17240,
+    "segments": [
+     {
+      "text": "所以你能不能幫我開一下門?",
+      "language": "zh",
+      "units": 12,
+      "startMs": 1356536117.3337083,
+      "endMs": 1356538097.4364166
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-7",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "所以你能不能帮我开一下门?",
+    "isFinal": false,
+    "timestampMs": 20648,
+    "speechStartMs": 17240,
+    "segments": [
+     {
+      "text": "所以你能不能帮我开一下门?",
+      "language": "zh",
+      "units": 12,
+      "startMs": 1356536123.97575,
+      "endMs": 1356538126.0472918
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-7",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "So, can you help me open",
+    "isFinal": false,
+    "timestampMs": 20980,
+    "speechStartMs": 17240
+   },
+   {
+    "utteranceId": "F6C0021D-8",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Sure,",
+    "isFinal": false,
+    "timestampMs": 21580,
+    "speechStartMs": 20570,
+    "segments": [
+     {
+      "text": "Sure,",
+      "language": "en",
+      "units": 1,
+      "startMs": 1356539058.2605002,
+      "endMs": 1356539058.2605002
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然，",
+    "isFinal": false,
+    "timestampMs": 21778,
+    "speechStartMs": 20570
+   },
+   {
+    "utteranceId": "F6C0021D-7",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "So, can you help me open the door?",
+    "isFinal": false,
+    "timestampMs": 21791,
+    "speechStartMs": 17240
+   },
+   {
+    "utteranceId": "F6C0021D-7",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "所以你能不能帮我开一下门?",
+    "isFinal": true,
+    "timestampMs": 22241,
+    "speechStartMs": 17240,
+    "segments": [
+     {
+      "text": "所以你能不能帮我开一下门?",
+      "language": "zh",
+      "units": 12,
+      "startMs": 1356536123.97575,
+      "endMs": 1356538126.0472918
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-8",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "Sure, I will be home all",
+    "isFinal": false,
+    "timestampMs": 22612,
+    "speechStartMs": 20570,
+    "segments": [
+     {
+      "text": "Sure, I will be home all",
+      "language": "en",
+      "units": 6,
+      "startMs": 1356539100.1450834,
+      "endMs": 1356540090.3724582
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然，我",
+    "isFinal": false,
+    "timestampMs": 22758,
+    "speechStartMs": 20570
+   },
+   {
+    "utteranceId": "F6C0021D-8",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "Sure, I will be home all morning.",
+    "isFinal": false,
+    "timestampMs": 23611,
+    "speechStartMs": 20570,
+    "segments": [
+     {
+      "text": "Sure, I will be home all morning.",
+      "language": "en",
+      "units": 7,
+      "startMs": 1356539100.1450834,
+      "endMs": 1356541089.6215417
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然，我整个上午",
+    "isFinal": false,
+    "timestampMs": 23792,
+    "speechStartMs": 20570
+   },
+   {
+    "utteranceId": "F6C0021D-7",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "So, can you help me open the door?",
+    "isFinal": true,
+    "timestampMs": 24341,
+    "speechStartMs": 17240
+   },
+   {
+    "utteranceId": "F6C0021D-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然，我整个上午都会在家。",
+    "isFinal": false,
+    "timestampMs": 24773,
+    "speechStartMs": 20570
+   },
+   {
+    "utteranceId": "F6C0021D-8",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Sure, I will be home all morning.",
+    "isFinal": true,
+    "timestampMs": 25140,
+    "speechStartMs": 20570,
+    "segments": [
+     {
+      "text": "Sure, I will be home all morning.",
+      "language": "en",
+      "units": 7,
+      "startMs": 1356539058.2605002,
+      "endMs": 1356541090.5467083
+     }
+    ]
+   },
+   {
+    "utteranceId": "F6C0021D-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然，我整个上午都会在家。",
+    "isFinal": true,
+    "timestampMs": 27340,
+    "speechStartMs": 20570
+   }
+  ]
+ },
+ {
+  "run": "simulator-2026-12-07T09-33-14-446Z",
+  "clip": "ack-zh-spaced",
+  "utterances": [
+   {
+    "id": "639C41C6-1",
+    "startMs": 0,
+    "endMs": 3736,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "我跟你说，房东今天又没来修洗衣机。",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "639C41C6-2",
+    "startMs": 4430,
+    "endMs": 4871,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "yeah.",
+      "kind": "ack-spaced"
+     }
+    ]
+   },
+   {
+    "id": "639C41C6-3",
+    "startMs": 5470,
+    "endMs": 8305,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "他说明天上午十点一定会来。",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "639C41C6-4",
+    "startMs": 9000,
+    "endMs": 9602,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "no way.",
+      "kind": "ack-spaced"
+     }
+    ]
+   },
+   {
+    "id": "639C41C6-5",
+    "startMs": 10200,
+    "endMs": 15284,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "可是我明天上午要去公司开会，没办法在家等他。",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "639C41C6-6",
+    "startMs": 15970,
+    "endMs": 16643,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "definitely.",
+      "kind": "ack-spaced"
+     }
+    ]
+   },
+   {
+    "id": "639C41C6-7",
+    "startMs": 17240,
+    "endMs": 19871,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "所以你能不能帮我开一下门？",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "639C41C6-8",
+    "startMs": 20570,
+    "endMs": 22454,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "Sure, I will be home all morning.",
+      "kind": "answer"
+     }
+    ]
+   }
+  ],
+  "events": [
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "我跟你說,",
+    "isFinal": false,
+    "timestampMs": 1584,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你說,",
+      "language": "zh",
+      "units": 4,
+      "startMs": 1356559584.9942083,
+      "endMs": 1356559584.9942083
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,",
+    "isFinal": false,
+    "timestampMs": 1661,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,",
+      "language": "zh",
+      "units": 4,
+      "startMs": 1356559661.894625,
+      "endMs": 1356559661.894625
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell",
+    "isFinal": false,
+    "timestampMs": 1918,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "我跟你說,房東今天",
+    "isFinal": false,
+    "timestampMs": 2623,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你說,房東今天",
+      "language": "zh",
+      "units": 8,
+      "startMs": 1356559584.9942083,
+      "endMs": 1356560623.8200002
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,房东今天",
+    "isFinal": false,
+    "timestampMs": 2656,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,房东今天",
+      "language": "zh",
+      "units": 8,
+      "startMs": 1356559661.894625,
+      "endMs": 1356560657.6479585
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, the landlord",
+    "isFinal": false,
+    "timestampMs": 2940,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,房东今天又没来",
+    "isFinal": false,
+    "timestampMs": 3622,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,房东今天又没来",
+      "language": "zh",
+      "units": 11,
+      "startMs": 1356559661.894625,
+      "endMs": 1356561622.8932917
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, the landlord didn't come",
+    "isFinal": false,
+    "timestampMs": 3917,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "我跟你說,房東今天又沒來收拾衣機。",
+    "isFinal": false,
+    "timestampMs": 4583,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你說,房東今天又沒來收拾衣機。",
+      "language": "zh",
+      "units": 15,
+      "startMs": 1356559584.9942083,
+      "endMs": 1356562584.0103335
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,房东今天又没来收拾衣机。",
+    "isFinal": false,
+    "timestampMs": 4663,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,房东今天又没来收拾衣机。",
+      "language": "zh",
+      "units": 15,
+      "startMs": 1356559661.894625,
+      "endMs": 1356562664.3220417
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, the landlord didn't come to clean the washing",
+    "isFinal": false,
+    "timestampMs": 4904,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "639C41C6-2",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "Yeah.",
+    "isFinal": false,
+    "timestampMs": 5583,
+    "speechStartMs": 4430,
+    "segments": [
+     {
+      "text": "Yeah.",
+      "language": "en",
+      "units": 1,
+      "startMs": 1356563584.3981252,
+      "endMs": 1356563584.3981252
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-2",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah,",
+    "isFinal": false,
+    "timestampMs": 5593,
+    "speechStartMs": 4430,
+    "segments": [
+     {
+      "text": "Yeah,",
+      "language": "en",
+      "units": 1,
+      "startMs": 1356563593.975625,
+      "endMs": 1356563593.975625
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, the landlord didn't come to clean the washing machine again today.",
+    "isFinal": false,
+    "timestampMs": 5904,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "639C41C6-2",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "是的。",
+    "isFinal": false,
+    "timestampMs": 5941,
+    "speechStartMs": 4430
+   },
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,房东今天又没来收拾衣机。",
+    "isFinal": true,
+    "timestampMs": 6241,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,房东今天又没来收拾衣机。",
+      "language": "zh",
+      "units": 15,
+      "startMs": 1356559661.894625,
+      "endMs": 1356562664.3220417
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "他說明",
+    "isFinal": false,
+    "timestampMs": 6584,
+    "speechStartMs": 5470,
+    "segments": [
+     {
+      "text": "他說明",
+      "language": "zh",
+      "units": 3,
+      "startMs": 1356564584.8947084,
+      "endMs": 1356564584.8947084
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "他说明",
+    "isFinal": false,
+    "timestampMs": 6657,
+    "speechStartMs": 5470,
+    "segments": [
+     {
+      "text": "他说明",
+      "language": "zh",
+      "units": 3,
+      "startMs": 1356564658.2275417,
+      "endMs": 1356564658.2275417
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, the landlord didn't come to clean the washing machine again today.",
+    "isFinal": true,
+    "timestampMs": 7014,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah,",
+    "isFinal": false,
+    "timestampMs": 7014,
+    "speechStartMs": 5470
+   },
+   {
+    "utteranceId": "639C41C6-2",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah,",
+    "isFinal": true,
+    "timestampMs": 7141,
+    "speechStartMs": 4430,
+    "segments": [
+     {
+      "text": "Yeah,",
+      "language": "en",
+      "units": 1,
+      "startMs": 1356563593.975625,
+      "endMs": 1356563593.975625
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "他說明天上午50",
+    "isFinal": false,
+    "timestampMs": 7582,
+    "speechStartMs": 5470,
+    "segments": [
+     {
+      "text": "他說明天上午50",
+      "language": "zh",
+      "units": 6,
+      "startMs": 1356564584.8947084,
+      "endMs": 1356565583.1542919
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "他说明天上有50",
+    "isFinal": false,
+    "timestampMs": 7704,
+    "speechStartMs": 5470,
+    "segments": [
+     {
+      "text": "他说明天上有50",
+      "language": "zh",
+      "units": 6,
+      "startMs": 1356564658.2275417,
+      "endMs": 1356565705.088292
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah, he said",
+    "isFinal": false,
+    "timestampMs": 7943,
+    "speechStartMs": 5470
+   },
+   {
+    "utteranceId": "639C41C6-2",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "是的。",
+    "isFinal": true,
+    "timestampMs": 8441,
+    "speechStartMs": 4430
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "他說明天上午50點一定會",
+    "isFinal": false,
+    "timestampMs": 8622,
+    "speechStartMs": 5470,
+    "segments": [
+     {
+      "text": "他說明天上午50點一定會",
+      "language": "zh",
+      "units": 10,
+      "startMs": 1356564584.8947084,
+      "endMs": 1356566623.1633751
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "他说明天上有50点一定会",
+    "isFinal": false,
+    "timestampMs": 8630,
+    "speechStartMs": 5470,
+    "segments": [
+     {
+      "text": "他说明天上有50点一定会",
+      "language": "zh",
+      "units": 10,
+      "startMs": 1356564658.2275417,
+      "endMs": 1356566631.42975
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah, he said he'll definitely",
+    "isFinal": false,
+    "timestampMs": 8942,
+    "speechStartMs": 5470
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "他说明天上有50点一定会来。",
+    "isFinal": false,
+    "timestampMs": 9622,
+    "speechStartMs": 5470,
+    "segments": [
+     {
+      "text": "他说明天上有50点一定会来。",
+      "language": "zh",
+      "units": 11,
+      "startMs": 1356564658.2275417,
+      "endMs": 1356567622.9513335
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah, he said he'll definitely come tomorrow",
+    "isFinal": false,
+    "timestampMs": 9899,
+    "speechStartMs": 5470
+   },
+   {
+    "utteranceId": "639C41C6-4",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "No way.",
+    "isFinal": false,
+    "timestampMs": 10638,
+    "speechStartMs": 9000,
+    "segments": [
+     {
+      "text": "No way.",
+      "language": "en",
+      "units": 2,
+      "startMs": 1356568639.6759584,
+      "endMs": 1356568639.6759584
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah, he said he'll definitely come tomorrow morning at 50.",
+    "isFinal": false,
+    "timestampMs": 10899,
+    "speechStartMs": 5470
+   },
+   {
+    "utteranceId": "639C41C6-4",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "绝不可能。",
+    "isFinal": false,
+    "timestampMs": 11018,
+    "speechStartMs": 9000
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "他说明天上有50点一定会来。",
+    "isFinal": true,
+    "timestampMs": 11141,
+    "speechStartMs": 5470,
+    "segments": [
+     {
+      "text": "他说明天上有50点一定会来。",
+      "language": "zh",
+      "units": 11,
+      "startMs": 1356564658.2275417,
+      "endMs": 1356567622.9513335
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "可是我明",
+    "isFinal": false,
+    "timestampMs": 11602,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明",
+      "language": "zh",
+      "units": 4,
+      "startMs": 1356569603.445,
+      "endMs": 1356569603.445
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Yeah, he said he'll definitely come tomorrow morning at 50.",
+    "isFinal": true,
+    "timestampMs": 11944,
+    "speechStartMs": 5470
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way.",
+    "isFinal": false,
+    "timestampMs": 11944,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "639C41C6-4",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "No way.",
+    "isFinal": true,
+    "timestampMs": 12241,
+    "speechStartMs": 9000,
+    "segments": [
+     {
+      "text": "No way.",
+      "language": "en",
+      "units": 2,
+      "startMs": 1356568639.6759584,
+      "endMs": 1356568639.6759584
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "可是我明天上午要",
+    "isFinal": false,
+    "timestampMs": 12582,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要",
+      "language": "zh",
+      "units": 8,
+      "startMs": 1356569603.445,
+      "endMs": 1356570583.1480417
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But",
+    "isFinal": false,
+    "timestampMs": 12922,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "639C41C6-4",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "绝不可能。",
+    "isFinal": true,
+    "timestampMs": 13540,
+    "speechStartMs": 9000
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "可是我明天上午要去公司開",
+    "isFinal": false,
+    "timestampMs": 13622,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要去公司開",
+      "language": "zh",
+      "units": 12,
+      "startMs": 1356569603.445,
+      "endMs": 1356571623.3998752
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可是我明天上午要去公司开",
+    "isFinal": false,
+    "timestampMs": 13642,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要去公司开",
+      "language": "zh",
+      "units": 12,
+      "startMs": 1356569653.8670833,
+      "endMs": 1356571642.7316668
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But I have to go to the",
+    "isFinal": false,
+    "timestampMs": 13928,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可是我明天上午要去公司开会,没办",
+    "isFinal": false,
+    "timestampMs": 14608,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要去公司开会,没办",
+      "language": "zh",
+      "units": 15,
+      "startMs": 1356569653.8670833,
+      "endMs": 1356572609.5294585
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But I have to go to the company for a meeting",
+    "isFinal": false,
+    "timestampMs": 14935,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "可是我明天上午要去公司開會,沒辦法在家等",
+    "isFinal": false,
+    "timestampMs": 15599,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要去公司開會,沒辦法在家等",
+      "language": "zh",
+      "units": 19,
+      "startMs": 1356569603.445,
+      "endMs": 1356573599.8166666
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可是我明天上午要去公司开会,没办法在家等",
+    "isFinal": false,
+    "timestampMs": 15689,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要去公司开会,没办法在家等",
+      "language": "zh",
+      "units": 19,
+      "startMs": 1356569653.8670833,
+      "endMs": 1356573689.799125
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But I have to go to the company for a meeting tomorrow morning,",
+    "isFinal": false,
+    "timestampMs": 15930,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可是我明天上午要去公司开会,没办法在家等他。",
+    "isFinal": false,
+    "timestampMs": 16622,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要去公司开会,没办法在家等他。",
+      "language": "zh",
+      "units": 20,
+      "startMs": 1356569653.8670833,
+      "endMs": 1356574622.859375
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But I have to go to the company for a meeting tomorrow morning, so I can't wait",
+    "isFinal": false,
+    "timestampMs": 16967,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "639C41C6-6",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "Definitely.",
+    "isFinal": false,
+    "timestampMs": 17583,
+    "speechStartMs": 15970,
+    "segments": [
+     {
+      "text": "Definitely.",
+      "language": "en",
+      "units": 1,
+      "startMs": 1356575584.3735833,
+      "endMs": 1356575584.3735833
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But I have to go to the company for a meeting tomorrow morning, so I can't wait for him at home.",
+    "isFinal": false,
+    "timestampMs": 17903,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "639C41C6-6",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然。",
+    "isFinal": false,
+    "timestampMs": 17938,
+    "speechStartMs": 15970
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可是我明天上午要去公司开会,没办法在家等他。",
+    "isFinal": true,
+    "timestampMs": 18241,
+    "speechStartMs": 10200,
+    "segments": [
+     {
+      "text": "可是我明天上午要去公司开会,没办法在家等他。",
+      "language": "zh",
+      "units": 20,
+      "startMs": 1356569653.8670833,
+      "endMs": 1356574622.859375
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-7",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "所以你能",
+    "isFinal": false,
+    "timestampMs": 18597,
+    "speechStartMs": 17240,
+    "segments": [
+     {
+      "text": "所以你能",
+      "language": "zh",
+      "units": 4,
+      "startMs": 1356576598.5090835,
+      "endMs": 1356576598.5090835
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "No way. But I have to go to the company for a meeting tomorrow morning, so I can't wait for him at home.",
+    "isFinal": true,
+    "timestampMs": 18904,
+    "speechStartMs": 10200
+   },
+   {
+    "utteranceId": "639C41C6-7",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Definitely.",
+    "isFinal": false,
+    "timestampMs": 18904,
+    "speechStartMs": 17240
+   },
+   {
+    "utteranceId": "639C41C6-6",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Definitely.",
+    "isFinal": true,
+    "timestampMs": 19143,
+    "speechStartMs": 15970,
+    "segments": [
+     {
+      "text": "Definitely.",
+      "language": "en",
+      "units": 1,
+      "startMs": 1356575604.0340002,
+      "endMs": 1356575604.0340002
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-7",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "所以你能不能幫我開",
+    "isFinal": false,
+    "timestampMs": 19617,
+    "speechStartMs": 17240,
+    "segments": [
+     {
+      "text": "所以你能不能幫我開",
+      "language": "zh",
+      "units": 9,
+      "startMs": 1356576598.5090835,
+      "endMs": 1356577618.506875
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-7",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "所以你能不能帮我开",
+    "isFinal": false,
+    "timestampMs": 19661,
+    "speechStartMs": 17240,
+    "segments": [
+     {
+      "text": "所以你能不能帮我开",
+      "language": "zh",
+      "units": 9,
+      "startMs": 1356576662.8783333,
+      "endMs": 1356577662.297042
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-7",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Definitely. So",
+    "isFinal": false,
+    "timestampMs": 19966,
+    "speechStartMs": 17240
+   },
+   {
+    "utteranceId": "639C41C6-6",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然。",
+    "isFinal": true,
+    "timestampMs": 20441,
+    "speechStartMs": 15970
+   },
+   {
+    "utteranceId": "639C41C6-7",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "所以你能不能帮我开一下门?",
+    "isFinal": false,
+    "timestampMs": 20611,
+    "speechStartMs": 17240,
+    "segments": [
+     {
+      "text": "所以你能不能帮我开一下门?",
+      "language": "zh",
+      "units": 12,
+      "startMs": 1356576662.8783333,
+      "endMs": 1356578611.7159584
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-7",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Definitely. So can you help me open",
+    "isFinal": false,
+    "timestampMs": 20921,
+    "speechStartMs": 17240
+   },
+   {
+    "utteranceId": "639C41C6-8",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "Sure,",
+    "isFinal": false,
+    "timestampMs": 21583,
+    "speechStartMs": 20570,
+    "segments": [
+     {
+      "text": "Sure,",
+      "language": "en",
+      "units": 1,
+      "startMs": 1356579584.5510833,
+      "endMs": 1356579584.5510833
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然，",
+    "isFinal": false,
+    "timestampMs": 21931,
+    "speechStartMs": 20570
+   },
+   {
+    "utteranceId": "639C41C6-7",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Definitely. So can you help me open the door?",
+    "isFinal": false,
+    "timestampMs": 21938,
+    "speechStartMs": 17240
+   },
+   {
+    "utteranceId": "639C41C6-7",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "所以你能不能帮我开一下门?",
+    "isFinal": true,
+    "timestampMs": 22141,
+    "speechStartMs": 17240,
+    "segments": [
+     {
+      "text": "所以你能不能帮我开一下门?",
+      "language": "zh",
+      "units": 12,
+      "startMs": 1356576662.8783333,
+      "endMs": 1356578611.7159584
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-8",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Sure, I will be home all",
+    "isFinal": false,
+    "timestampMs": 22578,
+    "speechStartMs": 20570,
+    "segments": [
+     {
+      "text": "Sure, I will be home all",
+      "language": "en",
+      "units": 6,
+      "startMs": 1356579682.534125,
+      "endMs": 1356580578.8535419
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然，我",
+    "isFinal": false,
+    "timestampMs": 22939,
+    "speechStartMs": 20570
+   },
+   {
+    "utteranceId": "639C41C6-8",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Sure, I will be home all morning.",
+    "isFinal": false,
+    "timestampMs": 23578,
+    "speechStartMs": 20570,
+    "segments": [
+     {
+      "text": "Sure, I will be home all morning.",
+      "language": "en",
+      "units": 7,
+      "startMs": 1356579682.534125,
+      "endMs": 1356581579.0035417
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然，我整个上午都会",
+    "isFinal": false,
+    "timestampMs": 23943,
+    "speechStartMs": 20570
+   },
+   {
+    "utteranceId": "639C41C6-7",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Definitely. So can you help me open the door?",
+    "isFinal": true,
+    "timestampMs": 24440,
+    "speechStartMs": 17240
+   },
+   {
+    "utteranceId": "639C41C6-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然，我整个上午都会在家。",
+    "isFinal": false,
+    "timestampMs": 24805,
+    "speechStartMs": 20570
+   },
+   {
+    "utteranceId": "639C41C6-8",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Sure, I will be home all morning.",
+    "isFinal": true,
+    "timestampMs": 25241,
+    "speechStartMs": 20570,
+    "segments": [
+     {
+      "text": "Sure, I will be home all morning.",
+      "language": "en",
+      "units": 7,
+      "startMs": 1356579682.534125,
+      "endMs": 1356581579.0035417
+     }
+    ]
+   },
+   {
+    "utteranceId": "639C41C6-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "当然，我整个上午都会在家。",
+    "isFinal": true,
+    "timestampMs": 27341,
+    "speechStartMs": 20570
+   }
+  ]
+ },
+ {
+  "run": "simulator-2026-12-07T09-33-50-128Z",
+  "clip": "ack-en-spaced",
+  "utterances": [
+   {
+    "id": "58D3226F-1",
+    "startMs": 0,
+    "endMs": 3985,
+    "parts": [
+     {
+      "who": "A",
+      "language": "en",
+      "text": "So the landlord still has not fixed the washing machine.",
+      "kind": "speech"
+     },
+     {
+      "who": "B",
+      "language": "zh",
+      "text": "嗯。",
+      "kind": "ack-spaced"
+     }
+    ]
+   },
+   {
+    "id": "58D3226F-3",
+    "startMs": 4590,
+    "endMs": 7025,
+    "parts": [
+     {
+      "who": "A",
+      "language": "en",
+      "text": "He says someone will come at ten tomorrow morning.",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "58D3226F-4",
+    "startMs": 7720,
+    "endMs": 8241,
+    "parts": [
+     {
+      "who": "B",
+      "language": "zh",
+      "text": "真的吗？",
+      "kind": "ack-spaced"
+     }
+    ]
+   },
+   {
+    "id": "58D3226F-5",
+    "startMs": 8840,
+    "endMs": 11849,
+    "parts": [
+     {
+      "who": "A",
+      "language": "en",
+      "text": "But I have a meeting at work, so I cannot wait for him.",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "58D3226F-6",
+    "startMs": 12540,
+    "endMs": 13018,
+    "parts": [
+     {
+      "who": "B",
+      "language": "zh",
+      "text": "没错。",
+      "kind": "ack-spaced"
+     }
+    ]
+   },
+   {
+    "id": "58D3226F-7",
+    "startMs": 13610,
+    "endMs": 14829,
+    "parts": [
+     {
+      "who": "A",
+      "language": "en",
+      "text": "Could you let him in for me?",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "58D3226F-8",
+    "startMs": 15520,
+    "endMs": 18171,
+    "parts": [
+     {
+      "who": "B",
+      "language": "zh",
+      "text": "可以，我明天上午都在家。",
+      "kind": "answer"
+     }
+    ]
+   }
+  ],
+  "events": [
+   {
+    "utteranceId": "58D3226F-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "So, the landlord",
+    "isFinal": false,
+    "timestampMs": 1602,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "So, the landlord",
+      "language": "en",
+      "units": 3,
+      "startMs": 1356600190.3255832,
+      "endMs": 1356600190.3255832
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-1",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "所以，房东",
+    "isFinal": false,
+    "timestampMs": 1943,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "58D3226F-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "So, the landlord still has not fixed the",
+    "isFinal": false,
+    "timestampMs": 2608,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "So, the landlord still has not fixed the",
+      "language": "en",
+      "units": 8,
+      "startMs": 1356600190.3255832,
+      "endMs": 1356601196.196125
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-1",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "所以，房东还是没有修",
+    "isFinal": false,
+    "timestampMs": 2933,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "58D3226F-1",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "So, the landlord still has not fixed the washing machine.",
+    "isFinal": false,
+    "timestampMs": 3605,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "So, the landlord still has not fixed the washing machine.",
+      "language": "en",
+      "units": 10,
+      "startMs": 1356600195.7218752,
+      "endMs": 1356602192.6272082
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-1",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "所以，房东还是没有修好洗衣机。",
+    "isFinal": false,
+    "timestampMs": 3938,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "58D3226F-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "So, the landlord still has not fixed the washing machine. One,",
+    "isFinal": false,
+    "timestampMs": 4602,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "So, the landlord still has not fixed the washing machine. One,",
+      "language": "en",
+      "units": 11,
+      "startMs": 1356600190.3255832,
+      "endMs": 1356603190.201625
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-1",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "所以，房东还是没有修好洗衣机。一，",
+    "isFinal": false,
+    "timestampMs": 4921,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "58D3226F-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "he says",
+    "isFinal": false,
+    "timestampMs": 5569,
+    "speechStartMs": 4590,
+    "segments": [
+     {
+      "text": "he says",
+      "language": "en",
+      "units": 2,
+      "startMs": 1356604156.7511668,
+      "endMs": 1356604156.7511668
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-3",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "He says",
+    "isFinal": false,
+    "timestampMs": 5582,
+    "speechStartMs": 4590,
+    "segments": [
+     {
+      "text": "He says",
+      "language": "en",
+      "units": 2,
+      "startMs": 1356604169.5860834,
+      "endMs": 1356604169.5860834
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-1",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "所以，房东还是没有修好洗衣机。一，他说",
+    "isFinal": false,
+    "timestampMs": 5921,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "58D3226F-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "So, the landlord still has not fixed the washing machine. One,",
+    "isFinal": true,
+    "timestampMs": 6141,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "So, the landlord still has not fixed the washing machine. One,",
+      "language": "en",
+      "units": 11,
+      "startMs": 1356600190.3255832,
+      "endMs": 1356603190.201625
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-3",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "He says someone will come at 10:00",
+    "isFinal": false,
+    "timestampMs": 6607,
+    "speechStartMs": 4590,
+    "segments": [
+     {
+      "text": "He says someone will come at 10:00",
+      "language": "en",
+      "units": 8,
+      "startMs": 1356604169.5860834,
+      "endMs": 1356605194.673625
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-1",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "所以，房东还是没有修好洗衣机。一，他说",
+    "isFinal": true,
+    "timestampMs": 6971,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "58D3226F-3",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "会有人",
+    "isFinal": false,
+    "timestampMs": 6971,
+    "speechStartMs": 4590
+   },
+   {
+    "utteranceId": "58D3226F-3",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "He says someone will come at 10:00 tomorrow morning.",
+    "isFinal": false,
+    "timestampMs": 7608,
+    "speechStartMs": 4590,
+    "segments": [
+     {
+      "text": "He says someone will come at 10:00 tomorrow morning.",
+      "language": "en",
+      "units": 10,
+      "startMs": 1356604169.5860834,
+      "endMs": 1356606195.7559166
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-3",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "会有人明天早上",
+    "isFinal": false,
+    "timestampMs": 7942,
+    "speechStartMs": 4590
+   },
+   {
+    "utteranceId": "58D3226F-3",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "会有人明天早上10点过来。",
+    "isFinal": false,
+    "timestampMs": 8919,
+    "speechStartMs": 4590
+   },
+   {
+    "utteranceId": "58D3226F-3",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "He says someone will come at 10:00 tomorrow morning.",
+    "isFinal": true,
+    "timestampMs": 9141,
+    "speechStartMs": 4590,
+    "segments": [
+     {
+      "text": "He says someone will come at 10:00 tomorrow morning.",
+      "language": "en",
+      "units": 10,
+      "startMs": 1356604169.5860834,
+      "endMs": 1356606195.7559166
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-4",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "But I",
+    "isFinal": false,
+    "timestampMs": 9581,
+    "speechStartMs": 7720,
+    "segments": [
+     {
+      "text": "But I",
+      "language": "en",
+      "units": 2,
+      "startMs": 1356608168.8349168,
+      "endMs": 1356608168.8349168
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-3",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "会有人明天早上10点过来。",
+    "isFinal": true,
+    "timestampMs": 9973,
+    "speechStartMs": 4590
+   },
+   {
+    "utteranceId": "58D3226F-4",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "但是",
+    "isFinal": false,
+    "timestampMs": 9973,
+    "speechStartMs": 7720
+   },
+   {
+    "utteranceId": "58D3226F-5",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "have a meeting at",
+    "isFinal": false,
+    "timestampMs": 10581,
+    "speechStartMs": 8840,
+    "segments": [
+     {
+      "text": "have a meeting at",
+      "language": "en",
+      "units": 4,
+      "startMs": 1356609168.8985834,
+      "endMs": 1356609168.8985834
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-4",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "但是我",
+    "isFinal": false,
+    "timestampMs": 10959,
+    "speechStartMs": 7720
+   },
+   {
+    "utteranceId": "58D3226F-4",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "But I",
+    "isFinal": true,
+    "timestampMs": 11241,
+    "speechStartMs": 7720,
+    "segments": [
+     {
+      "text": "But I",
+      "language": "en",
+      "units": 2,
+      "startMs": 1356608168.8349168,
+      "endMs": 1356608168.8349168
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "have a meeting at work, so I",
+    "isFinal": false,
+    "timestampMs": 11608,
+    "speechStartMs": 8840,
+    "segments": [
+     {
+      "text": "have a meeting at work, so I",
+      "language": "en",
+      "units": 7,
+      "startMs": 1356609182.4645002,
+      "endMs": 1356610195.742
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-4",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "但是我",
+    "isFinal": true,
+    "timestampMs": 11968,
+    "speechStartMs": 7720
+   },
+   {
+    "utteranceId": "58D3226F-5",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "要开会，所以",
+    "isFinal": false,
+    "timestampMs": 11968,
+    "speechStartMs": 8840
+   },
+   {
+    "utteranceId": "58D3226F-5",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "have a meeting at work, so I cannot wait for him.",
+    "isFinal": false,
+    "timestampMs": 12612,
+    "speechStartMs": 8840,
+    "segments": [
+     {
+      "text": "have a meeting at work, so I cannot wait for him.",
+      "language": "en",
+      "units": 11,
+      "startMs": 1356609168.8985834,
+      "endMs": 1356611200.0595834
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-5",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "要开会，所以我不能等他。",
+    "isFinal": false,
+    "timestampMs": 12963,
+    "speechStartMs": 8840
+   },
+   {
+    "utteranceId": "58D3226F-6",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "没错。",
+    "isFinal": false,
+    "timestampMs": 13577,
+    "speechStartMs": 12540,
+    "segments": [
+     {
+      "text": "没错。",
+      "language": "zh",
+      "units": 2,
+      "startMs": 1356612164.5232916,
+      "endMs": 1356612164.5232916
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-6",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "That's right.",
+    "isFinal": false,
+    "timestampMs": 13981,
+    "speechStartMs": 12540
+   },
+   {
+    "utteranceId": "58D3226F-5",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "have a meeting at work, so I cannot wait for him.",
+    "isFinal": true,
+    "timestampMs": 14241,
+    "speechStartMs": 8840,
+    "segments": [
+     {
+      "text": "have a meeting at work, so I cannot wait for him.",
+      "language": "en",
+      "units": 11,
+      "startMs": 1356609168.8985834,
+      "endMs": 1356611200.0595834
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-7",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Could you let",
+    "isFinal": false,
+    "timestampMs": 14582,
+    "speechStartMs": 13610,
+    "segments": [
+     {
+      "text": "Could you let",
+      "language": "en",
+      "units": 3,
+      "startMs": 1356613169.6713333,
+      "endMs": 1356613169.6713333
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-5",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "要开会，所以我不能等他。你能",
+    "isFinal": false,
+    "timestampMs": 14945,
+    "speechStartMs": 8840
+   },
+   {
+    "utteranceId": "58D3226F-6",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "没错。",
+    "isFinal": true,
+    "timestampMs": 15140,
+    "speechStartMs": 12540,
+    "segments": [
+     {
+      "text": "没错。",
+      "language": "zh",
+      "units": 2,
+      "startMs": 1356612164.5232916,
+      "endMs": 1356612164.5232916
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-7",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Could you let him in for me?",
+    "isFinal": false,
+    "timestampMs": 15622,
+    "speechStartMs": 13610,
+    "segments": [
+     {
+      "text": "Could you let him in for me?",
+      "language": "en",
+      "units": 7,
+      "startMs": 1356613169.6713333,
+      "endMs": 1356614209.6367085
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-5",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "要开会，所以我不能等他。你能",
+    "isFinal": true,
+    "timestampMs": 15921,
+    "speechStartMs": 8840
+   },
+   {
+    "utteranceId": "58D3226F-7",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "帮我让他",
+    "isFinal": false,
+    "timestampMs": 15921,
+    "speechStartMs": 13610
+   },
+   {
+    "utteranceId": "58D3226F-6",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "That's right. Could you let him in",
+    "isFinal": false,
+    "timestampMs": 15962,
+    "speechStartMs": 12540
+   },
+   {
+    "utteranceId": "58D3226F-8",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "可以。",
+    "isFinal": false,
+    "timestampMs": 16585,
+    "speechStartMs": 15520,
+    "segments": [
+     {
+      "text": "可以。",
+      "language": "zh",
+      "units": 2,
+      "startMs": 1356615173.3200834,
+      "endMs": 1356615173.3200834
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-8",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可以，",
+    "isFinal": false,
+    "timestampMs": 16602,
+    "speechStartMs": 15520,
+    "segments": [
+     {
+      "text": "可以，",
+      "language": "zh",
+      "units": 2,
+      "startMs": 1356615190.3569584,
+      "endMs": 1356615190.3569584
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-6",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "That's right. Could you let him in for me?",
+    "isFinal": false,
+    "timestampMs": 16972,
+    "speechStartMs": 12540
+   },
+   {
+    "utteranceId": "58D3226F-7",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Could you let him in for me?",
+    "isFinal": true,
+    "timestampMs": 17240,
+    "speechStartMs": 13610,
+    "segments": [
+     {
+      "text": "Could you let him in for me?",
+      "language": "en",
+      "units": 7,
+      "startMs": 1356613169.6713333,
+      "endMs": 1356614209.6367085
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-8",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可以，我明天",
+    "isFinal": false,
+    "timestampMs": 17643,
+    "speechStartMs": 15520,
+    "segments": [
+     {
+      "text": "可以，我明天",
+      "language": "zh",
+      "units": 5,
+      "startMs": 1356615190.3569584,
+      "endMs": 1356616230.8502083
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-6",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "That's right. Could you let him in for me?",
+    "isFinal": true,
+    "timestampMs": 17978,
+    "speechStartMs": 12540
+   },
+   {
+    "utteranceId": "58D3226F-8",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Sure.",
+    "isFinal": false,
+    "timestampMs": 17978,
+    "speechStartMs": 15520
+   },
+   {
+    "utteranceId": "58D3226F-7",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "帮我让他",
+    "isFinal": true,
+    "timestampMs": 18440,
+    "speechStartMs": 13610
+   },
+   {
+    "utteranceId": "58D3226F-8",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "可以。我明天上午都在",
+    "isFinal": false,
+    "timestampMs": 18577,
+    "speechStartMs": 15520,
+    "segments": [
+     {
+      "text": "可以。我明天上午都在",
+      "language": "zh",
+      "units": 9,
+      "startMs": 1356615173.3200834,
+      "endMs": 1356617164.5071251
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-8",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可以，我明天上午都在",
+    "isFinal": false,
+    "timestampMs": 18622,
+    "speechStartMs": 15520,
+    "segments": [
+     {
+      "text": "可以，我明天上午都在",
+      "language": "zh",
+      "units": 9,
+      "startMs": 1356615190.3569584,
+      "endMs": 1356617209.8088334
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-8",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Sure. I'll be",
+    "isFinal": false,
+    "timestampMs": 19010,
+    "speechStartMs": 15520
+   },
+   {
+    "utteranceId": "58D3226F-8",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可以，我明天上午都在家。",
+    "isFinal": false,
+    "timestampMs": 19679,
+    "speechStartMs": 15520,
+    "segments": [
+     {
+      "text": "可以，我明天上午都在家。",
+      "language": "zh",
+      "units": 10,
+      "startMs": 1356615190.3569584,
+      "endMs": 1356618267.0029166
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-8",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Sure. I'll be home all morning tomorrow.",
+    "isFinal": false,
+    "timestampMs": 19960,
+    "speechStartMs": 15520
+   },
+   {
+    "utteranceId": "58D3226F-8",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "可以，我明天上午都在家。",
+    "isFinal": true,
+    "timestampMs": 21240,
+    "speechStartMs": 15520,
+    "segments": [
+     {
+      "text": "可以，我明天上午都在家。",
+      "language": "zh",
+      "units": 10,
+      "startMs": 1356615190.3569584,
+      "endMs": 1356618267.0029166
+     }
+    ]
+   },
+   {
+    "utteranceId": "58D3226F-8",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Sure. I'll be home all morning tomorrow.",
+    "isFinal": true,
+    "timestampMs": 22540,
+    "speechStartMs": 15520
+   }
+  ]
+ },
+ {
+  "run": "simulator-2026-12-07T09-34-28-687Z",
+  "clip": "ack-short",
+  "utterances": [
+   {
+    "id": "4D7AD785-1",
+    "startMs": 0,
+    "endMs": 3474,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "我明天要去机场接我妈妈。",
+      "kind": "speech"
+     },
+     {
+      "who": "B",
+      "language": "en",
+      "text": "What time?",
+      "kind": "short-turn"
+     }
+    ]
+   },
+   {
+    "id": "4D7AD785-2",
+    "startMs": 5990,
+    "endMs": 8429,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "早上八点。",
+      "kind": "speech"
+     },
+     {
+      "who": "B",
+      "language": "en",
+      "text": "Okay, sure.",
+      "kind": "short-turn"
+     }
+    ]
+   },
+   {
+    "id": "4D7AD785-3",
+    "startMs": 12430,
+    "endMs": 16206,
+    "parts": [
+     {
+      "who": "A",
+      "language": "en",
+      "text": "I am going to the airport tomorrow to pick up my mom.",
+      "kind": "speech"
+     },
+     {
+      "who": "B",
+      "language": "zh",
+      "text": "几点？",
+      "kind": "short-turn"
+     }
+    ]
+   },
+   {
+    "id": "4D7AD785-4",
+    "startMs": 18710,
+    "endMs": 20256,
+    "parts": [
+     {
+      "who": "A",
+      "language": "en",
+      "text": "Eight in the morning.",
+      "kind": "speech"
+     },
+     {
+      "who": "B",
+      "language": "zh",
+      "text": "好的。",
+      "kind": "short-turn"
+     }
+    ]
+   }
+  ],
+  "events": [
+   {
+    "utteranceId": "4D7AD785-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我明天要",
+    "isFinal": false,
+    "timestampMs": 1631,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我明天要",
+      "language": "zh",
+      "units": 4,
+      "startMs": 1356635781.8585417,
+      "endMs": 1356635781.8585417
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "I'm",
+    "isFinal": false,
+    "timestampMs": 1990,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "4D7AD785-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我明天要去机场接我",
+    "isFinal": false,
+    "timestampMs": 2664,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我明天要去机场接我",
+      "language": "zh",
+      "units": 9,
+      "startMs": 1356635781.8585417,
+      "endMs": 1356636815.4772918
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "I'm going to the airport",
+    "isFinal": false,
+    "timestampMs": 2965,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "4D7AD785-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我明天要去机场接我妈妈。 What",
+    "isFinal": false,
+    "timestampMs": 3627,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我明天要去机场接我妈妈。 ",
+      "language": "zh",
+      "units": 11,
+      "startMs": 1356635781.8585417,
+      "endMs": 1356637778.3312085
+     },
+     {
+      "text": "What",
+      "language": "en",
+      "units": 1,
+      "startMs": 1356637778.3312085,
+      "endMs": 1356637778.3312085
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "I'm going to the airport tomorrow to",
+    "isFinal": false,
+    "timestampMs": 3990,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "4D7AD785-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh",
+    "text": "我明天要去机场接我妈妈。 What time?",
+    "isFinal": false,
+    "timestampMs": 4668,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我明天要去机场接我妈妈。 ",
+      "language": "zh",
+      "units": 11,
+      "startMs": 1356635781.8585417,
+      "endMs": 1356637778.3312085
+     },
+     {
+      "text": "What time?",
+      "language": "en",
+      "units": 2,
+      "startMs": 1356637778.3312085,
+      "endMs": 1356638819.6775835
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-1",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "I'm going to the airport tomorrow to几点？",
+    "isFinal": false,
+    "timestampMs": 4813,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "4D7AD785-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "I'm going to the airport tomorrow to几点？ pick up my mom.",
+    "isFinal": false,
+    "timestampMs": 4950,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "4D7AD785-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh",
+    "text": "我明天要去机场接我妈妈。 What time?",
+    "isFinal": true,
+    "timestampMs": 6250,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我明天要去机场接我妈妈。 ",
+      "language": "zh",
+      "units": 11,
+      "startMs": 1356635781.8585417,
+      "endMs": 1356637778.3312085
+     },
+     {
+      "text": "What time?",
+      "language": "en",
+      "units": 2,
+      "startMs": 1356637778.3312085,
+      "endMs": 1356638819.6775835
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "I'm going to the airport tomorrow to几点？ pick up my mom.",
+    "isFinal": true,
+    "timestampMs": 7550,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "4D7AD785-2",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hans",
+    "text": "早上8点。",
+    "isFinal": false,
+    "timestampMs": 7660,
+    "speechStartMs": 5990,
+    "segments": [
+     {
+      "text": "早上8点。",
+      "language": "zh",
+      "units": 3,
+      "startMs": 1356641811.083375,
+      "endMs": 1356641811.083375
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-2",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "8:00 AM.",
+    "isFinal": false,
+    "timestampMs": 7990,
+    "speechStartMs": 5990
+   },
+   {
+    "utteranceId": "4D7AD785-2",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "早上8点。 Okay,",
+    "isFinal": false,
+    "timestampMs": 8695,
+    "speechStartMs": 5990,
+    "segments": [
+     {
+      "text": "早上8点。 ",
+      "language": "zh",
+      "units": 3,
+      "startMs": 1356641890.9259586,
+      "endMs": 1356641890.9259586
+     },
+     {
+      "text": "Okay,",
+      "language": "en",
+      "units": 1,
+      "startMs": 1356642797.258292,
+      "endMs": 1356642797.258292
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-2",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "8:00 AM.好的，",
+    "isFinal": false,
+    "timestampMs": 9019,
+    "speechStartMs": 5990
+   },
+   {
+    "utteranceId": "4D7AD785-2",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "早上8点。 Okay, sure.",
+    "isFinal": false,
+    "timestampMs": 9643,
+    "speechStartMs": 5990,
+    "segments": [
+     {
+      "text": "早上8点。 ",
+      "language": "zh",
+      "units": 3,
+      "startMs": 1356641811.083375,
+      "endMs": 1356641811.083375
+     },
+     {
+      "text": "Okay, sure.",
+      "language": "en",
+      "units": 2,
+      "startMs": 1356642846.6792083,
+      "endMs": 1356643794.1245835
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-2",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "8:00 AM.好的，没问题。",
+    "isFinal": false,
+    "timestampMs": 9987,
+    "speechStartMs": 5990
+   },
+   {
+    "utteranceId": "4D7AD785-2",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "8:00 AM.好的，没问题。 Sure.",
+    "isFinal": false,
+    "timestampMs": 9990,
+    "speechStartMs": 5990
+   },
+   {
+    "utteranceId": "4D7AD785-2",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "早上8点。 Okay, sure.",
+    "isFinal": true,
+    "timestampMs": 11250,
+    "speechStartMs": 5990,
+    "segments": [
+     {
+      "text": "早上8点。 ",
+      "language": "zh",
+      "units": 3,
+      "startMs": 1356641890.9259586,
+      "endMs": 1356641890.9259586
+     },
+     {
+      "text": "Okay, sure.",
+      "language": "en",
+      "units": 2,
+      "startMs": 1356642797.258292,
+      "endMs": 1356643820.6400833
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-2",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "8:00 AM.好的，没问题。 Sure.",
+    "isFinal": true,
+    "timestampMs": 12550,
+    "speechStartMs": 5990
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "I am going",
+    "isFinal": false,
+    "timestampMs": 13698,
+    "speechStartMs": 12430,
+    "segments": [
+     {
+      "text": "I am going",
+      "language": "en",
+      "units": 3,
+      "startMs": 1356647849.3137503,
+      "endMs": 1356647849.3137503
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我",
+    "isFinal": false,
+    "timestampMs": 13768,
+    "speechStartMs": 12430
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "I am going to the airport",
+    "isFinal": false,
+    "timestampMs": 14658,
+    "speechStartMs": 12430,
+    "segments": [
+     {
+      "text": "I am going to the airport",
+      "language": "en",
+      "units": 6,
+      "startMs": 1356647849.3137503,
+      "endMs": 1356648809.3194585
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我明天要去",
+    "isFinal": false,
+    "timestampMs": 14989,
+    "speechStartMs": 12430
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "I am going to the airport tomorrow to pick up my",
+    "isFinal": false,
+    "timestampMs": 15629,
+    "speechStartMs": 12430,
+    "segments": [
+     {
+      "text": "I am going to the airport tomorrow to pick up my",
+      "language": "en",
+      "units": 11,
+      "startMs": 1356647849.3137503,
+      "endMs": 1356649780.6485417
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我明天要去机场接我",
+    "isFinal": false,
+    "timestampMs": 16014,
+    "speechStartMs": 12430
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "I am going to the airport tomorrow to pick up my mom. 7",
+    "isFinal": false,
+    "timestampMs": 16629,
+    "speechStartMs": 12430,
+    "segments": [
+     {
+      "text": "I am going to the airport tomorrow to pick up my mom. 7",
+      "language": "en",
+      "units": 13,
+      "startMs": 1356647861.3513334,
+      "endMs": 1356650780.5652916
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我明天要去机场接我妈妈。",
+    "isFinal": false,
+    "timestampMs": 16729,
+    "speechStartMs": 12430
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "I am going to the airport tomorrow to pick up my mom.",
+    "isFinal": false,
+    "timestampMs": 17659,
+    "speechStartMs": 12430,
+    "segments": [
+     {
+      "text": "I am going to the airport tomorrow to pick up my mom.",
+      "language": "en",
+      "units": 12,
+      "startMs": 1356647849.3137503,
+      "endMs": 1356650781.6328335
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我明天要去机场接我妈妈。几点？",
+    "isFinal": false,
+    "timestampMs": 17772,
+    "speechStartMs": 12430
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "我明天要去机场接我妈妈。几点？ 7:00 AM.",
+    "isFinal": false,
+    "timestampMs": 17964,
+    "speechStartMs": 12430
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "I am going to the airport tomorrow to pick up my mom.",
+    "isFinal": true,
+    "timestampMs": 19250,
+    "speechStartMs": 12430,
+    "segments": [
+     {
+      "text": "I am going to the airport tomorrow to pick up my mom.",
+      "language": "en",
+      "units": 12,
+      "startMs": 1356647849.3137503,
+      "endMs": 1356650781.6328335
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-4",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "8:00 in the",
+    "isFinal": false,
+    "timestampMs": 19660,
+    "speechStartMs": 18710,
+    "segments": [
+     {
+      "text": "8:00 in the",
+      "language": "en",
+      "units": 4,
+      "startMs": 1356653810.8334167,
+      "endMs": 1356653810.8334167
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我明天要去机场接我妈妈。几点？ 7:00 AM.早上8点。",
+    "isFinal": false,
+    "timestampMs": 20030,
+    "speechStartMs": 12430
+   },
+   {
+    "utteranceId": "4D7AD785-4",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "8:00 in the morning.",
+    "isFinal": false,
+    "timestampMs": 20645,
+    "speechStartMs": 18710,
+    "segments": [
+     {
+      "text": "8:00 in the morning.",
+      "language": "en",
+      "units": 5,
+      "startMs": 1356653812.7755,
+      "endMs": 1356654796.22525
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-3",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我明天要去机场接我妈妈。几点？ 7:00 AM.早上8点。",
+    "isFinal": true,
+    "timestampMs": 20743,
+    "speechStartMs": 12430
+   },
+   {
+    "utteranceId": "4D7AD785-4",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "好的，",
+    "isFinal": false,
+    "timestampMs": 20743,
+    "speechStartMs": 18710
+   },
+   {
+    "utteranceId": "4D7AD785-4",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "8:00 in the morning. Okay.",
+    "isFinal": false,
+    "timestampMs": 21607,
+    "speechStartMs": 18710,
+    "segments": [
+     {
+      "text": "8:00 in the morning. Okay.",
+      "language": "en",
+      "units": 6,
+      "startMs": 1356653810.8334167,
+      "endMs": 1356655758.4144168
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-4",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "好的， Okay.",
+    "isFinal": false,
+    "timestampMs": 21973,
+    "speechStartMs": 18710
+   },
+   {
+    "utteranceId": "4D7AD785-4",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "好的， Okay.没问题。",
+    "isFinal": false,
+    "timestampMs": 21978,
+    "speechStartMs": 18710
+   },
+   {
+    "utteranceId": "4D7AD785-4",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "8:00 in the morning. Okay.",
+    "isFinal": true,
+    "timestampMs": 23150,
+    "speechStartMs": 18710,
+    "segments": [
+     {
+      "text": "8:00 in the morning. Okay.",
+      "language": "en",
+      "units": 6,
+      "startMs": 1356653810.8334167,
+      "endMs": 1356655758.4144168
+     }
+    ]
+   },
+   {
+    "utteranceId": "4D7AD785-4",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "好的， Okay.没问题。",
+    "isFinal": true,
+    "timestampMs": 24550,
+    "speechStartMs": 18710
+   }
+  ]
+ },
+ {
+  "run": "simulator-2026-12-07T15-06-08-069Z",
+  "clip": "ack-questions",
+  "utterances": [
+   {
+    "id": "5CA63705-1",
+    "startMs": 0,
+    "endMs": 3495,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "我跟你说，楼下新开了一家火锅店。",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "5CA63705-2",
+    "startMs": 4200,
+    "endMs": 4861,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "How much?",
+      "kind": "question"
+     }
+    ]
+   },
+   {
+    "id": "5CA63705-3",
+    "startMs": 5450,
+    "endMs": 8234,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "我还没去过，听说挺便宜的。",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "5CA63705-4",
+    "startMs": 8930,
+    "endMs": 9326,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "When?",
+      "kind": "question"
+     }
+    ]
+   },
+   {
+    "id": "5CA63705-5",
+    "startMs": 9920,
+    "endMs": 12869,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "这个星期六开业，会有很多人。",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "5CA63705-6",
+    "startMs": 13560,
+    "endMs": 13976,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "Really?",
+      "kind": "question"
+     }
+    ]
+   },
+   {
+    "id": "5CA63705-7",
+    "startMs": 14570,
+    "endMs": 16858,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "我们可以周日晚上一起去。",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "5CA63705-8",
+    "startMs": 20850,
+    "endMs": 23098,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "My cousin is coming to visit this weekend.",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "5CA63705-9",
+    "startMs": 23800,
+    "endMs": 24245,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "谁啊？",
+      "kind": "question"
+     }
+    ]
+   },
+   {
+    "id": "5CA63705-10",
+    "startMs": 24840,
+    "endMs": 26775,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "She is staying with us for two nights.",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "5CA63705-11",
+    "startMs": 27480,
+    "endMs": 28207,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "几点来？",
+      "kind": "question"
+     }
+    ]
+   },
+   {
+    "id": "5CA63705-12",
+    "startMs": 28820,
+    "endMs": 30757,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "Her train gets in on Friday evening.",
+      "kind": "speech"
+     }
+    ]
+   },
+   {
+    "id": "5CA63705-13",
+    "startMs": 31450,
+    "endMs": 32335,
+    "parts": [
+     {
+      "who": "A",
+      "language": "zh",
+      "text": "多少钱？",
+      "kind": "question"
+     }
+    ]
+   },
+   {
+    "id": "5CA63705-14",
+    "startMs": 32930,
+    "endMs": 34835,
+    "parts": [
+     {
+      "who": "B",
+      "language": "en",
+      "text": "The ticket was only twenty dollars.",
+      "kind": "speech"
+     }
+    ]
+   }
+  ],
+  "events": [
+   {
+    "utteranceId": "5CA63705-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,",
+    "isFinal": false,
+    "timestampMs": 1637,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,",
+      "language": "zh",
+      "units": 4,
+      "startMs": 1376521031.789167,
+      "endMs": 1376521031.789167
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell",
+    "isFinal": false,
+    "timestampMs": 2019,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "5CA63705-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,楼下新开",
+    "isFinal": false,
+    "timestampMs": 2619,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,楼下新开",
+      "language": "zh",
+      "units": 8,
+      "startMs": 1376521031.789167,
+      "endMs": 1376522013.6685002
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you,",
+    "isFinal": false,
+    "timestampMs": 3019,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "5CA63705-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,楼下新开了一家火",
+    "isFinal": false,
+    "timestampMs": 3651,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,楼下新开了一家火",
+      "language": "zh",
+      "units": 12,
+      "startMs": 1376521031.789167,
+      "endMs": 1376523046.1925833
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, a new",
+    "isFinal": false,
+    "timestampMs": 4020,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "5CA63705-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,楼下新开了一家火锅店。",
+    "isFinal": false,
+    "timestampMs": 4602,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,楼下新开了一家火锅店。",
+      "language": "zh",
+      "units": 14,
+      "startMs": 1376521031.789167,
+      "endMs": 1376523996.522
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, a new hot pot restaurant",
+    "isFinal": false,
+    "timestampMs": 5019,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "5CA63705-2",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "How much?",
+    "isFinal": false,
+    "timestampMs": 5623,
+    "speechStartMs": 4200,
+    "segments": [
+     {
+      "text": "How much?",
+      "language": "en",
+      "units": 2,
+      "startMs": 1376525017.4630833,
+      "endMs": 1376525017.4630833
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-2",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "多少钱？",
+    "isFinal": false,
+    "timestampMs": 5896,
+    "speechStartMs": 4200
+   },
+   {
+    "utteranceId": "5CA63705-1",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我跟你说,楼下新开了一家火锅店。",
+    "isFinal": true,
+    "timestampMs": 6241,
+    "speechStartMs": 0,
+    "segments": [
+     {
+      "text": "我跟你说,楼下新开了一家火锅店。",
+      "language": "zh",
+      "units": 14,
+      "startMs": 1376521031.789167,
+      "endMs": 1376523996.522
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我还没",
+    "isFinal": false,
+    "timestampMs": 6617,
+    "speechStartMs": 5450,
+    "segments": [
+     {
+      "text": "我还没",
+      "language": "zh",
+      "units": 3,
+      "startMs": 1376526011.9090834,
+      "endMs": 1376526011.9090834
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-1",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Let me tell you, a new hot pot restaurant",
+    "isFinal": true,
+    "timestampMs": 7020,
+    "speechStartMs": 0
+   },
+   {
+    "utteranceId": "5CA63705-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "just opened downstairs.",
+    "isFinal": false,
+    "timestampMs": 7020,
+    "speechStartMs": 5450
+   },
+   {
+    "utteranceId": "5CA63705-2",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "How much?",
+    "isFinal": true,
+    "timestampMs": 7241,
+    "speechStartMs": 4200,
+    "segments": [
+     {
+      "text": "How much?",
+      "language": "en",
+      "units": 2,
+      "startMs": 1376525121.7508335,
+      "endMs": 1376525121.7508335
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我还没去过,",
+    "isFinal": false,
+    "timestampMs": 7621,
+    "speechStartMs": 5450,
+    "segments": [
+     {
+      "text": "我还没去过,",
+      "language": "zh",
+      "units": 5,
+      "startMs": 1376526011.9090834,
+      "endMs": 1376527016.038125
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "just opened downstairs. I haven't",
+    "isFinal": false,
+    "timestampMs": 8019,
+    "speechStartMs": 5450
+   },
+   {
+    "utteranceId": "5CA63705-2",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "多少钱？",
+    "isFinal": true,
+    "timestampMs": 8441,
+    "speechStartMs": 4200
+   },
+   {
+    "utteranceId": "5CA63705-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我还没去过,听说挺便宜",
+    "isFinal": false,
+    "timestampMs": 8618,
+    "speechStartMs": 5450,
+    "segments": [
+     {
+      "text": "我还没去过,听说挺便宜",
+      "language": "zh",
+      "units": 10,
+      "startMs": 1376526011.9090834,
+      "endMs": 1376528013.2162502
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "just opened downstairs. I haven't been there yet,",
+    "isFinal": false,
+    "timestampMs": 9019,
+    "speechStartMs": 5450
+   },
+   {
+    "utteranceId": "5CA63705-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我还没去过,听说挺便宜的。",
+    "isFinal": false,
+    "timestampMs": 9622,
+    "speechStartMs": 5450,
+    "segments": [
+     {
+      "text": "我还没去过,听说挺便宜的。",
+      "language": "zh",
+      "units": 11,
+      "startMs": 1376526011.9090834,
+      "endMs": 1376529016.8695834
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "just opened downstairs. I haven't been there yet, but I heard it's pretty",
+    "isFinal": false,
+    "timestampMs": 10035,
+    "speechStartMs": 5450
+   },
+   {
+    "utteranceId": "5CA63705-4",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "When?",
+    "isFinal": false,
+    "timestampMs": 10612,
+    "speechStartMs": 8930,
+    "segments": [
+     {
+      "text": "When?",
+      "language": "en",
+      "units": 1,
+      "startMs": 1376530007.1203752,
+      "endMs": 1376530007.1203752
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-4",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "什么时候？",
+    "isFinal": false,
+    "timestampMs": 10892,
+    "speechStartMs": 8930
+   },
+   {
+    "utteranceId": "5CA63705-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "just opened downstairs. I haven't been there yet, but I heard it's pretty cheap.",
+    "isFinal": false,
+    "timestampMs": 11019,
+    "speechStartMs": 5450
+   },
+   {
+    "utteranceId": "5CA63705-3",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我还没去过,听说挺便宜的。",
+    "isFinal": true,
+    "timestampMs": 11241,
+    "speechStartMs": 5450,
+    "segments": [
+     {
+      "text": "我还没去过,听说挺便宜的。",
+      "language": "zh",
+      "units": 11,
+      "startMs": 1376526011.9090834,
+      "endMs": 1376529016.8695834
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "这个星期六",
+    "isFinal": false,
+    "timestampMs": 11647,
+    "speechStartMs": 9920,
+    "segments": [
+     {
+      "text": "这个星期六",
+      "language": "zh",
+      "units": 5,
+      "startMs": 1376531042.0791667,
+      "endMs": 1376531042.0791667
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-3",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "just opened downstairs. I haven't been there yet, but I heard it's pretty cheap.",
+    "isFinal": true,
+    "timestampMs": 12035,
+    "speechStartMs": 5450
+   },
+   {
+    "utteranceId": "5CA63705-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "When?",
+    "isFinal": false,
+    "timestampMs": 12035,
+    "speechStartMs": 9920
+   },
+   {
+    "utteranceId": "5CA63705-4",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "When?",
+    "isFinal": true,
+    "timestampMs": 12241,
+    "speechStartMs": 8930,
+    "segments": [
+     {
+      "text": "When?",
+      "language": "en",
+      "units": 1,
+      "startMs": 1376530133.868667,
+      "endMs": 1376530133.868667
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "这个星期六开业,会有",
+    "isFinal": false,
+    "timestampMs": 12651,
+    "speechStartMs": 9920,
+    "segments": [
+     {
+      "text": "这个星期六开业,会有",
+      "language": "zh",
+      "units": 9,
+      "startMs": 1376531042.0791667,
+      "endMs": 1376532046.36525
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "When? It opens",
+    "isFinal": false,
+    "timestampMs": 13020,
+    "speechStartMs": 9920
+   },
+   {
+    "utteranceId": "5CA63705-4",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "什么时候？",
+    "isFinal": true,
+    "timestampMs": 13441,
+    "speechStartMs": 8930
+   },
+   {
+    "utteranceId": "5CA63705-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "这个星期六开业,会有很多人。",
+    "isFinal": false,
+    "timestampMs": 13623,
+    "speechStartMs": 9920,
+    "segments": [
+     {
+      "text": "这个星期六开业,会有很多人。",
+      "language": "zh",
+      "units": 12,
+      "startMs": 1376531042.0791667,
+      "endMs": 1376533018.3836668
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "When? It opens this Saturday,",
+    "isFinal": false,
+    "timestampMs": 14041,
+    "speechStartMs": 9920
+   },
+   {
+    "utteranceId": "5CA63705-6",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "Really?",
+    "isFinal": false,
+    "timestampMs": 14648,
+    "speechStartMs": 13560,
+    "segments": [
+     {
+      "text": "Really?",
+      "language": "en",
+      "units": 1,
+      "startMs": 1376534042.720375,
+      "endMs": 1376534042.720375
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-6",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "真的吗？",
+    "isFinal": false,
+    "timestampMs": 14886,
+    "speechStartMs": 13560
+   },
+   {
+    "utteranceId": "5CA63705-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "When? It opens this Saturday, and there will be a lot",
+    "isFinal": false,
+    "timestampMs": 15019,
+    "speechStartMs": 9920
+   },
+   {
+    "utteranceId": "5CA63705-5",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "这个星期六开业,会有很多人。",
+    "isFinal": true,
+    "timestampMs": 15241,
+    "speechStartMs": 9920,
+    "segments": [
+     {
+      "text": "这个星期六开业,会有很多人。",
+      "language": "zh",
+      "units": 12,
+      "startMs": 1376531042.0791667,
+      "endMs": 1376533018.3836668
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-7",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我们可以",
+    "isFinal": false,
+    "timestampMs": 15619,
+    "speechStartMs": 14570,
+    "segments": [
+     {
+      "text": "我们可以",
+      "language": "zh",
+      "units": 4,
+      "startMs": 1376535014.1880834,
+      "endMs": 1376535014.1880834
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "When? It opens this Saturday, and there will be a lot of people.",
+    "isFinal": false,
+    "timestampMs": 16044,
+    "speechStartMs": 9920
+   },
+   {
+    "utteranceId": "5CA63705-6",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "Really?",
+    "isFinal": true,
+    "timestampMs": 16241,
+    "speechStartMs": 13560,
+    "segments": [
+     {
+      "text": "Really?",
+      "language": "en",
+      "units": 1,
+      "startMs": 1376534112.7693334,
+      "endMs": 1376534112.7693334
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-7",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我们可以周日晚上",
+    "isFinal": false,
+    "timestampMs": 16646,
+    "speechStartMs": 14570,
+    "segments": [
+     {
+      "text": "我们可以周日晚上",
+      "language": "zh",
+      "units": 8,
+      "startMs": 1376535014.1880834,
+      "endMs": 1376536041.2979584
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-5",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "When? It opens this Saturday, and there will be a lot of people.",
+    "isFinal": true,
+    "timestampMs": 17018,
+    "speechStartMs": 9920
+   },
+   {
+    "utteranceId": "5CA63705-7",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Really?",
+    "isFinal": false,
+    "timestampMs": 17018,
+    "speechStartMs": 14570
+   },
+   {
+    "utteranceId": "5CA63705-6",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "真的吗？",
+    "isFinal": true,
+    "timestampMs": 17441,
+    "speechStartMs": 13560
+   },
+   {
+    "utteranceId": "5CA63705-7",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我们可以周日晚上一起去。",
+    "isFinal": false,
+    "timestampMs": 17622,
+    "speechStartMs": 14570,
+    "segments": [
+     {
+      "text": "我们可以周日晚上一起去。",
+      "language": "zh",
+      "units": 11,
+      "startMs": 1376535014.1880834,
+      "endMs": 1376537016.6617086
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-7",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Really? We can go together",
+    "isFinal": false,
+    "timestampMs": 18035,
+    "speechStartMs": 14570
+   },
+   {
+    "utteranceId": "5CA63705-7",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Really? We can go together on Sunday night.",
+    "isFinal": false,
+    "timestampMs": 19035,
+    "speechStartMs": 14570
+   },
+   {
+    "utteranceId": "5CA63705-7",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我们可以周日晚上一起去。",
+    "isFinal": true,
+    "timestampMs": 19241,
+    "speechStartMs": 14570,
+    "segments": [
+     {
+      "text": "我们可以周日晚上一起去。",
+      "language": "zh",
+      "units": 11,
+      "startMs": 1376535014.1880834,
+      "endMs": 1376537016.6617086
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-7",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Really? We can go together on Sunday night.",
+    "isFinal": true,
+    "timestampMs": 21541,
+    "speechStartMs": 14570
+   },
+   {
+    "utteranceId": "5CA63705-8",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "My",
+    "isFinal": false,
+    "timestampMs": 21582,
+    "speechStartMs": 20850,
+    "segments": [
+     {
+      "text": "My",
+      "language": "en",
+      "units": 1,
+      "startMs": 1376540976.99625,
+      "endMs": 1376540976.99625
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我",
+    "isFinal": false,
+    "timestampMs": 21896,
+    "speechStartMs": 20850
+   },
+   {
+    "utteranceId": "5CA63705-8",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "My cousin is coming to",
+    "isFinal": false,
+    "timestampMs": 22622,
+    "speechStartMs": 20850,
+    "segments": [
+     {
+      "text": "My cousin is coming to",
+      "language": "en",
+      "units": 5,
+      "startMs": 1376540976.99625,
+      "endMs": 1376542016.5350418
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我表弟要来",
+    "isFinal": false,
+    "timestampMs": 22898,
+    "speechStartMs": 20850
+   },
+   {
+    "utteranceId": "5CA63705-8",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "My cousin is coming to visit this",
+    "isFinal": false,
+    "timestampMs": 23637,
+    "speechStartMs": 20850,
+    "segments": [
+     {
+      "text": "My cousin is coming to visit this",
+      "language": "en",
+      "units": 7,
+      "startMs": 1376540976.99625,
+      "endMs": 1376543031.92175
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-8",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "My cousin is coming to visit this weekend.",
+    "isFinal": false,
+    "timestampMs": 23735,
+    "speechStartMs": 20850,
+    "segments": [
+     {
+      "text": "My cousin is coming to visit this weekend.",
+      "language": "en",
+      "units": 8,
+      "startMs": 1376541089.8717084,
+      "endMs": 1376543130.0669167
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我表弟要来这周末",
+    "isFinal": false,
+    "timestampMs": 23895,
+    "speechStartMs": 20850
+   },
+   {
+    "utteranceId": "5CA63705-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我表弟要来这周末探访。",
+    "isFinal": false,
+    "timestampMs": 24888,
+    "speechStartMs": 20850
+   },
+   {
+    "utteranceId": "5CA63705-9",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "She",
+    "isFinal": false,
+    "timestampMs": 25583,
+    "speechStartMs": 23800,
+    "segments": [
+     {
+      "text": "She",
+      "language": "en",
+      "units": 1,
+      "startMs": 1376544978.3922918,
+      "endMs": 1376544978.3922918
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-8",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "我表弟要来这周末探访。",
+    "isFinal": true,
+    "timestampMs": 25904,
+    "speechStartMs": 20850
+   },
+   {
+    "utteranceId": "5CA63705-9",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "她",
+    "isFinal": false,
+    "timestampMs": 25904,
+    "speechStartMs": 23800
+   },
+   {
+    "utteranceId": "5CA63705-10",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "Sister,",
+    "isFinal": false,
+    "timestampMs": 26060,
+    "speechStartMs": 24840
+   },
+   {
+    "utteranceId": "5CA63705-8",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "My cousin is coming to visit this weekend.",
+    "isFinal": true,
+    "timestampMs": 26141,
+    "speechStartMs": 20850,
+    "segments": [
+     {
+      "text": "My cousin is coming to visit this weekend.",
+      "language": "en",
+      "units": 8,
+      "startMs": 1376541089.8717084,
+      "endMs": 1376543130.0669167
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-10",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "is staying with us for",
+    "isFinal": false,
+    "timestampMs": 26702,
+    "speechStartMs": 24840,
+    "segments": [
+     {
+      "text": "is staying with us for",
+      "language": "en",
+      "units": 5,
+      "startMs": 1376546097.05275,
+      "endMs": 1376546097.05275
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-9",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "她要和我们",
+    "isFinal": false,
+    "timestampMs": 26892,
+    "speechStartMs": 23800
+   },
+   {
+    "utteranceId": "5CA63705-9",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "She",
+    "isFinal": true,
+    "timestampMs": 27241,
+    "speechStartMs": 23800,
+    "segments": [
+     {
+      "text": "She",
+      "language": "en",
+      "units": 1,
+      "startMs": 1376544978.3922918,
+      "endMs": 1376544978.3922918
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-10",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "is staying with us for two nights.",
+    "isFinal": false,
+    "timestampMs": 27641,
+    "speechStartMs": 24840,
+    "segments": [
+     {
+      "text": "is staying with us for two nights.",
+      "language": "en",
+      "units": 7,
+      "startMs": 1376546097.05275,
+      "endMs": 1376547035.7211251
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-9",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "她要和我们",
+    "isFinal": true,
+    "timestampMs": 27901,
+    "speechStartMs": 23800
+   },
+   {
+    "utteranceId": "5CA63705-10",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "住两个晚上。",
+    "isFinal": false,
+    "timestampMs": 27901,
+    "speechStartMs": 24840
+   },
+   {
+    "utteranceId": "5CA63705-11",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "us for two nights.",
+    "isFinal": false,
+    "timestampMs": 28019,
+    "speechStartMs": 27480
+   },
+   {
+    "utteranceId": "5CA63705-11",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "几点",
+    "isFinal": false,
+    "timestampMs": 28637,
+    "speechStartMs": 27480,
+    "segments": [
+     {
+      "text": "几点",
+      "language": "zh",
+      "units": 2,
+      "startMs": 1376548032.3974583,
+      "endMs": 1376548032.3974583
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-11",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "us for two nights. Seven",
+    "isFinal": false,
+    "timestampMs": 29019,
+    "speechStartMs": 27480
+   },
+   {
+    "utteranceId": "5CA63705-10",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "is staying with us for two nights.",
+    "isFinal": true,
+    "timestampMs": 29241,
+    "speechStartMs": 24840,
+    "segments": [
+     {
+      "text": "is staying with us for two nights.",
+      "language": "en",
+      "units": 7,
+      "startMs": 1376546136.9650416,
+      "endMs": 1376547134.8750417
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-11",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh",
+    "text": "几点来? Her",
+    "isFinal": false,
+    "timestampMs": 29632,
+    "speechStartMs": 27480,
+    "segments": [
+     {
+      "text": "几点来? ",
+      "language": "zh",
+      "units": 3,
+      "startMs": 1376548032.3974583,
+      "endMs": 1376549026.9055002
+     },
+     {
+      "text": "Her",
+      "language": "en",
+      "units": 1,
+      "startMs": 1376549026.9055002,
+      "endMs": 1376549026.9055002
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-12",
+    "role": "source",
+    "session": "en",
+    "language": "zh-Hant",
+    "text": "來。 Her",
+    "isFinal": false,
+    "timestampMs": 29759,
+    "speechStartMs": 28820,
+    "segments": [
+     {
+      "text": "來。 ",
+      "language": "zh",
+      "units": 1,
+      "startMs": 1376549153.473,
+      "endMs": 1376549153.473
+     },
+     {
+      "text": "Her",
+      "language": "en",
+      "units": 1,
+      "startMs": 1376549153.473,
+      "endMs": 1376549153.473
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-11",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "us for two nights. Seven o'clock.",
+    "isFinal": false,
+    "timestampMs": 30060,
+    "speechStartMs": 27480
+   },
+   {
+    "utteranceId": "5CA63705-10",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "住两个晚上。",
+    "isFinal": true,
+    "timestampMs": 30441,
+    "speechStartMs": 24840
+   },
+   {
+    "utteranceId": "5CA63705-12",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "train gets in on",
+    "isFinal": false,
+    "timestampMs": 30618,
+    "speechStartMs": 28820,
+    "segments": [
+     {
+      "text": "train gets in on",
+      "language": "en",
+      "units": 4,
+      "startMs": 1376550012.5419166,
+      "endMs": 1376550012.5419166
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-12",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "來。 Her train gets in on",
+    "isFinal": false,
+    "timestampMs": 30731,
+    "speechStartMs": 28820,
+    "segments": [
+     {
+      "text": "來。 ",
+      "language": "zh",
+      "units": 1,
+      "startMs": 1376549153.473,
+      "endMs": 1376549153.473
+     },
+     {
+      "text": "Her train gets in on",
+      "language": "en",
+      "units": 5,
+      "startMs": 1376549153.473,
+      "endMs": 1376550125.4596252
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-11",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh",
+    "text": "几点来? Her",
+    "isFinal": true,
+    "timestampMs": 31141,
+    "speechStartMs": 27480,
+    "segments": [
+     {
+      "text": "几点来? ",
+      "language": "zh",
+      "units": 3,
+      "startMs": 1376548032.3974583,
+      "endMs": 1376549026.9055002
+     },
+     {
+      "text": "Her",
+      "language": "en",
+      "units": 1,
+      "startMs": 1376549026.9055002,
+      "endMs": 1376549026.9055002
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-12",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "train gets in on Friday evening.",
+    "isFinal": false,
+    "timestampMs": 31607,
+    "speechStartMs": 28820,
+    "segments": [
+     {
+      "text": "train gets in on Friday evening.",
+      "language": "en",
+      "units": 6,
+      "startMs": 1376550012.5419166,
+      "endMs": 1376551002.0785418
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-12",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "來。 Her train gets in on Friday evening.",
+    "isFinal": false,
+    "timestampMs": 31725,
+    "speechStartMs": 28820,
+    "segments": [
+     {
+      "text": "來。 ",
+      "language": "zh",
+      "units": 1,
+      "startMs": 1376549153.473,
+      "endMs": 1376549153.473
+     },
+     {
+      "text": "Her train gets in on Friday evening.",
+      "language": "en",
+      "units": 7,
+      "startMs": 1376549153.473,
+      "endMs": 1376551120.1493335
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-12",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "她周五",
+    "isFinal": false,
+    "timestampMs": 31900,
+    "speechStartMs": 28820
+   },
+   {
+    "utteranceId": "5CA63705-11",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "us for two nights. Seven o'clock.",
+    "isFinal": true,
+    "timestampMs": 32641,
+    "speechStartMs": 27480
+   },
+   {
+    "utteranceId": "5CA63705-13",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "多少",
+    "isFinal": false,
+    "timestampMs": 32656,
+    "speechStartMs": 31450,
+    "segments": [
+     {
+      "text": "多少",
+      "language": "zh",
+      "units": 2,
+      "startMs": 1376552050.707625,
+      "endMs": 1376552050.707625
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-13",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "How much",
+    "isFinal": false,
+    "timestampMs": 33054,
+    "speechStartMs": 31450
+   },
+   {
+    "utteranceId": "5CA63705-12",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "她周五晚上到。",
+    "isFinal": false,
+    "timestampMs": 33142,
+    "speechStartMs": 28820
+   },
+   {
+    "utteranceId": "5CA63705-12",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "來。 Her train gets in on Friday evening.",
+    "isFinal": true,
+    "timestampMs": 33241,
+    "speechStartMs": 28820,
+    "segments": [
+     {
+      "text": "來。 ",
+      "language": "zh",
+      "units": 1,
+      "startMs": 1376549153.473,
+      "endMs": 1376549153.473
+     },
+     {
+      "text": "Her train gets in on Friday evening.",
+      "language": "en",
+      "units": 7,
+      "startMs": 1376549153.473,
+      "endMs": 1376551120.1493335
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-13",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "多少钱? The",
+    "isFinal": false,
+    "timestampMs": 33623,
+    "speechStartMs": 31450,
+    "segments": [
+     {
+      "text": "多少钱? ",
+      "language": "zh",
+      "units": 3,
+      "startMs": 1376552050.707625,
+      "endMs": 1376553017.9908333
+     },
+     {
+      "text": "The",
+      "language": "en",
+      "units": 1,
+      "startMs": 1376553017.9908333,
+      "endMs": 1376553017.9908333
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-13",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "How much money?",
+    "isFinal": false,
+    "timestampMs": 34078,
+    "speechStartMs": 31450
+   },
+   {
+    "utteranceId": "5CA63705-14",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "ticket was only",
+    "isFinal": false,
+    "timestampMs": 34610,
+    "speechStartMs": 32930,
+    "segments": [
+     {
+      "text": "ticket was only",
+      "language": "en",
+      "units": 3,
+      "startMs": 1376554004.675375,
+      "endMs": 1376554004.675375
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-13",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "多少钱? The",
+    "isFinal": true,
+    "timestampMs": 35241,
+    "speechStartMs": 31450,
+    "segments": [
+     {
+      "text": "多少钱? ",
+      "language": "zh",
+      "units": 3,
+      "startMs": 1376552050.707625,
+      "endMs": 1376553017.9908333
+     },
+     {
+      "text": "The",
+      "language": "en",
+      "units": 1,
+      "startMs": 1376553017.9908333,
+      "endMs": 1376553017.9908333
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-14",
+    "role": "source",
+    "session": "zh-Hans",
+    "language": "en",
+    "text": "ticket was only $20.",
+    "isFinal": false,
+    "timestampMs": 35622,
+    "speechStartMs": 32930,
+    "segments": [
+     {
+      "text": "ticket was only $20.",
+      "language": "en",
+      "units": 4,
+      "startMs": 1376554004.675375,
+      "endMs": 1376555016.7538335
+     }
+    ]
+   },
+   {
+    "utteranceId": "5CA63705-12",
+    "role": "translation",
+    "session": "zh-Hans",
+    "language": "zh-Hans",
+    "text": "她周五晚上到。",
+    "isFinal": true,
+    "timestampMs": 35741,
+    "speechStartMs": 28820
+   },
+   {
+    "utteranceId": "5CA63705-13",
+    "role": "translation",
+    "session": "en",
+    "language": "en",
+    "text": "How much money?",
+    "isFinal": true,
+    "timestampMs": 36641,
+    "speechStartMs": 31450
+   },
+   {
+    "utteranceId": "5CA63705-14",
+    "role": "source",
+    "session": "en",
+    "language": "en",
+    "text": "ticket was only $20.",
+    "isFinal": true,
+    "timestampMs": 37341,
+    "speechStartMs": 32930,
+    "segments": [
+     {
+      "text": "ticket was only $20.",
+      "language": "en",
+      "units": 4,
+      "startMs": 1376554125.8442917,
+      "endMs": 1376555137.1500418
+     }
+    ]
+   }
+  ]
+ }
+]

@@ -7,6 +7,7 @@ import {
   cumulative,
   keyHint,
   latencyView,
+  meaningWords,
   routeRows,
   forgetPerson,
   listSpeakers,
@@ -240,5 +241,16 @@ describe('numbers', () => {
     expect(bytes(820_000)).toBe('820 KB')
     expect(bytes(1_400_000)).toBe('1.4 MB')
     expect(bytes(214_000_000)).toBe('214 MB')
+  })
+})
+
+describe('the reaction check on the Latency page', () => {
+  test('two or three words while it cannot answer, nothing while it can', () => {
+    expect(meaningWords(undefined)).toBeUndefined()
+    expect(meaningWords('no-key')).toBe('No key')
+    expect(meaningWords('quota')).toBe('Quota used up')
+    expect(meaningWords('offline')).toBe('Offline')
+    expect(meaningWords('limited')).toBe('Rate limited')
+    expect(meaningWords('rejected')).toBe('Key refused')
   })
 })

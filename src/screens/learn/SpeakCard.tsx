@@ -4,11 +4,11 @@
 // the reading aid, the glyph and a reserved "you" line. Ready: each syllable's pitch line sits over its
 // respelling and the primary is the microphone. Recording: the dotted target contours appear and the
 // owner's pitch draws over them as it is heard; the recorder stops by itself when they fall silent.
-// Result: target against voice, "you" under a syllable that was clearly a different tone with the tone
-// they made, "unclear" under one Ting could not tell (its voice drawn quietly, never a mistake), one
-// summary line that speaks only of tones, retry and Next. Next grades Good only when every tone was a strong match;
-// on weaker evidence (an unclear syllable, a weak match, a recording that failed) the grade bar takes Next's place and
-// the owner grades. A recording that is refused, fails or is interrupted ends the attempt at once with an unclear
+// Result: target against voice for every syllable, "you" under a syllable that was clearly a different tone with
+// the tone they made, retry and Next. A summary line only on strong evidence (every tone a strong match, or the one
+// tone to fix); on weaker evidence (a weak match, a syllable Ting could not tell) no words at all: the drawn pitches
+// against their targets, and the grade bar in Next's place so the owner grades from them. A recording that failed
+// says why. A recording that is refused, fails or is interrupted ends the attempt at once with an unclear
 // result and the reason in the summary line; then Try again is the primary and the grade bar is quiet beside it.
 // While an attempt has borrowed the microphone from live listening, the summary line says "Listening paused".
 //
@@ -67,7 +67,7 @@ export interface SpeakCardProps {
   /** Development fixtures only. */
   readonly forcePhase?: SpeakPhase
   /** With `forcePhase: 'result'`: a result with an unclear and a different syllable, the wrong syllable count, or a recording that failed. */
-  readonly forceResult?: 'unclear' | 'count' | 'failed'
+  readonly forceResult?: 'unclear' | 'count' | 'failed' | 'weak'
   readonly forceNoRecorder?: boolean
   /** Development fixtures: show the attempt as live listening's microphone lent (as when Live was listening). */
   readonly forceLivePaused?: boolean
@@ -162,7 +162,7 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
   }, [grade, onGrade])
 
   const recording = phase === 'recording'
-  const line = recording ? (livePaused || forceLivePaused ? 'Listening paused' : undefined) : (failure ?? feedback?.line)
+  const line = recording ? (livePaused || forceLivePaused ? 'Listening paused' : undefined) : (failure ?? (feedback?.line === '' ? undefined : feedback?.line))
 
   return (
     <View layout={{ flex: 1 }}>
@@ -192,7 +192,6 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
               target={column.kind === 'syllable' ? targets[column.index]! : undefined}
               voice={column.kind === 'syllable' ? traces[column.index] : undefined}
               call={column.kind === 'syllable' && feedback !== null ? feedback.calls[column.index] : undefined}
-              labelUnclear={feedback !== null && failure === null && !feedback.countMismatch && !feedback.nothingHeard}
               heardTone={column.kind === 'syllable' ? result?.syllables[column.index]?.detected ?? null : null}
             />
           ))}
@@ -252,12 +251,10 @@ const Column = memo(function Column(props: {
   readonly voice?: Contour
   /** The result's call on this syllable; undefined before a result. */
   readonly call?: SyllableCall
-  /** Name an unclear syllable under it (not when the whole attempt could not be judged: the summary says so). */
-  readonly labelUnclear: boolean
   readonly heardTone: number | null
 }) {
   const c = useColors()
-  const { column, mode, phase, target, voice, call, labelUnclear, heardTone } = props
+  const { column, mode, phase, target, voice, call, heardTone } = props
   const aidHeight = readingAid.syllable.lineHeight
   if (column.kind === 'plain') {
     return (
@@ -277,7 +274,7 @@ const Column = memo(function Column(props: {
             <PitchLine tone={column.tone} size="large" color={c.inkSecondary} />
           </View>
         ) : (
-          <ToneContour target={target ?? []} voice={voice} showTarget order={phase === 'result' ? column.index : 0} quiet={call === 'unclear'} />
+          <ToneContour target={target ?? []} voice={voice} showTarget order={phase === 'result' ? column.index : 0} />
         )}
       </View>
       <Text fontSize={readingAid.syllable.size} lineHeight={aidHeight} color={c.inkSecondary} numberOfLines={1} iosRenderer="core-text">
@@ -293,12 +290,6 @@ const Column = memo(function Column(props: {
               you
             </Text>
             <PitchLine tone={heardTone} color={c.inkTertiary} />
-          </Reveal>
-        ) : call === 'unclear' && labelUnclear ? (
-          <Reveal step="answer" delay={traceDone(column.index)}>
-            <Text fontSize={en.meta.size} lineHeight={YOU_LINE} fontWeight={en.meta.weight} color={c.inkQuiet} numberOfLines={1} iosRenderer="core-text">
-              unclear
-            </Text>
           </Reveal>
         ) : null}
       </View>

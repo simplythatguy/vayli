@@ -1,5 +1,5 @@
 // A tone contour on a speaking card (DESIGN-SYSTEM 14.5): 40 × 22. The target is dotted (`inkQuiet`)
-// and the owner's voice is a solid stroke (`ink`, or `inkTertiary` where Ting could not tell) drawn over it. Geometry is pure
+// and the owner's voice is a solid stroke (`ink`) drawn over it, so the owner can judge the two from the picture. Geometry is pure
 // (contourGeometry.ts) and memoised per contour, so a live trace update costs only the new strokes.
 // Each new trace of the voice draws itself left to right over the target (`trace`, docs/MOTION.md
 // "Tone result"): a wipe, because a pitch is a movement in time. Syllables of one result draw 90 ms apart.
@@ -23,11 +23,9 @@ export interface ToneContourProps {
   readonly showTarget: boolean
   /** The syllable's place in the reply: a result's traces draw in this order. */
   readonly order?: number
-  /** Ting could not tell this syllable's tone: the voice is drawn quietly, never as a verdict. */
-  readonly quiet?: boolean
 }
 
-export const ToneContour = memo(function ToneContour({ target, voice, showTarget, order = 0, quiet = false }: ToneContourProps) {
+export const ToneContour = memo(function ToneContour({ target, voice, showTarget, order = 0 }: ToneContourProps) {
   const c = useColors()
   const { width, height, stroke, dot, pitch } = CONTOUR
   const dots = useMemo(
@@ -56,7 +54,7 @@ export const ToneContour = memo(function ToneContour({ target, voice, showTarget
             <View
               key={`s${i}`}
               layout={{ position: 'absolute', left: s.left, top: s.top, width: s.width, height: s.height }}
-              style={{ background: quiet ? c.inkTertiary : c.ink, cornerRadius: stroke / 2, rotate: s.rotate }}
+              style={{ background: c.ink, cornerRadius: stroke / 2, rotate: s.rotate }}
             />
           ))}
         </MotionViewHost>

@@ -178,6 +178,30 @@ const TIER: Record<'simultaneous' | 'switching' | 'unavailable', string> = {
   unavailable: 'Not available',
 }
 
+/** Why the meaning check cannot judge short lines now (`AckDetector.meaningState`). */
+export type MeaningState = 'no-key' | 'quota' | 'offline' | 'limited' | 'rejected'
+
+/**
+ * The Latency page's words for a meaning check that cannot answer (short lines are then reactions only by their form,
+ * so more of them show and are voiced as turns). Nothing while it can.
+ */
+export function meaningWords(state: MeaningState | undefined): string | undefined {
+  switch (state) {
+    case undefined:
+      return undefined
+    case 'no-key':
+      return 'No key'
+    case 'quota':
+      return 'Quota used up'
+    case 'offline':
+      return 'Offline'
+    case 'limited':
+      return 'Rate limited'
+    case 'rejected':
+      return 'Key refused'
+  }
+}
+
 /**
  * What decides how the audio is delivered, which is most of what the owner can change about the lag: the mode
  * playing and why (and whether the AirPod count behind it is a guess), how the phone speaker is used, and how often

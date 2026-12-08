@@ -249,11 +249,17 @@ describe('every state mounts and shows what its mockup shows', () => {
     // A result: retry is the quiet icon, not the labelled primary.
     expect(t).not.toMatch(/\| Try again \|/)
   })
-  test('result with a syllable Ting could not tell: named unclear, never "you"', async () => {
+  test('result with a syllable Ting could not tell beside one clearly different: only the fix in words, "you" under it', async () => {
     const t = await mount('ReviewSession', { fixture: 'speakResultUnclear' })
-    expect(t).toContain('2 of 4 tones sounded right, 1 unclear. 吃 stays high and level.')
-    expect(t).toContain('| unclear |')
+    expect(t).toContain('吃 stays high and level.')
+    expect(t).not.toMatch(/unclear|sounded right/)
     expect(t).toContain('| you |')
+  })
+  test('result on weak evidence only: the pitches against their targets, no sentence, the grade bar (round 4)', async () => {
+    const t = await mount('ReviewSession', { fixture: 'speakResultWeak' })
+    expect(t).not.toMatch(/unclear|sounded right|couldn't tell|\| you \|/)
+    expect(t).toContain('Good')
+    expect(t).not.toContain('Next')
   })
   test('result with the wrong number of syllables: its own line, no per-syllable calls', async () => {
     const t = await mount('ReviewSession', { fixture: 'speakResultCount' })

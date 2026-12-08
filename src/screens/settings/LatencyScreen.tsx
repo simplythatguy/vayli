@@ -2,7 +2,9 @@
 // summary of recent lines, updated while Ting listens. Plain numbers with units: the median lag as the
 // one big figure, the slowest 5 %, where the time goes, and how often the translated audio has a gap.
 // Then what decides the delivery: the mode playing and why (a guess or not), the phone speaker's tier and
-// how often the output switched (`routeRows`).
+// how often the output switched (`routeRows`). Last, only while it cannot answer, why the reaction check is off
+// (`meaningWords`: no key, quota used up, offline): short lines are then shown and voiced as turns unless their own
+// form makes them reactions.
 
 import { Text, View } from 'nitro-ui-renderer'
 import { ListRow } from '../../ui'
@@ -11,15 +13,16 @@ import { useColors } from '../../theme/scheme'
 import { useDeps } from '../history/deps'
 import { withDevState, type ScreenProps } from '../history/devState'
 import { CentredStatement } from '../history/rows'
-import { FixedValue, Group, Page, useAudioRoute, useLatency } from './common'
-import { routeRows } from './model'
+import { FixedValue, Group, Page, useAudioRoute, useLatency, useMeaningState } from './common'
+import { meaningWords, routeRows } from './model'
 
 function LatencyScreen(_: ScreenProps) {
   const c = useColors()
-  const { engine } = useDeps()
+  const { engine, core } = useDeps()
   const view = useLatency(engine)
   const route = useAudioRoute(engine)
   const rows = routeRows(route, view.playback)
+  const meaning = meaningWords(useMeaningState(core.acks))
 
   if (!view.measured) {
     return (
@@ -57,6 +60,11 @@ function LatencyScreen(_: ScreenProps) {
           ))}
         </Group>
       ) : null}
+      {meaning === undefined ? null : (
+        <Group>
+          <ListRow title="Reaction check" value={meaning} />
+        </Group>
+      )}
     </Page>
   )
 }

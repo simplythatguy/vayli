@@ -11,6 +11,7 @@ import { useScrollEdges } from '../learn/shared/scrollEdges'
 import { en, size, space } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import type { EngineLike } from '../history/deps'
+import type { MeaningState } from './model'
 import type { ClipFiles, HistoryStats, HistoryStore } from '../history/store'
 import { CenteredHeader } from '../history/rows'
 import { useStack } from '../history/nav'
@@ -143,6 +144,16 @@ export function useLatency(engine: EngineLike): LatencyView {
     }
   }, [engine])
   return view
+}
+
+/** Why the meaning check cannot judge short lines now, polled like the latency (its limits clear on their own). */
+export function useMeaningState(acks: { meaningState(): MeaningState | undefined }): MeaningState | undefined {
+  const [state, setState] = useState(() => acks.meaningState())
+  useEffect(() => {
+    const timer = setInterval(() => setState(acks.meaningState()), LATENCY_POLL_MS)
+    return () => clearInterval(timer)
+  }, [acks])
+  return state
 }
 
 /** The engine's audio route, live. */

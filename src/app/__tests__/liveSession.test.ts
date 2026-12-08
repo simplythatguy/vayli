@@ -5,15 +5,16 @@
 import '../../screens/learn/__tests__/nativeHarness'
 import { describe, expect, test } from 'bun:test'
 import { createLearningCore, createMemoryStorage, loadDictionary, resetGeminiAvailability, type FetchLike } from '../../core'
-import { DEFAULT_LIVE_CONFIG, type AudioRouteInfo, type LiveEngine, type LiveEvent, type OutputMode } from '../../live/types'
+import { DEFAULT_LIVE_CONFIG, type AudioRouteInfo, type LiveEngine, type LiveEvent, type MeterEvent, type OutputMode } from '../../live/types'
 import { createBudsMemory, createMemoryBudsStorage, type BudsMemory } from '../buds'
 import type { createLiveSession as CreateLiveSession } from '../liveSession'
 
 // Loaded after the stubs are registered (a static import would reach NitroUI first).
 const { createLiveSession } = (await import('../liveSession')) as { createLiveSession: typeof CreateLiveSession }
 
-function fakeEngine(kind: 'demo' | 'native' = 'demo') {
+function fakeEngine(kind: 'demo' | 'native' = 'demo', meter = false) {
   const listeners = new Set<(event: LiveEvent) => void>()
+  const meters = new Set<(event: MeterEvent) => void>()
   const modes: OutputMode[] = []
   /** What the feed told the engine about each run's voice, and the clips it asked to delete, in order. */
   const resolved: string[] = []
@@ -38,8 +39,25 @@ function fakeEngine(kind: 'demo' | 'native' = 'demo') {
     getLatencySummary: () => ({}) as ReturnType<LiveEngine['getLatencySummary']>,
     getRoute: () => ({}) as ReturnType<LiveEngine['getRoute']>,
     requestMicrophonePermission: async () => true,
+    ...(meter
+      ? {
+          subscribeMeter: (listener: (event: MeterEvent) => void) => {
+            meters.add(listener)
+            return () => void meters.delete(listener)
+          },
+        }
+      : {}),
   }
-  return { engine, modes, resolved, deleted, motionRequests: () => motionRequests, emit: (event: LiveEvent) => listeners.forEach((listener) => listener(event)) }
+  return {
+    engine,
+    modes,
+    resolved,
+    deleted,
+    motionRequests: () => motionRequests,
+    emit: (event: LiveEvent) => listeners.forEach((listener) => listener(event)),
+    /** One meter reading: someone speaking or not at `atMs` (engine clock). */
+    hear: (isVoice: boolean, atMs: number) => meters.forEach((listener) => listener({ bands: [0, 0, 0, 0, 0], level: 0, isVoice, isPhoneSpeaking: false, timestampMs: atMs })),
+  }
 }
 
 /** Timers by hand: `advance(ms)` runs what falls due. */
@@ -66,8 +84,8 @@ function manualTimers() {
   }
 }
 
-function session(options: { kind?: 'demo' | 'native'; buds?: BudsMemory; now?: () => number; timers?: ReturnType<typeof manualTimers>; fetch?: FetchLike } = {}) {
-  const fake = fakeEngine(options.kind)
+function session(options: { kind?: 'demo' | 'native'; buds?: BudsMemory; now?: () => number; timers?: ReturnType<typeof manualTimers>; fetch?: FetchLike; meter?: boolean } = {}) {
+  const fake = fakeEngine(options.kind, options.meter)
   const { engine, emit } = fake
   const core = createLearningCore({
     dictionary: loadDictionary(),
@@ -87,7 +105,7 @@ function session(options: { kind?: 'demo' | 'native'; buds?: BudsMemory; now?: (
     ...(options.buds === undefined ? {} : { buds: options.buds }),
     ...(options.now === undefined ? {} : { now: options.now }),
   })
-  return { live, emit, core, modes: fake.modes, resolved: fake.resolved, deleted: fake.deleted, motionRequests: fake.motionRequests }
+  return { live, emit, hear: fake.hear, core, modes: fake.modes, resolved: fake.resolved, deleted: fake.deleted, motionRequests: fake.motionRequests }
 }
 
 const seg = (text: string, language: 'zh' | 'en', startMs: number, endMs = startMs) => ({
@@ -306,9 +324,10 @@ describe('engine events through the live session', () => {
       live.dispose()
     })
 
-    test('no decision within the cap: placed as a turn, logged, and a late reaction decision changes nothing', () => {
+    test('no decision within the cap (a meaning check that never answers): placed as a turn, logged, and a late reaction decision changes nothing', () => {
+      resetGeminiAvailability()
       const timers = manualTimers()
-      const { live, emit, core, resolved } = session({ kind: 'native', timers })
+      const { live, emit, core, resolved } = session({ kind: 'native', timers, fetch: () => new Promise(() => {}) })
       emit(said('u1', 'zh', holderLine, 3000))
       emit(said('u2', 'en', 'Totally.', 3700))
       emit(run('u2', 'en', 'Totally.', 'pending'))
@@ -406,7 +425,7 @@ describe('engine events through the live session', () => {
 
     test('a reaction that grows into a turn opens as the newest turn; its acknowledgement, already shown, stays as it is', () => {
       const timers = manualTimers()
-      const { live, emit, core } = session({ kind: 'native', timers })
+      const { live, emit, core, resolved } = session({ kind: 'native', timers })
       emit(said('u1', 'zh', holderLine, 3000, false))
       emit(said('u2', 'en', 'Yeah,', 3700, false))
       emit(run('u2', 'en', 'Yeah,', 'reaction'))
@@ -418,6 +437,87 @@ describe('engine events through the live session', () => {
       expect(core.log.get('u1')?.acks).toBeUndefined()
       // Her chunk had closed, so "Yeah" was placed after it: it stays exactly as it is, and the turn opens under it
       // (calm transcript 11.11, "When "yeah" becomes a real reply").
+      expect(live.feed.getLines()[0]!.chunks!.flatMap((chunk) => chunk.acks ?? []).map((ack) => ack.text)).toEqual(['Yeah'])
+      // The engine was told reaction for "Yeah," and then turn once it grew: the rest of its voice is heard.
+      expect(resolved).toEqual(['r-u2 reaction', 'r-u2 turn'])
+      live.dispose()
+    })
+
+    test('with no meaning check, a line that is no reaction by its form is a turn at the engine\'s first report (S7)', () => {
+      const timers = manualTimers()
+      const { live, emit, resolved } = session({ kind: 'native', timers })
+      emit(said('u1', 'zh', holderLine, 3000))
+      emit(said('u2', 'en', 'Her phone died.', 3700))
+      expect(ids(live)).toEqual(['u1'])
+      emit(run('u2', 'en', 'Her phone died.', 'pending'))
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      expect(resolved).toEqual(['r-u2 turn'])
+      live.dispose()
+    })
+  })
+
+  describe('only a line short in speech is held (round 4): the voice activity of the engine\'s meter decides', () => {
+    // The engine's clock: the holder's statement ends, a reply or a reaction begins at 4000; its first piece arrives
+    // about a second into it (tools/live-probe runs: 1.0–1.7 s), as the recorded runs show.
+    const piece = (id: string, language: 'zh' | 'en', text: string, timestampMs: number, speechStartMs: number): LiveEvent => ({
+      type: 'transcript',
+      event: { utteranceId: id, role: 'source', session: language === 'zh' ? 'en' : 'zh-Hans', language: language === 'zh' ? 'zh-Hans' : 'en', text, isFinal: false, timestampMs, speechStartMs },
+    })
+    const ids = (live: { feed: { getLines(): readonly { id: string }[] } }) => live.feed.getLines().map((line) => line.id)
+    const run = (id: string, language: 'zh' | 'en', text: string, decision: 'pending' | 'reaction' | 'turn'): LiveEvent => ({
+      type: 'reaction',
+      event: {
+        reactionId: `r-${id}`, utteranceId: id, language, text, holderLanguage: language === 'zh' ? 'en' : 'zh', startMs: 4000, endMs: 4450, speechMs: 450, units: 1,
+        isShort: true, overlapsHolder: true, holderResumed: decision === 'reaction', afterQuestion: false, decision, voice: 'none', heldMs: 0, timestampMs: 5150,
+      },
+    })
+    const holderSaid: LiveEvent = {
+      type: 'transcript',
+      event: { utteranceId: 'u1', role: 'source', session: 'en', language: 'zh-Hans', text: '我今天下班以后去超市买了很多菜。', isFinal: true, timestampMs: 3500, speechStartMs: 500 },
+    }
+    /** Voice readings every 33 ms over [from, to), then the reading without voice 250 ms after the last voiced moment. */
+    const voiced = (hear: (isVoice: boolean, atMs: number) => void, from: number, to: number, until = Number.POSITIVE_INFINITY) => {
+      for (let at = from + 40; at < Math.min(to + 250, until); at += 33) hear(true, at)
+      if (to + 250 <= until) hear(false, to + 250)
+    }
+
+    test('a reply still being said when its first piece arrives, past a reaction\'s length: placed with that piece', () => {
+      const timers = manualTimers()
+      const { live, emit, hear } = session({ kind: 'native', timers, meter: true })
+      emit(holderSaid)
+      voiced(hear, 4000, 6200, 5300)
+      emit(piece('u2', 'en', 'So I think', 5300, 4000))
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      live.dispose()
+    })
+
+    test('a reply whose first piece comes early: held only until its voice passes a reaction\'s length', () => {
+      const timers = manualTimers()
+      const { live, emit, hear } = session({ kind: 'native', timers, meter: true })
+      emit(holderSaid)
+      voiced(hear, 4000, 6200, 5000)
+      emit(piece('u2', 'en', 'So I think', 5000, 4000))
+      expect(ids(live)).toEqual(['u1'])
+      // Still speaking: the first reading past 1200 ms of voice places it (5207 ms here), long before the next piece.
+      for (let at = 5007; at <= 5250; at += 33) hear(true, at)
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      live.dispose()
+    })
+
+    test('a reaction over by its first piece is held until decided, and its voice never reaches the limit', () => {
+      const timers = manualTimers()
+      const { live, emit, hear } = session({ kind: 'native', timers, meter: true })
+      emit(holderSaid)
+      voiced(hear, 4000, 4450)
+      emit(piece('u2', 'en', 'Yeah,', 5150, 4000))
+      emit(run('u2', 'en', 'Yeah,', 'pending'))
+      // The holder goes on 600 ms after it: a new utterance, so its voice is not the reaction's.
+      voiced(hear, 5050, 7000, 5600)
+      timers.advance(400)
+      expect(ids(live)).toEqual(['u1'])
+      emit(run('u2', 'en', 'Yeah,', 'reaction'))
+      timers.advance(2000)
+      expect(ids(live)).toEqual(['u1'])
       expect(live.feed.getLines()[0]!.chunks!.flatMap((chunk) => chunk.acks ?? []).map((ack) => ack.text)).toEqual(['Yeah'])
       live.dispose()
     })

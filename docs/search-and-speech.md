@@ -110,7 +110,7 @@ interface AudioFileCache {
 }
 ```
 
-One sound at a time: each play call stops what is playing. iOS: play files with `AVAudioEngine` + `AVAudioUnitTimePitch` (rate, pitch 0), or `AVPlayer` with `audioTimePitchAlgorithm = .timeDomain`. Speak with `AVSpeechSynthesizer`, a `zh-CN` voice and `AVSpeechUtteranceDefaultSpeechRate × rate`. Android: `PlaybackParams().setSpeed(rate).setPitch(1f)` and `TextToSpeech` with `Locale.SIMPLIFIED_CHINESE` and `setSpeechRate(rate)`. `createFakeSpeechPlayer()` and `createMemoryAudioCache()` stand in for both in tests and in UI work.
+One sound at a time: each play call stops what is playing. As built on iOS (docs/platform.md): files play through `AVAudioEngine` + `AVAudioUnitTimePitch` (rate, pitch 0); the device voice is rendered with `AVSpeechSynthesizer.write` at its normal rate and slowed by the same time-pitch unit (the utterance's own `rate` is not proportional to speed). Android: `PlaybackParams().setSpeed(rate).setPitch(1f)` and `TextToSpeech` with `Locale.SIMPLIFIED_CHINESE` and `setSpeechRate(rate)`. `createFakeSpeechPlayer()` and `createMemoryAudioCache()` stand in for both in tests and in UI work.
 
 ### Which sound plays
 
@@ -223,6 +223,6 @@ Known weak spots:
 ## Not verified on a device
 
 - Query and index times on an iPhone 14. The numbers above come from Hermes on a Mac.
-- The native player and file cache do not exist yet, so slow playback with `AVAudioUnitTimePitch` at 0.65× has not been heard. The stretched sample was ffmpeg's, judged by a model, not by a person.
-- The quality of the on-device zh-CN voice, and whether its rate scale matches 0.65× of normal.
+- Slow playback by a person's ear. The native player and file cache exist (`Modules/Platform`: `SoundPlayer`, `AppFiles`; wired in `src/app/services.ts` through `src/platform/speechPlayer.ts` and `audioCache.ts`). On the simulator a file and the device voice play at 0.65× for 1/0.65 of their length with the pitch kept, measured from the recorded output (docs/platform.md, "Slow playback, measured from the recorded output"); nobody has listened to it, on the simulator or a phone.
+- The quality of the on-device zh-CN voice (the simulator picks Tingting, super-compact; nobody has judged it).
 - TTS first-byte times over cellular.
