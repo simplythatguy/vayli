@@ -58,8 +58,9 @@ The first message on each socket is the setup message. Ting sends exactly this m
 - `sessionResumption: {}` asks the server for resumption handles. A reconnect sends
   `{"handle": "<latest>"}`. The server accepted this setup, and it sent about one handle per second.
 - `contextWindowCompression` is required for long sessions. Without it, audio-only sessions end
-  after 15 minutes. One connection lasts about 10 minutes, and the server announces the end with
-  `goAway`. Resumption handles stay valid for 2 hours.
+  after 15 minutes. Google's docs say a connection lasts about 10 minutes and the server announces
+  the end with `goAway`; no `goAway` has been seen here (an 11.3-minute probe connection got none), so
+  the real lifetime is unknown. Resumption handles stay valid for 2 hours (docs).
 - The model's limits are 16,384 input tokens and 32,768 output tokens. Audio costs 25 tokens per second.
 
 ### Messages
@@ -93,8 +94,8 @@ Measured stream shape:
 
 ### Connection rotation (R1-ENGINE)
 
-The server replaces each connection about every 10 minutes: it sends `goAway {timeLeft}`, and the
-client opens a new connection that resumes the session with the latest `sessionResumptionUpdate`
+Per Google's docs the server ends each connection with `goAway {timeLeft}` (about every 10 minutes;
+**never observed here**, see "Not measured" below), and the client opens a new connection that resumes the session with the latest `sessionResumptionUpdate`
 handle. Before R1-ENGINE the engine switched the audio to the replacement the moment it was set up
 and cancelled the old connection, which still owed the translation of the last second or two.
 
@@ -137,8 +138,23 @@ session"):
   fragment repeated, the new connection's first words about 4 s late because they wait for the drain).
 - Once set up, the replacement takes over at the next 150 ms pause (at most 4 s later).
 - The old connection is drained on silence: every chunk sent to the new connection is matched by a
-  chunk of silence to the old one, until it has sent no voiced audio or text for 1.2 s (at most 6 s).
+  chunk of silence to the old one, until it has sent nothing it still owes for 1.2 s (at most 6 s).
+  "Owed" (`RotationPlan.owesOutput`) is voiced audio, output text, or input text **not in the
+  session's target language**: before R2 any input text counted, and a probe run (`14-19-24`) shows an
+  English session that was hearing English, and owed nothing, held its drain open 3.1 s on input text
+  alone, with 10 of the replacement's events waiting.
   The replacement's events wait meanwhile and follow the old one's, so the two never interleave.
+- **The replacement's repeat is dropped** (`RotationRepeat`, R2). A connection resumed from a handle
+  translates again whatever was in flight when the handle was taken, while the drained old connection
+  says it too. From the switch, the replacement's output pieces whose every word (English) or Han
+  character (Chinese) the old connection said since the replacement's handle (and one text batch,
+  1 s, before it) are dropped with the audio after them, until its first piece with a new word, or
+  10 s after the switch. A rotation at a quiet moment is untouched (the old connection said nothing
+  after the handle). Input text and every other event pass.
+- Every event carries its connection's number (1, 2, … per session), and the engine logs each
+  transcript as `input|output <target> connection <n> -> <utteranceId>` (category `engine`), and each
+  rotation step with connection numbers (category `session`), so a late or misplaced line can be traced
+  to the connection and utterance it came from.
 - `PlaybackStats.rotations` counts rotations. Debug builds can force one:
   `defaults write com.example.ting TingForceRotationAfterMs 14000`.
 
@@ -160,6 +176,36 @@ every step):
 - So the deadline path, which a conversation without a 2 s pause will take, costs a repeat and a
   delay of up to the drain cap. The idle path costs nothing (probe). Which one the phone sees depends
   on the real `timeLeft`, still unmeasured.
+
+**R2: where the deadline path's delay comes from, from the recorded runs** (no live key was available
+for this round, so nothing below is a new live run; the Swift and Kotlin tests replay the recorded pieces):
+
+- **The 6 s delay is the old connection still talking, plus the repeat.** In both recorded deadline
+  rotations mid-paragraph the old connection was genuinely translating audio heard before the switch
+  until close to the cap: probe `14-20-44` (EN), voiced output until 4.7 s after the switch ("…the
+  floor is really dirty. After I finish cleaning,"), first silent chunk at 4.95 s; simulator run 2,
+  last sentence "…watch a movie together in the evening." 4.9 s after the switch, cap at 6.0 s. A
+  shorter end rule does not help: on 46 recorded probe runs, ending a translation after 600 ms of
+  silent chunks (with clause-ended text and no input for 1 s) ended 6 of 183 translations early, the
+  1.2 s rule 3 of 172; it would save 0.4–0.6 s. What made the wait cost the owner is that the
+  replacement's first seconds repeated the old connection's last words: 2.25 s of voiced audio in the
+  probe ("the kitchen and living room,"), a whole sentence on the simulator ("colleague… on Sunday,
+  I'll probably sleep in, and in the evening, maybe we can watch a movie together."). That repeat is
+  now dropped (`RotationRepeat`), so the replacement's new words follow the old connection's last ones
+  directly. In the probe case the new words would start 2.25 s sooner; on the simulator the whole
+  repeated sentence is gone. Not yet measured end to end with a live key.
+- **The 25 s late line (run 1) is the replacement connection's own lag, not the client.** Run 1's
+  record (`results/simulator-2026-12-07T15-07-45-552Z.json`): the rotation was forced 14 s in, so the
+  deadline fell inside the Chinese paragraph (44 s), where the Chinese session is silent. Its
+  replacement transcribed the next English line on time (source text 1.6 s after the words, 54.8 s)
+  but its translation began 24.3 s later (77.5 s), arriving piece by piece at the normal 1 s cadence,
+  not in one burst as held-back events are released, so the client did not hold it. The line after
+  ("Sure, I can cook tonight…", said at 65 s) would then be due around 90 s, after the clip stopped
+  (88.8 s), which is why "the next translation was missing". The app attached the late translation to
+  that newer English utterance, the one waiting for a translation when it came: a translation more
+  than about 20 s late is shown under the wrong line. Why the server lagged is unknown; it did not
+  recur in run 2 or in the probe, and every handle in the probe runs was resumable. The connection and
+  utterance logs above are there to confirm it on the next long run.
 
 **Not measured:** the real `goAway`. A probe connection held for 11.3 minutes (`idle-probe.ts`,
 680 s) received no `goAway`, so its `timeLeft` and the real lifetime are still unknown. The deadline
@@ -627,9 +673,17 @@ Now (`HeldAudio` in `Core`, used by `TranslationVoice`; Kotlin `core/HeldAudio.k
 
 - Waiting audio is the session's own 24 kHz mono 16-bit PCM (48 KB/s), routed to channels only when it
   goes to the player.
-- The newest 20 s stay in memory (960 KB); older audio is spilled to a file in the temporary directory
-  (`tmp/ting-held/`) and read back one chunk at a time, in order. The file is deleted when drained or
-  when the voice stops.
+- The newest 20 s stay in memory (960 KB); older audio is spilled to segment files of about 1 MB
+  (22 s) in the temporary directory (`tmp/ting-held/`) and read back one chunk at a time, in order. A
+  segment is deleted as soon as it has been read, so the files hold the waiting audio plus at most one
+  segment, also while a long backlog plays and more arrives (R2; before, one file grew for as long as
+  anything stayed spilled: 24 MB for 2,000 items passing through a 20-item backlog in the Kotlin check).
+  Everything is deleted when drained or when the voice stops.
+- **When a spill cannot be written** (disk full, sandbox), the item that would have gone to the file
+  (the oldest in memory) is dropped and counted in `heldDroppedMs`, so memory stays at 20 s. Before R2
+  the Swift version put the item back and looped forever on the engine queue (reproduced: `append`
+  never returned with an unwritable directory); the Kotlin version stopped spilling and kept everything
+  in memory, unbounded. A segment that cannot be read back is dropped whole and counted.
 - Past 10 minutes waiting in all, the oldest audio is dropped and counted
   (`PlaybackStats.heldDroppedMs`); playing it would take 8 minutes anyway.
 - A released backlog is fed to the player at most 2 s ahead (`pumpAheadMs`), refilled from each
@@ -1428,11 +1482,38 @@ be separated from it here; speaker-id §1 measured +0.2 MB at model load and +1.
 embeddings. **On the iPhone 14 all of this must be measured again**: CPU share, the 2.5 s call's
 timing, and how often the owner's own Chinese still reaches their ear.
 
-**Not done: S1 by speaker (speaker-id §7.7).** Decisions are per voice-activity utterance, and a
-reaction is said inside the turn-holder's utterance (one microphone): such an utterance is flagged
-`overlap` and decided `unknown`. A per-run decision would need a segment per reaction run, and runs
-are under 1.2 s, where the module answers `tooShort` or is unsure (31.7% right under 1 s, speaker-id
-§5). So S1 stays "the other script".
+**Reactions by speaker (speaker-id §7.7, R2).** Every decision also tells `FloorTracker` the
+utterance's sure voice (`confirmed`, confidence ≥ 0.8), or that it is unsure. Where two utterances have
+sure, different voices, text in the same script is two runs, so a roommate reacting in English inside
+the owner's English, or the owner's 对对对 inside a roommate's Chinese, is judged by the same signals as
+a reaction in the other script (and is never "embedded": it is another person). An unsure voice adds no
+boundary: its words stay with the turn they arrived in, never swallowed. Runs are rebuilt from the
+pieces at every call, so a voice decided at the end of its utterance still splits. Limits: a voice is
+known per utterance and only from 0.6 s of speech, so this catches a reaction said in a pause of its
+own; one said over the speaker is inside the speaker's utterance (flagged `overlap`, decided
+`unknown`), and "yeah" alone is under 0.6 s (`tooShort`). A same-language reaction is decided for the
+screen (`ReactionEvent`) only: the voice that would translate it is the one translating the
+turn-holder, in the same stream, so it is never held or dropped for it. Tested in `tests/swift`
+("FloorTracker by voice") and the Kotlin check; not yet seen with real voices.
+
+**How often the owner's own Chinese is still voiced back (R2, `tools/speaker-probe`, `run.sh simulate
+ascend households=60`, `results/final-ascend-r2.txt`).** Of the owner's 3,206 final decided segments:
+
+| When the segment was decided | Segments | `isOwner` | Muted if Chinese (also needs match ≥ 0.8) |
+|---|---|---|---|
+| before the owner was known (owner confidence < 0.8) | 2,221 (69.3%) | no | no |
+| after, matched to the owner's voice | 985 (30.7%) | yes (was 697 before R2) | 612 (19.1% of all; 62% of these) |
+
+- `isOwner` was set on only 21.7% of the owner's segments. Most of the gap (69.3%) is the owner not yet
+  being known, which is a limit, not a defect: the owner is found after a median 84.5 s of their speech,
+  and never in 13 of 60 households. The defect was a second bar in the module: a segment matched to the
+  owner's confirmed voice after the owner was known still needed match confidence ≥ 0.7, which hid 288
+  of the owner's own segments (9.0%). No roommate segment was ever matched to the owner's voice once the
+  owner was known (0 of 1,325), so the bar bought nothing; it is removed (speaker-id §3.7), and the mute
+  rule keeps its own 0.8 match bar.
+- What remains: until the owner is known their Chinese is voiced back in English; after that, 38% of
+  their segments match below 0.8 and are still voiced back. "This is me" (owner confidence 1) removes
+  the first part at once.
 
 ## 5. Native module API (`app-liveinterpreter`)
 
@@ -1562,7 +1643,9 @@ thread, and audio it had already queued on the engine queue was delivered regard
 
 Now (`Core/FloatRing.swift`, `Core/CaptureWorker.swift`):
 
-- **The audio thread never waits, allocates or calls the kernel.** `FloatRing` is single-producer,
+- **The audio thread never waits or allocates.** Its one system call is the non-blocking semaphore
+  signal that wakes the capture worker (`CaptureWorker.notify`); a signal never blocks, and replacing it
+  with a polling worker would add up to a poll interval of latency to every chunk. `FloatRing` is single-producer,
   single-consumer, allocated once. The audio thread only ever *tries* the lock; if the worker is
   copying out at that instant, the samples go to a small preallocated staging area only the audio
   thread touches and are moved in on its next callback. The worker also only try-locks (spinning with
@@ -1662,15 +1745,19 @@ slow, or any capture that delivered nothing.
   real voices, real overlap and room noise (4d); and any of it on Android, which compiles but has not
   run.
 - Connection rotation (§1): the real `goAway` and its `timeLeft` have not been seen (an 11.3-minute
-  probe connection got none); the policy was measured with forced rotations. A long session on the
+  probe connection got none); the policy was measured with forced rotations. The R2 repeat filter and
+  drain rule were checked on recorded rotations only (no live key in R2). A long session on the
   phone is the first real test: look for "forcing a connection rotation" (debug) or a rise in
-  `PlaybackStats.rotations`, and listen for a repeated or missing phrase around it.
+  `PlaybackStats.rotations`, the `session` log's "repeated … pieces" line, and listen for a repeated or
+  missing phrase around it. A translation more than about 20 s late is shown under the newer line
+  waiting for one (run 1).
 - Speaker identity (4i) is iOS only and was measured on real recorded voices through the simulator,
   not with a phone on a table: how often the owner's own Chinese still reaches their ear and how often
   a roommate's translation is wrongly muted must be counted on house recordings (speaker-id §10).
 - Android's versions of the R1-ENGINE changes (capture generations, held audio with a file and a pump,
-  rotation, questions, clip folder) compile but have never run: there is no Kotlin test target, and no
-  emulator or device session.
+  rotation, questions, clip folder) have never run on a device or emulator. The pure parts (`LineForm`,
+  `HeldAudio`, `RotationRepeat`, `RotationPlan.owesOutput`, the floor tracker's voice boundary) are
+  compiled and checked on the JVM by `tests/kotlin/run.sh`; the rest is not tested.
 - The owner's own words passed through inside a running translation ("Oh no," in English inside the
   Chinese→English stream) are still heard; they cannot be cut without cutting the translation.
 

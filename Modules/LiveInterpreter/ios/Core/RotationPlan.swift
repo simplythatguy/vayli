@@ -50,4 +50,21 @@ struct RotationPlan: Equatable {
   static func shouldSwitch(nowMs: Double, readyMs: Double, unvoicedMs: Double) -> Bool {
     unvoicedMs >= pauseMs || nowMs - readyMs >= switchMaxWaitMs
   }
+
+  /// Whether a draining connection's event shows it still owes the translation of audio sent before
+  /// the switch: voiced audio, output text, or input text not in its target language (its
+  /// translation may still come). Input in its own target language owes nothing (`echoTargetLanguage`
+  /// is off): measured, an English session hearing English held a drain open 3.1 s on input text alone,
+  /// with 10 of the replacement's events waiting.
+  static func owesOutput(_ event: ServerEvent, target: String) -> Bool {
+    switch event {
+    case .audio(let pcm): return AudioLevel.voicedSpan(pcm, sampleRate: LiveProtocol.outputSampleRate) != nil
+    case .transcript(.output, _, _): return true
+    case .transcript(_, let text, _):
+      guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+      // A script that is neither (a mishearing) may still be translated.
+      return ScriptFamily.of(text).languageFamily != LanguageFamily.of(target)
+    default: return false
+    }
+  }
 }

@@ -214,6 +214,12 @@ func simulate(_ set: String, households: Int, size: Int, config: SpeakerConfig, 
   var extraConfirmed = 0, provisionalCreated = 0, speechHours = 0.0
   var ownerFoundAfter: [Double] = [], ownerNever = 0, falseOwnerAssert = 0, ownerAsserts = 0
   var roommateFlaggedOwner = 0, roommateDecided = 0, ownerFlagged = 0, ownerDecided = 0
+  /// The owner's final, decided segments by what was known when each was decided (why `isOwner` is or is not set).
+  var ownerSegments: [String: Int] = [:]
+  var ownerSegmentsSure = 0
+  /// Roommates' final segments named as the owner's cluster once the owner was known, by match confidence (a wrong mute).
+  var roommateAsOwner: [String: Int] = [:]
+  var roommateKnownDecided = 0
   var overlapOutcomes: [String: Int] = [:], overlapFlagged: [String: Int] = [:]
 
   for h in 0..<households {
@@ -239,6 +245,8 @@ func simulate(_ set: String, households: Int, size: Int, config: SpeakerConfig, 
     let perSession = max(1, stream.count / sessions)
     var assigned: [String: [String: Double]] = [:]  // speaker id → truth → seconds
     var decisions: [(Decision, String, Record)] = []
+    /// For each decision: the owner as known right after it, and the id it named then (merges rename `decisions` later).
+    var ownerAtDecision: [(id: String?, confidence: Double, named: String?, status: VoiceStatus?)] = []
     var fed: [String: Double] = [:]
     var confirmedAt: [String: Double] = [:]
     var firstLanguage: [String: String] = [:]
@@ -260,6 +268,7 @@ func simulate(_ set: String, households: Int, size: Int, config: SpeakerConfig, 
         let (d, _) = book.observe(Observation(embedding: e, speechSeconds: 1.5, snrDb: record.snrDb, startMs: 0, endMs: 1500, hints: partial), nowMs: now)
         earlyCount += 1
         decisions.append((d, truth, record))
+        ownerAtDecision.append((book.owner?.id, book.owner?.confidence ?? 0, d.speakerId, nil))
       }
       let (d, events) = book.observe(Observation(embedding: record.embedding, windows: record.windows, speechSeconds: record.speechSeconds,
                                                  snrDb: record.snrDb, startMs: 0, endMs: record.seconds * 1000, hints: hints), nowMs: now)
@@ -279,6 +288,8 @@ func simulate(_ set: String, households: Int, size: Int, config: SpeakerConfig, 
         if firstLanguage[id] == nil { firstLanguage[id] = record.clip.language }
       }
       decisions.append((d, truth, record))
+      ownerAtDecision.append((book.owner?.id, book.owner?.confidence ?? 0, d.speakerId,
+                              d.speakerId.flatMap { id in book.speakers.first { $0.id == id }?.status }))
       // Confirmation: the first moment a confirmed speaker mostly made of this person exists.
       for s in book.speakers where s.status == .confirmed {
         if let top = assigned[s.id]?.max(by: { $0.value < $1.value })?.key, confirmedAt[top] == nil {
@@ -315,7 +326,24 @@ func simulate(_ set: String, households: Int, size: Int, config: SpeakerConfig, 
     if !ownerFound { ownerNever += 1 }
     // Score every decision against the final majority truth of the speaker it named.
     let truthOf = assigned.mapValues { $0.max(by: { $0.value < $1.value })!.key }
-    for (d, truth, record) in decisions {
+    for (index, (d, truth, record)) in decisions.enumerated() {
+      if d.isFinal, truth != owner, d.speakerId != nil, ownerAtDecision[index].confidence >= config.ownerAssertConfidence {
+        roommateKnownDecided += 1
+        if ownerAtDecision[index].named == ownerAtDecision[index].id {
+          roommateAsOwner[d.confidence >= 0.8 ? "≥0.8" : d.confidence >= 0.7 ? "0.7-0.8" : d.confidence >= 0.5 ? "0.5-0.7" : "<0.5", default: 0] += 1
+        }
+      }
+      if d.isFinal, truth == owner, d.speakerId != nil {
+        let known = ownerAtDecision[index]
+        let key: String
+        if known.confidence < config.ownerAssertConfidence { key = "a owner not known yet" }
+        else if known.named != known.id { key = truthOf[d.speakerId!] == owner ? "d known; matched to another cluster of the owner" : "e known; matched to someone else" }
+        else if d.isOwner { key = "b known; owner's cluster; isOwner" }
+        else if known.status != .confirmed { key = "c known; owner's cluster; not set: voice provisional" }
+        else { key = "c known; owner's cluster; not set: match confidence \(d.confidence < 0.5 ? "<0.5" : "0.5-0.7")" }
+        ownerSegments[key, default: 0] += 1
+        if known.confidence >= config.ownerAssertConfidence, known.named == known.id, d.confidence >= 0.8 { ownerSegmentsSure += 1 }
+      }
       let outcome = d.speakerId == nil ? "unknown" : truthOf[d.speakerId!] == truth ? "correct" : "wrong"
       if !d.isFinal {
         early.add(outcome)
@@ -370,6 +398,11 @@ func simulate(_ set: String, households: Int, size: Int, config: SpeakerConfig, 
   print("owner found (confidence ≥ \(config.ownerAssertConfidence)) in \(households - ownerNever) of \(households) households" + (of.isEmpty ? "" : ", after p50 \(fmt(of[of.count / 2])) s of the owner's speech"))
   print("owner asserted for the wrong person: \(falseOwnerAssert) of \(ownerAsserts) checks")
   print("isOwner on the owner's decided segments: \(pct(ownerFlagged, ownerDecided)); on a roommate's (must be ~0): \(roommateFlaggedOwner) of \(roommateDecided)")
+  let ownerTotal = ownerSegments.values.reduce(0, +)
+  print("the owner's final decided segments (\(ownerTotal)), by what was known when each was decided:")
+  for (key, n) in ownerSegments.sorted(by: { $0.key < $1.key }) { print("  \(key.dropFirst(2)): \(n) (\(pct(n, ownerTotal)))") }
+  print("  of all: owner known, owner's cluster, match ≥ 0.8 (the mute rule's bar): \(ownerSegmentsSure) (\(pct(ownerSegmentsSure, ownerTotal)))")
+  print("roommates' final decided segments once the owner was known: \(roommateKnownDecided); named as the owner's cluster, by match confidence: \(roommateAsOwner.isEmpty ? "none" : roommateAsOwner.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
   print("two people at once, engine did not flag: \(overlapOutcomes.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
   print("two people at once, engine flagged: \(overlapFlagged.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
 }

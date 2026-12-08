@@ -7,14 +7,18 @@ import os
 /// session with the latest resumption handle, and holds the audio captured meanwhile (up to
 /// `maxPendingMessages`) to send in order once the new connection is set up.
 ///
-/// Rotation (`goAway`, about every 10 minutes; docs/live-engine.md §1, "Connection rotation"):
+/// Rotation (`goAway`; docs/live-engine.md §1, "Connection rotation"; no real `goAway` has been seen yet):
 /// - `RotationPlan` decides when to open the replacement (from a handle taken while nothing was in
 ///   flight, or at the deadline) and when to switch (at a 150 ms pause).
 /// - At the switch, new audio goes to the replacement and the old connection is *drained*, not cut:
 ///   it keeps hearing silence, as when a person stops talking (measured: after `audioStreamEnd` it
-///   dropped words it had heard), and keeps delivering the translation it still owes until no voiced
-///   audio or text came for `drainQuietMs` (it keeps sending silent chunks) or `drainMaxMs` passed.
-///   Meanwhile the replacement's events are held back and delivered after the old one's.
+///   dropped words it had heard), and keeps delivering the translation it still owes until nothing
+///   owed came for `drainQuietMs` (`RotationPlan.owesOutput`: voiced audio, output text, input text
+///   not in the target language) or `drainMaxMs` passed. Meanwhile the replacement's events are held
+///   back and delivered after the old one's.
+/// - The replacement's re-translation of what the old connection already said is dropped
+///   (`RotationRepeat`).
+/// Every event carries its connection's number (1, 2, … per session) so the engine can log it.
 /// All callbacks run on `queue`.
 final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   enum Status: Equatable {
@@ -26,7 +30,8 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
 
   let target: String
   var onStatus: ((Status) -> Void)?
-  var onEvent: ((ServerEvent, Double) -> Void)?
+  /// An event, when it arrived (ms), and the number of the connection it came from.
+  var onEvent: ((ServerEvent, Double, Int) -> Void)?
 
   private let apiKey: String
   private let queue: DispatchQueue
@@ -39,7 +44,7 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   private var drainStartedMs = 0.0
   private var drainLastEventMs = 0.0
   /// The replacement's events while the old connection drains.
-  private var heldBack: [(ServerEvent, Double)] = []
+  private var heldBack: [(ServerEvent, Double, Int)] = []
   /// A replacement that is set up, waiting for the speaker's next pause.
   private var waitingReplacement: URLSessionWebSocketTask?
   private var waitingSinceMs = 0.0
@@ -47,13 +52,21 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   private let log = Logger(subsystem: "com.example.ting", category: "session")
   /// One chunk of silence, sent to a draining connection for every chunk of audio (set by the engine).
   var silenceMessage: String?
-  /// No voiced audio or text for this long ends a drain (the model pauses up to ~1 s inside a translation).
+  /// Nothing owed for this long ends a drain (the model pauses up to ~1 s inside a translation; measured on
+  /// 46 probe runs, a 600 ms rule ended 6 of 183 translations early and this one 3 of 172).
   static let drainQuietMs = 1200.0
   /// A drain never lasts longer (the translation finishes 2.6 s p50, 4.8 s at most, after speech stops).
   static let drainMaxMs = 6000.0
   /// Rotations so far, and how many of the replacement's events waited for a drain.
   private(set) var rotations = 0
   private(set) var heldBackEvents = 0
+  /// Connection numbers by task, the count so far, and the active connection's output text (for `RotationRepeat`).
+  private var connectionNumbers: [Int: Int] = [:]
+  private var connectionCount = 0
+  private var recentOutput: [(ms: Double, text: String)] = []
+  /// When the handle the replacement was opened from arrived, and the filter of its repeat.
+  private var replacementHandleMs = -Double.infinity
+  private var repeatFilter: RotationRepeat?
   private var readyTasks: Set<Int> = []
   private var pending: [String] = []
   private var resumptionHandle: String?
@@ -108,6 +121,8 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
     waitingReplacement = nil
     heldBack.removeAll()
     pending.removeAll()
+    repeatFilter = nil
+    recentOutput.removeAll()
     urlSession.invalidateAndCancel()
   }
 
@@ -117,6 +132,8 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
       return nil
     }
     let task = urlSession.webSocketTask(with: url)
+    connectionCount += 1
+    connectionNumbers[task.taskIdentifier] = connectionCount
     task.maximumMessageSize = 8 * 1024 * 1024
     task.resume()
     receive(on: task)
@@ -162,17 +179,47 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
       log.info("\(self.target, privacy: .public) goAway timeLeft \(timeLeft, privacy: .public)")
       if task === active { plan.request(atMs: receivedMs, timeLeftMs: LiveProtocol.durationMs(timeLeft)) }
     default:
+      let connection = connectionNumbers[task.taskIdentifier] ?? 0
       if task === active, Self.isMeaningful(event) { plan.lastOutputMs = receivedMs }
+      if task === active, case .transcript(.output, let text, _) = event {
+        recentOutput.append((receivedMs, text))
+        recentOutput.removeAll { receivedMs - $0.ms > 30_000 }
+      }
       if task === draining {
-        if Self.isMeaningful(event) { drainLastEventMs = receivedMs }
-        onEvent?(event, receivedMs)
+        if RotationPlan.owesOutput(event, target: target) { drainLastEventMs = receivedMs }
+        if case .transcript(.output, let text, _) = event { repeatFilter?.oldSaid(text) }
+        onEvent?(event, receivedMs, connection)
       } else if draining != nil {
-        heldBack.append((event, receivedMs))
+        heldBack.append((event, receivedMs, connection))
         heldBackEvents += 1
       } else {
-        onEvent?(event, receivedMs)
+        deliverFromActive(event, receivedMs: receivedMs, deliverAtMs: receivedMs, connection: connection)
       }
     }
+  }
+
+  /// Delivers an event of the active connection, without the replacement's repeat of the old one's words.
+  private func deliverFromActive(_ event: ServerEvent, receivedMs: Double, deliverAtMs: Double, connection: Int) {
+    if var filter = repeatFilter {
+      let keep = filter.deliver(event, atMs: receivedMs)
+      repeatFilter = filter
+      if filter.state == .done {
+        repeatFilter = nil
+        if filter.droppedPieces > 0 {
+          log.info("\(self.target, privacy: .public) rotation: connection \(connection) repeated \(filter.droppedPieces) pieces of the old one's words; dropped with their audio: \(filter.droppedText, privacy: .private)")
+        }
+      }
+      if !keep { return }
+    }
+    onEvent?(event, deliverAtMs, connection)
+  }
+
+  /// From a switch, the replacement's repeat of what the old connection said since the replacement's handle is
+  /// dropped. One text batch (about 1 s) before the handle is included: its words can belong to the part in flight.
+  private func startRepeatFilter(atMs: Double) {
+    let said = recentOutput.filter { $0.ms >= replacementHandleMs - RotationRepeat.batchMs }.map(\.text)
+    repeatFilter = RotationRepeat(switchedMs: atMs, oldSaid: said)
+    recentOutput.removeAll()
   }
 
   /// Voiced translated audio or any text; the connection keeps sending silent chunks.
@@ -199,6 +246,7 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
       let atDeadline = nowMs >= (plan.dueDeadlineMs ?? .infinity)
       log.info("\(self.target, privacy: .public) rotation: opening the replacement \(atDeadline ? "at the deadline" : "at an idle moment", privacy: .public)")
       plan.opened()
+      replacementHandleMs = plan.handleMs
       standby = openTask()
     }
   }
@@ -207,7 +255,9 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   private func switchOver(to replacement: URLSessionWebSocketTask) {
     rotations += 1
     waitingReplacement = nil
-    log.info("\(self.target, privacy: .public) rotation: switched; draining the old connection")
+    let from = active.flatMap { connectionNumbers[$0.taskIdentifier] } ?? 0
+    log.info("\(self.target, privacy: .public) rotation: switched from connection \(from) to \(self.connectionNumbers[replacement.taskIdentifier] ?? 0); draining the old one")
+    startRepeatFilter(atMs: MonotonicClock.nowMs())
     if let draining { finishDrain(draining) }
     plan.lastOutputMs = -.infinity
     plan.handleMs = -.infinity
@@ -242,8 +292,10 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
     let events = heldBack
     heldBack.removeAll()
     let nowMs = MonotonicClock.nowMs()
-    log.info("\(self.target, privacy: .public) rotation: drain ended after \(Int(nowMs - self.drainStartedMs)) ms; \(events.count) held-back events delivered")
-    for (event, receivedMs) in events { onEvent?(event, max(receivedMs, nowMs)) }
+    log.info("\(self.target, privacy: .public) rotation: drain of connection \(self.connectionNumbers[task.taskIdentifier] ?? 0) ended after \(Int(nowMs - self.drainStartedMs)) ms (last owed event \(Int(self.drainLastEventMs - self.drainStartedMs)) ms after the switch); \(events.count) held-back events delivered")
+    for (event, receivedMs, connection) in events {
+      deliverFromActive(event, receivedMs: receivedMs, deliverAtMs: max(receivedMs, nowMs), connection: connection)
+    }
   }
 
   private func flushPending(on task: URLSessionWebSocketTask) {
@@ -294,6 +346,7 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
       self.waitingReplacement = nil
       rotations += 1
       active = waitingReplacement
+      startRepeatFilter(atMs: MonotonicClock.nowMs())
       flushPending(on: waitingReplacement)
       return
     }

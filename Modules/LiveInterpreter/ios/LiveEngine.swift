@@ -266,9 +266,9 @@ final class LiveEngine {
         guard let self, let session else { return }
         self.sessionStatus(status, of: session)
       }
-      session.onEvent = { [weak self, weak session] event, receivedMs in
+      session.onEvent = { [weak self, weak session] event, receivedMs, connection in
         guard let self, let session else { return }
-        self.serverEvent(event, from: session, receivedMs: receivedMs)
+        self.serverEvent(event, from: session, connection: connection, receivedMs: receivedMs)
       }
       return session
     }
@@ -592,7 +592,9 @@ final class LiveEngine {
     }
   }
 
-  private func serverEvent(_ event: ServerEvent, from session: TranslateSession, receivedMs: Double) {
+  /// `connection`: which of the session's connections sent it (they change at a rotation); logged with the
+  /// utterance each transcript was given to, so a late or misplaced line can be traced to its connection.
+  private func serverEvent(_ event: ServerEvent, from session: TranslateSession, connection: Int, receivedMs: Double) {
     switch event {
     case .audio(let pcm):
       graph?.recorder?.received(pcm, session: session.target)
@@ -606,13 +608,16 @@ final class LiveEngine {
       if kind == .output {
         if isSpeakerVoice(session.target) { echoText.played(text, atMs: receivedMs) }
         voiceGuard.output(target: session.target, text: text, atMs: receivedMs)
-        tracker.translation(text: text, language: language, sessionTarget: session.target, atMs: receivedMs).forEach(publish)
+        let updates = tracker.translation(text: text, language: language, sessionTarget: session.target, atMs: receivedMs)
+        log.info("output \(session.target, privacy: .public) connection \(connection) -> \(updates.map(\.utteranceId).joined(separator: ","), privacy: .public): \(text, privacy: .private)")
+        updates.forEach(publish)
         voiceGuard.translation(target: session.target, usable: tracker.lastTranslationUsable, atMs: receivedMs)
       } else if kind == .input {
         if echoGateEnabled, isCaptionEcho(text: text, language: language, atMs: receivedMs) {
           return // our own loudspeaker playback, heard by the microphone
         }
         let update = tracker.source(text: text, language: language, sessionTarget: session.target, atMs: receivedMs)
+        log.info("input \(session.target, privacy: .public) connection \(connection) -> \(update?.utteranceId ?? "-", privacy: .public): \(text, privacy: .private)")
         let cleaned = TranscriptCleaner.clean(text)
         if !cleaned.trimmingCharacters(in: .whitespaces).isEmpty {
           voiceGuard.input(session: session.target, text: cleaned, atMs: receivedMs, utteranceId: tracker.lastSourceUtteranceId)
@@ -762,6 +767,12 @@ final class LiveEngine {
       isFinal: info["isFinal"] as? Bool ?? true)
     speakerGate.decision(decision)
     let nowMs = MonotonicClock.nowMs()
+    // A sure voice separates two people speaking the same language (FloorTracker); an unsure one adds no boundary.
+    if let kept = speakerGate.decision(for: utteranceId) {
+      let sure = kept.status == "confirmed" && kept.confidence >= SpeakerGate.muteSure
+      voiceGuard.floor.voice(utteranceId: utteranceId, speakerId: sure ? kept.speakerId : nil)
+    }
+    runGuard(nowMs: nowMs)
     let event = SpeakerEvent(
       utteranceId: utteranceId, speakerId: decision.speakerId, likelySpeakerId: info["likelySpeakerId"] as? String,
       ownerId: decision.ownerId, status: decision.status, reason: info["reason"] as? String ?? "",

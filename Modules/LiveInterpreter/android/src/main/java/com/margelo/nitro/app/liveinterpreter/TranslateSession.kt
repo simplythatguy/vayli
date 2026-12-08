@@ -6,6 +6,7 @@ import com.margelo.nitro.app.liveinterpreter.core.Backoff
 import com.margelo.nitro.app.liveinterpreter.core.CloseReason
 import com.margelo.nitro.app.liveinterpreter.core.LiveProtocol
 import com.margelo.nitro.app.liveinterpreter.core.RotationPlan
+import com.margelo.nitro.app.liveinterpreter.core.RotationRepeat
 import com.margelo.nitro.app.liveinterpreter.core.ServerEvent
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
@@ -21,8 +22,10 @@ import okio.ByteString
  * captured meanwhile and sends it once set up. On goAway, [RotationPlan] decides when to open the
  * replacement (from a handle taken while nothing was in flight, or at the deadline) and when to
  * switch (a 150 ms pause); then new audio goes to it and the old connection drains on silence
- * ([silenceMessage]), still received until no voiced audio or text for [DRAIN_QUIET_MS], or
- * [DRAIN_MAX_MS]; the replacement's events wait until the drain ends, never interleaved.
+ * ([silenceMessage]), still received until nothing owed ([RotationPlan.owesOutput]) came for
+ * [DRAIN_QUIET_MS], or [DRAIN_MAX_MS]; the replacement's events wait until the drain ends, never
+ * interleaved, and its re-translation of what the old one said is dropped ([RotationRepeat]).
+ * Every event carries its connection's number (1, 2, … per session).
  * Every callback runs on [handler]'s thread.
  */
 internal class TranslateSession(
@@ -39,7 +42,8 @@ internal class TranslateSession(
   }
 
   var onStatus: ((Status) -> Unit)? = null
-  var onEvent: ((ServerEvent, Double) -> Unit)? = null
+  /** An event, when it arrived (ms), and the number of the connection it came from. */
+  var onEvent: ((ServerEvent, Double, Int) -> Unit)? = null
 
   private val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
   private var active: WebSocket? = null
@@ -48,7 +52,13 @@ internal class TranslateSession(
   private var draining: WebSocket? = null
   private var drainStartedMs = 0.0
   private var drainLastEventMs = 0.0
-  private val heldBack = ArrayList<Pair<ServerEvent, Double>>()
+  private val heldBack = ArrayList<Triple<ServerEvent, Double, Int>>()
+  private val connectionNumbers = HashMap<WebSocket, Int>()
+  private var connectionCount = 0
+  /** The active connection's recent output text, and the replacement's repeat filter. */
+  private val recentOutput = ArrayDeque<Pair<Double, String>>()
+  private var replacementHandleMs = Double.NEGATIVE_INFINITY
+  private var repeatFilter: RotationRepeat? = null
   /** A replacement that is set up, waiting for the speaker's next pause. */
   private var waitingReplacement: WebSocket? = null
   private var waitingSinceMs = 0.0
@@ -95,12 +105,16 @@ internal class TranslateSession(
     waitingReplacement = null
     heldBack.clear()
     pending.clear()
+    repeatFilter = null
+    recentOutput.clear()
     client.dispatcher.executorService.shutdown()
   }
 
   private fun open(): WebSocket {
     val request = Request.Builder().url(LiveProtocol.url(apiKey)).build()
-    return client.newWebSocket(request, Listener())
+    connectionCount += 1
+    val number = connectionCount
+    return client.newWebSocket(request, Listener()).also { connectionNumbers[it] = number }
   }
 
   private inner class Listener : WebSocketListener() {
@@ -151,21 +165,39 @@ internal class TranslateSession(
         plan.handleMs = receivedMs
       }
       is ServerEvent.GoAway -> if (socket === active) plan.request(receivedMs, LiveProtocol.durationMs(event.timeLeft))
-      else -> when {
-        socket === draining -> {
-          if (isMeaningful(event)) drainLastEventMs = receivedMs
-          onEvent?.invoke(event, receivedMs)
+      else -> {
+        val connection = connectionNumbers[socket] ?: 0
+        if (socket === active && isMeaningful(event)) plan.lastOutputMs = receivedMs
+        if (socket === active && event is ServerEvent.Transcript && event.kind == ServerEvent.TranscriptKind.OUTPUT) {
+          recentOutput.addLast(receivedMs to event.text)
+          while (recentOutput.isNotEmpty() && receivedMs - recentOutput.first().first > 30_000) recentOutput.removeFirst()
         }
-        draining != null -> {
-          if (socket === active && isMeaningful(event)) plan.lastOutputMs = receivedMs
-          heldBack.add(event to receivedMs)
-        }
-        else -> {
-          if (socket === active && isMeaningful(event)) plan.lastOutputMs = receivedMs
-          onEvent?.invoke(event, receivedMs)
+        when {
+          socket === draining -> {
+            if (RotationPlan.owesOutput(event, target)) drainLastEventMs = receivedMs
+            if (event is ServerEvent.Transcript && event.kind == ServerEvent.TranscriptKind.OUTPUT) repeatFilter?.oldSaid(event.text)
+            onEvent?.invoke(event, receivedMs, connection)
+          }
+          draining != null -> heldBack.add(Triple(event, receivedMs, connection))
+          else -> deliverFromActive(event, receivedMs, receivedMs, connection)
         }
       }
     }
+  }
+
+  /** Delivers an event of the active connection, without the replacement's repeat of the old one's words. */
+  private fun deliverFromActive(event: ServerEvent, receivedMs: Double, deliverAtMs: Double, connection: Int) {
+    repeatFilter?.let { filter ->
+      val keep = filter.deliver(event, receivedMs)
+      if (filter.state == RotationRepeat.State.DONE) repeatFilter = null
+      if (!keep) return
+    }
+    onEvent?.invoke(event, deliverAtMs, connection)
+  }
+
+  private fun startRepeatFilter(atMs: Double) {
+    repeatFilter = RotationRepeat(atMs, recentOutput.filter { it.first >= replacementHandleMs - RotationRepeat.BATCH_MS }.map { it.second })
+    recentOutput.clear()
   }
 
   /** Voiced translated audio or any text; the connection keeps sending silent chunks. */
@@ -189,6 +221,7 @@ internal class TranslateSession(
       if (RotationPlan.shouldSwitch(nowMs, waitingSinceMs, unvoicedMs)) switchOver(waiting)
     } else if (standby == null && current != null && current in ready && plan.shouldOpen(nowMs, unvoicedMs)) {
       plan.opened()
+      replacementHandleMs = plan.handleMs
       standby = open()
     }
   }
@@ -198,6 +231,7 @@ internal class TranslateSession(
     rotations += 1
     waitingReplacement = null
     draining?.let { finishDrain(it) }
+    startRepeatFilter(MonotonicClock.nowMs())
     plan.lastOutputMs = Double.NEGATIVE_INFINITY
     plan.handleMs = Double.NEGATIVE_INFINITY
     val old = active
@@ -230,7 +264,7 @@ internal class TranslateSession(
     val events = ArrayList(heldBack)
     heldBack.clear()
     val nowMs = MonotonicClock.nowMs()
-    events.forEach { (event, receivedMs) -> onEvent?.invoke(event, maxOf(receivedMs, nowMs)) }
+    events.forEach { (event, receivedMs, connection) -> deliverFromActive(event, receivedMs, maxOf(receivedMs, nowMs), connection) }
   }
 
   private fun ended(socket: WebSocket, reason: CloseReason) {
@@ -252,6 +286,7 @@ internal class TranslateSession(
       waitingReplacement = null
       rotations += 1
       active = replacement
+      startRepeatFilter(MonotonicClock.nowMs())
       while (pending.isNotEmpty()) replacement.send(pending.removeFirst())
       return
     }
@@ -275,7 +310,7 @@ internal class TranslateSession(
   }
 
   private companion object {
-    /** No voiced audio or text for this long ends a drain early (the model pauses up to ~1 s inside a translation). */
+    /** Nothing owed for this long ends a drain (the model pauses up to ~1 s inside a translation). */
     const val DRAIN_QUIET_MS = 1200.0
     /** A drain never lasts longer (the translation finishes 2.6 s p50, 4.8 s at most, after speech stops). */
     const val DRAIN_MAX_MS = 6000.0

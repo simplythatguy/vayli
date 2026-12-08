@@ -26,8 +26,10 @@ integration steps for the engine and for the app.
 - **The log follows late decisions:** a line logged before its voice was decided, or claimed with
   "This is me" afterwards, is re-recorded under the right speaker (`UtterancePatch.speaker`,
   `LiveFeed.relabel`).
-- **Not built yet:** §7.7 (reactions told apart by speaker rather than script) and §8.7 (the owner's
-  own Chinese recorded as "You said it"). Android has none of it (§9).
+- **Reactions by speaker (§7.7, R2):** where two utterances have sure, different voices, the engine's
+  floor tracker treats same-language text as two people (live-engine §4i); tested on constructed
+  timelines, not yet with real voices.
+- **Not built yet:** §8.7 (the owner's own Chinese recorded as "You said it"). Android has none of it (§9).
 
 ## 1. Model and runtime
 
@@ -193,7 +195,10 @@ nothing was dropped.
    - Whether it is present in every session.
 
    The confidence is the product of these factors. `isOwner` on a segment needs owner confidence
-   ≥ 0.8 and a match of ≥ 0.7.
+   ≥ 0.8 and a match to the owner's confirmed voice; how sure the match is stays in `confidence`,
+   which each use weighs (the engine's mute asks for 0.8). Before R2 it also needed a match of ≥ 0.7,
+   which hid 288 of the owner's own segments while no roommate segment was ever matched to the owner
+   once known (0 of 1,325; §5).
 
    The owner's corrections always win:
    - `setOwner(id)` ("this is me") sets confidence 1.
@@ -265,7 +270,7 @@ The setup:
 | Owner found (confidence ≥ 0.8) | 47 of 60 households, after a median 84.5 s of the owner's speech |
 | Owner asserted for the wrong person | 0 of 3,021 checks |
 | `isOwner` on a roommate's segment | 0 of 5,211 |
-| `isOwner` on the owner's segments | 21.7% (it waits until the owner is known, then needs a sure match) |
+| `isOwner` on the owner's segments | 30.7% (R2; 21.7% with the old 0.7 match bar). 69.3% were decided before the owner was known; every segment matched to the owner's voice after that has it. 19.1% also match ≥ 0.8, the engine's mute bar (`results/final-ascend-r2.txt`) |
 | Two people at once, flagged by the engine | 188 of 188 unknown |
 | Two people at once, not flagged | 149 to one of the two, 35 unknown, 3 created a new voice, 1 to a third person |
 
@@ -356,8 +361,14 @@ The steps below are iOS. Android needs the same steps once speaker identity exis
    early decision arrives, for at most about 300 ms past the decision deadline. If no sure decision
    has arrived, release it. A roommate must never lose a translation to an unsure guess; in the
    simulation `isOwner` never fired on a roommate (0 of 5,211).
-7. **Reactions (4d).** S1 can become "a different speaker than the turn-holder" when both runs have
-   sure decisions. This also catches a roommate's English "yeah" inside another roommate's Chinese.
+7. **Reactions (4d). Built (R2).** Each decision tells `FloorTracker` the utterance's sure voice
+   (`confirmed`, confidence ≥ 0.8) or that it is unsure. Two utterances with sure, different voices are
+   two runs even in one script, so a roommate's English reaction inside the owner's English, or the
+   owner's Chinese reaction inside a roommate's Chinese, is judged like a reaction in the other
+   script; an unsure voice adds no boundary (nothing is swallowed). It only catches a reaction said
+   as its own utterance of at least 0.6 s; one said over the speaker is inside the speaker's
+   utterance and decided `unknown/overlap`. A same-language reaction is decided for the screen only:
+   the voice that would translate it is also translating the turn-holder (live-engine §4i).
 8. **Optional:** add `speakerId?` to `TranscriptEvent` and `ReactionEvent`, from the latest decision
    for the utterance. The app can do the same join itself (§8), so this is not required.
 

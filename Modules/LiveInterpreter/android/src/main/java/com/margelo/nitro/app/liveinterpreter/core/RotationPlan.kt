@@ -38,5 +38,20 @@ class RotationPlan {
 
     fun shouldSwitch(nowMs: Double, readyMs: Double, unvoicedMs: Double) =
       unvoicedMs >= PAUSE_MS || nowMs - readyMs >= SWITCH_MAX_WAIT_MS
+
+    /**
+     * Whether a draining connection's event shows it still owes the translation of audio sent before
+     * the switch: voiced audio, output text, or input text not in its target language. Same rule as
+     * RotationPlan.owesOutput in Swift.
+     */
+    fun owesOutput(event: ServerEvent, target: String): Boolean = when (event) {
+      is ServerEvent.Audio -> AudioLevel.voicedSpan(event.pcm, LiveProtocol.OUTPUT_SAMPLE_RATE) != null
+      is ServerEvent.Transcript -> when {
+        event.kind == ServerEvent.TranscriptKind.OUTPUT -> true
+        event.text.isBlank() -> false
+        else -> ScriptFamily.of(event.text).languageFamily != LanguageFamily.of(target)
+      }
+      else -> false
+    }
   }
 }

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Compiles the Android engine's LineForm with the JVM Kotlin compiler from the Gradle cache and checks it
-# against the learning core's fixture. Needs JAVA_HOME (openjdk 17) and a Gradle cache with Kotlin 2.2.0.
+# Compiles the Android engine's LineForm, HeldAudio, the rotation rules and the floor tracker's voice boundary with the JVM Kotlin compiler from the Gradle cache and checks them:
+# LineForm against the learning core's fixture, the others against their checks. Needs JAVA_HOME (openjdk 17) and a Gradle cache with Kotlin 2.2.0.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../../../.."
@@ -14,3 +14,14 @@ mkdir -p "$out"
 "$java" -cp "$cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp "$stdlib" -d "$out" \
   "$here/../../android/src/main/java/com/margelo/nitro/app/liveinterpreter/core/LineForm.kt" "$here/LineFormCheck.kt" 2>&1 | grep -v '^warning' || true
 "$java" -cp "$out:$stdlib" LineFormCheckKt "$root/src/core/__tests__/fixtures/line-form.json"
+"$java" -cp "$cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp "$stdlib" -d "$out" \
+  "$here/../../android/src/main/java/com/margelo/nitro/app/liveinterpreter/core/HeldAudio.kt" "$here/stubs/LiveProtocolStub.kt" "$here/HeldAudioCheck.kt" 2>&1 | grep -v '^warning' || true
+"$java" -cp "$out:$stdlib" HeldAudioCheckKt
+"$java" -cp "$cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp "$stdlib" -d "$out" \
+  $(for name in RotationRepeat RotationPlan ServerEvent ScriptRuns ScriptFamily LanguageFamily AudioLevel; do printf '%s ' "$here/../../android/src/main/java/com/margelo/nitro/app/liveinterpreter/core/$name.kt"; done) \
+  "$here/stubs/LiveProtocolStub.kt" "$here/RotationCheck.kt" 2>&1 | grep -v '^warning' || true
+"$java" -cp "$out:$stdlib" RotationCheckKt
+"$java" -cp "$cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp "$stdlib" -d "$out" \
+  $(for name in FloorTracker LineForm ScriptRuns; do printf '%s ' "$here/../../android/src/main/java/com/margelo/nitro/app/liveinterpreter/core/$name.kt"; done) \
+  "$here/FloorVoiceCheck.kt" 2>&1 | grep -v '^warning' || true
+"$java" -cp "$out:$stdlib" FloorVoiceCheckKt

@@ -82,8 +82,12 @@ struct SpeakerBook {
       decision.status = speaker.status == .confirmed ? .confirmed : .provisional
       let ownerConfidence = state.ownerId == id ? state.ownerConfidence : 0
       decision.ownerProbability = ownerConfidence * decision.confidence
+      // A match to the owner's confirmed voice counts once the owner is known; how sure the match is stays in
+      // `confidence`, which each use weighs itself (the mute rule asks for 0.8). Measured (speaker probe, 60
+      // households): no roommate segment was matched to the owner's voice once the owner was known (0 of 1,325),
+      // while a 0.7 bar here hid 288 of the owner's own segments.
       decision.isOwner = state.ownerId == id && speaker.status == .confirmed
-        && ownerConfidence >= config.ownerAssertConfidence && decision.confidence >= config.ownerAssertMatch
+        && ownerConfidence >= config.ownerAssertConfidence
     }
     if let utterance = observation.hints.utteranceId {
       if let earlier = recentByUtterance[utterance], earlier.speakerId != decision.speakerId || earlier.isOwner != decision.isOwner {
@@ -475,9 +479,8 @@ struct SpeakerConfig {
   var ownerMinEvidenceSeconds = 10.0
   var ownerEvidenceScaleSeconds = 30.0
   var ownerMinConfidence = 0.3
-  /// `isOwner` on a segment needs the owner known this surely and the match this surely.
+  /// `isOwner` on a segment needs the owner known this surely (and the segment matched to the owner's voice).
   var ownerAssertConfidence = 0.8
-  var ownerAssertMatch = 0.7
 
   func matchThreshold(_ seconds: Double) -> Float {
     seconds >= shortSeconds ? matchBase : matchBase + matchShortExtra

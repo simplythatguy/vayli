@@ -188,7 +188,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
       TranslateSession(language.stringValue, config.apiKey, handler, pendingLimit).also { session ->
         session.silenceMessage = LiveProtocol.audioMessage(ShortArray(chunker.chunkSize))
         session.onStatus = { status -> sessionStatus(status, session) }
-        session.onEvent = { event, receivedMs -> serverEvent(event, session, receivedMs) }
+        session.onEvent = { event, receivedMs, connection -> serverEvent(event, session, connection, receivedMs) }
       }
     }
     sessions.forEach { it.connect() }
@@ -484,7 +484,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     return echoGates.any { (target, gate) -> isSpeakerVoice(target) && LanguageFamily.of(target) == family && gate.coversCaption(atMs) }
   }
 
-  private fun serverEvent(event: ServerEvent, session: TranslateSession, receivedMs: Double) {
+  /** [connection]: which of the session's connections sent it; logged with the utterance each transcript was given to. */
+  private fun serverEvent(event: ServerEvent, session: TranslateSession, connection: Int, receivedMs: Double) {
     when (event) {
       is ServerEvent.Audio -> {
         val voiced = AudioLevel.voicedSpan(event.pcm, LiveProtocol.OUTPUT_SAMPLE_RATE) != null
@@ -494,22 +495,25 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
           VoiceGuard.Action.DROP -> if (voiced) Log.d(TAG, "dropped ${session.target} audio: ${voiceGuard.lastReason}")
         }
       }
-      is ServerEvent.Transcript -> transcript(event, session, receivedMs)
+      is ServerEvent.Transcript -> transcript(event, session, connection, receivedMs)
       else -> Unit
     }
   }
 
-  private fun transcript(event: ServerEvent.Transcript, session: TranslateSession, receivedMs: Double) {
+  private fun transcript(event: ServerEvent.Transcript, session: TranslateSession, connection: Int, receivedMs: Double) {
     when (event.kind) {
       ServerEvent.TranscriptKind.OUTPUT -> {
         if (isSpeakerVoice(session.target)) echoText.played(event.text, receivedMs)
         voiceGuard.output(session.target, event.text, receivedMs)
-        tracker.translation(event.text, event.language, session.target, receivedMs).forEach(::publish)
+        val updates = tracker.translation(event.text, event.language, session.target, receivedMs)
+        Log.i(TAG, "output ${session.target} connection $connection -> ${updates.joinToString(",") { it.utteranceId }}")
+        updates.forEach(::publish)
         voiceGuard.translation(session.target, tracker.lastTranslationUsable, receivedMs)
       }
       ServerEvent.TranscriptKind.INPUT -> {
         if (!isCaptionEcho(event.text, event.language, receivedMs)) {
           val update = tracker.source(event.text, event.language, session.target, receivedMs)
+          Log.i(TAG, "input ${session.target} connection $connection -> ${update?.utteranceId ?: "-"}")
           val cleaned = TranscriptCleaner.clean(event.text)
           if (cleaned.isNotBlank()) voiceGuard.input(session.target, cleaned, receivedMs, tracker.lastSourceUtteranceId)
           update?.let(::publish)

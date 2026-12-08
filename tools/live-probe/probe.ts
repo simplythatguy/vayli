@@ -66,7 +66,8 @@ function parseOptions(argv: string[]): Options {
 }
 
 type Segment = { name: string; language: 'en' | 'zh'; startSample: number; endSample: number; onsetSample: number; offsetSample: number }
-type Received = { at: number; event: ServerEvent; pcm: Int16Array | undefined; connection: number }
+/** `arrivedAt`: when a held-back event really arrived (`at` is when it was delivered). */
+type Received = { at: number; event: ServerEvent; pcm: Int16Array | undefined; connection: number; arrivedAt?: number }
 type Session = {
   target: TargetLanguage
   socket: WebSocket
@@ -88,14 +89,57 @@ type Session = {
   /** `pause` mode: the replacement is set up and waits for the speaker's next pause. */
   waiting: { socket: WebSocket; requestedAt: number; readyAt: number } | undefined
   rotation: { requestedAt: number; readyAt: number; switchedAt: number; oldClosedAt: number; oldLastEventAt: number; heldBackCount: number } | undefined
+  /** The engine's RotationRepeat: what the old connection said since the replacement's handle, and what was dropped. */
+  repeat: { said: Set<string>; state: 'undecided' | 'repeating' | 'done'; switchedAt: number; dropped: string[] } | undefined
+  /** The active connection's output text with arrival times, and when the replacement's handle arrived. */
+  outputs: { at: number; text: string }[]
+  replacementHandleAt: number
+}
+
+/** RotationPlan.owesOutput: voiced audio, output text, or input text not in the session's target language. */
+function owesOutput(event: ServerEvent, pcm: Int16Array | undefined, target: TargetLanguage): boolean {
+  if (pcm !== undefined) return voicedSpan(pcm, OUTPUT_SAMPLE_RATE) !== undefined
+  if (event.type !== 'transcript') return false
+  if (event.kind === 'output') return true
+  if (event.text.trim() === '') return false
+  const han = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(event.text)
+  const latin = /[A-Za-z]/.test(event.text)
+  const family = han ? 'zh' : latin && /^[\x00-\x7f\u2018-\u201d…]*$/.test(event.text) ? 'en' : undefined
+  return family !== (target === 'en' ? 'en' : 'zh')
+}
+
+/** RotationRepeat.units: lower-cased words and single Han characters. */
+function repeatUnits(text: string): string[] {
+  return text.toLowerCase().replace(/’/g, "'").match(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]|[\p{L}\p{N}']+/gu) ?? []
+}
+
+/** RotationRepeat.deliver: drops the replacement's output pieces that only repeat the old connection's words, and the audio after them. */
+function keepFromReplacement(session: Session, item: Received): boolean {
+  const filter = session.repeat
+  if (filter === undefined || filter.state === 'done') return true
+  if (item.at - filter.switchedAt > REPEAT_WINDOW_MS) { filter.state = 'done'; return true }
+  if (item.pcm !== undefined) return filter.state !== 'repeating'
+  if (item.event.type !== 'transcript' || item.event.kind !== 'output') return true
+  const units = repeatUnits(item.event.text)
+  if (units.length === 0) return filter.state !== 'repeating'
+  if (units.every((unit) => filter.said.has(unit))) {
+    filter.state = 'repeating'
+    filter.dropped.push(item.event.text)
+    return false
+  }
+  filter.state = 'done'
+  return true
 }
 
 /** The engine's drain rule (TranslateSession.swift): quiet this long, or at most this long in all. */
 const DRAIN_QUIET_MS = 1200
-const DRAIN_MAX_MS = 5000
+const DRAIN_MAX_MS = 6000
 /** The engine's pause rule: this long without a voiced 10 ms frame, or at most this long a wait. */
 const PAUSE_MS = 150
-const SWITCH_MAX_WAIT_MS = 8000
+const SWITCH_MAX_WAIT_MS = 4000
+/** RotationRepeat: the window after the switch, and the text batch before the handle that counts as after it. */
+const REPEAT_WINDOW_MS = 10_000
+const REPEAT_BATCH_MS = 1000
 /** `idle`: the speaker silent this long (the voice detector's end of an utterance)… */
 const IDLE_SPEECH_MS = 600
 /** …and the connection quiet this long, then a handle that arrived after both. */
@@ -143,7 +187,7 @@ function openSession(apiKey: string, target: TargetLanguage): Promise<Session> {
     const startedAt = now()
     const socket = new WebSocket(liveEndpointUrl(apiKey))
     socket.binaryType = 'arraybuffer'
-    const session: Session = { target, socket, received: [], openedAt: 0, setupAt: 0, closed: undefined, handle: undefined, connection: 0, heldBack: undefined, due: undefined, lastMeaningfulAt: 0, handleAt: 0, drainingSocket: undefined, waiting: undefined, rotation: undefined }
+    const session: Session = { target, socket, received: [], openedAt: 0, setupAt: 0, closed: undefined, handle: undefined, connection: 0, heldBack: undefined, due: undefined, lastMeaningfulAt: 0, handleAt: 0, drainingSocket: undefined, waiting: undefined, rotation: undefined, repeat: undefined, outputs: [], replacementHandleAt: 0 }
     socket.addEventListener('open', () => {
       session.openedAt = now() - startedAt
       const setup = buildSetupMessage(target, undefined) as { setup: Record<string, unknown> }
@@ -156,6 +200,7 @@ function openSession(apiKey: string, target: TargetLanguage): Promise<Session> {
       const at = now()
       for (const event of parseServerMessage(decodeFrame(message.data))) {
         const pcm = event.type === 'audio' ? decodePcm(event.base64Pcm) : undefined
+        if (event.type === 'transcript' && event.kind === 'output' && session.connection === 0) session.outputs.push({ at, text: event.text })
         if (event.type === 'resumption' && event.resumable && event.handle !== undefined && session.connection === 0) {
           session.handle = event.handle
           session.handleAt = at
@@ -164,7 +209,8 @@ function openSession(apiKey: string, target: TargetLanguage): Promise<Session> {
         // Quiet means no voiced audio and no text: the connection keeps sending silent chunks.
         const meaningful = event.type === 'transcript' || (pcm !== undefined && voicedSpan(pcm, OUTPUT_SAMPLE_RATE) !== undefined)
         if (meaningful && session.connection === 0) session.lastMeaningfulAt = at
-        if (session.rotation !== undefined && meaningful) session.rotation.oldLastEventAt = at
+        if (session.rotation !== undefined && owesOutput(event, pcm, target)) session.rotation.oldLastEventAt = at
+        if (session.repeat !== undefined && event.type === 'transcript' && event.kind === 'output') for (const unit of repeatUnits(event.text)) session.repeat.said.add(unit)
         if (event.type === 'setupComplete') {
           session.setupAt = at - startedAt
           resolve(session)
@@ -184,6 +230,7 @@ function openSession(apiKey: string, target: TargetLanguage): Promise<Session> {
 /** Replaces the session's connection as the engine does on goAway (see the header). */
 function rotate(apiKey: string, session: Session, mode: Rotation) {
   const requestedAt = now()
+  session.replacementHandleAt = session.handleAt
   const replacement = new WebSocket(liveEndpointUrl(apiKey))
   replacement.binaryType = 'arraybuffer'
   replacement.addEventListener('open', () => replacement.send(JSON.stringify(buildSetupMessage(session.target, session.handle))))
@@ -198,6 +245,7 @@ function rotate(apiKey: string, session: Session, mode: Rotation) {
         continue
       }
       const item: Received = { at, event, pcm, connection: 1 }
+      if (!keepFromReplacement(session, item)) continue
       if (session.heldBack !== undefined) session.heldBack.push(item)
       else session.received.push(item)
     }
@@ -212,6 +260,8 @@ function switchOver(session: Session, replacement: WebSocket, mode: Rotation, re
   session.connection = 1
   session.waiting = undefined
   session.rotation = { requestedAt, readyAt, switchedAt: at, oldClosedAt: at, oldLastEventAt: at, heldBackCount: 0 }
+  const said = new Set(session.outputs.filter((output) => output.at >= session.replacementHandleAt - REPEAT_BATCH_MS).flatMap((output) => repeatUnits(output.text)))
+  session.repeat = { said, state: 'undecided', switchedAt: at, dropped: [] }
   if (mode === 'cut') {
     old.close(1001)
     return
@@ -229,7 +279,7 @@ function switchOver(session: Session, replacement: WebSocket, mode: Rotation, re
       const held = session.heldBack ?? []
       rotation.heldBackCount = held.length
       session.heldBack = undefined
-      for (const item of held) session.received.push({ ...item, at: Math.max(item.at, t) })
+      for (const item of held) session.received.push({ ...item, at: Math.max(item.at, t), arrivedAt: item.at })
     } else {
       setTimeout(check, 50)
     }
@@ -491,7 +541,7 @@ async function main() {
       const fromOld = session.received.filter((item) => item.connection === 0 && item.at >= rotation.switchedAt)
       const oldText = fromOld.flatMap((item) => (item.event.type === 'transcript' && item.event.kind === 'output' ? [item.event.text] : [])).join('')
       const oldVoiced = fromOld.filter((item) => item.pcm !== undefined && voicedSpan(item.pcm, OUTPUT_SAMPLE_RATE) !== undefined).length
-      log(`\nrotation ${options.rotation}, target ${session.target}: requested at ${(rotation.requestedAt - streamStart).toFixed(0)} ms, replacement ready after ${(rotation.readyAt - rotation.requestedAt).toFixed(0)} ms, switched ${(rotation.switchedAt - rotation.readyAt).toFixed(0)} ms later (at ${(rotation.switchedAt - streamStart).toFixed(0)} ms); old connection closed ${(rotation.oldClosedAt - rotation.switchedAt).toFixed(0)} ms after the switch, having sent ${oldVoiced} voiced chunks and "${oldText}" after it; ${rotation.heldBackCount} events of the new connection held back`)
+      log(`\nrotation ${options.rotation}, target ${session.target}: requested at ${(rotation.requestedAt - streamStart).toFixed(0)} ms, replacement ready after ${(rotation.readyAt - rotation.requestedAt).toFixed(0)} ms, switched ${(rotation.switchedAt - rotation.readyAt).toFixed(0)} ms later (at ${(rotation.switchedAt - streamStart).toFixed(0)} ms); old connection closed ${(rotation.oldClosedAt - rotation.switchedAt).toFixed(0)} ms after the switch, having sent ${oldVoiced} voiced chunks and "${oldText}" after it; ${rotation.heldBackCount} events of the new connection held back; the new connection's repeat of the old one's words dropped: "${session.repeat?.dropped.join('') ?? ''}"`)
     }
     const resumptions = session.received.filter((item) => item.event.type === 'resumption')
     const kinds = new Map<string, number>()
@@ -510,6 +560,7 @@ async function main() {
     events: session.received.map((item) => ({
       t: Math.round(item.at - streamStart),
       ...(item.connection === 0 ? {} : { connection: item.connection }),
+      ...(item.arrivedAt === undefined ? {} : { arrived: Math.round(item.arrivedAt - streamStart) }),
       ...(item.event.type === 'audio' ? { type: 'audio', ms: (item.pcm!.length / OUTPUT_SAMPLE_RATE) * 1000, voiced: voicedSpan(item.pcm!, OUTPUT_SAMPLE_RATE) } : item.event),
     })),
   }))

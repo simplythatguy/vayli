@@ -78,6 +78,11 @@ struct LineForm: Equatable {
     re("已经|还没|刚"),
     re("^(别|不要|不用)[\\u4e00-\\u9fff]"),
     re("^(我|你|他|她|我们|咱们)(来|去)[\\u4e00-\\u9fff]"),
+    re("[\\u4e00-\\u9fff](?<![的是也都还就和跟死])(我|你|他|她)"),
+    re("^(跟|和|同|给|向|往|从|离|除了)[\\u4e00-\\u9fff]"),
+    re("^(我|你|他|她|我们|你们|他们|咱们)(妈|爸|哥|姐|弟|妹|爷|奶|姥|叔|姨|舅|儿子|女儿|老公|老婆|男朋友|女朋友|朋友|同事|老板|室友|同学|家)"),
+    re("[\\u4e00-\\u9fff]过了"),
+    re("[\\u4e00-\\u9fff]也(?!是|对|行|好|一样|这样|觉得)[\\u4e00-\\u9fff]"),
   ]
   private static let enWh = re("\\b(what|what's|whats|who|who's|whom|whose|which|when|when's|where|where's|why|how|how's)\\b")
   private static let enOr = re("\\bor\\b")
@@ -93,6 +98,10 @@ struct LineForm: Equatable {
     re("\\w+\\s+(him|them|us)\\b"),
     re("\\bnot\\s+(me|you|him|her|us|them|this|that|now|today|tomorrow|yet)\\b"),
     re("\\b(in|on|at|to|from|under|behind|near|into|until|before|after)\\s+(the|my|your|his|her|our|their|this|that|a|an|\\d|home|work|school)\\b"),
+    re("\\b(?!(?:for|of|to|oh|poor|lucky|good|bless|me|you)\\b)[a-z']+\\s+(him|her|them|us|me)\\b"),
+    re("\\b(after|before|until|till|since|with|without|in|on|at|under|behind|near|into|inside|outside|by|from|around)\\s+(?!(?:it|you|me|that|this|real|sure|course|god|all)\\b)[a-z0-9]"),
+    re("\\b(upstairs|downstairs|inside|outside|home|nearby|abroad|somewhere|everywhere|elsewhere|once|twice|both|either|neither|none|half|everyone|everybody|someone|somebody|nobody|anyone|anybody)\\b"),
+    re("\\b(?!(?:it|that|this|there|here|he|she|what|who|where|how|let|god)'s\\b)[a-z]+'s\\b"),
   ]
   private static let enAux = re("^(be|am|is|isn't|are|aren't|was|wasn't|were|weren't|do|does|doesn't|did|didn't|don't|have|has|hasn't|had|hadn't|haven't|can|can't|could|couldn't|will|won't|would|wouldn't|should|shouldn't|shall|may|might|must|not)$")
   private static let enPronoun = re("^(i|me|you|he|him|she|her|it|we|us|they|them|this|that|there|i'm|you're|he's|she's|it's|we're|they're|that's)$")

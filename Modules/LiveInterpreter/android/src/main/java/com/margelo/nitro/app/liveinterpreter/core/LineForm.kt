@@ -70,6 +70,13 @@ class LineForm(text: String, family: String) {
       Regex("已经|还没|刚"),
       Regex("^(别|不要|不用)[\\u4e00-\\u9fff]"),
       Regex("^(我|你|他|她|我们|咱们)(来|去)[\\u4e00-\\u9fff]"),
+      // Round 2 (src/core/ack.ts): someone it is about as an object, company or direction, someone's family or circle,
+      // an experience done, someone else doing it too.
+      Regex("[\\u4e00-\\u9fff](?<![的是也都还就和跟死])(我|你|他|她)"),
+      Regex("^(跟|和|同|给|向|往|从|离|除了)[\\u4e00-\\u9fff]"),
+      Regex("^(我|你|他|她|我们|你们|他们|咱们)(妈|爸|哥|姐|弟|妹|爷|奶|姥|叔|姨|舅|儿子|女儿|老公|老婆|男朋友|女朋友|朋友|同事|老板|室友|同学|家)"),
+      Regex("[\\u4e00-\\u9fff]过了"),
+      Regex("[\\u4e00-\\u9fff]也(?!是|对|行|好|一样|这样|觉得)[\\u4e00-\\u9fff]"),
     )
     val EN_WH = Regex("\\b(what|what's|whats|who|who's|whom|whose|which|when|when's|where|where's|why|how|how's)\\b")
     val EN_OR = Regex("\\bor\\b")
@@ -85,6 +92,11 @@ class LineForm(text: String, family: String) {
       Regex("\\w+\\s+(him|them|us)\\b"),
       Regex("\\bnot\\s+(me|you|him|her|us|them|this|that|now|today|tomorrow|yet)\\b"),
       Regex("\\b(in|on|at|to|from|under|behind|near|into|until|before|after)\\s+(the|my|your|his|her|our|their|this|that|a|an|\\d|home|work|school)\\b"),
+      // Round 2 (src/core/ack.ts): someone as an object, a phrase of time, place or company, a place or quantity word, someone named.
+      Regex("\\b(?!(?:for|of|to|oh|poor|lucky|good|bless|me|you)\\b)[a-z']+\\s+(him|her|them|us|me)\\b"),
+      Regex("\\b(after|before|until|till|since|with|without|in|on|at|under|behind|near|into|inside|outside|by|from|around)\\s+(?!(?:it|you|me|that|this|real|sure|course|god|all)\\b)[a-z0-9]"),
+      Regex("\\b(upstairs|downstairs|inside|outside|home|nearby|abroad|somewhere|everywhere|elsewhere|once|twice|both|either|neither|none|half|everyone|everybody|someone|somebody|nobody|anyone|anybody)\\b"),
+      Regex("\\b(?!(?:it|that|this|there|here|he|she|what|who|where|how|let|god)'s\\b)[a-z]+'s\\b"),
     )
     val EN_AUX = Regex("be|am|is|isn't|are|aren't|was|wasn't|were|weren't|do|does|doesn't|did|didn't|don't|have|has|hasn't|had|hadn't|haven't|can|can't|could|couldn't|will|won't|would|wouldn't|should|shouldn't|shall|may|might|must|not")
     val EN_PRONOUN = Regex("i|me|you|he|him|she|her|it|we|us|they|them|this|that|there|i'm|you're|he's|she's|it's|we're|they're|that's")

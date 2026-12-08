@@ -35,47 +35,83 @@ data class ReactionSignals(
   enum class Decision { PENDING, REACTION, TURN, EMBEDDED }
 }
 
-/** Reactions by behaviour, never word lists. Same rules as FloorTracker.swift. */
+/**
+ * Reactions by behaviour, never word lists. Same rules as FloorTracker.swift, including the voice
+ * boundary: where two utterances have sure, different voices ([voice]), text in one script is two runs;
+ * an unsure voice adds no boundary. Runs are rebuilt from the pieces at every call.
+ */
 class FloorTracker(var settings: ReactionSettings = ReactionSettings()) {
-  data class Run(var family: String, var text: String, var units: Int, val startMs: Double, var endMs: Double, val utteranceId: String)
+  data class Run(var family: String, var text: String, var units: Int, val startMs: Double, var endMs: Double, val utteranceId: String, var voice: String? = null)
 
-  val runsBySession = LinkedHashMap<String, MutableList<Run>>()
+  /** One input piece in one script; `family` empty for text with no script, which joins the run before it. */
+  private class Piece(val family: String, val text: String, val units: Int, val atMs: Double, val utteranceId: String)
+
+  private val piecesBySession = LinkedHashMap<String, MutableList<Piece>>()
+  /** Sure voices by utterance. */
+  private val voices = LinkedHashMap<String, String?>()
   private val finals = HashMap<String, ReactionSignals.Decision>()
 
   fun source(session: String, text: String, atMs: Double, utteranceId: String) {
-    val runs = runsBySession.getOrPut(session) { ArrayList() }
-    val pieces = ScriptRuns.split(text)
-    if (pieces.isEmpty()) runs.lastOrNull()?.let { it.text += text }
-    for (piece in pieces) {
-      val last = runs.lastOrNull()
-      if (last != null && last.family == piece.family && atMs - last.endMs <= settings.splitGapMs) {
-        last.text += piece.text
-        last.units += piece.units
-        last.endMs = atMs
-      } else {
-        runs.add(Run(piece.family, piece.text, piece.units, atMs, atMs, utteranceId))
-      }
-    }
-    runs.removeAll { atMs - it.endMs > KEEP_MS }
+    val pieces = piecesBySession.getOrPut(session) { ArrayList() }
+    val split = ScriptRuns.split(text)
+    if (split.isEmpty()) pieces.add(Piece("", text, 0, atMs, utteranceId))
+    for (piece in split) pieces.add(Piece(piece.family, piece.text, piece.units, atMs, utteranceId))
+    pieces.removeAll { atMs - it.atMs > KEEP_MS }
     if (finals.size > 256) finals.clear()
   }
 
-  fun holderFamily(nowMs: Double, lastSpeechMs: Double, speechKnownSinceMs: Double): String? =
-    runsBySession.keys.mapNotNull { classify(it, nowMs, lastSpeechMs, speechKnownSinceMs).second }.maxByOrNull { it.endMs }?.family
+  /** The utterance's voice: a sure speaker, or null when unsure (no boundary). */
+  fun voice(utteranceId: String, speakerId: String?) {
+    voices[utteranceId] = speakerId
+    while (voices.size > 200) voices.remove(voices.keys.first())
+  }
 
-  fun signals(nowMs: Double, lastSpeechMs: Double, speechKnownSinceMs: Double): List<ReactionSignals> =
-    runsBySession.keys.sorted().flatMap { classify(it, nowMs, lastSpeechMs, speechKnownSinceMs).first }
+  /** The runs of each session as known now. */
+  val runsBySession: Map<String, List<Run>> get() = piecesBySession.mapValues { runs(it.value) }
 
-  private fun classify(session: String, nowMs: Double, lastSpeechMs: Double, speechKnownSinceMs: Double): Pair<List<ReactionSignals>, Run?> {
-    val runs = runsBySession[session] ?: return Pair(emptyList(), null)
+  private fun runs(pieces: List<Piece>): List<Run> {
+    val runs = ArrayList<Run>()
+    for (piece in pieces) {
+      if (piece.family.isEmpty()) {
+        runs.lastOrNull()?.let { it.text += piece.text }
+        continue
+      }
+      val voice = voices[piece.utteranceId]
+      val last = runs.lastOrNull()
+      if (last != null && last.family == piece.family && piece.atMs - last.endMs <= settings.splitGapMs &&
+        (voice == null || last.voice == null || voice == last.voice)) {
+        last.text += piece.text
+        last.units += piece.units
+        last.endMs = piece.atMs
+        if (last.voice == null) last.voice = voice
+      } else {
+        runs.add(Run(piece.family, piece.text, piece.units, piece.atMs, piece.atMs, piece.utteranceId, voice))
+      }
+    }
+    return runs
+  }
+
+  fun holderFamily(nowMs: Double, lastSpeechMs: Double, speechKnownSinceMs: Double): String? {
+    val all = runsBySession
+    return all.keys.mapNotNull { classify(it, all[it].orEmpty(), nowMs, lastSpeechMs, speechKnownSinceMs).second }.maxByOrNull { it.endMs }?.family
+  }
+
+  fun signals(nowMs: Double, lastSpeechMs: Double, speechKnownSinceMs: Double): List<ReactionSignals> {
+    val all = runsBySession
+    return all.keys.sorted().flatMap { classify(it, all[it].orEmpty(), nowMs, lastSpeechMs, speechKnownSinceMs).first }
+  }
+
+  private fun classify(session: String, runs: List<Run>, nowMs: Double, lastSpeechMs: Double, speechKnownSinceMs: Double): Pair<List<ReactionSignals>, Run?> {
     var holder: Run? = null
     val signals = ArrayList<ReactionSignals>()
     for ((index, run) in runs.withIndex()) {
       val current = holder
-      if (current == null || current.family == run.family) {
+      if (current == null || !otherSide(current, run)) {
         holder = run
         continue
       }
+      // Another sure voice in the same script is another person: never a word inside the holder's sentence.
+      val sameScript = current.family == run.family
       val perUnit = if (run.family == "zh") settings.msPerHan else settings.msPerWord
       val speechMs = maxOf(run.endMs - run.startMs, run.units * perUnit)
       val limit = if (run.family == "zh") settings.maxZh else settings.maxEn
@@ -90,7 +126,7 @@ class FloorTracker(var settings: ReactionSettings = ReactionSettings()) {
       val key = "$session|${run.family}|${run.startMs.toLong()}"
       var decision = when {
         !isShort || !overlaps || afterQuestion -> ReactionSignals.Decision.TURN
-        !endsClause(current.text) -> ReactionSignals.Decision.EMBEDDED
+        !sameScript && !endsClause(current.text) -> ReactionSignals.Decision.EMBEDDED
         // 多少钱 / "What time?" / "the blue one": someone asks for or gives something; an echo question waits for behaviour.
         form.turn -> ReactionSignals.Decision.TURN
         next != null -> if (resumed) ReactionSignals.Decision.REACTION else ReactionSignals.Decision.TURN
@@ -117,6 +153,14 @@ class FloorTracker(var settings: ReactionSettings = ReactionSettings()) {
 
   companion object {
     const val KEEP_MS = 30_000.0
+
+    /** Another person than the holder: another script, or another sure voice. */
+    private fun otherSide(holder: Run, run: Run): Boolean {
+      if (holder.family != run.family) return true
+      val a = holder.voice ?: return false
+      val b = run.voice ?: return false
+      return a != b
+    }
 
     fun endsClause(text: String): Boolean {
       val last = text.trim().lastOrNull() ?: return true
@@ -184,11 +228,13 @@ class ReactionBook(private val prefix: String) {
     entry(id)?.let { it.voice = voice; it.heldMs = heldMs; it.changed = true }
   }
 
+  /** Only a reaction in another language than the holder's: one in the holder's own language shares the holder's voice (FloorTracker.swift). */
   fun pending(otherThan: String): Entry? =
-    entries.lastOrNull { it.decision == ReactionSignals.Decision.PENDING && it.signals.family != otherThan }
+    entries.lastOrNull { it.decision == ReactionSignals.Decision.PENDING && it.signals.family != otherThan && it.signals.family != it.signals.holderFamily }
 
   fun unvoicedReaction(otherThan: String, nowMs: Double, withinMs: Double): Entry? = entries.lastOrNull {
-    it.decision == ReactionSignals.Decision.REACTION && it.voice == Voice.NONE && it.signals.family != otherThan && nowMs - it.signals.endMs <= withinMs
+    it.decision == ReactionSignals.Decision.REACTION && it.voice == Voice.NONE && it.signals.family != otherThan &&
+      it.signals.family != it.signals.holderFamily && nowMs - it.signals.endMs <= withinMs
   }
 
   fun takeChanged(): List<Entry> {

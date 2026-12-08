@@ -8,6 +8,14 @@ import Foundation
 /// both sessions transcribe everything, each language in its own script (tools/live-probe,
 /// ack-* clips). So the unit is a *run*: consecutive transcript text in one script.
 ///
+/// Speaker recognition adds a second boundary: where two utterances have sure, different voices
+/// (`voice(utteranceId:speakerId:)`), text in the same script is two runs, so a roommate reacting in
+/// English while the owner speaks English, or the owner reacting in Chinese inside a roommate's
+/// Chinese, is judged by the same signals. A voice is only known per utterance, at its end, and only
+/// from 0.6 s of speech, so this catches a reaction said in a pause of its own, not one said over the
+/// speaker. An unsure voice adds no boundary: its words stay with the run they arrived in (never
+/// swallowed). Runs are rebuilt from the pieces at every call, so a voice decided late still splits.
+///
 /// Every time is when the text arrived (transcripts come about once a second, 0.8–1.6 s after the
 /// words), except `lastSpeechMs`, which is microphone voice activity. Thresholds are in
 /// `ReactionSettings`; they are on the arrival clock, so `gapMs` and `resumeMs` include the ~1 s
@@ -70,11 +78,25 @@ final class FloorTracker {
     var startMs: Double
     var endMs: Double
     var utteranceId: String
+    /// The sure voice of its utterances, when known.
+    var voice: String? = nil
+  }
+
+  /// One input piece in one script; `family` empty for text with no script (punctuation), which joins the run before it.
+  private struct Piece {
+    let family: String
+    let text: String
+    let units: Int
+    let atMs: Double
+    let utteranceId: String
   }
 
   static let keepMs = 30_000.0
   var settings: ReactionSettings
-  private(set) var runsBySession: [String: [Run]] = [:]
+  private var piecesBySession: [String: [Piece]] = [:]
+  /// Sure voices by utterance (a confirmed speaker matched surely).
+  private var voices: [String: String] = [:]
+  private var voiceOrder: [String] = []
   /// Reaction and turn are final: later clock or speech never re-decide a run (keyed by session and start).
   private var finals: [String: ReactionSignals.Decision] = [:]
 
@@ -84,24 +106,58 @@ final class FloorTracker {
 
   /// One input-transcript piece from one session.
   func source(session: String, text: String, atMs: Double, utteranceId: String) {
-    var runs = runsBySession[session] ?? []
-    let pieces = ScriptRuns.split(text)
-    if pieces.isEmpty, !runs.isEmpty {
-      runs[runs.count - 1].text += text
+    var pieces = piecesBySession[session] ?? []
+    let split = ScriptRuns.split(text)
+    if split.isEmpty {
+      pieces.append(Piece(family: "", text: text, units: 0, atMs: atMs, utteranceId: utteranceId))
     }
+    for piece in split {
+      pieces.append(Piece(family: piece.family, text: piece.text, units: piece.units, atMs: atMs, utteranceId: utteranceId))
+    }
+    pieces.removeAll { atMs - $0.atMs > Self.keepMs }
+    piecesBySession[session] = pieces
+    if finals.count > 256 { finals.removeAll() }
+  }
+
+  /// The utterance's voice: a sure speaker, or nil when unsure (no boundary).
+  func voice(utteranceId: String, speakerId: String?) {
+    if voices[utteranceId] == nil { voiceOrder.append(utteranceId) }
+    voices[utteranceId] = speakerId
+    if voiceOrder.count > 200 { voices[voiceOrder.removeFirst()] = nil }
+  }
+
+  /// The runs of each session as known now.
+  var runsBySession: [String: [Run]] {
+    piecesBySession.mapValues(runs)
+  }
+
+  private func runs(_ pieces: [Piece]) -> [Run] {
+    var runs: [Run] = []
     for piece in pieces {
-      if var last = runs.last, last.family == piece.family, atMs - last.endMs <= settings.splitGapMs {
+      if piece.family.isEmpty {
+        if !runs.isEmpty { runs[runs.count - 1].text += piece.text }
+        continue
+      }
+      let voice = voices[piece.utteranceId]
+      if var last = runs.last, last.family == piece.family, piece.atMs - last.endMs <= settings.splitGapMs,
+         voice == nil || last.voice == nil || voice == last.voice {
         last.text += piece.text
         last.units += piece.units
-        last.endMs = atMs
+        last.endMs = piece.atMs
+        last.voice = last.voice ?? voice
         runs[runs.count - 1] = last
       } else {
-        runs.append(Run(family: piece.family, text: piece.text, units: piece.units, startMs: atMs, endMs: atMs, utteranceId: utteranceId))
+        runs.append(Run(family: piece.family, text: piece.text, units: piece.units, startMs: piece.atMs, endMs: piece.atMs, utteranceId: piece.utteranceId, voice: voice))
       }
     }
-    runs.removeAll { atMs - $0.endMs > Self.keepMs }
-    runsBySession[session] = runs
-    if finals.count > 256 { finals.removeAll() }
+    return runs
+  }
+
+  /// Another person than the holder: another script, or another sure voice.
+  private static func otherSide(_ holder: Run, _ run: Run) -> Bool {
+    if holder.family != run.family { return true }
+    guard let a = holder.voice, let b = run.voice else { return false }
+    return a != b
   }
 
   /// The language of whoever holds the turn now (the latest run that is not a reaction), if known.
@@ -120,8 +176,9 @@ final class FloorTracker {
   /// `speechKnownSinceMs`: voice activity is trustworthy after this time (it is frozen while the
   /// loudspeaker plays); the silence rule only applies to runs that ended after it.
   func signals(nowMs: Double, lastSpeechMs: Double, speechKnownSinceMs: Double) -> [ReactionSignals] {
-    runsBySession.keys.sorted().flatMap { session in
-      classify(session: session, runs: runsBySession[session] ?? [], nowMs: nowMs, lastSpeechMs: lastSpeechMs, speechKnownSinceMs: speechKnownSinceMs).signals
+    let all = runsBySession
+    return all.keys.sorted().flatMap { session in
+      classify(session: session, runs: all[session] ?? [], nowMs: nowMs, lastSpeechMs: lastSpeechMs, speechKnownSinceMs: speechKnownSinceMs).signals
     }
   }
 
@@ -129,10 +186,12 @@ final class FloorTracker {
     var holder: Run?
     var signals: [ReactionSignals] = []
     for (index, run) in runs.enumerated() {
-      guard let current = holder, current.family != run.family else {
+      guard let current = holder, Self.otherSide(current, run) else {
         holder = run
         continue
       }
+      // Another sure voice in the same script is another person: never a word inside the holder's sentence.
+      let sameScript = current.family == run.family
       let perUnit = run.family == "zh" ? settings.msPerHan : settings.msPerWord
       let speechMs = max(run.endMs - run.startMs, Double(run.units) * perUnit)
       let limit = run.family == "zh" ? settings.maxZh : settings.maxEn
@@ -147,7 +206,7 @@ final class FloorTracker {
       let key = "\(session)|\(run.family)|\(Int(run.startMs))"
       if !isShort || !overlaps || afterQuestion {
         decision = .turn
-      } else if !Self.endsClause(current.text) {
+      } else if !sameScript, !Self.endsClause(current.text) {
         decision = .embedded
       } else if form.turn {
         // 多少钱 / "What time?" / "the blue one" in a pause: someone asks for or gives something, and the
@@ -272,13 +331,16 @@ final class ReactionBook {
   }
 
   /// A pending reaction in another language than `family`, the one a voice of that language would be translating.
+  /// Only one in another language than the holder's: a reaction in the holder's own language (told apart by voice)
+  /// is translated by the same voice as the holder, in the same stream, so holding or dropping that voice would
+  /// take the holder's translation with it. Such a reaction is decided for the screen only.
   func pending(otherThan family: String) -> Entry? {
-    entries.last { $0.decision == .pending && $0.signals.family != family }
+    entries.last { $0.decision == .pending && $0.signals.family != family && $0.signals.family != $0.signals.holderFamily }
   }
 
-  /// A reaction whose translation has not been heard or dropped yet, said within `withinMs`.
+  /// A reaction whose translation has not been heard or dropped yet, said within `withinMs` (in another language than the holder's).
   func unvoicedReaction(otherThan family: String, nowMs: Double, withinMs: Double) -> Entry? {
-    entries.last { $0.decision == .reaction && $0.voice == .none && $0.signals.family != family && nowMs - $0.signals.endMs <= withinMs }
+    entries.last { $0.decision == .reaction && $0.voice == .none && $0.signals.family != family && $0.signals.family != $0.signals.holderFamily && nowMs - $0.signals.endMs <= withinMs }
   }
 
   /// Entries changed since the last call.

@@ -527,6 +527,52 @@ do {
   check(inside.signals(nowMs: 2050, lastSpeechMs: 2000, speechKnownSinceMs: 0).first?.decision == .embedded, "明天去Costco? stays embedded")
 }
 
+// FloorTracker by voice (Sol A1): where speaker recognition is sure, another voice in the same language is another
+// person. A roommate's English reaction inside the owner's English, the owner's Chinese reaction inside a roommate's
+// Chinese; unsure voices add no boundary and nothing is swallowed.
+do {
+  // Owner (s-owner) speaks English in u1 and goes on in u3; Lin (s-lin) says "Hundred percent." in u2, in a pause.
+  func englishCase(lin: String?) -> FloorTracker {
+    let tracker = FloorTracker()
+    for (text, at, id) in [("So the landlord called again,", 1000.0, "u1"), (" and he says the heater", 2000, "u1"), (" is fixed tomorrow.", 3000, "u1"),
+                           (" Hundred percent.", 4000, "u2"), (" Then we can cook again.", 4900, "u3")] {
+      tracker.source(session: "zh-Hans", text: text, atMs: at, utteranceId: id)
+    }
+    tracker.voice(utteranceId: "u1", speakerId: "s-owner")
+    tracker.voice(utteranceId: "u2", speakerId: lin)
+    tracker.voice(utteranceId: "u3", speakerId: "s-owner")
+    return tracker
+  }
+  let sure = englishCase(lin: "s-lin").signals(nowMs: 5000, lastSpeechMs: 4950, speechKnownSinceMs: 0)
+  check(sure.count == 1 && sure[0].text == "Hundred percent." && sure[0].decision == .reaction && sure[0].holderFamily == "en" && sure[0].family == "en",
+        "a roommate's English reaction inside the owner's English is a reaction (\(sure.map { "\($0.text) \($0.decision)" }))")
+  let unsure = englishCase(lin: nil)
+  check(unsure.signals(nowMs: 5000, lastSpeechMs: 4950, speechKnownSinceMs: 0).isEmpty && unsure.runsBySession["zh-Hans"]?.count == 1,
+        "an unsure voice adds no boundary: its words stay in the turn they arrived in")
+  // The voice is decided after the words (at the end of the utterance): the split comes when it does.
+  let late = FloorTracker()
+  for (text, at, id) in [("我跟你说,", 1000.0, "v1"), ("房东今天又没来。", 2000, "v1"), ("对对对。", 3000, "v2")] { late.source(session: "en", text: text, atMs: at, utteranceId: id) }
+  late.voice(utteranceId: "v1", speakerId: "s-lin")
+  check(late.signals(nowMs: 3100, lastSpeechMs: 3050, speechKnownSinceMs: 0).isEmpty, "before the owner's voice is known: one run")
+  late.voice(utteranceId: "v2", speakerId: "s-owner")
+  check(late.signals(nowMs: 3150, lastSpeechMs: 3050, speechKnownSinceMs: 0).first?.decision == .pending, "the owner's 对对对 in Lin's Chinese: pending once the voice is known")
+  late.source(session: "en", text: "他说明天来。", atMs: 3900, utteranceId: "v3")
+  late.voice(utteranceId: "v3", speakerId: "s-lin")
+  let owner = late.signals(nowMs: 4000, lastSpeechMs: 3950, speechKnownSinceMs: 0)
+  check(owner.count == 1 && owner[0].text == "对对对。" && owner[0].decision == .reaction, "Lin went on: the owner's Chinese 对对对 is a reaction")
+  // Mid-clause, another sure voice is still another person (never "embedded" in the holder's sentence).
+  let mid = FloorTracker()
+  for (text, at, id) in [("I think we should", 1000.0, "w1"), (" Yeah.", 2000, "w2"), (" call him tomorrow.", 2800, "w3")] { mid.source(session: "zh-Hans", text: text, atMs: at, utteranceId: id) }
+  mid.voice(utteranceId: "w1", speakerId: "a")
+  mid.voice(utteranceId: "w2", speakerId: "b")
+  mid.voice(utteranceId: "w3", speakerId: "a")
+  check(mid.signals(nowMs: 2900, lastSpeechMs: 2850, speechKnownSinceMs: 0).first?.decision == .reaction, "another voice mid-clause: a reaction, not embedded")
+  // A same-language reaction is decided for the screen only: no voice holds for it (that voice also translates the holder).
+  let book = ReactionBook(prefix: "t")
+  book.update(englishCase(lin: "s-lin").signals(nowMs: 4100, lastSpeechMs: 4050, speechKnownSinceMs: 0), nowMs: 4100)
+  check(book.entries.count == 1 && book.pending(otherThan: "zh") == nil, "the Chinese voice (translating the owner) is not held for Lin's English reaction")
+}
+
 // LineForm: the engine reads every test line exactly as the learning core's lineForm does
 // (src/core/__tests__/fixtures/line-form.json, written by the core's line-form test).
 do {
@@ -870,6 +916,56 @@ do {
   try? FileManager.default.removeItem(at: directory)
 }
 
+// HeldAudio when it cannot spill (disk full, sandbox): append returns, memory stays bounded, and the
+// oldest audio in memory is dropped and counted (it used to put the item back and loop forever).
+do {
+  let blocker = FileManager.default.temporaryDirectory.appendingPathComponent("held-blocker-\(UUID().uuidString)")
+  FileManager.default.createFile(atPath: blocker.path, contents: Data([0]))
+  // A directory under a regular file can never be created.
+  let held = HeldAudio(name: "t", directory: blocker.appendingPathComponent("spill"), memoryLimitSamples: 24_000, maxSamples: 240_000)
+  func item(_ n: Int) -> HeldAudio.Item { HeldAudio.Item(leadingSilenceSamples: 0, pcm: [Int16](repeating: Int16(n), count: 6000), fadeIn: false) }
+  let done = DispatchSemaphore(value: 0)
+  Thread { for n in 1...30 { held.append(item(n)) }; done.signal() }.start()
+  let finished = done.wait(timeout: .now() + 3) == .success
+  check(finished, "append returns when the spill file cannot be written")
+  if !finished { print("\(passes) passed, \(failures) failed (HeldAudio hung)"); exit(1) }
+  check(held.memoryBytes <= 24_000 * 2, "memory stays under the limit without a file (\(held.memoryBytes) B)")
+  check(held.droppedSamples == 26 * 6000 && held.totalSamples == 4 * 6000, "the 26 oldest are dropped and counted (\(held.droppedSamples))")
+  var order: [Int] = []
+  while let next = held.popFirst() { order.append(Int(next.pcm[0])) }
+  check(order == Array(27...30), "the newest are kept, in order (\(order))")
+  try? FileManager.default.removeItem(at: blocker)
+}
+
+// HeldAudio: the spill file's consumed part is given back, so a long held backlog that is played while
+// more arrives keeps the files on disk bounded (live audio plus one segment), not growing for the session.
+do {
+  let directory = FileManager.default.temporaryDirectory.appendingPathComponent("held-segments-\(UUID().uuidString)")
+  let held = HeldAudio(name: "t", directory: directory, memoryLimitSamples: 12_000, maxSamples: 2_400_000, segmentBytes: 60_000)
+  func item(_ n: Int) -> HeldAudio.Item { HeldAudio.Item(leadingSilenceSamples: 0, pcm: [Int16](repeating: Int16(truncatingIfNeeded: n), count: 6000), fadeIn: false) }
+  func diskBytes() -> Int {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    return names.reduce(0) { $0 + ((try? FileManager.default.attributesOfItem(atPath: directory.appendingPathComponent($1).path)[.size] as? Int) ?? 0) }
+  }
+  // A standing backlog of about 20 items while 2,000 more pass through (12 MB in all).
+  var next = 1
+  var expected = 1
+  var inOrder = true
+  var peakDisk = 0
+  for _ in 0..<20 { held.append(item(next)); next += 1 }
+  for _ in 0..<2000 {
+    held.append(item(next)); next += 1
+    if let popped = held.popFirst() { inOrder = inOrder && popped.pcm[0] == Int16(truncatingIfNeeded: expected); expected += 1 }
+    peakDisk = max(peakDisk, diskBytes())
+  }
+  let liveBytes = 20 * (9 + 6000 * 2)
+  check(inOrder, "order kept across segments")
+  check(peakDisk <= liveBytes + 60_000 + 9 + 12_000, "disk stays at the live backlog plus one segment (peak \(peakDisk) B, live \(liveBytes) B)")
+  while held.popFirst() != nil {}
+  check(held.isEmpty && diskBytes() == 0, "every segment file deleted once drained")
+  try? FileManager.default.removeItem(at: directory)
+}
+
 // RotationPlan: the replacement opens from a handle taken while nothing was in flight, or at the deadline.
 do {
   var plan = RotationPlan()
@@ -895,6 +991,50 @@ do {
   check(RotationPlan.shouldSwitch(nowMs: 100, readyMs: 0, unvoicedMs: 150) && !RotationPlan.shouldSwitch(nowMs: 100, readyMs: 0, unvoicedMs: 140), "switch at a 150 ms pause")
   check(RotationPlan.shouldSwitch(nowMs: 4_000, readyMs: 0, unvoicedMs: 0), "or after 4 s regardless")
   check(LiveProtocol.durationMs("50s") == 50_000 && LiveProtocol.durationMs("1.5s") == 1_500 && LiveProtocol.durationMs("") == nil, "goAway timeLeft parsed")
+}
+
+// RotationRepeat: the replacement's re-translation of what the old connection said is dropped, with its audio,
+// until the first new words. Pieces as recorded on two deadline rotations mid-paragraph.
+do {
+  let voiced = [Int16](repeating: 8000, count: 6000)
+  func out(_ text: String) -> ServerEvent { .transcript(kind: .output, text: text, language: "en") }
+  // Probe 2026-12-07T14-20-44 (zh-paragraph, rotation forced 0.5 s after the request): the old connection said
+  // these after the replacement's handle; the replacement then began "the kitchen and living room, because we can walk…".
+  var probe = RotationRepeat(switchedMs: 15_962, oldSaid: [" the kitchen and", " living room because"])
+  for piece in [" the floor is really", " dirty.", " After I finish", " cleaning,"] { probe.oldSaid(piece) }
+  var kept: [String] = []
+  var audioKept = 0
+  for (index, piece) in ["the kitchen and", " living room,", " because we can walk", " to the market", " next to the train"].enumerated() {
+    // As recorded: each text piece arrives just before its audio.
+    if probe.deliver(out(piece), atMs: 21_011 + Double(index)) { kept.append(piece) }
+    if probe.deliver(.audio(pcm: voiced), atMs: 21_011 + Double(index)) { audioKept += 1 }
+  }
+  check(kept == [" because we can walk", " to the market", " next to the train"], "probe: the repeated start is dropped, the new words kept (\(kept))")
+  check(audioKept == 3 && probe.droppedPieces == 2 && probe.state == .done, "audio after a repeated piece is dropped, after new words kept (\(audioKept))")
+  // Simulator run 2026-12-07T15-10-51 (long.wav, EN session): the old connection finished the paragraph; the replacement said its end again.
+  var sim = RotationRepeat(switchedMs: 45_400, oldSaid: [" In the afternoon, my colleague is coming over. So,", " please don't leave your shoes in the hallway.", " On Sunday,", " I'll probably sleep in, and then maybe we can watch a movie together in the evening."])
+  let replacement = ["colleague... on Sunday, I'll probably sleep in, and", " in the evening, maybe", " we can watch a", " movie together."]
+  check(replacement.allSatisfy { !sim.deliver(out($0), atMs: 51_435) }, "simulator: the whole repeated sentence is dropped")
+  check(sim.deliver(out("Hello,"), atMs: 61_253) && sim.state == .done, "the next line is new: delivered, and the filter stops")
+  // A rotation at a quiet moment: the old connection said nothing since the handle, so nothing is touched.
+  var quiet = RotationRepeat(switchedMs: 0, oldSaid: [])
+  check(quiet.deliver(.audio(pcm: voiced), atMs: 10) && quiet.deliver(out("After cleaning,"), atMs: 20) && quiet.state == .done, "quiet rotation: untouched")
+  // Words already said do not swallow a new line after the window.
+  var late = RotationRepeat(switchedMs: 0, oldSaid: ["we can watch a movie"])
+  check(late.deliver(out("we can watch a movie"), atMs: 10_001), "after the window everything passes")
+  // Chinese: by Han character.
+  var zh = RotationRepeat(switchedMs: 0, oldSaid: ["我今天早上买了牛奶和鸡蛋。"])
+  check(!zh.deliver(.transcript(kind: .output, text: "牛奶和鸡蛋。", language: "zh"), atMs: 1) && zh.deliver(.transcript(kind: .output, text: "你想吃什么？", language: "zh"), atMs: 2), "Chinese repeat dropped, new line kept")
+  check(RotationRepeat.units("I'll  sleep—in, 明天") == ["i'll", "sleep", "in", "明", "天"], "units: words and Han characters")
+}
+
+// RotationPlan.owesOutput: what keeps a drain open.
+do {
+  check(RotationPlan.owesOutput(.transcript(kind: .output, text: " cleaning,", language: "en"), target: "en"), "output text is owed")
+  check(RotationPlan.owesOutput(.transcript(kind: .input, text: "打扫完以后，", language: "zh"), target: "en"), "Chinese heard by the English session: its translation may come")
+  check(!RotationPlan.owesOutput(.transcript(kind: .input, text: " want to clean the kitchen", language: "en"), target: "en"), "English heard by the English session owes nothing")
+  check(RotationPlan.owesOutput(.transcript(kind: .input, text: "cái nhỉ", language: "vi"), target: "en"), "a mishearing may still be translated")
+  check(!RotationPlan.owesOutput(.audio(pcm: [Int16](repeating: 0, count: 6000)), target: "en") && RotationPlan.owesOutput(.audio(pcm: [Int16](repeating: 8000, count: 6000)), target: "en"), "silent chunks owe nothing, voiced ones do")
 }
 
 // SpeakerGate (E2): a translation is not voiced to its own speaker, only on a sure decision.
