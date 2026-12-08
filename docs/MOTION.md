@@ -171,7 +171,7 @@ Delays (the real feed, core and stager on the fixtures' timing model, fake clock
 | Said line behind its chunk closing, p50 / p95 | 623 / 1,180 ms | 612 / 800 ms |
 | Shown words revised | 0 | 0 |
 
-**Brightness** (the luminance check in `tools/reveal-check/measure.ts`: each still row's own ink, p75, followed across every frame pair and across every column step, a change faster than 100% a second or of more than 4% over a step counted; and the brightness of the text below the top edge, a dip or flash of more than 4% that recovers within 0.6 s without new text arriving):
+**Brightness** (the luminance check in `tools/reveal-check/measure.ts`: each still row's own ink, p75, followed across every frame pair and across every column step, a change faster than 100% a second or of more than 4% over a step counted; and the brightness of the text below the top edge, a dip or flash of more than 4% that recovers within 0.6 s without new text arriving; since round 5 such a dip counts only when a row that stayed in the area changed, see "The step after a continuation line, round 5"):
 
 | | Paragraph, dark | Paragraph, light | Back-and-forth, dark | Back-and-forth, light |
 | --- | --- | --- | --- | --- |
@@ -224,6 +224,23 @@ Not explained by a cause found: the dark run's one-frame "But I have a" (ordered
 | On the name line (y 224, meant to change) | 1 shift, 1 change, 4 partial, 2 brightness steps | 0, 2, 4, 0 |
 | Area dips or flashes | 1 (36.2 s, with the step) | 2 (8.2 s: the measured area includes the name line while "2:01 AM" resolves into "Speaker 2 · 2:01 AM", a 5 % local change; the whole frame does not flash, its average brightness goes 223.2 → 222.3 steadily over those frames as text arrives; 36.8 s, with the step) |
 
+
+
+**The step after a continuation line, round 5** (council round 5, UI-1: "the column step after the joined chunk dims text 4–5 % for 0.6 s"). What dims is not text: it is the measure. Its area brightness is the p75 of every text pixel below the top edge, a mix of white lead lines and grey said lines. The step after 让他进去看看？ is a long one (136 pt): it carries the first line of a three-line white lead ("If you are, could you open") under the top edge, so for the 0.2–0.6 s before the next chunk's first word the grey said lines are a larger share of what is left, and the p75 falls. Followed row by row across that step (every text row of the frame before it, found again after the glide), only the line that went under the edge changed (255 → 42 dark, 255 → 46 light, the soft edge doing its job); every row left below the edge kept its ink within 2 % (dark: 251→251, 207→207, 205→207, 212→212, 202→202, 255→255; light: within 1 %). Frames: `built/motion/step-r5-continuation-{dark,light}.png` (every 0.1 s from 0.15 s before the step: the step, the line going under the edge, the next chunk's first word; nothing else changes tone). Nothing in the app was changed for this: a dim would have to be removed, and there is none.
+
+The check now says so (`measure.ts`): an area dip counts only when a row that stayed in the area changed by more than 4 %; a dip with no such row is reported as a change of mix, with how many rows left. On the round 4B recordings (390 pt copies) that turns the step dips at 36.35 s (dark) and 36.90 s (light) into changes of mix; the light copy keeps two 5 % dips at 16.95 s and 28.85 s, each one row 5 % off at 390 pt (200→210, 203→192), which the full-resolution re-recording below does not show.
+
+Re-recorded (Release JS bundle in the installed Release app, simulator "Ting Motion", fixture `voices-para` through `RECORD_FIXTURE`, recorded from launch for 67 s; `measure.ts` at 20 frames a second from 3 to 64 s on the full-resolution recordings; 390 pt copies `built/motion/after9-voices-para-{dark,light}.mp4`, strips `after9-voices-para-*-strip.jpg`):
+
+| | Dark | Light |
+| --- | --- | --- |
+| Frame meter (48 s of the paragraph): hitches, dropped frames | not read (the recording's last frame still shows the clock at 49.08 s) | 2, 2 (2,874 frames, p99 16.7 ms, max 33.3 ms) |
+| Column moves / instant jumps | 15 / 0 | 14 / 0 |
+| Frames where more than one word starts | 1 (21.40 s: 2 words; the corner clock jumps 16.18 → 17.08 between those frames, a recorder skip) | 1 (11.30 s: 3 words; the clock jumps 7.96 → 9.66, a recorder skip) |
+| In the transcript text below the name line: layout shifts, shown text changed, partly revealed words, row brightness steps | 0, 0, 0, 0 | 0, 0, 0, 0 |
+| On the name line (y 224–227, meant to change) | 1 shift, 2 changes, 4 partial, 1 brightness step | 1, 1, 2, 2 |
+| Area dips or flashes (a row that stayed changed) | 0 | 0 |
+| Changes of mix (no row that stayed changed) | 1 (38.85 s, the step after the continuation line, 5 %; 5 rows followed, 3 went under the edge) | 1 (35.80 s, the same step, 5 %) |
 
 **Soft edges, measured (round 3).** `tools/reveal-check/seam.ts` finds a hard horizontal line: a pixel row where the picture changes by at least 6 levels from one row to the next along an unbroken run of at least 150 px (50 pt; gaps of up to 4 px bridged, so it crosses the space between characters but not a whole word gap). On the Live captures' top edge band (rows 140–600 px), before (four strips, Debug): 20 of 35 dark and 9 of 35 light captures have one, at y 344 px, where the 8 pt strip ends. After (one variable blur, Release): 0 of 35 in each appearance. The bottom edge of History (`history-02-conversation`) has none after, in either appearance. The remaining hits in the rest of the screens are drawn lines: the listen control's top, Learn's progress bar, the search field's underline, a reading aid's pitch lines; each is in the same place before and after. While content moves under the edge: the full `voices-para` recordings, top band, every frame at 10 a second (760 dark, 790 light): one hit in dark at 38.3 s, the baseline of "take a look?" crossing the band during a glide (a 155 px run, the blurred line's own lowercase baseline; frames 381–385 show no line), and two in light at 1.6–1.7 s, the home screen's launch animation. Before and after crops at 3x (the top half is before, red line, then after): `built/motion/soft-edge-r3-live-03-top-{dark,light}.png`, `soft-edge-r3-voices-confirmed-top-dark.png`, `soft-edge-r3-live-32-top-light.png`, `soft-edge-r3-history-02-bottom-{dark,light}.png`.
 

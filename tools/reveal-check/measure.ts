@@ -326,8 +326,10 @@ interface Luminance {
   readonly area: number[]
   /** A row's own ink stepping faster than `rowRate` (a tone change, a row redrawn, a re-blur), not a word arriving. */
   readonly rowSteps: Event[]
-  /** The whole area dipping (or flashing) and recovering within 0.6 s. */
+  /** The whole area dipping (or flashing) and recovering within 0.6 s, with text that stayed in it changing. */
   readonly areaDips: Event[]
+  /** The same, from the mix of text in the area changing (rows leaving), no row that stayed changing. */
+  readonly areaMixes: Event[]
   /** Of the row steps, those in a column step's window (they coincide with the step). */
   readonly rowStepsAtColumnStep: number
 }
@@ -408,20 +410,17 @@ function luminance(
     }
     open = next
   })
-  // Across each column step: every row still on the frame before the step is found on the first still frame after it
-  // (anywhere: it glided), and its ink compared. A block must look the same before and after, apart from the glide.
-  for (let i = 0; i < inStep.length; i++) {
-    if (!inStep[i] || (i > 0 && inStep[i - 1])) continue
-    let j = i
-    while (j < inStep.length && inStep[j]) j++
-    const a = Math.max(0, i - 1)
-    const b = Math.min(n - 1, j + 1)
+  // Every row still on frame `a` and below the top edge, found again on frame `b` (anywhere: the column may have
+  // glided), unless it went under the top edge or out of the area: its ink on both.
+  const carried = (a: number, b: number): { y: number; from: number; to: number }[] => {
+    const out: { y: number; from: number; to: number }[] = []
+    const there = dilatedOf(ink[b]!, h, args.threshold)
     for (const band of stillBands(a)) {
       if (band.y0 < edgeRows) continue
       let best = 0
       let bestMiss = 1
       for (let dy = -320; dy <= 40; dy++) {
-        const m = missing(band.pixels, dilatedOf(ink[b]!, h, args.threshold), dy, h)
+        const m = missing(band.pixels, there, dy, h)
         if (m < bestMiss) {
           bestMiss = m
           best = dy
@@ -429,12 +428,24 @@ function luminance(
       }
       if (bestMiss > 0.08 || band.y0 + best < edgeRows) continue
       const x = rowInk(ink[a]!, band.pixels, 0, h)
-      const y = rowInk(ink[b]!, band.pixels, best, h)
       if (x < 24) continue
-      const change = (y - x) / x
-      // Allowed: 4% (compression noise). A tone change at the step, or a slow recede still running through it, is more.
-      if (Math.abs(change) <= 0.04) continue
-      all.push({ t: args.from + a * dt, y: band.y0 + args.top, from: x, to: y, frames: b - a, step: true })
+      out.push({ y: band.y0 + args.top, from: x, to: rowInk(ink[b]!, band.pixels, best, h) })
+    }
+    return out
+  }
+  // Allowed: 4% (compression noise). A tone change at the step, or a slow recede still running through it, is more.
+  const ROW_NOISE = 0.04
+  // Across each column step: every row still on the frame before the step is found on the first still frame after it,
+  // and its ink compared. A block must look the same before and after, apart from the glide.
+  for (let i = 0; i < inStep.length; i++) {
+    if (!inStep[i] || (i > 0 && inStep[i - 1])) continue
+    let j = i
+    while (j < inStep.length && inStep[j]) j++
+    const a = Math.max(0, i - 1)
+    const b = Math.min(n - 1, j + 1)
+    for (const row of carried(a, b)) {
+      if (Math.abs((row.to - row.from) / row.from) <= ROW_NOISE) continue
+      all.push({ t: args.from + a * dt, y: row.y, from: row.from, to: row.to, frames: b - a, step: true })
     }
   }
   all.sort((p, q) => p.t - q.t)
@@ -448,7 +459,13 @@ function luminance(
     })
   }
   // Dip and recover: the area's ink falls under both the level 0.15–0.3 s before and the best level within 0.6 s after.
+  // The area's level is a p75 over all its text, so it also moves when the mix of text in it changes: a white lead line
+  // gliding up under the top edge leaves the grey said lines as more of what is left (round 5: the step after a
+  // continuation line, `after8-voices-para-*` at 36 s). A dip counts only when text that stayed in the area changed:
+  // every row of the frame before it is followed to the dip's frame, and one of them must have lost or gained more than
+  // `ROW_NOISE`; otherwise it is reported as a change of mix (`areaMixes`), with the rows that left.
   const areaDips: Event[] = []
+  const areaMixes: Event[] = []
   const pre0 = Math.round(0.3 * args.fps)
   const pre1 = Math.max(1, Math.round(0.15 * args.fps))
   const post = Math.round(0.6 * args.fps)
@@ -477,11 +494,21 @@ function luminance(
     pixelsBefore /= pre0 - pre1 + 1
     if (textPixels[t]! > pixelsBefore * 1.03) continue
     if (t - last > Math.round(0.3 * args.fps)) {
-      areaDips.push({ t: args.from + t * dt, y: 0, detail: `${dipDepth >= flash ? 'dip' : 'flash'} of ${(depth * 100).toFixed(0)}% of the text's brightness${inStep[Math.min(t, inStep.length - 1)] ? ', with the column step' : ''}` })
+      const from = t - pre0
+      const rows = carried(from, t)
+      const changed = rows.filter((r) => Math.abs((r.to - r.from) / r.from) > ROW_NOISE)
+      const what = `${dipDepth >= flash ? 'dip' : 'flash'} of ${(depth * 100).toFixed(0)}% of the text's brightness${inStep[Math.min(t, inStep.length - 1)] ? ', with the column step' : ''}`
+      if (changed.length > 0) {
+        areaDips.push({ t: args.from + t * dt, y: 0, detail: `${what}; rows that changed: ${changed.map((r) => `y ${r.y} ${r.from}→${r.to}`).join(', ')}` })
+      } else {
+        const kept = rows.length
+        const before = stillBands(from).filter((b) => b.y0 >= edgeRows).length
+        areaMixes.push({ t: args.from + t * dt, y: 0, detail: `${what}: a change of mix; ${kept} rows followed, none changed by more than ${ROW_NOISE * 100}%, ${before - kept} left under the top edge or the area` })
+      }
     }
     last = t
   }
-  return { area, rowSteps, areaDips, rowStepsAtColumnStep }
+  return { area, rowSteps, areaDips, areaMixes, rowStepsAtColumnStep }
 }
 
 async function main() {
@@ -711,6 +738,7 @@ async function main() {
     luminance: {
       rowSteps: { count: lum.rowSteps.length, withColumnStep: lum.rowStepsAtColumnStep, events: lum.rowSteps.map((e) => `${e.t.toFixed(2)} s: ${e.detail}`) },
       areaDips: { count: lum.areaDips.length, events: lum.areaDips.map((e) => `${e.t.toFixed(2)} s: ${e.detail}`) },
+      areaMixes: { count: lum.areaMixes.length, events: lum.areaMixes.map((e) => `${e.t.toFixed(2)} s: ${e.detail}`) },
       area: lum.area.map((v) => Math.round(v * 100) / 100),
     },
     video: args.video,
@@ -738,6 +766,8 @@ async function main() {
   for (const e of shortList(report.luminance.rowSteps.events)) console.log(`  ${e}`)
   console.log(`area dips or flashes (over ${(args.dip * 100).toFixed(0)}%, recovered within 0.6 s): ${lum.areaDips.length}`)
   for (const e of shortList(report.luminance.areaDips.events)) console.log(`  ${e}`)
+  console.log(`area changes of mix (no row that stayed changed): ${lum.areaMixes.length}`)
+  for (const e of shortList(report.luminance.areaMixes.events)) console.log(`  ${e}`)
   const q = report.wordStartIntervalsMs
   console.log(`word-start intervals (ms): n ${q.n}, p10 ${q.p10}, p50 ${q.p50}, p90 ${q.p90}, mean ${q.mean.toFixed(0)}, sd ${q.sd.toFixed(0)}, cv ${q.cv.toFixed(2)}`)
   const r = report.wordStartIntervalsInRunMs

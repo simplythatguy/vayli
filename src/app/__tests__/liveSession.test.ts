@@ -56,7 +56,8 @@ function fakeEngine(kind: 'demo' | 'native' = 'demo', meter = false) {
     motionRequests: () => motionRequests,
     emit: (event: LiveEvent) => listeners.forEach((listener) => listener(event)),
     /** One meter reading: someone speaking or not at `atMs` (engine clock). */
-    hear: (isVoice: boolean, atMs: number) => meters.forEach((listener) => listener({ bands: [0, 0, 0, 0, 0], level: 0, isVoice, isPhoneSpeaking: false, timestampMs: atMs })),
+    hear: (isVoice: boolean, atMs: number, isPhoneSpeaking = false) =>
+      meters.forEach((listener) => listener({ bands: [0, 0, 0, 0, 0], level: 0, isVoice: isVoice && !isPhoneSpeaking, isPhoneSpeaking, timestampMs: atMs })),
   }
 }
 
@@ -288,11 +289,17 @@ describe('engine events through the live session', () => {
     })
     const ids = (live: { feed: { getLines(): readonly { id: string }[] } }) => live.feed.getLines().map((line) => line.id)
     const holderLine = '我给房东打了三次电话，他一直没接。'
+    /** The short line's voice on the meter, 400 ms from its speech start (round 5: only a line known to be short is held). */
+    const spoke = (hear: (isVoice: boolean, atMs: number) => void, pieceAt: number) => {
+      for (let at = pieceAt - 760; at < pieceAt - 400 + 250; at += 33) hear(true, at)
+      hear(false, pieceAt - 400 + 250)
+    }
 
     test('the owner\'s "yeah" in her pause: never on the feed, never logged, an acknowledgement on her line', () => {
       const timers = manualTimers()
-      const { live, emit, core, resolved, deleted } = session({ kind: 'native', timers })
+      const { live, emit, core, resolved, deleted, hear } = session({ kind: 'native', meter: true, timers })
       emit(said('u1', 'zh', holderLine, 3000))
+      spoke(hear, 3700)
       emit(said('u2', 'en', 'Yeah.', 3700))
       // Held: not on the feed while undecided.
       expect(ids(live)).toEqual(['u1'])
@@ -314,9 +321,10 @@ describe('engine events through the live session', () => {
 
     test('a decision that arrives before the line\'s first text is applied when the text comes', () => {
       const timers = manualTimers()
-      const { live, emit, core } = session({ kind: 'native', timers })
+      const { live, emit, core, hear } = session({ kind: 'native', meter: true, timers })
       emit(said('u1', 'zh', holderLine, 3000))
       emit(run('u2', 'en', 'Yeah.', 'reaction'))
+      spoke(hear, 3700)
       emit(said('u2', 'en', 'Yeah.', 3700))
       timers.advance(5000)
       expect(ids(live)).toEqual(['u1'])
@@ -327,8 +335,9 @@ describe('engine events through the live session', () => {
     test('no decision within the cap (a meaning check that never answers): placed as a turn, logged, and a late reaction decision changes nothing', () => {
       resetGeminiAvailability()
       const timers = manualTimers()
-      const { live, emit, core, resolved } = session({ kind: 'native', timers, fetch: () => new Promise(() => {}) })
+      const { live, emit, core, resolved, hear } = session({ kind: 'native', meter: true, timers, fetch: () => new Promise(() => {}) })
       emit(said('u1', 'zh', holderLine, 3000))
+      spoke(hear, 3700)
       emit(said('u2', 'en', 'Totally.', 3700))
       emit(run('u2', 'en', 'Totally.', 'pending'))
       timers.advance(1199)
@@ -349,8 +358,9 @@ describe('engine events through the live session', () => {
 
     test('the engine says turn (the holder stopped): placed at once', () => {
       const timers = manualTimers()
-      const { live, emit } = session({ kind: 'native', timers })
+      const { live, emit, hear } = session({ kind: 'native', meter: true, timers })
       emit(said('u1', 'zh', holderLine, 3000))
+      spoke(hear, 3700)
       emit(said('u2', 'en', 'Oh no.', 3700))
       expect(ids(live)).toEqual(['u1'])
       emit(run('u2', 'en', 'Oh no.', 'turn'))
@@ -360,8 +370,9 @@ describe('engine events through the live session', () => {
 
     test('a reaction event the core would keep as a turn is kept as a turn (S7: unsure by form, no meaning check)', () => {
       const timers = manualTimers()
-      const { live, emit, core, resolved } = session({ kind: 'native', timers })
+      const { live, emit, core, resolved, hear } = session({ kind: 'native', meter: true, timers })
       emit(said('u1', 'zh', holderLine, 3000))
+      spoke(hear, 3700)
       emit(said('u2', 'en', 'Her phone died.', 3700))
       expect(ids(live)).toEqual(['u1'])
       emit(run('u2', 'en', 'Her phone died.', 'reaction'))
@@ -375,8 +386,9 @@ describe('engine events through the live session', () => {
 
     test('lines whose form already makes them turns are not held: a question, or an answer to one', () => {
       const timers = manualTimers()
-      const { live, emit } = session({ kind: 'native', timers })
+      const { live, emit, hear } = session({ kind: 'native', meter: true, timers })
       emit(said('u1', 'zh', holderLine, 3000))
+      spoke(hear, 3700)
       emit(said('u2', 'en', 'What time?', 3700))
       expect(ids(live)).toEqual(['u1', 'u2'])
       emit(said('u3', 'zh', '你明天在家吗？', 6000))
@@ -399,8 +411,9 @@ describe('engine events through the live session', () => {
       }
       for (const verdict of ['react', 'content'] as const) {
         const timers = manualTimers()
-        const { live, emit, core, resolved } = session({ kind: 'native', timers, fetch })
+        const { live, emit, core, resolved, hear } = session({ kind: 'native', meter: true, timers, fetch })
         emit(said('u1', 'zh', holderLine, 3000))
+        spoke(hear, 3700)
         emit(said('u2', 'en', 'Makes sense.', 3700))
         emit(run('u2', 'en', 'Makes sense.', 'reaction'))
         timers.advance(400)
@@ -425,8 +438,9 @@ describe('engine events through the live session', () => {
 
     test('a reaction that grows into a turn opens as the newest turn; its acknowledgement, already shown, stays as it is', () => {
       const timers = manualTimers()
-      const { live, emit, core, resolved } = session({ kind: 'native', timers })
+      const { live, emit, core, resolved, hear } = session({ kind: 'native', meter: true, timers })
       emit(said('u1', 'zh', holderLine, 3000, false))
+      spoke(hear, 3700)
       emit(said('u2', 'en', 'Yeah,', 3700, false))
       emit(run('u2', 'en', 'Yeah,', 'reaction'))
       expect(ids(live)).toEqual(['u1'])
@@ -445,8 +459,9 @@ describe('engine events through the live session', () => {
 
     test('with no meaning check, a line that is no reaction by its form is a turn at the engine\'s first report (S7)', () => {
       const timers = manualTimers()
-      const { live, emit, resolved } = session({ kind: 'native', timers })
+      const { live, emit, resolved, hear } = session({ kind: 'native', meter: true, timers })
       emit(said('u1', 'zh', holderLine, 3000))
+      spoke(hear, 3700)
       emit(said('u2', 'en', 'Her phone died.', 3700))
       expect(ids(live)).toEqual(['u1'])
       emit(run('u2', 'en', 'Her phone died.', 'pending'))
@@ -519,6 +534,47 @@ describe('engine events through the live session', () => {
       timers.advance(2000)
       expect(ids(live)).toEqual(['u1'])
       expect(live.feed.getLines()[0]!.chunks!.flatMap((chunk) => chunk.acks ?? []).map((ack) => ack.text)).toEqual(['Yeah'])
+      live.dispose()
+    })
+
+    // Round 5: in the default mode the engine mutes its meter while the phone itself speaks from the loudspeaker
+    // (`isPhoneSpeaking`), so a line said then has no voice activity. It cannot be known to be short: not held.
+    const phone = (hear: (isVoice: boolean, atMs: number, isPhoneSpeaking?: boolean) => void, from: number, to: number) => {
+      for (let at = from; at < to; at += 33) hear(false, at, true)
+    }
+
+    test('a line begun while the phone speaks has no voice activity: placed with its first piece, never held', () => {
+      const timers = manualTimers()
+      const { live, emit, hear } = session({ kind: 'native', timers, meter: true })
+      emit(holderSaid)
+      phone(hear, 3000, 5600)
+      emit(piece('u2', 'en', 'So I think', 5000, 4000))
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      live.dispose()
+    })
+
+    test('a held line whose voice the phone then mutes is placed at that reading', () => {
+      const timers = manualTimers()
+      const { live, emit, hear } = session({ kind: 'native', timers, meter: true })
+      emit(holderSaid)
+      voiced(hear, 4000, 6200, 4800)
+      emit(piece('u2', 'en', 'So I think', 4800, 4000))
+      expect(ids(live)).toEqual(['u1'])
+      // The phone starts speaking 900 ms into the line, while it is still being said: its length is now unknown.
+      hear(false, 4900, true)
+      expect(ids(live)).toEqual(['u1', 'u2'])
+      live.dispose()
+    })
+
+    test('a short line that ended before the phone spoke is still known to be short, and held', () => {
+      const timers = manualTimers()
+      const { live, emit, hear } = session({ kind: 'native', timers, meter: true })
+      emit(holderSaid)
+      voiced(hear, 4000, 4450)
+      phone(hear, 4800, 6000)
+      emit(piece('u2', 'en', 'Yeah,', 5150, 4000))
+      emit(run('u2', 'en', 'Yeah,', 'pending'))
+      expect(ids(live)).toEqual(['u1'])
       live.dispose()
     })
   })

@@ -15,6 +15,17 @@
 // With a meaning check, the check answers what the line really is after its measured p50 (624 ms) or p90 (819 ms)
 // latency (docs/learning-core.md); its own accuracy is not measured here (no key).
 //
+// The loudspeaker gate (round 5): in the default mode the Chinese of each English line plays from the phone, and the
+// engine mutes its meter while it does (`MeterEvent.isPhoneSpeaking`), so a line said then has no voice activity. Each
+// family is played again with the phone speaking the Chinese of every English line that is not the line measured (the
+// holder's statements, and in the recorded runs every English statement): one window from the line's voice onset plus
+// when the first of its Chinese voice played, to its end plus when the last ended (with the engine's 300 ms tail),
+// cycling through the eight English lines of two recorded `sides` runs (`fixtures/playback.json`: opened 1.8–2.5 s after
+// the line began, closed 1.9–4.6 s after it ended; the windows' inner gaps, at most 0.44 s, are not modelled). A reply
+// 0.6 s after the holder's statement therefore begins while the phone speaks. Every piece is kept: the engine's own
+// dropping of Chinese captions under its Chinese voice (docs/live-engine.md, "Echo in earsAndSpeaker") is left out, so
+// for the Chinese lines this is the case least favourable to the hold.
+//
 // Voice (blind sets): the engine holds the line's translated voice from its arrival until the feed's answer, at most
 // `VOICE_CAP_MS` (`VoiceGuard.appCapMs`), and drops it at once for a line that is a reaction by its own form. The voice
 // arrives after the line's text by the offsets measured on the recorded probe runs (fastest 564 ms, median 750 ms,
@@ -26,6 +37,7 @@ import { LiveFeed, REACTION_HOLD_MS } from '../liveFeed'
 import type { TranscriptEvent } from '../../live/types'
 import { piece, play, quantile, speakingMs, type Kind, type Outcome, type Scenario, type Utterance } from './holdSim'
 import arrivals from './fixtures/arrivals.json'
+import playback from './fixtures/playback.json'
 
 const dictionary = loadDictionary()
 const VOICE_CAP_MS = 1200
@@ -75,6 +87,17 @@ function retimed(u: Utterance, id: string, atMs: number): Utterance {
     speechEndMs: u.speechEndMs === undefined ? undefined : u.speechEndMs + shift,
     events: u.events.map((e) => ({ ...e, utteranceId: id, timestampMs: e.timestampMs + shift, speechStartMs: atMs })),
   }
+}
+
+/** When the phone speaks the Chinese of English line `u` (see the header), from the n-th recorded English line. */
+const PLAYED = playback.map((p) => ({ opens: p.windows[0]![0]!, closesAfterEnd: p.windows.at(-1)![1]! - p.spokenMs }))
+function phoneFor(u: Utterance, n: number): [number, number] {
+  const p = PLAYED[n % PLAYED.length]!
+  return [u.speechStartMs + p.opens, (u.speechEndMs ?? u.speechStartMs) + p.closesAfterEnd]
+}
+/** The scenario with the phone speaking the Chinese of every English utterance except the measured `except`. */
+function gated(scenario: Scenario, n: number, speaks: (u: Utterance) => boolean): Scenario {
+  return { ...scenario, phone: scenario.utterances.filter((u) => u.language === 'en' && speaks(u)).map((u, i) => phoneFor(u, n + i)) }
 }
 
 const RECORDED = arrivals.map(recorded)
@@ -149,11 +172,20 @@ function voiceOf(testCase: AckCase, row: Outcome, offsetMs: number, silent: bool
   return answer.outcome === 'reaction' && waitMs < VOICE_CAP_MS ? { played: false, waitMs } : { played: true, waitMs }
 }
 
+const GATES = [
+  ['', false],
+  [', phone speaking (loudspeaker gate)', true],
+] as const
+
 describe('only a line short in speech is held, and it is placed once: lines arriving in pieces', () => {
-  for (const [label, checkMs] of CHECKS) {
+  for (const [gateLabel, gate] of GATES)
+  for (const [checkLabel, checkMs] of CHECKS) {
+    const label = `${checkLabel}${gateLabel}`
     test(`recorded runs, ${label}`, async () => {
       const rows: (Outcome & { text: string; long: boolean; spokenAtFirst: number })[] = []
-      for (const { scenario, utterances } of RECORDED) {
+      for (const [n, { scenario: base, utterances }] of RECORDED.entries()) {
+        // The phone speaks the Chinese of the English statements (long turns): what the roommate reacts to.
+        const scenario = gate ? gated(base, n, (u) => ackSize(finalText(u), u.language) > limitOf(u.language)) : base
         for (const row of await play(LiveFeed, dictionary, scenario, checkMs)) {
           const u = utterances.find((x) => x.id === row.id)!
           const first = Math.min(...u.events.filter((e) => e.role === 'source').map((e) => e.timestampMs))
@@ -179,7 +211,8 @@ describe('only a line short in speech is held, and it is placed once: lines arri
 
     test(`replies in pieces, ${label}`, async () => {
       const rows: (Outcome & { name: string; firstOffsetMs: number })[] = []
-      for (const { name, scenario } of replyScenarios()) {
+      for (const [n, { name, scenario: base }] of replyScenarios().entries()) {
+        const scenario = gate ? gated(base, n, (u) => u.id === 'holder') : base
         const reply = scenario.utterances.find((u) => u.id === 'reply')!
         const firstOffsetMs = Math.min(...reply.events.filter((e) => e.role === 'source').map((e) => e.timestampMs)) - reply.speechStartMs
         rows.push(...(await play(LiveFeed, dictionary, scenario, checkMs)).map((r) => ({ ...r, name, firstOffsetMs })))
@@ -192,7 +225,10 @@ describe('only a line short in speech is held, and it is placed once: lines arri
 
     test(`blind sets, ${label}`, async () => {
       const rows: (Outcome & { testCase: AckCase })[] = []
-      for (const [n, testCase] of BLIND.entries()) rows.push(...(await play(LiveFeed, dictionary, blindScenario(testCase, n), checkMs)).map((r) => ({ ...r, testCase })))
+      for (const [n, testCase] of BLIND.entries()) {
+        const scenario = gate ? gated(blindScenario(testCase, n), n, (u) => u.id !== 'line') : blindScenario(testCase, n)
+        rows.push(...(await play(LiveFeed, dictionary, scenario, checkMs)).map((r) => ({ ...r, testCase })))
+      }
       const reactions = rows.filter((r) => r.expected === 'reaction')
       const turns = rows.filter((r) => r.expected === 'turn')
       const asTurn = reactions.filter((r) => r.as === 'turn')

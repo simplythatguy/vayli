@@ -568,11 +568,13 @@ export class LiveFeed {
    * Whether a line is still short in speech (S2): its voice, as far as the engine's voice activity tells, has not gone
    * on longer than a reaction can last (`ACK_RULES.maxSpeechMs`). The first piece of a reply arrives about a second
    * into it, while it is still being said; a reaction has usually ended by then (calm transcript 11.11). With no voice
-   * activity for it (no meter readings, or the phone's own voice gated the microphone) nothing is known: short.
+   * activity for it (no meter readings, or the phone's own voice muted the meter while the line was being said) nothing
+   * is known, and a line not known to be short is never held (round 5: a reply said while the phone speaks would
+   * otherwise wait the whole hold).
    */
   private shortInSpeech(turn: Turn, atMs: number): boolean {
     const speech = this.speech.of(turn.speechStartMs, atMs)
-    return speech === undefined || speech.spokenMs <= ACK_RULES.maxSpeechMs
+    return speech !== undefined && speech.spokenMs <= ACK_RULES.maxSpeechMs
   }
 
   /**

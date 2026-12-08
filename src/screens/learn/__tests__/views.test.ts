@@ -3,7 +3,7 @@ import { createTestCore } from '../../../core/__tests__/helpers'
 import { endCopy, titleText, type EndCopy } from '../endCopy'
 import { emptyLine, learnView, wallInk } from '../queue'
 import { findHeardContext, isQuestion, meaningOf } from '../shared/context'
-import { contourPoints, polylineDots, polylineStrokes } from '../shared/contourGeometry'
+import { contourPoints, polylineStrokes } from '../shared/contourGeometry'
 import { heardDay, nextReviewWhen, speakerLabel } from '../shared/when'
 
 const at = (y: number, m: number, d: number, h = 9, min = 0) => new Date(y, m - 1, d, h, min).getTime()
@@ -110,13 +110,13 @@ describe('where a card came from', () => {
 })
 
 describe('contour geometry', () => {
-  test('dots run the length of the line at an even pitch, both ends included', () => {
-    const pts = contourPoints([1, 1], 40, 22, 2)
-    expect(pts).toEqual([[1, 1], [39, 1]])
-    const dots = polylineDots(pts, 4)
-    expect(dots[0]).toEqual([1, 1])
-    expect(dots.at(-1)).toEqual([39, 1])
-    expect(dots.length).toBe(10)
+  test('the target band and the voice share one centre line, and the band stays inside the box', () => {
+    const pts = contourPoints([1, 1], 40, 22, 6)
+    expect(pts).toEqual([[3, 3], [37, 3]])
+    const [band] = polylineStrokes(pts, 6)
+    expect(band).toEqual({ left: 0, top: 0, width: 40, height: 6, rotate: 0 })
+    const [voice] = polylineStrokes(pts, 2)
+    expect(voice!.top + voice!.height / 2).toBe(band!.top + band!.height / 2)
   })
   test('strokes join and rotate with the line', () => {
     const [rise] = polylineStrokes(contourPoints([0, 1], 40, 22, 2), 2)

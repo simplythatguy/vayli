@@ -8,7 +8,9 @@
 // (S4); otherwise `turn` 700 ms after its voice ends (`ReactionSettings.silenceMs`).
 //
 // Meter readings: voice from 40 ms after an onset, every 33 ms, until 250 ms after the voice ends (the meter's
-// hangover); then one reading without voice. Overlapping readings of two voices are joined.
+// hangover); then one reading without voice. Overlapping readings of two voices are joined. While the phone itself
+// speaks (`Scenario.phone`, the default mode's loudspeaker), every reading says so and carries no voice, as the engine's
+// muted meter does (`MeterEvent.isPhoneSpeaking`).
 import { ackSize, ACK_RULES, createLearningCore, createMemoryStorage, lineForm, resetGeminiAvailability, type Dictionary, type FetchLike } from '../../core'
 import type { LiveFeed, LiveFeedOptions } from '../liveFeed'
 import type { LiveEvent, TranscriptEvent } from '../../live/types'
@@ -30,6 +32,8 @@ export interface Scenario {
   readonly utterances: readonly Utterance[]
   /** The lines measured, with what each really is. */
   readonly measured: ReadonlyMap<string, Kind>
+  /** When the phone speaks from its loudspeaker (engine clock): the meter is muted then. */
+  readonly phone?: readonly (readonly [number, number])[]
 }
 
 export interface Outcome {
@@ -80,8 +84,8 @@ function engineEvents(line: Utterance, holder: Utterance | undefined, next: Utte
   return [...out, make('turn', Math.max(last.timestampMs, (line.speechEndMs ?? last.timestampMs) + 700), last.text)]
 }
 
-/** Meter readings for every voice in the scenario (joined where they overlap). */
-function readings(utterances: readonly Utterance[]): { at: number; voice: boolean }[] {
+/** Meter readings for every voice in the scenario (joined where they overlap), muted while the phone speaks. */
+function readings(utterances: readonly Utterance[], phone: readonly (readonly [number, number])[] = []): { at: number; voice: boolean; phone: boolean }[] {
   const spans = utterances
     .filter((u) => u.speechEndMs !== undefined)
     .map((u) => [u.speechStartMs + 40, u.speechEndMs! + 250] as [number, number])
@@ -92,12 +96,21 @@ function readings(utterances: readonly Utterance[]): { at: number; voice: boolea
     if (last !== undefined && span[0] <= last[1]) last[1] = Math.max(last[1], span[1])
     else joined.push([...span])
   }
-  const out: { at: number; voice: boolean }[] = []
+  const out: { at: number; voice: boolean; phone: boolean }[] = []
+  const speaking = (at: number) => phone.some(([from, to]) => at >= from && at < to)
   for (const [from, to] of joined) {
-    for (let at = from; at < to; at += 33) out.push({ at, voice: true })
-    out.push({ at: to, voice: false })
+    for (let at = from; at < to; at += 33) out.push({ at, voice: true, phone: false })
+    out.push({ at: to, voice: false, phone: false })
   }
+  for (const [from, to] of phone) {
+    for (let at = from; at < to; at += 33) out.push({ at, voice: false, phone: true })
+    out.push({ at: to, voice: false, phone: false })
+  }
+  // A reading inside the phone's speech is muted; one just after it hears whatever voice is there.
   return out
+    .map((r) => (speaking(r.at) ? { at: r.at, voice: false, phone: true } : r))
+    .sort((a, b) => a.at - b.at)
+    .map((r) => (r.phone || r.voice ? r : { ...r, voice: joined.some(([from, to]) => r.at >= from && r.at < to) }))
 }
 
 /**
@@ -148,6 +161,12 @@ export async function play(Feed: FeedClass, dictionary: Dictionary, scenario: Sc
   feed.subscribe((changes) => {
     for (const change of changes) {
       if (change.kind === 'insert' && scenario.measured.has(change.line.id) && !placed.has(change.line.id)) placed.set(change.line.id, { as: 'turn', at: t })
+      // A measured line placed as a turn is on screen at once (the stager's earliest): from then on it stays a turn, and
+      // so does its voice. (Other turns are left unpresented, so an acknowledgement goes after the holder's own chunk.)
+      if (change.kind === 'insert' && scenario.measured.has(change.line.id)) {
+        const id = change.line.id
+        schedule(() => feed.markPresented(id), 0)
+      }
       if (change.kind !== 'update') continue
       for (const ack of change.line.chunks?.flatMap((chunk) => chunk.acks ?? []) ?? []) {
         if (ackTexts.has(ack.text)) continue
@@ -175,8 +194,8 @@ export async function play(Feed: FeedClass, dictionary: Dictionary, scenario: Sc
       })
     }
   })
-  const hear = (feed as { hear?: (voice: boolean, atMs: number, hangoverMs: number) => void }).hear
-  for (const r of readings(sorted)) actions.push({ at: r.at, order: order++, run: () => hear?.call(feed, r.voice, r.at, 250) })
+  const hear = (feed as { hear?: (voice: boolean, atMs: number, hangoverMs: number, gated?: boolean) => void }).hear
+  for (const r of readings(sorted, scenario.phone)) actions.push({ at: r.at, order: order++, run: () => hear?.call(feed, r.voice, r.at, 250, r.phone) })
   actions.sort((a, b) => a.at - b.at || a.order - b.order)
 
   const end = Math.max(...actions.map((a) => a.at)) + 6000

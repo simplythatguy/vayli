@@ -1,6 +1,8 @@
-// A tone contour on a speaking card (DESIGN-SYSTEM 14.5): 40 × 22. The target is dotted (`inkQuiet`)
-// and the owner's voice is a solid stroke (`ink`) drawn over it, so the owner can judge the two from the picture. Geometry is pure
-// (contourGeometry.ts) and memoised per contour, so a live trace update costs only the new strokes.
+// A tone contour on a speaking card (DESIGN-SYSTEM 14.5): 40 × 22. The target is a wide, quiet band (`track`) and the
+// owner's voice a thin solid stroke (`ink`) drawn over it, so both read where they agree (the stroke inside the band, the
+// band showing either side of it) and where they part (the stroke leaves the band). Round 5: a dotted target vanished
+// under the stroke wherever the two met. Geometry is pure (contourGeometry.ts) and memoised per contour, so a live trace
+// update costs only the new strokes. Both use the same inset, so a voice that matches lies on the band's centre line.
 // Each new trace of the voice draws itself left to right over the target (`trace`, docs/MOTION.md
 // "Tone result"): a wipe, because a pitch is a movement in time. Syllables of one result draw 90 ms apart.
 
@@ -8,11 +10,11 @@ import { memo, useMemo } from 'react'
 import { View } from 'nitro-ui-renderer'
 import { useColors } from '../../../theme/scheme'
 import { entranceOf, isReducedMotion, MotionViewHost } from '../../../ui'
-import { contourPoints, polylineDots, polylineStrokes } from './contourGeometry'
+import { contourPoints, polylineStrokes } from './contourGeometry'
 
 let traces = 0
 
-export const CONTOUR = { width: 40, height: 22, stroke: 2, dot: 2, pitch: 4 } as const
+export const CONTOUR = { width: 40, height: 22, stroke: 2, band: 6 } as const
 
 export interface ToneContourProps {
   /** The target shape as heights (1 = top); empty for a neutral tone. */
@@ -27,12 +29,9 @@ export interface ToneContourProps {
 
 export const ToneContour = memo(function ToneContour({ target, voice, showTarget, order = 0 }: ToneContourProps) {
   const c = useColors()
-  const { width, height, stroke, dot, pitch } = CONTOUR
-  const dots = useMemo(
-    () => (showTarget ? polylineDots(contourPoints(target, width, height, dot), pitch) : []),
-    [target, showTarget, width, height, dot, pitch],
-  )
-  const strokes = useMemo(() => (voice === undefined ? [] : polylineStrokes(contourPoints(voice, width, height, stroke), stroke)), [voice, width, height, stroke])
+  const { width, height, stroke, band } = CONTOUR
+  const bands = useMemo(() => (showTarget ? polylineStrokes(contourPoints(target, width, height, band), band) : []), [target, showTarget, width, height, band])
+  const strokes = useMemo(() => (voice === undefined ? [] : polylineStrokes(contourPoints(voice, width, height, band), stroke)), [voice, width, height, band, stroke])
   // A new voice contour mounts a new wipe, so each trace draws once; re-renders never replay it.
   const trace = useMemo(() => {
     if (voice === undefined) return undefined
@@ -41,11 +40,11 @@ export const ToneContour = memo(function ToneContour({ target, voice, showTarget
   }, [voice, order])
   return (
     <View layout={{ width, height }} isUserInteractionEnabled={false}>
-      {dots.map(([x, y], i) => (
+      {bands.map((b, i) => (
         <View
-          key={`d${i}`}
-          layout={{ position: 'absolute', left: x - dot / 2, top: y - dot / 2, width: dot, height: dot }}
-          style={{ background: c.inkQuiet, cornerRadius: dot / 2 }}
+          key={`b${i}`}
+          layout={{ position: 'absolute', left: b.left, top: b.top, width: b.width, height: b.height }}
+          style={{ background: c.track, cornerRadius: band / 2, rotate: b.rotate }}
         />
       ))}
       {trace !== undefined ? (

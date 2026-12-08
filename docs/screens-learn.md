@@ -149,7 +149,7 @@ The kit lacked these; they live in `src/screens/learn/shared/` and are used by a
 | `BottomBar` | Section 7 bottom bar |
 | `GradeBar` | 14.5 four equal cells, Good as the pill, every cell a full-size target |
 | `MicButton` | 14.5 96 microphone circle morphing to radius 28 with `listenMorph` |
-| `ToneContour` | 14.5 40 × 22 contour: dotted target, solid voice |
+| `ToneContour` | 14.5 40 × 22 contour: the target a 6 pt `track` band, the voice a 2 pt `ink` stroke over it |
 | `ItemSheet` | 14.3 sheet: opens the shared `WordSheet` for a Save sheet on the owner's data; draws the same layout itself for "Practise" (Phrases), a translated sentence, and fixtures |
 | `useRowMenu` | 13.9 long-press menu anchored above a row (Delete, Remove) |
 | `DottedUnderline` | Section 5 Practising mark outside the transcript |
