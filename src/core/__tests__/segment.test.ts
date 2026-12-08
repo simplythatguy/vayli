@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { Segmenter, loadDictionary, type Token } from '../index'
 import { DEV, TEST } from './fixtures/household-sentences'
-import { report } from './helpers'
+import { createTestCore, report } from './helpers'
 
 const segmenter = new Segmenter(loadDictionary())
 const words = (text: string) => segmenter.segment(text).map((token) => token.text)
@@ -101,4 +103,83 @@ describe('word splitting', () => {
     expect(held.exactRate).toBeGreaterThanOrEqual(0.95)
     expect(held.f1).toBeGreaterThanOrEqual(0.98)
   })
+})
+
+describe('words written with Latin letters (round 6B)', () => {
+  const CASES = ['我买了一件T恤。', '我的T恤脏了，你的t恤呢？', 'U盘在哪？', 'A4纸用完了，再买一包A4纸。', '我们去K歌吧。', '周末去唱K好不好？', '他们去卡拉OK了。', '他们去卡拉ok了。', '用OK绷贴一下。', 'WiFi密码是多少？', '我们唱KTV去吧。']
+
+  test('one word, not a letter and a character, in either order; letters that make no word stay Latin', () => {
+    expect(words('我买了一件T恤。')).toEqual(['我', '买', '了', '一', '件', 'T恤', '。'])
+    expect(words('我的t恤脏了')).toContain('t恤')
+    expect(words('A4纸用完了')).toEqual(['A4纸', '用完', '了'])
+    expect(words('我们去K歌吧')).toEqual(['我们', '去', 'K歌', '吧'])
+    expect(words('他们去卡拉OK了')).toEqual(['他们', '去', '卡拉OK', '了'])
+    expect(words('WiFi密码')).toEqual(['WiFi', '密码'])
+    expect(words('唱KTV')).toEqual(['唱', 'KTV'])
+  })
+
+  test('streamed a character at a time, on either side of the line, the words are the whole text\'s', () => {
+    const { core } = createTestCore()
+    const prefixes = (text: string) => Array.from({ length: text.length }, (_, i) => text.slice(0, i + 1))
+    let n = 0
+    for (const text of CASES) {
+      for (const said of ['en', 'zh'] as const) {
+        const line = core.createLiveLine(`latin-${n++}`, { said })
+        if (said === 'en') line.updateEnglish('Something said in English.', { at: 0 })
+        prefixes(text).forEach((prefix, i) => line.update(prefix, { at: (i + 1) * 100 }))
+        expect([text, said, line.getSnapshot().words.map((w) => w.text).join('|')]).toEqual([text, said, words(text).join('|')])
+      }
+    }
+  })
+})
+
+/**
+ * The live line keeps a word once nothing still to come can change it (live.ts, `certainEnd`, and `STABLE_LOOKBACK`
+ * capped by `Segmenter.clauseOpenFrom`), so a text streamed in pieces must end with exactly the words the segmenter gives
+ * the whole text: shown words never change. Every Chinese string in the fixtures, and runs of two and three fixture
+ * clauses with nothing between them (what found 你好吗 + 洗发水, round 6B), with words that only a whole clause decides put
+ * at the joins (你好, 好的, 有了, 最好, 得了, 妈的, 长得, 把 …), streamed 1, 2, 3 and 5 characters at a time and with a wrong
+ * last character revised at every step, on both sides of the conversation.
+ */
+describe('a streamed text ends with the words of the whole text', () => {
+  const fixtures = join(import.meta.dir, 'fixtures')
+  const texts = new Set<string>()
+  for (const file of readdirSync(fixtures, { withFileTypes: true })) {
+    if (file.isDirectory()) continue
+    for (const match of readFileSync(join(fixtures, file.name), 'utf8').matchAll(/['"`]([^'"`\n]*[\u4e00-\u9fff][^'"`\n]*)['"`]/g)) texts.add(match[1]!)
+  }
+  const base = [...texts]
+  const clauses = [...new Set(base.flatMap((text) => text.split(/[^\u4e00-\u9fff]+/)).filter((clause) => clause.length >= 2))]
+  const n = clauses.length
+  const pairs = clauses.map((clause, i) => clause + clauses[(i * 7 + 3) % n]!)
+  const triples = clauses.map((clause, i) => clause + clauses[(i * 13 + 5) % n]! + clauses[(i * 31 + 11) % n]!)
+  const RULE_WORDS = ['你好', '好的', '知道了', '对了', '有了', '那是', '是的', '最好', '这个最好吃', '得了', '你得了几分', '十分', '妈的', '长得', '他把门', '你把电视', '小王', '下周', '大一']
+  const joins = clauses.slice(0, 600).map((clause, i) => RULE_WORDS[i % RULE_WORDS.length]! + clause + RULE_WORDS[(i * 5 + 2) % RULE_WORDS.length]! + clauses[(i * 17 + 1) % n]!)
+  const all = [...base, ...pairs, ...triples, ...joins]
+  const whole = (text: string) => words(text).join('|')
+  const plans = (text: string): string[][] => [
+    ...[1, 2, 3, 5].map((step) => Array.from({ length: Math.ceil(text.length / step) }, (_, i) => text.slice(0, Math.min(text.length, (i + 1) * step)))),
+    Array.from({ length: text.length }, (_, i) => [text.slice(0, i) + '的', text.slice(0, i + 1)]).flat(),
+  ]
+
+  for (const said of ['en', 'zh'] as const) {
+    test(`${said === 'en' ? "the owner's English, its Chinese settling as soon as it is final" : 'Chinese said, settling STABLE_LOOKBACK behind'}: ${base.length} fixture strings, ${pairs.length} pairs, ${triples.length} triples, ${joins.length} joins`, () => {
+      const { core } = createTestCore()
+      const differing: string[] = []
+      let runs = 0
+      let id = 0
+      for (const text of all) {
+        for (const steps of plans(text)) {
+          const line = core.createLiveLine(`whole-${said}-${id++}`, { said })
+          if (said === 'en') line.updateEnglish('Something said in English.', { at: 0 })
+          steps.forEach((prefix, i) => line.update(prefix, { at: (i + 1) * 100 }))
+          runs++
+          const got = line.getSnapshot().words.map((w) => w.text).join('|')
+          if (got !== whole(text)) differing.push(`${text}: ${got} ≠ ${whole(text)}`)
+        }
+      }
+      report(`streamed ${said}: ${runs} runs, ${differing.length} differing from the whole text`)
+      expect(differing.slice(0, 10)).toEqual([])
+    }, 60_000)
+  }
 })

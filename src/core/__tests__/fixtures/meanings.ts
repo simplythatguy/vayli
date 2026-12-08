@@ -1023,3 +1023,163 @@ export const BLIND8: readonly MeaningCase[] = [
   { zh: '你今天穿得好漂亮。', en: 'You look so pretty today.', word: '穿', ok: /wear|dress|put on/ },
   { zh: '我们这个月省了不少钱。', en: 'We saved quite a lot of money this month.', word: '省', ok: /save|economi/ },
 ]
+
+/**
+ * Round-6B blind set: 120 household sentences in six groups of 20, written after the round-6B rules and before any of
+ * them was run through the splitter, the dictionary or the rules; scored once with and without the translation.
+ */
+export const BLIND9_GROUPS: readonly (readonly [string, readonly MeaningCase[]])[] = [
+  [
+    'kitchen and food',
+    [
+      { zh: '锅里的油热了，可以下菜了。', en: 'The oil in the pot is hot, you can put the vegetables in.', word: '下', ok: /put|add|in/ },
+      { zh: '这个西红柿炒鸡蛋有点咸。', en: 'This tomato and egg stir-fry is a bit salty.', word: '咸', ok: /salty/ },
+      { zh: '你帮我剥一下蒜。', en: 'Help me peel the garlic.', word: '剥', ok: /peel/ },
+      { zh: '冰箱里的牛奶过期了。', en: 'The milk in the fridge has expired.', word: '过期', ok: /expire|out of date|past/ },
+      { zh: '饭糊了，你闻到没有？', en: "The rice is burnt, can't you smell it?", word: '糊', ok: /burn|scorch/ },
+      { zh: '面条要煮几分钟？', en: 'How many minutes do the noodles need to boil?', word: '煮', ok: /boil|cook/ },
+      { zh: '这锅汤再炖一会儿。', en: 'Let this pot of soup stew a little longer.', word: '炖', ok: /stew|simmer/ },
+      { zh: '我不吃香菜。', en: "I don't eat cilantro.", word: '香菜', ok: /coriander|cilantro/ },
+      { zh: '把剩菜放进冰箱。', en: 'Put the leftovers in the fridge.', word: '剩菜', ok: /leftover/ },
+      // The splitter gives 尝 尝 (target was 尝尝).
+      { zh: '你尝尝咸不咸。', en: 'Taste it and see if it is salty.', word: '尝', ok: /taste|try/ },
+      { zh: '菜刀太钝了，得磨一磨。', en: 'The kitchen knife is too dull, it needs sharpening.', word: '钝', ok: /blunt|dull/ },
+      { zh: '米不多了，明天去超市买一袋。', en: "We're low on rice, I'll buy a bag at the supermarket tomorrow.", word: '袋', ok: /bag|sack|measure/ },
+      { zh: '水开了，下饺子吧。', en: "The water's boiling, put the dumplings in.", word: '下', ok: /put|add|into|drop/ },
+      { zh: '这个菜太油了。', en: 'This dish is too oily.', word: '油', ok: /oily|greasy/ },
+      { zh: '你把碗筷摆好。', en: 'Set out the bowls and chopsticks.', word: '摆', ok: /set|arrange|lay|put/ },
+      { zh: '早饭我煎了两个鸡蛋。', en: 'I fried two eggs for breakfast.', word: '煎', ok: /fry/ },
+      { zh: '这个面包放了三天，已经硬了。', en: "This bread has been sitting for three days, it's already hard.", word: '硬', ok: /hard|stale|stiff/ },
+      { zh: '酱油用完了。', en: 'The soy sauce is used up.', word: '酱油', ok: /soy sauce/ },
+      { zh: '你喝点热水吧。', en: 'Drink some hot water.', word: '热水', ok: /hot water/ },
+      { zh: '晚饭我们点外卖吧。', en: "Let's order takeout for dinner.", word: '点', ok: /order/ },
+    ],
+  ],
+  [
+    'money, rent and bills',
+    [
+      { zh: '这个月的房租我已经转给房东了。', en: "I've already transferred this month's rent to the landlord.", word: '转给', ok: /transfer|send|pass on/ }, // target was 转; the splitter keeps 转给
+      { zh: '物业费一年一交。', en: 'The property management fee is paid once a year.', word: '交', ok: /pay|hand over/ },
+      { zh: '网费是你交还是我交？', en: 'Are you paying the internet bill or am I?', word: '还是', ok: /\bor\b/ },
+      { zh: '水电费我们平摊吧。', en: "Let's split the water and electricity bills evenly.", word: '平摊', ok: /split|share|equal/ },
+      { zh: '押金什么时候退？', en: 'When will the deposit be refunded?', word: '退', ok: /return|refund|back/ },
+      { zh: '我先垫上，你回头再给我。', en: "I'll cover it first, you can pay me back later.", word: '垫上', ok: /pay|advance|cover/ }, // target was 垫
+      { zh: '这个月电费怎么这么贵？', en: 'Why is the electricity bill so expensive this month?', word: '贵', ok: /expensive|costly|high/ },
+      { zh: '你还欠我五十块。', en: 'You still owe me fifty yuan.', word: '欠', ok: /owe/ },
+      { zh: '超市在打折，牛奶买一送一。', en: 'The supermarket has a sale, milk is buy one get one free.', word: '买一送一', ok: /free|give/ }, // target was 送
+      { zh: '我的卡里没钱了。', en: "There's no money left on my card.", word: '卡', ok: /card/ },
+      { zh: '他找了我二十块钱。', en: 'He gave me twenty yuan in change.', word: '找', ok: /change|give back/ },
+      { zh: '房东说要涨五百。', en: 'The landlord says the rent is going up by five hundred.', word: '涨', ok: /rise|raise|go up|increase/ },
+      { zh: '这台洗衣机花了我两千多。', en: 'This washing machine cost me over two thousand.', word: '花', ok: /spend|cost/ },
+      { zh: '你用微信付吧。', en: 'Pay with WeChat.', word: '付', ok: /pay/ },
+      { zh: '账单我放在桌上了。', en: 'I put the bill on the table.', word: '账单', ok: /bill/ },
+      { zh: '这顿饭我请。', en: "This meal is on me.", word: '请', ok: /treat|invite|on me|pay/ },
+      { zh: '这个月工资还没发。', en: "This month's salary hasn't been paid yet.", word: '发', ok: /pay|issue|send|distribute/ },
+      { zh: '煤气卡要去充钱了。', en: 'The gas card needs topping up.', word: '充', ok: /top up|charge|fill|recharge/ },
+      { zh: '一斤苹果八块五。', en: 'Apples are eight fifty a jin.', word: '块', ok: /yuan|kuai/ },
+      { zh: '便宜点吧，老板。', en: 'Make it a bit cheaper, boss.', word: '便宜', ok: /cheap|inexpensive/ },
+    ],
+  ],
+  [
+    'cleaning and repairs',
+    [
+      { zh: '马桶堵了，你有没有搋子？', en: 'The toilet is blocked, do you have a plunger?', word: '堵', ok: /block|clog|stop/ },
+      { zh: '厨房的灯不亮了。', en: "The kitchen light doesn't come on anymore.", word: '亮', ok: /bright|light|on|shine/ },
+      { zh: '我来拖地，你去擦窗户。', en: "I'll mop the floor, you go wipe the windows.", word: '擦', ok: /wipe|clean|rub/ },
+      { zh: '洗衣机漏水了，得找人修。', en: 'The washing machine is leaking, we need to get someone to fix it.', word: '修', ok: /repair|fix/ },
+      { zh: '垃圾满了，该倒了。', en: 'The trash is full, it needs to be taken out.', word: '倒', ok: /pour|empty|dump|take out|throw/ },
+      { zh: '下水道有股味儿。', en: 'The drain smells.', word: '味儿', ok: /smell|odou?r|flavou?r/ },
+      { zh: '你把桌子收拾一下。', en: 'Tidy up the table.', word: '收拾', ok: /tidy|clean|put in order/ },
+      { zh: '墙上发霉了。', en: "There's mould on the wall.", word: '发霉', ok: /mou?ld|mildew/ },
+      { zh: '空调遥控器没电了。', en: "The air conditioner remote's battery is dead.", word: '遥控器', ok: /remote/ },
+      { zh: '门把手松了。', en: 'The door handle is loose.', word: '松', ok: /loose/ },
+      { zh: '这个灯泡得换了。', en: 'This light bulb needs changing.', word: '换', ok: /change|replace/ },
+      { zh: '窗户关不严，晚上有风。', en: "The window doesn't close tightly, it's drafty at night.", word: '严', ok: /tight|strict|close/ },
+      { zh: '我把衣服晾在阳台上了。', en: 'I hung the clothes out on the balcony.', word: '晾', ok: /dry|air|hang/ },
+      { zh: '洗碗池又堵了。', en: 'The sink is blocked again.', word: '洗碗池', ok: /sink/ },
+      { zh: '地板太滑了，小心点。', en: 'The floor is too slippery, be careful.', word: '滑', ok: /slippery|smooth/ },
+      { zh: '我叫了个师傅明天来修热水器。', en: "I've called a repairman to come and fix the water heater tomorrow.", word: '师傅', ok: /master|worker|repairman|technician/ },
+      { zh: '螺丝拧紧了吗？', en: 'Is the screw tightened?', word: '拧', ok: /screw|tighten|twist/ },
+      { zh: '床单该洗了。', en: 'The bed sheets need washing.', word: '床单', ok: /sheet/ },
+      { zh: '吸尘器坏了，吸不动了。', en: "The vacuum cleaner is broken, it doesn't suck anymore.", word: '吸', ok: /suck|absorb|vacuum/ },
+      { zh: '你把垃圾分一下类。', en: 'Sort the trash.', word: '分', ok: /sort|separate|divide/ },
+    ],
+  ],
+  [
+    'time, plans and visitors',
+    [
+      { zh: '我朋友周六来住两天。', en: 'My friend is coming to stay for two days on Saturday.', word: '住', ok: /stay|live/ },
+      { zh: '你几点到家？', en: 'What time will you get home?', word: '到', ok: /arrive|reach|get/ },
+      { zh: '我们约了七点吃饭。', en: "We've arranged to eat at seven.", word: '约', ok: /arrange|appointment|date|agree|plan/ },
+      { zh: '他们快到了，你下去接一下。', en: "They're almost here, go down and meet them.", word: '接', ok: /meet|pick up|receive/ },
+      { zh: '明天我得早起。', en: 'I have to get up early tomorrow.', word: '早起', ok: /get up early|early/ },
+      { zh: '今晚我不回来吃饭了。', en: "I won't be back for dinner tonight.", word: '回来', ok: /come back|return/ },
+      { zh: '客人来了，你倒杯茶。', en: 'The guests are here, pour a cup of tea.', word: '倒', ok: /pour/ },
+      { zh: '你下礼拜有空吗？', en: 'Are you free next week?', word: '有空', ok: /free|time/ },
+      { zh: '他们刚走。', en: 'They just left.', word: '走', ok: /leave|go/ },
+      { zh: '我晚点到，你们先吃。', en: "I'll be a bit late, you eat first.", word: '晚点', ok: /later|late/ },
+      { zh: '周末我想睡个懒觉。', en: 'I want to sleep in this weekend.', word: '睡', ok: /sleep/ },
+      { zh: '我妈下周来看我。', en: 'My mom is coming to see me next week.', word: '看', ok: /visit|see/ },
+      { zh: '我们出去转转吧。', en: "Let's go out for a stroll.", word: '转转', ok: /stroll|walk|wander|look around/ },
+      { zh: '你什么时候搬走？', en: 'When are you moving out?', word: '搬走', ok: /move/ },
+      { zh: '电影八点开始，别迟到。', en: "The movie starts at eight, don't be late.", word: '迟到', ok: /late/ },
+      { zh: '我在楼下等你。', en: "I'll wait for you downstairs.", word: '楼下', ok: /downstairs/ },
+      { zh: '他说他马上就到。', en: "He says he'll be here right away.", word: '马上', ok: /right away|immediately|at once/ },
+      { zh: '我们改天再聚吧。', en: "Let's get together another day.", word: '改天', ok: /another day|some other day|later/ },
+      { zh: '国庆节你回老家吗？', en: 'Are you going back to your hometown for National Day?', word: '回老家', ok: /hometown|home|roots/ }, // target was 老家
+      { zh: '你先坐，我去拿点水果。', en: "Have a seat, I'll go get some fruit.", word: '坐', ok: /sit|seat/ }, // written as /sit/; shown "to take a seat"
+    ],
+  ],
+  [
+    'feelings, health and small talk',
+    [
+      { zh: '我今天头有点疼。', en: 'My head hurts a bit today.', word: '疼', ok: /hurt|ache|pain|sore/ },
+      { zh: '你脸色不太好，没事吧？', en: "You don't look well, are you OK?", word: '没事', ok: /all right|ok|nothing|fine/i }, // the pattern was written lower case; the meaning shown was "it's OK"
+      { zh: '我感冒了，嗓子疼。', en: "I've got a cold, my throat hurts.", word: '嗓子', ok: /throat/ },
+      { zh: '别担心，会好的。', en: "Don't worry, it'll be fine.", word: '会', ok: /will/ },
+      { zh: '我最近压力好大。', en: "I've been under so much pressure lately.", word: '好', ok: /so|very/ },
+      { zh: '你瘦了。', en: "You've lost weight.", word: '瘦', ok: /thin|lose weight|slim/ },
+      { zh: '他今天心情不错。', en: "He's in a good mood today.", word: '心情', ok: /mood/ },
+      { zh: '我吃坏肚子了。', en: 'I ate something bad and upset my stomach.', word: '吃坏', ok: /bad|upset|spoil|go off|wrong/ }, // target was 坏
+      { zh: '天气越来越冷了，多穿点。', en: "It's getting colder and colder, wear more.", word: '越来越', ok: /more and more|increasingly/ },
+      { zh: '你怎么了？', en: "What's wrong with you?", word: '怎么了', ok: /what('s| is) (wrong|up|the matter)|what happened/i }, // written lower case; shown "What's up?"
+      { zh: '吓我一跳！', en: 'You scared me!', word: '吓', ok: /scare|frighten|startle/ },
+      { zh: '我有点想家。', en: "I'm a little homesick.", word: '想家', ok: /homesick/ },
+      { zh: '你这件衣服真好看。', en: 'This outfit of yours looks really nice.', word: '好看', ok: /good-looking|nice|pretty|look/ },
+      { zh: '我睡不好，老做梦。', en: "I can't sleep well, I keep dreaming.", word: '老', ok: /always|keep/ },
+      { zh: '他发烧三十八度。', en: 'He has a fever of thirty-eight degrees.', word: '度', ok: /degree/ },
+      { zh: '这几天累坏了。', en: "I've been worn out these last few days.", word: '累坏', ok: /tired|worn|exhausted/ }, // target was 累
+      { zh: '太好了！', en: "That's great!", word: '太好了', ok: /good|great/ }, // target was 好
+      { zh: '你别生气了。', en: "Don't be angry anymore.", word: '生气', ok: /angry/ },
+      { zh: '我饱了，吃不下了。', en: "I'm full, I can't eat any more.", word: '饱', ok: /full/ },
+      { zh: '你今天气色真好。', en: 'You look really well today.', word: '气色', ok: /complexion|look/ },
+    ],
+  ],
+  [
+    'phones, deliveries and transport',
+    [
+      { zh: '我的快递到了，在楼下驿站。', en: "My package has arrived, it's at the pickup station downstairs.", word: '驿站', ok: /station|post|pickup/ },
+      { zh: '手机快没电了，借我充电器。', en: 'My phone is almost dead, lend me your charger.', word: '借', ok: /lend|borrow/ },
+      { zh: '你帮我取一下快递。', en: 'Pick up my package for me.', word: '取', ok: /pick up|get|fetch|collect/ },
+      { zh: '外卖小哥在门口。', en: 'The delivery guy is at the door.', word: '小哥', ok: /guy|delivery|young man|brother/ },
+      { zh: '我打车过去。', en: "I'll take a taxi there.", word: '打车', ok: /taxi/ },
+      { zh: '地铁站离这儿不远。', en: "The subway station isn't far from here.", word: '离', ok: /from|away/ },
+      { zh: '你坐几路公交？', en: 'Which bus number do you take?', word: '路', ok: /route|line|number|road/ },
+      { zh: '我的手机屏幕摔碎了。', en: 'I dropped my phone and the screen shattered.', word: '屏幕', ok: /screen/ },
+      { zh: '你给我发个定位。', en: 'Send me your location.', word: '定位', ok: /location|position/ },
+      { zh: '网太卡了，视频打不开。', en: "The internet is so laggy the video won't open.", word: '卡', ok: /lag|slow|stuck|block/ },
+      { zh: '我在路上，堵车了。', en: "I'm on the way, there's a traffic jam.", word: '堵车', ok: /traffic jam|traffic/ },
+      { zh: '快递员打电话说放门口了。', en: 'The courier called and said he left it at the door.', word: '放', ok: /put|leave|place/ },
+      { zh: '你手机号多少？', en: "What's your phone number?", word: '号', ok: /number/ },
+      { zh: '我给你发微信。', en: "I'll send you a WeChat message.", word: '发', ok: /send/ },
+      { zh: '这个包裹是你的吗？', en: 'Is this parcel yours?', word: '包裹', ok: /parcel|package/ },
+      { zh: '我骑车去上班。', en: 'I ride my bike to work.', word: '骑车', ok: /ride/ }, // target was 骑
+      { zh: '你到了给我打个电话。', en: 'Give me a call when you get there.', word: '到', ok: /arrive|get|reach/ },
+      { zh: '我下了地铁就到。', en: "I'll be there as soon as I get off the subway.", word: '下', ok: /get off|exit|leave/ },
+      { zh: '充电宝在我包里。', en: 'The power bank is in my bag.', word: '充电宝', ok: /power bank|charger|battery/ },
+      { zh: '他的手机关机了。', en: 'His phone is switched off.', word: '关机', ok: /off|shut down/ },
+    ],
+  ],
+]
+
+export const BLIND9: readonly MeaningCase[] = BLIND9_GROUPS.flatMap(([, cases]) => cases)

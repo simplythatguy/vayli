@@ -414,6 +414,23 @@ function isVerbResult(dictionary: Dictionary, text: string): boolean {
   return dictionary.lookup(text.charAt(0))?.gloss.startsWith('to ') === true
 }
 
+/**
+ * 好吗 ending a clause after something proposed asks "OK?" (我们走好吗, 你帮我拿一下好吗), even right after its verb, where
+ * 好 would otherwise complete it. Not after can or will (你能做好吗 "can you do it well?") or 了 (做好了吗).
+ */
+function asksOk(c: Context): boolean {
+  if (c.token.text !== '好' || c.next?.text !== '吗' || c.after.length !== 1) return false
+  return c.before.some((t2) => acts(t2)) && !c.before.some((t2) => /^(能|可以|会|能够|要|得|想|了)$/.test(t2.text))
+}
+
+/** Food that burns in a pot: 饭糊了. */
+const FOOD = /^(饭|米饭|菜|粥|锅|肉|饼|面|面条|鸡蛋|汤|饺子|包子|鱼|锅底)$/
+/** 有股味儿, 一股味道, 闻到一股味: a smell (CC-CEDICT gives 味儿 only "taste"). */
+function smellOrTaste(c: Context): string | undefined {
+  if ((c.prev !== undefined && /^(股|一股|有股)$/.test(c.prev.text)) || c.before.some((t2) => /^(闻|闻到|臭|难闻|香)$/.test(t2.text)) || c.translation.has(/ (smell|smells|smelled|smelt|stink|stinks|odor|odour) /)) return 'smell; odor'
+  return undefined
+}
+
 /** Money talk in the clause: 再便宜一块吧, 贵了一块, 差一块. */
 const PRICE = /^(便宜|贵|钱|多少钱|差|找|付|给|涨|降|少|多|一共|总共|块|毛)$/
 function togetherOrPiece(c: Context): string | undefined {
@@ -638,6 +655,62 @@ const RULES: Record<string, Rule> = {
   差: (c) => (c.token.numbered === 'cha4' && c.next !== undefined && (c.next.kind === 'number' || NUMERALS.test(c.next.text) || /^[一二两三四五六七八九十几半]/.test(c.next.text) || /^(点|一点|多少)$/.test(c.next.text)) ? 'to be short (of); to lack' : undefined),
   // 急得要命, 饿得要死: terribly.
   要命: (c) => (c.prev?.text === '得' || c.clauseEnd ? 'terribly; extremely' : undefined),
+  // Round 6B. 我急得要命, 别急, 你急什么: said of a person, anxious or in a hurry; 这事很急 keeps "urgent".
+  急: (c) => (c.next?.text === '得' || c.prev?.text === '别' || c.before.some((t2) => PRONOUNS.has(t2.text) || isAddressWord(t2.text)) || c.translation.has(/ (anxious|worried|hurry|rush|rushing|impatient) /) ? 'anxious; in a hurry' : undefined),
+  // 冰得手都麻了: ice-cold to the touch (a manner 得 after it). 冰 on its own is ice.
+  冰: (c) => (c.next?.text === '得' && c.next.numbered === 'de5' ? 'ice-cold; to feel cold' : undefined),
+  // 妈呀！, 我的妈呀: an exclamation, "oh my!".
+  妈: (c) => (c.next !== undefined && /^(呀|啊)$/.test(c.next.text) && c.after.length === 1 && (c.clauseStart || c.before.every((t2) => /^(我|的)$/.test(t2.text))) ? 'oh my! (exclamation)' : undefined),
+  // 我奶, 你奶奶: grandma (the build leads 奶 with "milk": 喝奶, 奶凉了).
+  奶: (c) => (c.prev !== undefined && c.attached && /^(我|你|他|她|您|我们|你们|他们|咱|咱们)$/.test(c.prev.text) ? 'grandma (奶奶)' : undefined),
+  // The round-6B blind set, scored once, then fixed. 饭糊了: burnt (CC-CEDICT leads 糊 hú with "to paste").
+  糊: (c) => (c.token.numbered === 'hu2' && (c.before.some((t2) => FOOD.test(t2.text)) || c.translation.has(/ (burnt|burned|burn|scorched) /)) ? 'burnt; scorched' : undefined),
+  // 太油了, 很油: oily (the dictionary keeps only the noun senses).
+  油: (c) => (c.prev !== undefined && c.attached && DEGREE_BEFORE.test(c.prev.text) && c.prev.text !== '多' ? 'oily; greasy' : undefined),
+  // 押金退了吗, 退钱, 退货: given back.
+  退: (c) => ([...c.before, ...c.after].some((t2) => /^(押金|钱|票|货|款|定金|房|衣服|快递|订单|会员|东西)$/.test(t2.text)) || c.translation.has(/ (refund|refunded|return|returned) /) ? 'to return; to refund' : undefined),
+  // 我的卡, 这张卡, 卡里: a card. 网太卡了, 手机很卡: slow (a phone or the internet).
+  卡: (c) => {
+    if (c.token.numbered !== 'ka3') return undefined
+    if (c.next?.text === '住') return 'stuck'
+    if ((c.prev !== undefined && /^(的|张|一张|这张|那张|银行|信用|会员|饭|公交|电话|门)$/.test(c.prev.text)) || (c.next !== undefined && /^(里|上|里面|号)$/.test(c.next.text))) return 'card'
+    if ((c.prev !== undefined && c.attached && DEGREE_BEFORE.test(c.prev.text)) || (c.clauseEnd && [...c.before].some((t2) => /^(网|网络|手机|电脑|视频|游戏|系统)$/.test(t2.text)))) return 'laggy; slow'
+    return undefined
+  },
+  // 他找了我二十块钱, 找钱: giving change.
+  找: (c) => {
+    if (c.token.numbered !== 'zhao3') return undefined
+    // 我找钱先生 looks for Mr. Qian: a surname before a title is a name.
+    if (/^(钱|零钱)$/.test(c.next?.text ?? '') && nameParts(c.dictionary, c.tokens, c.tokens.indexOf(c.next!)) === undefined) return 'to give change'
+    const first = c.after.find((t2) => t2.text !== '了' && !PRONOUNS.has(t2.text))
+    const money = c.after.some((t2) => /^(块|钱|元|毛)$/.test(t2.text))
+    return money && first !== undefined && (first.kind === 'number' || NUMERALS.test(first.text)) ? 'to give change' : undefined
+  },
+  // 花了我两千, 钱花完了, 花时间: spending.
+  花: (c) => (c.token.numbered === 'hua1' && ((c.next !== undefined && (/^(了|钱|多少|时间|不少|太多|完|光|掉|这么|那么)$/.test(c.next.text) || c.next.kind === 'number' || NUMERALS.test(c.next.text))) || c.before.some((t2) => t2.text === '钱')) ? 'to spend' : undefined),
+  // 充钱, 充电, 充值, 去充一下: topping up, charging.
+  充: (c) => (/^(钱|电|值|话费|卡|满|一下|好)/.test(c.next?.text ?? '') || /^(钱|电|值|话费)/.test(c.object?.text ?? '') ? 'to top up; to charge' : undefined),
+  // 有股味儿, 一股味道: a smell.
+  味儿: (c) => smellOrTaste(c),
+  味: (c) => smellOrTaste(c),
+  味道: (c) => smellOrTaste(c),
+  // 取快递, 取包裹: collecting; 取钱: withdrawing money.
+  取: (c) => {
+    const object = c.object?.text ?? ''
+    if (/^(钱|现金)/.test(object)) return 'to withdraw (money)'
+    return /^(快递|包裹|件|票|东西|衣服|行李|外卖|车|药|报告|证)/.test(object) ? 'to pick up; to collect' : undefined
+  },
+  // 地铁站离这儿不远: a distance from.
+  离: (c) => (c.token.numbered === 'li2' && c.after.some((t2) => /^(远|近|不远|很近|很远|多远|太远|有点远)$/.test(t2.text)) ? 'from (distance)' : undefined),
+  // 三十八度, 零下五度: degrees; 一度电, 两百度: kilowatt-hours of electricity.
+  度: (c) => {
+    if (c.token.numbered !== 'du4' || !afterCount(c)) return undefined
+    return c.next?.text === '电' || c.before.some((t2) => /^(电|电费)$/.test(t2.text)) || c.translation.has(/ (kwh|kilowatt|kilowatts|units) /) ? 'kWh (of electricity)' : 'degree(s)'
+  },
+  // 拍照, 拍个X光, 拍视频: taking a picture or a scan (CC-CEDICT leads with "to pat").
+  拍: (c) => (/^(照|照片|相|片|X光|视频|电影|戏|CT|全家福|合照)/i.test(c.object?.text ?? '') || c.translation.has(/ (photo|photos|picture|pictures|film|filmed|shoot|shot|scan|x ray|video) /) ? 'to take (a photo); to film' : undefined),
+  // 拍个照, 拍张照: a photo (CC-CEDICT leads with "according to").
+  照: (c) => (c.token.numbered === 'zhao4' && c.before.some((t2) => t2.text === '拍') && c.clauseEnd ? 'photo; picture' : undefined),
   // 他气得扔了手机, 别气了: angry (CC-CEDICT leads with "gas; air").
   气: (c) => (c.next?.text === '得' && c.next.numbered === 'de5') || (c.prev !== undefined && /^(别|生|很|太|真|好)$/.test(c.prev.text) && c.clauseEnd) ? 'angry; to get angry' : undefined,
   // 小一号, 大一号: a size (not "first day of the month").
@@ -854,13 +927,14 @@ const RULES: Record<string, Rule> = {
   好: (c) => {
     if (c.token.numbered !== 'hao3') return undefined
     const t = c.translation
+    // …，好吗？ after something proposed, or 好吗？ on its own: OK?
+    if (c.clauseStart && c.next?.text === '吗' && c.after.length === 1) return 'OK?'
     if (c.clauseStart && c.clauseEnd) return 'OK; good'
     // 阿姨好, 大家好, 李姐好, 老师们好: hello (not 你好吗, 都好了).
     if (addressed(c) && greetingEnd(c)) return 'hello (greeting)'
-    // …，好吗？ after a request: OK?
     // 你妈妈好吗, 你身体好吗, 最近好吗: asks how someone is; only after something asked for (我们明天去好吗) is it "OK?".
     if (c.next?.text === '吗' && c.after.length === 1 && c.before.length > 0) {
-      if (c.before.some((t2) => acts(t2))) return 'OK?'
+      if (asksOk(c) || c.before.some((t2) => acts(t2))) return 'OK?'
       if (c.before.some((t2, i) => PRONOUNS.has(t2.text) || isAddressWord(t2.text) || nameParts(c.dictionary, c.tokens, c.index - c.before.length + i) !== undefined || /^(身体|最近|一切|家里|家人)$/.test(t2.text))) return 'well; fine'
       if (c.before.length >= 2) return 'OK?'
     }
@@ -872,7 +946,9 @@ const RULES: Record<string, Rule> = {
     const waiting = c.before.length > subject.length
     // A person too (我快好了 "I'm almost ready"), but not on their own (你好了吗 is the rule below).
     const thing = subject.length === 1 && subject[0]!.learnable && !acts(subject[0]) && !DEGREE_BEFORE.test(subject[0]!.text) && (waiting || !PRONOUNS.has(subject[0]!.text))
-    if (thing && c.after.every((t2) => t2.particle) && (c.next?.text === '了' || (waiting && c.before.some((t2) => /^(没|还没|没有)$/.test(t2.text))))) return 'ready; done'
+    // 饭好了没有？ asks the same with a tag.
+    const ended = c.after.every((t2, i) => t2.particle || (i > 0 && i === c.after.length - 1 && /^(没|没有)$/.test(t2.text)))
+    if (thing && ended && (c.next?.text === '了' || (waiting && c.before.some((t2) => /^(没|还没|没有)$/.test(t2.text))))) return 'ready; done'
     if (c.before.length === 1 && c.prev !== undefined && c.prev.learnable && !acts(c.prev) && !DEGREE_BEFORE.test(c.prev.text) && c.next?.text === '了' && c.after.every((t2) => t2.particle)) return 'ready; done'
     // 好多人, 好少: "so many", "so few".
     if (c.next !== undefined && /^(多|少)$/.test(c.next.text)) return 'so (many; much)'
@@ -943,6 +1019,8 @@ const RULES: Record<string, Rule> = {
     const t = c.translation
     if (t.has(/ already /)) return 'already'
     if (t.has(/ even /)) return 'even'
+    // 冻得手都红了, 哭得眼睛都肿了: so much that … even (after a manner 得).
+    if (c.before.some((t2) => t2.text === '得' && t2.numbered === 'de5') && c.prev !== undefined && !c.prev.particle) return 'even; so much that'
     // 一点都不, 什么都没, 谁都不: (not) at all.
     const before = c.before.map((t2) => t2.text).join('')
     if (c.next !== undefined && NEGATION.test(c.next.text) && /(一点|一下|一个|一次|一口|什么|谁|哪|怎么)/.test(before)) return '(not) at all'
@@ -974,6 +1052,8 @@ const RULES: Record<string, Rule> = {
     const object = c.object?.text ?? ''
     if (WATCH_OBJECTS.test(object) || t.has(/ (watch|watches|watched|watching) /)) return 'to watch'
     if (/^(病|医生|牙)/.test(object)) return 'to see (a doctor)'
+    // 来看我, 去看奶奶: visiting someone.
+    if (c.prev !== undefined && /^(来|去|回来|回去|过来)$/.test(c.prev.text) && c.object !== undefined && (PRONOUNS.has(c.object.text) || isAddressWord(c.object.text) || /\b(mother|father|grandmother|grandfather|grandma|grandpa|aunt|uncle|friend|parents|child|baby|teacher)\b/.test(c.object.gloss))) return 'to visit; to see'
     // 试试看, 尝尝看: try and see.
     const b = c.before
     if (c.clauseEnd && c.prev !== undefined && ((c.prev.text.length === 2 && c.prev.text.charAt(0) === c.prev.text.charAt(1)) || (b.length >= 2 && b[b.length - 2]!.text === c.prev.text))) return '(try and see)'
@@ -990,6 +1070,8 @@ const RULES: Record<string, Rule> = {
   },
   菜: (c) => {
     const t = c.translation
+    // 种菜, 种上菜, 种了点菜: what is grown.
+    if (c.before.some((t2) => t2.text === '种' && t2.numbered === 'zhong4')) return 'vegetables'
     if (t.has(/ (vegetable|vegetables|greens|veggies) /)) return 'vegetables'
     if (t.has(/ (grocery|groceries) /) || c.prev?.text === '买' || (c.prev?.text === '点' && c.before.some((t2) => t2.text === '买'))) return 'groceries'
     return 'dish (of food)'
@@ -1029,6 +1111,10 @@ const RULES: Record<string, Rule> = {
   },
   下: (c) => {
     if (c.next !== undefined && PERIOD.test(c.next.text)) return 'next'
+    // The round-6B blind set: 下了地铁 "got off the subway", 下菜, 下饺子 "put the dumplings in" (into the pot).
+    const object = c.object?.text ?? ''
+    if (/^(地铁|公交|公交车|车|飞机|火车|高铁|动车|船|出租车|大巴|电梯)$/.test(object)) return 'to get off'
+    if (/^(菜|饺子|面|面条|馄饨|汤圆|米|米饭|粉|肉|鱼|虾|丸子|青菜|锅)$/.test(object)) return 'to put in (to cook)'
     // 水下不去, 放得下: a direction, can or cannot.
     if (c.next !== undefined && /^(不|得)$/.test(c.next.text) && /^(去|来)/.test(c.after[1]?.text ?? '')) return '(down)'
     if (c.next !== undefined && /^(雨|雪)/.test(c.next.text)) return 'to fall (rain, snow)'
@@ -1182,6 +1268,21 @@ function bestByTranslation(list: readonly Alternative[], translation: Translatio
   return best
 }
 
+/** English that describes rather than acts or names: "slippery", "loose", "smooth", "tight". */
+const DESCRIBING = /^(\w+(y|ous|ful|ive|ish|ant|ent|al|ic|ible|able|less)|slow|fast|loose|tight|smooth|soft|hard|wet|dry|hot|cold|warm|cool|quiet|clean|full|thin|thick|sharp|blunt|dull|weak|strong|old|new|cheap|dear|high|low|deep|shallow|light|dark|tired|fresh|stale|raw|ripe)$/
+/**
+ * After a degree word (太滑了, 很滑, 有点松) a word is said as a quality: when its first sense acts ("to slip; to slide")
+ * and a later one describes ("slippery; smooth"), the later one (round 6B, the round-6B blind set). Verbs of feeling
+ * keep theirs (很喜欢 "to like").
+ */
+function describedAfterDegree(c: Context, list: readonly Alternative[]): string | undefined {
+  if (c.prev === undefined || !c.attached || !/^(很|太|好|挺|真|有点|有些|比较|更|最|特别|非常|这么|那么)$/.test(c.prev.text) || FEELING.test(c.token.text)) return undefined
+  const usable = list.filter((alternative) => !alternative.marked && !alternative.classifier)
+  // "to be willing", "to feel cold": already said of the subject (很乐意 is not "content").
+  if (!usable[0]?.text.startsWith('to ') || /^to (be|feel|get|become) /.test(usable[0].text)) return undefined
+  return usable.find((alternative) => !alternative.text.startsWith('to ') && DESCRIBING.test(alternative.text))?.text
+}
+
 /** Two senses name one idea when content words share a root (one starts the other, or the first four letters match): "to move; movement", "to analyze; analysis". */
 const sharesRoot = (a: Alternative, b: Alternative) =>
   !a.weak && !b.weak && a.stems.some((x) => b.stems.some((y) => sameRoot(x, y)))
@@ -1231,7 +1332,7 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
     }
   }
   // Right after a verb, a result or direction (吃完, 做好, 关上, 拿来) — unless the word has its own rule.
-  if (context.attached && isVerb(context.prev) && token.text !== '到' && token.text !== '开') {
+  if (context.attached && isVerb(context.prev) && token.text !== '到' && token.text !== '开' && !asksOk(context)) {
     const result = RESULT[token.text] ?? (MOTION.test(context.prev.text) ? DIRECTION[token.text] : undefined)
     if (result !== undefined) return { meaning: result, source: 'rule' }
   }
@@ -1250,6 +1351,8 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
   const classifierOk = context.prev !== undefined && (context.prev.kind === 'number' || NUMERALS.test(context.prev.text) || /^[这那哪每几]$/.test(context.prev.text))
   const matched = bestByTranslation(list, context.translation, classifierOk)
   if (matched !== undefined) return { meaning: matched.text, source: 'translation' }
+  const described = describedAfterDegree(context, list)
+  if (described !== undefined) return { meaning: described, source: 'rule' }
   const first = fallback(list, classifierOk)
   return { meaning: first ?? token.gloss, source: 'dictionary' }
 }

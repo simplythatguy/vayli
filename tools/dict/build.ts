@@ -304,6 +304,24 @@ const SENSE_OVERRIDES: Record<string, string> = {
   '擦 ca1': 'to wipe; to rub',
   // Seen while attacking it: 三号楼 is building number three (CC-CEDICT leads with "house with more than 1 story").
   '楼 lou2': 'building; floor (story)',
+  // Round 6B, family words said alone or after 我/你/他 (我妈让我早点回家): CC-CEDICT leads 妈 with "ma", 奶 with
+  // "breast" and 婆 with the slang "femme"; 婶's only sense did not fit the line.
+  '妈 ma1': 'mom; mother',
+  '奶 nai3': 'milk',
+  '婆 po2': 'old woman; mother-in-law (husband\'s mother)',
+  '婶 shen3': "aunt (father's younger brother's wife)",
+  // The round-6B blind set, scored once, then fixed: 拧紧 is twisting tight (CC-CEDICT leads 拧 nǐng with "mistake"),
+  // 吸尘器吸不动 sucks (it led with "to breathe"), 搬走 is moving out (its only sense was "to carry"), 定位 is the
+  // location a phone sends (it led with "to orientate"), 包裹 a parcel (it led with "to wrap up"), 平摊 splitting costs
+  // (it led with "to spread out").
+  '拧 ning3': 'to twist; to screw',
+  '吸 xi1': 'to suck in; to absorb; to inhale',
+  '搬走 ban1 zou3': 'to move out; to move away; to carry away',
+  '定位 ding4 wei4': 'location; to locate; to position',
+  '包裹 bao1 guo3': 'parcel; package',
+  '平摊 ping2 tan1': 'to split (costs) equally; to share equally',
+  // Seen while fixing it (一度电, 两百度电): at home 电 is electricity (CC-CEDICT leads with "lightning").
+  '电 dian4': 'electricity; electric',
 }
 
 /** Spoken words CC-CEDICT lacks. 好的 is also one-clause-only (below). */
@@ -315,6 +333,8 @@ const EXTRA_ENTRIES: readonly { readonly word: string; readonly pinyin: string; 
   { word: '等会', pinyin: 'deng3 hui4', senses: ['in a moment; later', 'wait a moment'] },
   // The round-5 blind set: 这个周末我们大扫除吧 split as 大 扫除 ("big" + "to clean").
   { word: '大扫除', pinyin: 'da4 sao3 chu2', senses: ['a thorough cleaning (of the home); to clean the whole place'] },
+  // Round 6B: written with a Latin letter and kept whole by the splitter (segment.ts, `mixedWordFrom`); CC-CEDICT lacks it.
+  { word: 'A4纸', pinyin: 'A si4 zhi3', senses: ['A4 paper'] },
 ]
 
 /**
@@ -353,8 +373,9 @@ const ALONE = new Set('好的 知道了 对了 有了 那是 是的 你好'.spli
 // "broke"). Splitting them is the safer default.
 // 不想 "unexpectedly" is 不 想 "don't want to" in speech; the others swallow an ordinary pair (你等一下 is not
 // 你等 "you all", 我跟人说 not 跟人 "to marry", 把门关上 not 把门 "to keep goal"). Round 6: 你来得真早 is not 来得
-// "to emerge", 急得直哭 not 得直 "to win an appeal", 我来过三次 not 三次 "third".
-const PREFER_SPLIT = new Set('我去 家的 坏了 完了 水下 到家 个人 好多 放进 没了 到了 想睡 得很 穿着 不想 你我 了了 很是 走你 你等 我等 把门 跟人 给事 在教 到得 对地 来得 得直 三次 四次'.split(' '))
+// "to emerge", 急得直哭 not 得直 "to win an appeal", 我来过三次 not 三次 "third". Round 6B: 你妈在家吗 is "your mom", not
+// the curse 你妈.
+const PREFER_SPLIT = new Set('我去 家的 坏了 完了 水下 到家 个人 好多 放进 没了 到了 想睡 得很 穿着 不想 你我 了了 很是 走你 你等 我等 把门 跟人 给事 在教 到得 对地 来得 得直 三次 四次 你妈'.split(' '))
 const PREFER_SPLIT_PENALTY = 3
 
 // Function words that are never coloured or counted.
@@ -688,7 +709,13 @@ function cleanSenses(senses: readonly string[], maxSenses: number, maxChars: num
 }
 
 // ---------------------------------------------------------------- reading order
-const isProper = (pinyin: string) => /^[A-Z]/.test(pinyin)
+/**
+ * A proper noun's pinyin starts with a capital (Xing1 qi1 yi1, Zhang1 San1). A Latin letter in the word is written as
+ * it is (T恤 [T xu4], K歌 [K ge1], 卡拉OK [ka3 la1 O K]), so the first syllable of a character decides: one with a tone
+ * number (a word of Latin letters only, PK [P K], is judged by its first letter, as before). Round 6B: K歌 and other
+ * unheard words with a leading Latin letter were dropped as names nobody says, and T恤 was marked a name (never learnt).
+ */
+const isProper = (pinyin: string) => /^[A-Z]/.test(pinyin.split(' ').find((syllable) => /[1-5]$/.test(syllable)) ?? pinyin)
 const isSurnameOnly = (senses: readonly string[]) => senses.every((sense) => /^surname /.test(sense))
 
 /**

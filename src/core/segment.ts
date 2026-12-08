@@ -108,10 +108,28 @@ export class Segmenter {
       switch (cls) {
         case CharClass.Han: {
           while (j < length && classOf(text, j) === CharClass.Han) j++
-          // Resuming inside a run (an incremental split keeps the words before): those words share the clause.
-          const before = out.length > 0 ? out[out.length - 1]! : undefined
-          const joined = before !== undefined && before.end === i && (before.kind === 'unknown' || (before.kind === 'word' && !this.dictionary.isParticle(before.entryId)))
-          this.segmentHan(text, i, j, out, joined)
+          // Resuming inside a run (an incremental split keeps the words before): those words share the clause, and the
+          // rules that read the whole clause read them too (round 6B: 小王你好 resumed at 你 split the greeting that
+          // the whole text keeps after a form of address; 青菜四百八十你好 did not count the number as a word).
+          const prior: Token[] = []
+          for (let k = out.length - 1, at = i; k >= 0; k--) {
+            const token = out[k]!
+            if (token.end !== at || !(token.kind === 'word' || token.kind === 'unknown' || token.kind === 'number') || classOf(text, token.start) !== CharClass.Han || classOf(text, token.end - 1) !== CharClass.Han) break
+            prior.unshift(token)
+            at = token.start
+          }
+          // A word that opens with Latin letters right before the run (T恤你好) is a word besides the run's own.
+          const before = out.length > 0 ? out[out.length - prior.length - 1] : undefined
+          const outside = prior.length === 0 && before !== undefined && before.end === i && before.kind === 'word' && !this.dictionary.isParticle(before.entryId)
+          // A word that ends in Latin letters (唱K, 卡拉OK): the run up to it is split on its own, then the word.
+          const mixed = j < length && classOf(text, j) === CharClass.Latin ? this.mixedWordEndingAt(text, i, j) : undefined
+          if (mixed !== undefined) {
+            if (mixed.start > i) this.segmentHan(text, i, mixed.start, out, outside, 'clause', prior)
+            out.push(mixed)
+            j = mixed.end
+            break
+          }
+          this.segmentHan(text, i, j, out, outside, 'clause', prior)
           break
         }
         case CharClass.Digit: {
@@ -134,6 +152,13 @@ export class Segmenter {
             if (next === CharClass.Latin || next === CharClass.Digit) j++
             else if ((text.charAt(j) === "'" || text.charAt(j) === '-') && j + 1 < length && classOf(text, j + 1) === CharClass.Latin) j++
             else break
+          }
+          // A word written with Latin letters and characters (T恤, U盘, A4纸, K歌): one word, not a letter and a character.
+          const mixed = j < length && classOf(text, j) === CharClass.Han ? this.mixedWordFrom(text, i, j) : undefined
+          if (mixed !== undefined) {
+            out.push(mixed)
+            j = mixed.end
+            break
           }
           out.push({ text: text.slice(i, j), start: i, end: j, kind: 'latin', entryId: -1 })
           break
@@ -161,16 +186,132 @@ export class Segmenter {
   }
 
   /**
+   * The dictionary entry for `text.slice(start, end)` written as it is or with its Latin letters in capitals (t恤 is
+   * T恤, k歌 is K歌), or -1.
+   */
+  private mixedId(text: string, start: number, end: number): number {
+    const word = text.slice(start, end)
+    const id = this.dictionary.idOf(word)
+    if (id >= 0) return id
+    const upper = word.toUpperCase()
+    return upper === word ? -1 : this.dictionary.idOf(upper)
+  }
+
+  /**
+   * The longest dictionary word that starts with the Latin letters at `start..latinEnd` and goes on into the characters
+   * after them (T恤, U盘, X光, A4纸, K歌, OK绷), or undefined. The letters alone are never a word of this kind.
+   */
+  private mixedWordFrom(text: string, start: number, latinEnd: number): Token | undefined {
+    let hanEnd = latinEnd
+    while (hanEnd < text.length && hanEnd - start < this.maxLength && classOf(text, hanEnd) === CharClass.Han) hanEnd++
+    for (let end = hanEnd; end > latinEnd; end--) {
+      const id = this.mixedId(text, start, end)
+      if (id >= 0) return { text: text.slice(start, end), start, end, kind: 'word', entryId: id }
+    }
+    return undefined
+  }
+
+  /**
+   * The longest dictionary word that starts inside the run of characters `runStart..runEnd` and ends with the whole run
+   * of Latin letters after it (唱K, 卡拉OK, 打call), or undefined.
+   */
+  private mixedWordEndingAt(text: string, runStart: number, runEnd: number): Token | undefined {
+    let latinEnd = runEnd
+    while (latinEnd < text.length && (classOf(text, latinEnd) === CharClass.Latin || classOf(text, latinEnd) === CharClass.Digit)) latinEnd++
+    for (let start = Math.max(runStart, latinEnd - this.maxLength); start < runEnd; start++) {
+      const id = this.mixedId(text, start, latinEnd)
+      if (id >= 0) return { text: text.slice(start, latinEnd), start, end: latinEnd, kind: 'word', entryId: id }
+    }
+    return undefined
+  }
+
+  /**
+   * Where the words of the clause still arriving stop being final (round 6B). Some rules after the best split read the
+   * rest of the clause, not only the next word, so a word they decide can change, either way, until the clause has
+   * ended (a mark, a Latin word or a number after it, or the line is final):
+   *
+   * - a word that is a word only as a clause of its own (你好, 好的, 知道了, 对了, 有了, 那是, 是的: `hasAloneWithOthers`).
+   *   The clause still arriving is split both ways, as if it holds nothing else and as if it holds more, and its words
+   *   are held from the first one where the two differ: more of the clause can add a word (你好吗 + 洗发水 is 你 好 吗
+   *   洗发水) or turn one into such a word (你好好的有 + 了 is 你好 好的 有了);
+   * - 最好 + 好X: 最 + 好吃 when only particles follow, 最好 + 吃完 when more does (`splitSuperlative`);
+   * - 得了 as a clause of its own (`splitGot`);
+   * - 几分, 十分 ending a clause after a score (`splitCountedPoints`);
+   * - 妈的 with nothing after it in its clause (`splitMomsFromCurse`);
+   * - 长得 by what is said after it, past any degree words (`splitGrow`);
+   * - 把 + object: the object gives its last character back to the verb when no verb follows in the run
+   *   (`splitObjectFromVerb`), so everything after 把.
+   *
+   * The others read only the word before, the word itself or the next word (`splitLittle`, `splitName`,
+   * `splitSurnameFromVerb`, `splitWeekday`, `splitComparedCount`, `splitResultFromObject`, `splitMannerFromThing`,
+   * `splitCountFromWord`, `splitCountedPoints` after a count), which `certainEnd` in live.ts covers by holding a word
+   * until the next word is fixed. Returns the start of the first of `tokens` (the split of `text`) in the run of
+   * characters that ends `text` that one of these rules decides, or `text.length`.
+   */
+  clauseOpenFrom(text: string, tokens: readonly Token[], from: number): number {
+    const end = text.length
+    if (end === 0 || classOf(text, end - 1) !== CharClass.Han) return end
+    let runStart = end
+    while (runStart > 0 && classOf(text, runStart - 1) === CharClass.Han) runStart--
+    let hold = end
+    // The clause split both ways.
+    const before = tokens.find((token) => token.end === runStart && token.kind === 'word')
+    const joined = before !== undefined && !this.dictionary.isParticle(before.entryId)
+    const whole: Token[] = []
+    const split: Token[] = []
+    this.segmentHan(text, runStart, end, whole, joined, 'whole')
+    this.segmentHan(text, runStart, end, split, joined, 'split')
+    for (let k = 0; k < Math.min(whole.length, split.length); k++) {
+      if (whole[k]!.end === split[k]!.end) continue
+      hold = Math.min(whole[k]!.start, split[k]!.start)
+      break
+    }
+    if (hold === end && whole.length !== split.length) hold = whole[Math.min(whole.length, split.length) - 1]?.end ?? runStart
+    for (let k = from; k < tokens.length; k++) {
+      const token = tokens[k]!
+      if (token.start >= hold) break
+      if (token.end <= runStart || token.kind !== 'word') continue
+      const next = tokens[k + 1]?.text ?? ''
+      if (/^(最好|得了|妈的|长得|几分|十分)$/.test(token.text)) return token.start
+      if ((token.text === '最' && next.startsWith('好')) || (token.text === '得' && next === '了') || (token.text === '妈' && next === '的') || (/^[几十]$/.test(token.text) && next === '分') || (token.text === '长' && next === '得')) return token.start
+      if (token.text === '把') return Math.min(hold, token.end)
+    }
+    return hold
+  }
+
+  /**
+   * For text that ends in Latin letters still arriving: the first offset in the characters right before them that could
+   * start one word with them (卡拉 + O may become 卡拉OK, 唱 + K may become 唱KTV), or `text.length` when none can. A
+   * live line keeps no word that ends after it (live.ts, `certainEnd`).
+   */
+  latinJoinStart(text: string): number {
+    const end = text.length
+    let latinStart = end
+    while (latinStart > 0 && (classOf(text, latinStart - 1) === CharClass.Latin || classOf(text, latinStart - 1) === CharClass.Digit)) latinStart--
+    if (latinStart === end) return end
+    let runStart = latinStart
+    while (runStart > 0 && classOf(text, runStart - 1) === CharClass.Han) runStart--
+    const upper = text.slice(0, latinStart) + text.slice(latinStart).toUpperCase()
+    for (let start = Math.max(runStart, latinStart - this.maxLength + 1); start < latinStart; start++) {
+      for (const candidate of [text, upper]) {
+        if (this.dictionary.idAt(candidate, start, end - start) >= 0 || this.dictionary.continues(candidate, start, end - start)) return start
+      }
+    }
+    return end
+  }
+
+  /**
    * Most probable split of a run of Chinese characters: a forward Viterbi pass
    * over every dictionary word that starts at each position, scored by -ln p
    * from conversational word counts.
    */
-  private segmentHan(text: string, start: number, end: number, out: Token[], joined = false): void {
+  private segmentHan(text: string, start: number, end: number, out: Token[], joined = false, alone: 'clause' | 'whole' | 'split' = 'clause', prior: readonly Token[] = []): void {
     const n = end - start
-    this.bestPath(text, start, n, true)
+    this.bestPath(text, start, n, alone !== 'split')
     // A word that is a word only as a clause of its own (好的 "OK", 知道了 "got it") splits when the clause holds
     // anything besides it and particles: 好的东西 is 好 的 东西, 我知道了 is 我 知道 了.
-    if (this.hasAloneWithOthers(n, joined)) this.bestPath(text, start, n, false)
+    // `alone` (clauseOpenFrom only): 'whole' splits as if the clause holds nothing else, 'split' as if it holds more.
+    if (alone === 'clause' && this.hasAloneWithOthers(n, joined, prior)) this.bestPath(text, start, n, false)
     const back = this.back
     const ids = this.ids
     const dictionary = this.dictionary
@@ -191,6 +332,7 @@ export class Segmenter {
     }
     reverseFrom(out, firstIndex)
     splitCountedPoints(text, out, firstIndex, dictionary)
+    splitCountFromWord(text, out, firstIndex, dictionary)
     mergeNumerals(out, firstIndex, dictionary)
     splitSuperlative(text, out, firstIndex, dictionary)
     splitLittle(text, out, firstIndex, dictionary)
@@ -201,31 +343,36 @@ export class Segmenter {
     splitGot(text, out, firstIndex, dictionary)
     splitGrow(text, out, firstIndex, dictionary)
     splitComparedCount(text, out, firstIndex, dictionary)
+    splitResultFromObject(text, out, firstIndex, dictionary)
+    splitMannerFromThing(text, out, firstIndex, dictionary)
+    splitMomsFromCurse(text, out, firstIndex, dictionary)
   }
 
   /**
    * The best path holds a one-clause word and some other word that is not a particle. A form of address before the
    * greeting 你好 is not another word (round 6): 李姐你好, 阿姨你好, 王老师你好 say hello to someone, as 李姐，你好 does.
    */
-  private hasAloneWithOthers(n: number, joined: boolean): boolean {
+  private hasAloneWithOthers(n: number, joined: boolean, prior: readonly Token[] = []): boolean {
     const dictionary = this.dictionary
-    const path: number[] = []
-    for (let k = n; k > 0; k = this.back[k]!) path.push(this.ids[k]!)
-    path.reverse()
-    let greetingAt = path.findIndex((id) => id >= 0 && dictionary.wordOf(id) === '你好')
+    // The words of the run kept before (a resumed split), then the best path: the whole clause.
+    const ids: number[] = []
+    for (let k = n; k > 0; k = this.back[k]!) ids.push(this.ids[k]!)
+    ids.reverse()
+    const path = [...prior.map((token) => ({ id: token.entryId, word: token.text, number: token.kind === 'number' })), ...ids.map((id) => ({ id, word: id < 0 ? '' : dictionary.wordOf(id), number: false }))]
+    let greetingAt = path.findIndex(({ id }) => id >= 0 && dictionary.wordOf(id) === '你好')
     // Words that say which one may come before the form of address (快递小哥你好, 保安叔叔你好), not a person or a deed.
-    const caller = path.slice(0, Math.max(0, greetingAt)).map((id) => (id < 0 ? '' : dictionary.wordOf(id)))
-    const calls = caller.length > 0 && isAddressWord(caller[caller.length - 1]!) && caller.every((word, i) => isAddressWord(word) || (word.length > 0 && !NOT_A_CALLER.test(word) && !dictionary.entry(path[i]!).gloss.startsWith('to ')))
+    const caller = path.slice(0, Math.max(0, greetingAt))
+    const calls = caller.length > 0 && isAddressWord(caller[caller.length - 1]!.word) && caller.every(({ id, word }) => isAddressWord(word) || (word.length > 0 && !NOT_A_CALLER.test(word) && !(id >= 0 && dictionary.entry(id).gloss.startsWith('to '))))
     if (!calls) greetingAt = -1
     let alone = false
     let other = joined
     for (let i = 0; i < path.length; i++) {
-      const id = path[i]!
-      if (id >= 0 && dictionary.isAlone(id)) alone = true
+      const { id, number } = path[i]!
+      if (id >= 0 && !number && dictionary.isAlone(id)) alone = true
       else if (i < greetingAt) continue
       // 了 after it says something changed or got done, which a set phrase cannot take: 你好了吗 is 你 好 了 吗 "are you
       // ready?", not "hello" + 了 吗.
-      else if (id < 0 || !dictionary.isParticle(id) || dictionary.wordOf(id) === '了') other = true
+      else if (id < 0 || number || !dictionary.isParticle(id) || dictionary.wordOf(id) === '了') other = true
     }
     return alone && other
   }
@@ -363,9 +510,16 @@ function splitObjectFromVerb(text: string, list: Token[], from: number, dictiona
       list.splice(k, 2, head, joined)
       continue
     }
+    // The verb may act only in another reading (他把树种在门口 is 树 种 "to plant", not 树种 "tree species"; 种 is zhǒng
+    // "seed" first): annotate.ts reads it zhòng before 在.
     const verb = wordToken(text, object.end - 1, object.end, dictionary)
-    if (verb !== undefined && acts(dictionary, verb)) list.splice(k, 1, head, verb)
+    if (verb !== undefined && actsInSomeReading(dictionary, verb)) list.splice(k, 1, head, verb)
   }
+}
+
+/** A word that acts in one of its readings: 种 zhòng "to plant" (its first reading is zhǒng "seed"). */
+function actsInSomeReading(dictionary: Dictionary, token: Token): boolean {
+  return !dictionary.isParticle(token.entryId) && dictionary.entry(token.entryId).readings.some((reading) => /^to /.test(reading.senses[0] ?? ''))
 }
 
 /**
@@ -607,6 +761,26 @@ function splitCountedPoints(text: string, list: Token[], from: number, dictionar
   }
 }
 
+/**
+ * A count goes on into a word that starts with a numeral (round 6B, the round-6B blind set): 发烧三十八度 split as 三十 +
+ * 八度 "octave"; it is 三十八 + 度 "degrees". Likewise 二十 + 一天, 五十 + 一岁. When a number touches a word made of
+ * numerals and one character that is a word on its own, the numerals join the number (mergeNumerals) and the character
+ * stands alone. Runs before the numerals are joined; 十一 + 点 and 一百分 are left to the rules above.
+ */
+function splitCountFromWord(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = Math.max(from, 1); k < list.length; k++) {
+    const word = list[k]!
+    if (word.text.length < 2 || word.kind !== 'word') continue
+    const count = word.text.slice(0, -1)
+    if (![...count].every((ch) => CHINESE_NUMERALS.includes(ch))) continue
+    const before = touching(list, k)
+    if (before === undefined || !isNumeralToken(before) || isNumeralToken(word)) continue
+    const number = { text: count, start: word.start, end: word.end - 1, kind: 'number' as const, entryId: dictionary.idAt(text, word.start, count.length) }
+    const unit = wordToken(text, word.end - 1, word.end, dictionary)
+    if (unit !== undefined) list.splice(k, 1, number, unit)
+  }
+}
+
 /** Qualities said with a count after them: 大一岁 "a year older", 小一号 "a size smaller", 早两天 "two days earlier". */
 const COMPARED = /^[大小多少高矮早晚长短胖瘦重轻贵快慢]$/
 /** What such a count counts (not 点: 大一点 is 大 + 一点 "a bit bigger"). */
@@ -624,6 +798,68 @@ function splitComparedCount(text: string, list: Token[], from: number, dictionar
     const quality = wordToken(text, word.start, word.start + 1, dictionary)
     const count = wordToken(text, word.start + 1, word.end, dictionary)
     if (quality !== undefined && count !== undefined) list.splice(k, 1, quality, count)
+  }
+}
+
+/**
+ * One-character words that come before a verb without being one that 上/下 completes (在上菜 "serving", 别上班, 还上班,
+ * 去上课): helping verbs, adverbs and negations, whatever other readings they have (在 "to exist", 还 huán, 别 "to leave").
+ */
+const NOT_A_RESULT_VERB = /^(在|正|要|想|会|能|该|得|别|不|没|都|也|就|还|再|先|快|又|才|刚|去|来|让|叫|请|帮|给|爱|敢|学|跟|和|把|被|从|往|向|到|一|老|总|早|晚)$/
+
+/**
+ * A verb + 上 or 下 + a thing: 上/下 completes the verb and the thing is its object (种上菜 is 种 上 菜 "plant
+ * vegetables", 换上鞋 is 换 上 鞋 "put shoes on", 端上菜来 is 端 上 菜 来), not 上菜 "to serve food" or 上鞋 "to sole a
+ * shoe" after a word that cannot take an object then. Only when the word before is one character that is a verb in some
+ * reading (种 is zhǒng "seed" or zhòng "to plant") and not a helping word (他们在上菜, 别上班, 去上课 keep their word),
+ * the word is itself something done (上衣 "jacket" after 穿 stays), and its rest is a word on its own that names a thing.
+ */
+function splitResultFromObject(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = Math.max(from, 1); k < list.length; k++) {
+    const word = list[k]!
+    if (word.text.length !== 2 || !/^[上下]$/.test(word.text.charAt(0)) || !acts(dictionary, word)) continue
+    const verb = touching(list, k)
+    if (verb === undefined || verb.kind !== 'word' || verb.text.length !== 1 || NOT_A_RESULT_VERB.test(verb.text) || !actsInSomeReading(dictionary, verb)) continue
+    // 上楼, 下山, 上车: going somewhere, which a verb of moving takes whole (搬上楼 "carry upstairs").
+    if (/^(楼|山|车|床|班|课|街|网|学|岸|台|坡|桥)$/.test(word.text.charAt(1))) continue
+    const thing = wordToken(text, word.start + 1, word.end, dictionary)
+    const result = wordToken(text, word.start, word.start + 1, dictionary)
+    if (thing === undefined || result === undefined || acts(dictionary, thing) || dictionary.isParticle(thing.entryId)) continue
+    list.splice(k, 1, result, thing)
+  }
+}
+
+/**
+ * The manner 得 before a clause of its own (冰得手都麻了 "so cold my hands went numb", 冻得手也红了) is 得 + 手, not 得手
+ * "to go smoothly": after a word in the same run, when 都/也/直/一直/全 follows, which says how far it went. 他得手了 and
+ * 小偷没得手 keep the word.
+ */
+function splitMannerFromThing(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = Math.max(from, 1); k + 1 < list.length; k++) {
+    const word = list[k]!
+    if (word.text.length !== 2 || word.text.charAt(0) !== '得' || touching(list, k) === undefined) continue
+    const next = list[k + 1]!
+    if (next.start !== word.end || !/^(都|也|直|一直|全)$/.test(next.text)) continue
+    const de = wordToken(text, word.start, word.start + 1, dictionary)
+    const thing = wordToken(text, word.start + 1, word.end, dictionary)
+    if (de === undefined || thing === undefined || acts(dictionary, thing)) continue
+    list.splice(k, 1, de, thing)
+  }
+}
+
+/**
+ * 妈的 "damn it" is a curse said on its own (妈的，又停电了; 去你妈的！). With a word after it in its clause it is 妈 + 的,
+ * whose: 你妈的手机 "your mom's phone" (round 6B, once 你妈 stopped being one word).
+ */
+function splitMomsFromCurse(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = from; k + 1 < list.length; k++) {
+    const word = list[k]!
+    if (word.text !== '妈的') continue
+    const rest = restOfRun(list, k)
+    if (!rest.some((token) => token.entryId < 0 || !dictionary.isParticle(token.entryId))) continue
+    const mom = wordToken(text, word.start, word.start + 1, dictionary)
+    const of = wordToken(text, word.start + 1, word.end, dictionary)
+    if (mom !== undefined && of !== undefined) list.splice(k, 1, mom, of)
   }
 }
 

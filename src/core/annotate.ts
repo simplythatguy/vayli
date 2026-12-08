@@ -157,6 +157,9 @@ function contextReading(char: string, { prev, next, before, doing = () => false,
     case '种':
       if (isCounting(prev)) return 'zhong3'
       if ((p !== undefined && PRONOUNS.has(p)) || (n !== undefined && ['花', '菜', '树', '地', '草'].includes(n))) return 'zhong4'
+      // Planted: a result, a direction or an aspect right after it (种上菜, 种下树, 种了花, 种在阳台上, 种好了); the measure
+      // 种 "kind" comes after a count or 这/那 (above), never before these.
+      if (n !== undefined && ['上', '下', '了', '着', '过', '好', '完', '在', '到', '出', '满', '活'].includes(n)) return 'zhong4'
       return 'zhong3'
     case '干':
       if (p !== undefined && ['很', '太', '挺', '真', '特别', '非常', '比较'].includes(p)) return 'gan1'
@@ -214,16 +217,26 @@ function contextReading(char: string, { prev, next, before, doing = () => false,
 const amount = (token: Token | undefined): boolean =>
   token !== undefined && (token.kind === 'number' || isNumeralText(token.text) || /^(多少|几|好几|半|一个|两个|几个|好久|很久|一会儿|一会)/.test(token.text))
 
-/** A quality or a feeling, by the English of its everyday sense (渴 "thirsty", 冷 "cold"): see `QUALITY`. */
+/**
+ * A quality or a feeling, by the English of its everyday sense (渴 "thirsty", 冷 "cold"): see `QUALITY`. A later sense
+ * counts when it is wholly one (round 6B): 冰 "ice" is also "(of an object) to feel cold" (冰得手都麻了), 潮 "tide" also
+ * "damp; moist; humid", 难堪 "hard to take" also "embarrassed".
+ */
 function isQuality(dictionary: Dictionary, token: Token | undefined): boolean {
   if (token === undefined || token.kind !== 'word') return false
-  const first = dictionary.entry(token.entryId).readings[0]?.senses[0] ?? ''
-  return first.split(';').some((part) => {
-    // One word, or a word and its degree: "thirsty", "scalding hot", "very hot" (not "hot pot", "old man").
-    const words = part.replace(/\([^)]*\)/g, ' ').trim().toLowerCase().split(/\s+/)
+  const senses = dictionary.entry(token.entryId).readings[0]?.senses ?? []
+  // One word, or a word and its degree: "thirsty", "scalding hot", "very hot" (not "hot pot", "old man"); "to feel cold".
+  const isOne = (part: string) => {
+    const words = part.replace(/\([^)]*\)/g, ' ').trim().toLowerCase().replace(/^to (feel|be|become|get) /, '').split(/\s+/)
     return words.length <= 2 && QUALITY.has(words[words.length - 1]!)
-  })
+  }
+  const parts = (sense: string) => sense.split(';').filter((part) => part.trim().length > 0)
+  // A later sense of one English word that also names a thing (灯 "lamp; light") is not enough.
+  const plainly = (sense: string) => parts(sense).length > 1 || /^\(of |^to (feel|be|become|get) /.test(sense.trim()) || !NAMES_TOO.has(sense.trim().toLowerCase())
+  return parts(senses[0] ?? '').some(isOne) || senses.slice(1).some((sense) => parts(sense).length > 0 && parts(sense).every(isOne) && plainly(sense))
 }
+/** Quality words that are also things: a later sense of only one of them does not make a word a quality. */
+const NAMES_TOO = new Set('light dark cold heat pain fear dread joy pride happiness nausea headache stomachache toothache content worn full hard poor rich'.split(' '))
 
 /**
  * Something done, starting at `tokens[at]`, after 得 with a thing before it (碗得消毒, 书得还, 菜得热一下, 车得加油): a
@@ -231,18 +244,30 @@ function isQuality(dictionary: Dictionary, token: Token | undefined): boolean {
  * a word with a "to …" sense among its first two (检查 "inspection; to examine", 喂 "hey; to feed", 加油), or 还 ending
  * its clause (huán, "to give back").
  */
-function isDone(dictionary: Dictionary, tokens: readonly Token[], at: number): boolean {
+function isDone(dictionary: Dictionary, tokens: readonly Token[], at: number, depth = 0): boolean {
   const next = tokens[at]
   if (doing(dictionary, next)) return true
   if (next === undefined || next.kind !== 'word' || dictionary.entry(next.entryId).particle) return false
   const following = tokens[at + 1]
+  // When it is to be done, then the deed (round 6B): 药得饭后吃, 作业得明天交, 这个得晚上做. A time word, or a thing and
+  // 后/前/以后 …, before something done.
+  if (depth === 0 && isWhen(dictionary, next)) return isDone(dictionary, tokens, at + 1, 1)
+  if (depth === 0 && following !== undefined && following.start === next.end && WHEN_AFTER.has(following.text) && isThing(dictionary, next)) return isDone(dictionary, tokens, at + 2, 1)
   if (following !== undefined && (following.text === '一下' || (following.text === '一' && tokens[at + 2]?.text === next.text))) return true
   // 盖好, 盖上, 拆开: a result right after it makes it something done.
   const senses = dictionary.entry(next.entryId).readings[0]?.senses ?? []
   if (following !== undefined && following.start === next.end && /^(好|完|掉|上|下|开|住|走|干净|起来|回去|回来|出来|进去)$/.test(following.text) && !DEGREE.has(next.text) && !['也', '都', '就', '还', '又', '才', '再', '没', '最', '更'].includes(next.text)) return true
   if (next.text === '还') return following === undefined || following.kind === 'punct' || following.text === '了'
-  return senses.slice(0, 2).some((sense) => /^to /.test(sense))
+  // Any sense that acts (round 6B: 冷藏 "refrigeration; cold storage; to keep (food) in cold storage", 鸡蛋得冷藏). The
+  // word before 得 is a thing, so nothing here is a quality being described.
+  return senses.some((sense) => /^to /.test(sense))
 }
+
+/** What comes after a thing to say when (饭后, 睡觉前, 下班以后): 药得饭后吃. */
+const WHEN_AFTER = new Set(['后', '前', '以后', '以前', '之后', '之前', '时', '的时候'])
+/** A word that says when: 明天, 晚上, 周末, 下午 (by its English). */
+const WHEN_ENGLISH = /^(\([^)]*\) )?(today|tomorrow|tonight|yesterday|morning|afternoon|evening|night|noon|midnight|weekend|this week|next week|this month|next month|next year|day after tomorrow|now|later|right now|in the morning|in the evening|at night|(the )?(end|beginning|start|middle) of the (week|month|year))\b/i
+const isWhen = (dictionary: Dictionary, token: Token): boolean => token.kind === 'word' && WHEN_ENGLISH.test(dictionary.entry(token.entryId).gloss)
 
 /**
  * What starts at `tokens[at]` is a reaction the manner 得 leads into, not something to be done: a reaction of the body or
@@ -257,6 +282,9 @@ function isReaction(dictionary: Dictionary, tokens: readonly Token[], at: number
   if (next.text.length >= 3 && /不/.test(next.text.slice(1, -1))) return true
   const following = tokens[at + 1]
   if (following !== undefined && (following.text === '不' || following.text === '得')) return true
+  // A clause of its own with what it did to someone (冰得手都麻了, 哭得眼睛都红了, 累得腿也软了, 冷得牙直打颤): a thing,
+  // then 都/也/直, says how far it went. Something to be done never starts that way (碗得都洗了 has no thing first).
+  if (following !== undefined && /^(都|也|直|一直|全)$/.test(following.text) && isThing(dictionary, next)) return true
   if (following?.text === '了') {
     const after = tokens[at + 2]
     return after !== undefined && after.kind !== 'punct' && !['再', '才', '就', '以后', '之后', '吗', '吧', '呢', '啊', '没'].includes(after.text)

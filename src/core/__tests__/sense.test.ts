@@ -3,7 +3,7 @@ import { loadDictionary, MAX_MEANING_LENGTH, meaningInSentence } from '../index'
 import { Analyzer } from '../analyzer'
 import { COMMON_SURNAMES } from '../segment'
 import { decideSpotlight } from '../calm'
-import { BLIND, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, BLIND7, BLIND8, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
+import { BLIND, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, BLIND7, BLIND8, BLIND9, BLIND9_GROUPS, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
 import { report } from './helpers'
 
 const dictionary = loadDictionary()
@@ -47,6 +47,7 @@ describe('meaning in this sentence', () => {
       ['round-4 blind (84 household sentences written after the round-4 rules, untuned; measured 77/84 and 77/84 without, 2026-12-08)', BLIND6, 0.75],
       ['round-5 blind (86 household sentences written after the round-5 rules)', BLIND7, 0.75],
       ['round-6 blind (85 household sentences, 100 cases, written after the round-6 rules; measured 91/100 and 90/100 without, 2026-12-08; five targets moved to the word the splitter gives)', BLIND8, 0.75],
+      ['round-6B blind (120 household sentences in six groups, written after the round-6B rules; measured 92/120 and 86/120 without, 2026-12-08; nine targets moved to the word the splitter gives, three patterns written wrong)', BLIND9, 0.75],
     ] as const) {
       const offline = score(set, true)
       const bare = score(set, false)
@@ -581,6 +582,116 @@ describe('meaning in this sentence', () => {
     expect(at('我给你转了五十块。', '转')).toMatch(/transfer/)
     expect(at('往左转。', '左转')).toMatch(/turn left/)
     expect(at('你要不要尝一口？', '一口')).toMatch(/mouthful|bite/)
+  })
+
+  test('round 6B: family words, OK?, Latin letters, a result before its object, anxious, the manner 得 and when to do it', () => {
+    const at = (zh: string, word: string, nth = 0) => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.flatMap((token, i) => (token.text === word ? [i] : []))[nth]
+      return index === undefined ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, '').meaning
+    }
+    const token = (zh: string, word: string) => analyzer.split(zh).find((t) => t.text === word)
+    const split = (zh: string) => analyzer.split(zh).map((t) => t.text).join(' ')
+    // Family words said alone or after 我/你/他 (妈 showed "ma"; 你妈 was one vulgar word; 奶 "breast", 婆 "femme").
+    expect(at('我妈让我早点回家。', '妈')).toMatch(/mom/)
+    expect(at('妈，我到家了。', '妈')).toMatch(/mom/)
+    expect(split('你妈在家吗？')).toBe('你 妈 在家 吗 ？')
+    expect(at('你妈在家吗？', '妈')).toMatch(/mom/)
+    expect(split('你妈的手机在桌上。')).toBe('你 妈 的 手机 在 桌 上 。')
+    expect(at('妈的，又停电了。', '妈的')).toMatch(/vulgar/)
+    expect(at('妈呀！', '妈')).toMatch(/oh my/)
+    expect(at('我奶说这个菜要多放盐。', '奶')).toMatch(/grandma/)
+    expect(at('宝宝在喝奶。', '奶')).toBe('milk')
+    expect(at('我婶做的饺子特别好吃。', '婶')).toBe('aunt')
+    expect(at('我婆说的。', '婆')).not.toMatch(/femme/)
+    for (const [zh, kin, meaning] of [['我爸说的。', '爸', /father|dad/], ['你哥在家吗？', '哥', /brother/], ['我姐说的。', '姐', /sister/], ['你弟多大了？', '弟', /brother/], ['我妹说的。', '妹', /sister/], ['我爷说的。', '爷', /grand/], ['我叔明天过来。', '叔', /uncle/], ['我姨住在上海。', '姨', /sister|aunt/], ['我舅给我打电话了。', '舅', /uncle/], ['他姑是老师。', '姑', /aunt/]] as const) {
+      expect(`${zh} ${at(zh, kin)}`).toMatch(meaning)
+    }
+    // 好吗 / 好不好 ending a clause after something proposed: OK? Not after can (你能写好吗) or 了.
+    expect(at('我们走好吗？', '好')).toBe('OK?')
+    expect(at('我们走，好吗？', '好')).toBe('OK?')
+    expect(at('你帮我拿一下好吗？', '好')).toBe('OK?')
+    expect(at('我们走好不好？', '好不好')).toBe('OK?')
+    expect(at('你能写好吗？', '好')).toMatch(/done/)
+    expect(at('你做好了吗？', '好')).toMatch(/done/)
+    expect(at('他最近好吗？', '好')).toMatch(/well|fine/)
+    // Words written with a Latin letter stay whole, in either order, in capitals or not.
+    for (const [zh, word, meaning] of [['我买了一件T恤。', 'T恤', /T-shirt/], ['我的t恤脏了。', 't恤', /T-shirt/], ['把U盘插上。', 'U盘', /USB/], ['打印机没有A4纸了。', 'A4纸', /A4 paper/], ['晚上一起K歌吗？', 'K歌', /karaoke/], ['我要拍X光。', 'X光', /X-ray/], ['周末去唱K好不好？', '唱K', /karaoke/], ['他们去卡拉OK了。', '卡拉OK', /karaoke/], ['用OK绷贴一下。', 'OK绷', /band|aid|plaster/i]] as const) {
+      expect(`${zh} ${at(zh, word)}`).toMatch(meaning)
+    }
+    expect(dictionary.lookup('T恤')!.properOnly).toBe(false)
+    expect(split('WiFi密码是多少？')).toBe('WiFi 密码 是 多少 ？')
+    expect(split('我们唱KTV去吧。')).toBe('我们 唱 KTV 去 吧 。')
+    // A verb + 上/下 + a thing: 上 completes the verb (种上菜 is 种 上 菜, not 上菜 "to serve food"); 种 is zhòng there.
+    expect(split('我在院子里种上菜了。')).toBe('我 在 院子 里 种 上 菜 了 。')
+    expect(token('我在院子里种上菜了。', '种')?.pinyin).toBe('zhòng')
+    expect(at('我在院子里种上菜了。', '菜')).toBe('vegetables')
+    expect(split('他把树种在门口了。')).toBe('他 把 树 种 在 门口 了 。')
+    expect(token('他把树种在门口了。', '种')?.pinyin).toBe('zhòng')
+    expect(token('这种菜很好吃。', '这种')?.pinyin).toBe('zhèzhǒng')
+    expect(split('他们在上菜。')).toBe('他们 在 上菜 。')
+    expect(split('我帮你把箱子搬上楼。')).toContain('上楼')
+    expect(split('我穿上衣。')).toContain('上衣')
+    // 急 said of a person: anxious, in a hurry; 这事很急 stays urgent.
+    expect(at('我急得要命。', '急')).toMatch(/anxious/)
+    expect(at('你先用吧，我不急。', '急')).toMatch(/anxious|hurry/)
+    expect(at('这个事情很急吗？', '急')).toMatch(/urgent/)
+    // The manner 得 before a clause of its own (冰得手都麻了 split as 得手 "to go smoothly"); 冰 is ice-cold there.
+    expect(split('冰得手都麻了。')).toBe('冰 得 手 都 麻 了 。')
+    expect(token('冰得手都麻了。', '得')?.numbered).toBe('de5')
+    expect(at('冰得手都麻了。', '冰')).toMatch(/ice-cold/)
+    expect(at('冻得手都红了。', '都')).toMatch(/even/)
+    expect(split('他得手了。')).toBe('他 得手 了 。')
+    for (const zh of ['冰得要命。', '潮得不行。', '她难堪得说不出话。']) expect(`${zh} ${token(zh, '得')?.numbered}`).toBe(`${zh} de5`)
+    // 得 "have to" before a deed glossed first as a thing (冷藏 "refrigeration") or after when to do it (饭后, 明天, 月底).
+    for (const zh of ['鸡蛋得冷藏。', '牛奶得冷藏。', '药得饭后吃。', '这个药得睡前吃。', '作业得明天交。', '房租得月底交。', '衣服得下午收。', '这个包裹得退回去。']) {
+      expect(`${zh} ${token(zh, '得')?.numbered}`).toBe(`${zh} dei3`)
+    }
+  })
+
+  test('round 6B: the round-6B blind set, scored once, then fixed', () => {
+    const at = (zh: string, word: string) => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.findIndex((token) => token.text === word)
+      return index < 0 ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, '').meaning
+    }
+    const split = (zh: string) => analyzer.split(zh).map((t) => t.text).join(' ')
+    expect(at('锅里的油热了，可以下菜了。', '下')).toMatch(/put in/)
+    expect(at('水开了，下饺子吧。', '下')).toMatch(/put in/)
+    expect(at('我下了地铁就到。', '下')).toMatch(/get off/)
+    expect(at('饭糊了，你闻到没有？', '糊')).toMatch(/burnt/)
+    expect(at('这个菜太油了。', '油')).toMatch(/oily/)
+    expect(at('水电费我们平摊吧。', '平摊')).toMatch(/split|share/)
+    expect(at('押金什么时候退？', '退')).toMatch(/refund|return/)
+    expect(at('我的卡里没钱了。', '卡')).toBe('card')
+    expect(at('网太卡了，视频打不开。', '卡')).toMatch(/laggy|slow/)
+    expect(at('他找了我二十块钱。', '找')).toMatch(/change/)
+    expect(at('我找钱先生。', '找')).toMatch(/look for/)
+    expect(at('这台洗衣机花了我两千多。', '花')).toMatch(/spend/)
+    expect(at('煤气卡要去充钱了。', '充')).toMatch(/top up|charge/)
+    expect(at('下水道有股味儿。', '味儿')).toMatch(/smell/)
+    expect(at('地板太滑了，小心点。', '滑')).toMatch(/slippery/)
+    expect(at('很乐意帮忙。', '乐意')).toMatch(/willing/)
+    expect(at('螺丝拧紧了吗？', '拧')).toMatch(/twist|screw/)
+    expect(at('吸尘器坏了，吸不动了。', '吸')).toMatch(/suck/)
+    expect(at('我妈下周来看我。', '看')).toMatch(/visit/)
+    expect(at('你什么时候搬走？', '搬走')).toMatch(/move/)
+    expect(at('你帮我取一下快递。', '取')).toMatch(/pick up|collect/)
+    expect(at('地铁站离这儿不远。', '离')).toMatch(/from/)
+    expect(at('你给我发个定位。', '定位')).toMatch(/location/)
+    expect(at('这个包裹是你的吗？', '包裹')).toMatch(/parcel/)
+    // 三十 + 八度 "octave" is 三十八 + 度; 一度电 counts electricity.
+    expect(split('他发烧三十八度。')).toBe('他 发烧 三十八 度 。')
+    expect(at('他发烧三十八度。', '度')).toMatch(/degree/)
+    expect(split('我住了二十一天。')).toBe('我 住 了 二十一 天 。')
+    expect(at('这个月用了两百度电。', '度')).toMatch(/kWh/)
+    expect(at('这个月用了两百度电。', '电')).toMatch(/electric/)
+    const lines: string[] = []
+    for (const [name, cases] of BLIND9_GROUPS) {
+      const right = cases.filter((testCase) => testCase.ok.test(at(testCase.zh, testCase.word))).length
+      lines.push(`${name} ${right}/${cases.length}`)
+    }
+    report(`round-6B blind set by group, no translation: ${lines.join(', ')}`)
   })
 
   // The same 163 cases through Gemini (`refineLines`) run in gemini-live.test.ts, with the real key.

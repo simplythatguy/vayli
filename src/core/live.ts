@@ -239,7 +239,10 @@ const CONTINUATIONS = ['。', '了', '吃', '调', '人', '老师', '一']
  *   longer dictionary word (`Dictionary.continues`), or at the end itself; the words before it are the best split up
  *   to `q`. So a word end is certain from Viterbi's side when the best split up to every such `q` ends a word there.
  * - The rules after the split read the words after a word (segment.ts: 把 + object + verb, 最好 + particles, a surname
- *   + title, 得, 长, numbers), so the word end must also survive each of `CONTINUATIONS`.
+ *   + title, 得, 长, numbers), so the word (its start and its end, round 6B) must also survive each of `CONTINUATIONS`.
+ * - A word that a rule reading the rest of its clause decides (你好 only as a clause of its own, 最好 + 好吃, 得了, 几分,
+ *   妈的, 长得, everything after 把: `Segmenter.clauseOpenFrom`) is final only once its clause has ended (round 6B:
+ *   你好吗 streamed showed 你好 "hello", which 你好吗洗发水 splits as 你 好).
  *
  * A mark that cannot go on ends every word before it; a Latin word, number, space or run of dots may still go on.
  */
@@ -248,18 +251,30 @@ function certainEnd(text: string, tokens: readonly Token[], keep: number, analyz
   const from = keep === 0 ? 0 : tokens[keep - 1]!.end
   const last = tokens[tokens.length - 1]
   if (last === undefined || last.end <= from) return from
-  if (!isHanCode(text.charCodeAt(length - 1))) return last.kind === 'punct' && !'…—.'.includes(last.text.charAt(0)) ? length : last.start
+  if (!isHanCode(text.charCodeAt(length - 1))) {
+    if (last.kind === 'punct' && !'…—.'.includes(last.text.charAt(0))) return length
+    // Latin letters may still go on, and may join the characters just before them into one word (卡拉 + OK, 唱 + K).
+    const upTo = Math.min(last.start, analyzer.segmenter.latinJoinStart(text))
+    let certain = from
+    for (let k = keep; k < tokens.length && tokens[k]!.end <= upTo; k++) certain = tokens[k]!.end
+    return certain
+  }
   const segmenter = analyzer.segmenter
-  const ends = new Set<number>()
-  for (let k = keep; k < tokens.length; k++) if (tokens[k]!.end < length) ends.add(tokens[k]!.end)
+  // Words, not only word ends, must survive: a rule can keep an end and change the word before it (你好|吗 and
+  // 你|好|吗|吃 both end a word after 好).
+  const key = (token: Token) => `${token.start}:${token.end}`
+  const words = new Set<string>()
+  for (let k = keep; k < tokens.length; k++) if (tokens[k]!.end < length) words.add(key(tokens[k]!))
   const keepOnly = (split: readonly Token[], upTo: number) => {
-    const here = new Set<number>()
-    for (let k = keep; k < split.length; k++) here.add(split[k]!.end)
-    for (const end of ends) if (end <= upTo && !here.has(end)) ends.delete(end)
+    const here = new Set<string>()
+    for (let k = keep; k < split.length; k++) here.add(key(split[k]!))
+    for (const word of words) if (Number(word.slice(word.indexOf(':') + 1)) <= upTo && !here.has(word)) words.delete(word)
   }
   let runStart = length
   while (runStart > from && isHanCode(text.charCodeAt(runStart - 1))) runStart--
-  let bound = length
+  // A word that a rule reading the rest of the clause decides is final only once the clause has ended (segment.ts).
+  // The whole open clause is read, kept words too: a 把 kept already still holds the words after it.
+  let bound = segmenter.clauseOpenFrom(text, tokens, 0)
   for (let q = Math.max(runStart, length - MAX_SEGMENT_LENGTH + 1); q < length; q++) {
     if (!analyzer.dictionary.continues(text, q, length - q)) continue
     bound = Math.min(bound, q)
@@ -279,7 +294,7 @@ function certainEnd(text: string, tokens: readonly Token[], keep: number, analyz
   let certain = from
   for (let k = keep; k < tokens.length; k++) {
     const token = tokens[k]!
-    if (token.end > bound || !ends.has(token.end)) break
+    if (token.end > bound || !words.has(key(token))) break
     const particle = token.kind === 'word' && analyzer.dictionary.isParticle(token.entryId)
     if (!particle || token.start <= runStartOf(text, token.start)) certain = token.end
   }
@@ -317,6 +332,8 @@ class TextStream {
    * starts with the text of that length, so after a revision the one found for the longest unchanged length still holds.
    */
   private readonly certainAt: { readonly length: number; readonly certain: number }[] = []
+  /** Where the words of the clause still arriving stop being final (`Segmenter.clauseOpenFrom`). */
+  private open = 0
 
   constructor(exact = false) {
     this.exact = exact
@@ -324,7 +341,7 @@ class TextStream {
 
   /** Offset at or before which a word end is final: the next update keeps every word that ends there. */
   stableEnd(): number {
-    return this.final ? this.text.length : Math.max(this.text.length - STABLE_LOOKBACK, this.certain)
+    return this.final ? this.text.length : Math.max(Math.min(this.text.length - STABLE_LOOKBACK, this.open), this.certain)
   }
 
   /** Returns true when the text changed. */
@@ -341,7 +358,10 @@ class TextStream {
       // A revision: only what was found certain for a text the new one still starts with holds.
       while (this.certainAt.length > 0 && this.certainAt[this.certainAt.length - 1]!.length > common) this.certainAt.pop()
       const certain = this.certainAt[this.certainAt.length - 1]?.certain ?? 0
-      const stableEnd = Math.max(common - STABLE_LOOKBACK, certain)
+      // Words `STABLE_LOOKBACK` characters behind the edge are kept, but not one that a rule reading the rest of its clause
+      // decides while that clause is still open in the text both share (把门锁上 | 了你是… : 门 锁上 or 门锁 上).
+      const open = analyzer.segmenter.clauseOpenFrom(text.slice(0, common), this.tokens, 0)
+      const stableEnd = Math.max(Math.min(common - STABLE_LOOKBACK, open), certain)
       let keep = 0
       while (keep < this.tokens.length && this.tokens[keep]!.end <= stableEnd) keep++
       const tokens = this.tokens.slice(0, keep)
@@ -349,6 +369,7 @@ class TextStream {
       this.tokens = tokens
       this.kept = Math.min(this.kept, keep)
       this.certain = this.exact ? certainEnd(text, tokens, keep, analyzer) : 0
+      this.open = analyzer.segmenter.clauseOpenFrom(text, tokens, 0)
       if (this.exact) this.certainAt.push({ length: text.length, certain: this.certain })
     } else this.certain = 0
     return true
