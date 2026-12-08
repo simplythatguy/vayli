@@ -1,7 +1,7 @@
 #!/bin/sh
 # Compiles the Android engine's LineForm, HeldAudio, the rotation rules, the floor tracker and the voice guard with the JVM Kotlin compiler from the Gradle cache and checks them:
 # LineForm and the floor tracker's run decisions against the learning core's fixtures, the others against their checks
-# (the utterance tracker on the recorded late translation of run 1). Needs JAVA_HOME (openjdk 17) and a Gradle cache with Kotlin 2.2.0.
+# (the utterance tracker on the recorded late translation of run 1 and the constructed conversations). Needs JAVA_HOME (openjdk 17) and a Gradle cache with Kotlin 2.2.0.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../../../.."
@@ -34,4 +34,4 @@ mkdir -p "$out"
 "$java" -cp "$cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp "$stdlib" -d "$out" \
   $(for name in UtteranceTracker Utterance SpokenLanguage LanguageFamily ScriptRuns TranscriptCleaner TranscriptUpdate TimingRecord; do printf '%s ' "$here/../../android/src/main/java/com/margelo/nitro/app/liveinterpreter/core/$name.kt"; done) \
   "$here/TrackerLateCheck.kt" 2>&1 | grep -v '^warning' || true
-"$java" -cp "$out:$stdlib" TrackerLateCheckKt
+"$java" -cp "$out:$stdlib" TrackerLateCheckKt "$here/../fixtures/conversations.tsv"

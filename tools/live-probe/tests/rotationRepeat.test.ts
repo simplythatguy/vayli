@@ -19,7 +19,7 @@ describe('RotationRepeat (probe copy)', () => {
     expect(kept).toEqual(['t1', 'a1', 't2', 'a2'])
     expect(filter.dropped).toEqual([])
   })
-  test('recorded probe rotation 14-20-44: a piece followed by more of the same run is dropped with its audio; the last one is not proof', () => {
+  test('recorded probe rotation 14-20-44: a run of five words said again in order is a replay; its pieces and the voice between them are dropped', () => {
     const filter = new RotationRepeat<string>(15_962, [' the kitchen and', ' living room because'])
     for (const piece of [' the floor is really', ' dirty.', ' After I finish', ' cleaning,']) filter.oldSaid(piece)
     const kept = replay(filter, [
@@ -27,8 +27,9 @@ describe('RotationRepeat (probe copy)', () => {
       ['living', out(' living room,'), 21_011], ['l1', voice(), 21_011],
       ['because', out(' because we can walk'), 21_011], ['b1', voice(), 21_011], ['market', out(' to the market'), 21_011],
     ])
-    expect(kept).toEqual(['living', 'l1', 'because', 'b1', 'market'])
-    expect(filter.dropped).toEqual(['the kitchen and'])
+    // The last 850 ms of voice after the run may be the next piece's voice running ahead: kept.
+    expect(kept).toEqual(['l1', 'because', 'b1', 'market'])
+    expect(filter.dropped).toEqual(['the kitchen and', ' living room,'])
     expect(filter.state).toBe('done')
   })
   test('recorded drain 14-07-39: a run that reaches the end of the old words is all dropped; its trailing voice is cut except what may be the new words\' voice', () => {
@@ -73,7 +74,52 @@ describe('RotationRepeat (probe copy)', () => {
     expect(replay(ahead, [['new', out('Hello,'), 2]])).toEqual(['early', 'new'])
     const repeated = new RotationRepeat<string>(0, [' the kitchen and', ' living room because'])
     expect(replay(repeated, [['early', voice(), 1], ['kitchen', out('the kitchen and'), 2], ['living', out(' living room'), 3], ['new', out(' so we can eat'), 4]]))
-      .toEqual(['living', 'new'])
+      .toEqual(['new'])
+  })
+  test('the fresh prefix is heard however the model batches it (Sol, round 5): every split of the same sentence', () => {
+    const splits = (words: string[]): string[][] => {
+      if (words.length <= 1) return [words]
+      return splits(words.slice(1)).flatMap((rest) => [[words[0]!, ...rest], [words[0]! + rest[0]!, ...rest.slice(1)]])
+    }
+    const cases: [string, string[], boolean][] = [
+      ['I will wash the dishes.', ['I', ' will', ' wash', ' the', ' clothes.'], false],
+      ['我今天早上买了牛奶和鸡蛋。', [...'我今天早上买了面包。'], false],
+      ['I will wash the dishes.', ['I', ' will', ' wash', ' the', ' dishes.'], true],
+      ['我今天早上买了牛奶和鸡蛋。', [...'我今天早上买了牛奶和鸡蛋。'], true],
+    ]
+    for (const [old, words, repeat] of cases) {
+      for (const pieces of splits(words)) {
+        // Fresh words: delivered whole at any cadence (together, 300 ms and 1000 ms apart), whatever the split.
+        for (const gap of [0, 300, 1000]) {
+          const filter = new RotationRepeat<string>(0, [old])
+          const kept = replay(filter, pieces.flatMap((piece, i): [string, ReplacementEvent, number][] => [[piece, out(piece), 100 + i * gap], [`${piece}~`, voice(), 100 + i * gap + 10]]))
+          // Words heard of a replay (a lone punctuation mark kept with the voice after a dropped replay says nothing).
+          const text = kept.filter((label) => !label.endsWith('~') && /\p{L}/u.test(label)).join('')
+          if (!repeat) expect(kept.filter((label) => !label.endsWith('~')).join('')).toBe(words.join(''))
+          else if (gap === 0) {
+            // What is heard of a replay is never out of order: a prefix. Pieces too short to start a run far from the
+            // end of the old words (one word, or fewer than three Han characters) are heard; when every piece but the
+            // last is distinctive, the whole replay is dropped.
+            expect(words.filter((piece) => /\p{L}/u.test(piece)).join('').replace(/[。.]/g, '').startsWith(text.replace(/[。.]/g, ''))).toBe(true)
+            const distinctive = pieces.slice(0, -1).every((piece) => (/[a-z]/i.test(piece) ? piece.trim().split(' ').length >= 2 : [...piece.replace(/[^一-鿿]/g, '')].length >= 3))
+            if (distinctive) expect(text).toBe('')
+          }
+        }
+      }
+    }
+  })
+  test('no item waits longer than the hold, counted from the oldest held piece (Sol, round 5)', () => {
+    const filter = new RotationRepeat<string>(0, ['I will wash the dishes.'])
+    expect(filter.deliver(out('I'), 'i', 0)).toEqual([])
+    expect(filter.deliver(out(' will'), 'will', 1000)).toEqual([])
+    expect(filter.deadline).toBe(REPEAT_HOLD_MS)
+    expect(filter.flush(REPEAT_HOLD_MS)).toEqual(['i', 'will'])
+  })
+  test('a short Chinese piece far from the end of the old words is not held (council round 5, S-1)', () => {
+    const filter = new RotationRepeat<string>(0, ['我们先吃饭，然后再打扫厨房，最后一起看电影。'])
+    expect(filter.deliver(out('我们'), 'fresh', 1)).toEqual(['fresh'])
+    // Near the end the same length may start a run: 电影 is the old words' last two characters.
+    expect(new RotationRepeat<string>(0, ['我们先吃饭，然后再打扫厨房，最后一起看电影。']).deliver(out('电影。'), 'held', 1)).toEqual([])
   })
   test('the tail is bounded and the window ends the filter', () => {
     const tail = Array.from({ length: MAX_TAIL_UNITS }, (_, index) => ` w${index}`)

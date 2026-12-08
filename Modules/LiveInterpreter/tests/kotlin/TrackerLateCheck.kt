@@ -1,7 +1,9 @@
 // Checks the Android engine's UtteranceTracker on the late translation of results/simulator-2026-12-07T15-07-45-552Z.json
 // (run 1), the same replay as tests/swift/main.swift: a late translation is placed on the line it translates, never on
 // a newer one; and the two cases timing alone cannot tell apart (council round 4): a stalled connection (case A) and a
-// skipped line (case B).
+// skipped line (case B). Then every constructed conversation of tests/fixtures/conversations.tsv (council round 5, A-1;
+// written by tests/conversations.ts, replayed the same way by tests/swift/Conversations.swift): every line outside the
+// event's touched lines ends with exactly its own translation, and no line shows another line's.
 // Run: sh Modules/LiveInterpreter/tests/kotlin/run.sh
 import com.margelo.nitro.app.liveinterpreter.core.UtteranceTracker
 
@@ -12,7 +14,7 @@ sealed class Step {
   data class Translation(val session: String, val text: String, val connection: Int) : Step()
 }
 
-fun main() {
+fun main(args: Array<String>) {
   var failures = 0
   var passes = 0
   fun check(condition: Boolean, message: String) {
@@ -93,6 +95,47 @@ fun main() {
   )
   val caseB2 = replay(shortSkip)
   check(caseB2.first.utterance(caseB2.second["U5"]!!)?.translation == "当然，我今晚可以做饭。" && caseB2.first.utterance(caseB2.second["U3"]!!)?.translation == "", "case B, short skipped line: its length rules it out")
-  println("UtteranceTracker late translation (Kotlin): $passes passed, $failures failed")
+  // The constructed conversations.
+  class Conversation(val name: String, val touched: Set<Int>, val skipped: Set<Int>) {
+    val lines = ArrayList<String>()
+    val steps = ArrayList<List<String>>()
+  }
+  val conversations = ArrayList<Conversation>()
+  fun numbers(cell: String) = cell.split(',').mapNotNull { it.toIntOrNull() }.toSet()
+  java.io.File(args[0]).readLines().filter { it.isNotEmpty() }.forEach { row ->
+    val cells = row.split('\t')
+    when (cells[0]) {
+      "conversation" -> conversations.add(Conversation(cells[1], numbers(cells[2]), numbers(cells[3])))
+      "line" -> conversations.last().lines.add(cells[2])
+      else -> conversations.last().steps.add(cells.drop(1))
+    }
+  }
+  check(conversations.size >= 23, "conversations loaded (${conversations.size})")
+  for (conversation in conversations) {
+    val tracker = UtteranceTracker("c")
+    val ids = HashMap<Int, String>()
+    var clock = -100.0
+    fun tickUntil(at: Double) { while (clock + 100 <= at) { clock += 100; tracker.tick(clock) } }
+    for (step in conversation.steps) {
+      val at = step[0].toDouble()
+      val session = step[2]
+      val connection = step[4].toInt()
+      tickUntil(at)
+      when (step[1]) {
+        "start" -> ids[step[5].toInt()] = tracker.speechStarted(at, at + 40, (at * 16).toLong()).id
+        "end" -> tracker.speechEnded(at, (at * 16).toLong())
+        "source" -> tracker.source(step[6], step[3], session, at, connection)
+        else -> tracker.translation(step[6], session, session, at, connection)
+      }
+    }
+    tickUntil(clock + 60_000)
+    val failed = conversation.lines.indices.filter { index ->
+      val own = if (index in conversation.skipped) "" else conversation.lines[index]
+      val shown = ids[index]?.let { tracker.utterance(it)?.translation } ?: ""
+      if (index in conversation.touched) !(shown.isEmpty() || (own.isNotEmpty() && own.contains(shown))) else shown != own
+    }
+    check(failed.isEmpty(), "${conversation.name}: lines ${failed.map { it + 1 }} (${failed.map { ids[it]?.let { id -> tracker.utterance(id)?.translation } }})")
+  }
+  println("UtteranceTracker late translation and conversations (Kotlin): $passes passed, $failures failed")
   if (failures > 0) kotlin.system.exitProcess(1)
 }

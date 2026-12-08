@@ -33,7 +33,7 @@ fun main() {
     Triple("living", out(" living room,"), 21_011.0), Triple("l1", voice(), 21_011.0),
     Triple("because", out(" because we can walk"), 21_011.0), Triple("b1", voice(), 21_011.0), Triple("market", out(" to the market"), 21_011.0),
   ))
-  check(probeKept == listOf("living", "l1", "because", "b1", "market") && probe.droppedText == "the kitchen and" && probe.state == RotationRepeat.State.DONE, "probe 14-20-44 ($probeKept)")
+  check(probeKept == listOf("l1", "because", "b1", "market") && probe.droppedText == "the kitchen and living room," && probe.state == RotationRepeat.State.DONE, "probe 14-20-44: five words said again are a replay ($probeKept)")
   // Probe 14-07-39 (drain): the old connection's last words.
   val drain = RotationRepeat<String>(14_328.0, listOf(" After I finish", " cleaning,"))
   val drainKept = replay(drain, listOf(
@@ -54,7 +54,7 @@ fun main() {
   check(ahead.deliver(silence, "silence", 1.0, 1.0) == listOf("silence") && ahead.deliver(voice(), "early", 1.0, 1.0).isEmpty() &&
     ahead.deliver(ServerEvent.Transcript(ServerEvent.TranscriptKind.INPUT, "我們可以", "zh"), "input", 1.0, 1.0) == listOf("input"), "voice before text waits; silence and input pass")
   check(replay(ahead, listOf(Triple("new", out("Hello,"), 2.0))) == listOf("early", "new"), "and plays before a new piece")
-  check(replay(RotationRepeat(0.0, listOf(" the kitchen and", " living room because")), listOf(Triple("early", voice(), 1.0), Triple("kitchen", out("the kitchen and"), 2.0), Triple("living", out(" living room"), 3.0), Triple("new", out(" so we can eat"), 4.0))) == listOf("living", "new"), "or is dropped with a repeated piece")
+  check(replay(RotationRepeat(0.0, listOf(" the kitchen and", " living room because")), listOf(Triple("early", voice(), 1.0), Triple("kitchen", out("the kitchen and"), 2.0), Triple("living", out(" living room"), 3.0), Triple("new", out(" so we can eat"), 4.0))) == listOf("new"), "or is dropped with a repeated piece")
   val quiet = RotationRepeat<String>(0.0, emptyList())
   check(quiet.deliver(voiced, "a", 10.0, 10.0) == listOf("a") && quiet.deliver(out("After cleaning,"), "t", 20.0, 20.0) == listOf("t"), "quiet rotation untouched")
   val tailBounded = RotationRepeat<String>(0.0, listOf(" we can eat after") + (0 until RotationRepeat.MAX_TAIL_UNITS).map { " w$it" })
@@ -62,6 +62,42 @@ fun main() {
   val late = RotationRepeat<String>(0.0, listOf("we can watch a movie"))
   check(late.deliver(out("we can watch"), "held", 9_000.0, 9_000.0).isEmpty() && late.deliver(out(" a movie"), "after", 10_001.0, 10_001.0) == listOf("held", "after"), "the window ends the filter and delivers what it held")
   check(RotationRepeat.units("I'll  sleep—in, 明天") == listOf("i'll", "sleep", "in", "明", "天"), "units (${RotationRepeat.units("I'll  sleep—in, 明天")})")
+  // Sol, round 5 (a): every split of the same sentence, pieces together, 300 ms and 1000 ms apart (main.swift).
+  fun splits(words: List<String>): List<List<String>> =
+    if (words.size <= 1) listOf(words) else splits(words.drop(1)).flatMap { rest -> listOf(listOf(words[0]) + rest, listOf(words[0] + rest[0]) + rest.drop(1)) }
+  fun hanPiece(piece: String) = piece.codePoints().anyMatch { com.margelo.nitro.app.liveinterpreter.core.ScriptRuns.isHan(it) }
+  val splitFailures = ArrayList<String>()
+  val chars = { text: String -> text.map { it.toString() } }
+  for ((old, words, isRepeat) in listOf(
+    Triple("I will wash the dishes.", listOf("I", " will", " wash", " the", " clothes."), false),
+    Triple("我今天早上买了牛奶和鸡蛋。", chars("我今天早上买了面包。"), false),
+    Triple("I will wash the dishes.", listOf("I", " will", " wash", " the", " dishes."), true),
+    Triple("我今天早上买了牛奶和鸡蛋。", chars("我今天早上买了牛奶和鸡蛋。"), true),
+  )) {
+    for (pieces in splits(words)) for (gap in listOf(0.0, 300.0, 1000.0)) {
+      val events = pieces.flatMapIndexed { index, piece ->
+        val at = 100 + index * gap
+        listOf(Triple(piece, out(piece, if (hanPiece(piece)) "zh" else "en") as ServerEvent, at), Triple("$piece~", voice() as ServerEvent, at + 10))
+      }
+      val texts = replay(RotationRepeat(0.0, listOf(old)), events).filter { !it.endsWith("~") }
+      if (!isRepeat) {
+        if (texts.joinToString("") != words.joinToString("")) splitFailures += "$pieces at $gap: $texts"
+      } else if (gap == 0.0) {
+        val strip = { text: String -> text.filter { it != '。' && it != '.' } }
+        val heard = strip(texts.filter { label -> label.any { it.isLetter() } }.joinToString(""))
+        val distinctive = pieces.dropLast(1).all { piece -> if (hanPiece(piece)) piece.count { it != '。' } >= 3 else piece.trim().split(" ").size >= 2 }
+        if (!strip(words.joinToString("")).startsWith(heard) || (distinctive && heard.isNotEmpty())) splitFailures += "$pieces replay: $texts"
+      }
+    }
+  }
+  check(splitFailures.isEmpty(), "every split: fresh words whole, a replay in order (${splitFailures.take(3)})")
+  // Sol, round 5 (b): the hold counts from the oldest held piece.
+  val oldest = RotationRepeat<String>(0.0, listOf("I will wash the dishes."))
+  check(oldest.deliver(out("I"), "i", 0.0, 0.0).isEmpty() && oldest.deliver(out(" will"), "will", 1000.0, 1000.0).isEmpty() &&
+    oldest.deadlineMs == RotationRepeat.HOLD_MS && oldest.flush(RotationRepeat.HOLD_MS) == listOf("i", "will"), "the hold counts from the oldest held piece")
+  // Council round 5, S-1: a short Chinese piece far from the end of the old words is not held; near the end it may be.
+  check(RotationRepeat<String>(0.0, listOf("我们先吃饭，然后再打扫厨房，最后一起看电影。")).deliver(out("我们", "zh"), "fresh", 1.0, 1.0) == listOf("fresh"), "a two-character piece far from the end is delivered")
+  check(RotationRepeat<String>(0.0, listOf("我们先吃饭，然后再打扫厨房，最后一起看电影。")).deliver(out("电影。", "zh"), "held", 1.0, 1.0).isEmpty(), "near the end it may start a run")
 
   fun input(text: String) = ServerEvent.Transcript(ServerEvent.TranscriptKind.INPUT, text, "")
   check(RotationPlan.owesOutput(out(" cleaning,"), "en"), "output owed")

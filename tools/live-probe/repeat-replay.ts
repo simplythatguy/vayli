@@ -31,6 +31,12 @@ const RUNS: { file: string; target: string; repeats: number; note: string }[] = 
   { file: '2026-12-07T14-18-06-321Z-chunk40-rotate-idle', target: 'en', repeats: 0, note: 'idle rotation: nothing in flight' },
   { file: '2026-12-07T14-19-24-752Z-chunk40-rotate-idle', target: 'en', repeats: 0, note: 'idle rotation: nothing in flight' },
   { file: '2026-12-07T14-20-44-344Z-chunk40-rotate-idle', target: 'en', repeats: 2, note: '"the kitchen and" "living room," (deadline fallback)' },
+  // The Chinese sessions of the same runs: read by hand, none repeats (their rotations fell in the English paragraph,
+  // where the Chinese session translates, or at a quiet moment).
+  ...['2026-12-07T14-06-32-962Z-chunk40-rotate-cut', '2026-12-07T14-07-39-127Z-chunk40-rotate-drain', '2026-12-07T14-11-18-600Z-chunk40-rotate-pause',
+    '2026-12-07T14-12-25-095Z-chunk40-rotate-cut', '2026-12-07T14-13-31-796Z-chunk40-rotate-pause', '2026-12-07T14-14-38-184Z-chunk40-rotate-pause',
+    '2026-12-07T14-18-06-321Z-chunk40-rotate-idle', '2026-12-07T14-19-24-752Z-chunk40-rotate-idle', '2026-12-07T14-20-44-344Z-chunk40-rotate-idle']
+    .map((file) => ({ file, target: 'zh-Hans', repeats: 0, note: 'no repeat' })),
 ]
 
 type ProbeEvent = { t: number; type: string; kind?: string; text?: string; voiced?: [number, number] | null; connection?: number; resumable?: boolean; handle?: string }
@@ -58,7 +64,7 @@ function probeCase(run: (typeof RUNS)[number]): Case {
       items.push({ event: { kind: 'other' }, at: event.t, index: items.length })
     }
   }
-  return { name: `${run.file.slice(11, 19)} ${run.target}`, policy: run.file.split('rotate-')[1]!, oldSaid, switchedAt, items, repeats: run.repeats }
+  return { name: `${run.file.slice(11, 19)} ${run.target === 'en' ? 'en' : 'zh'}`, policy: run.file.split('rotate-')[1]!, oldSaid, switchedAt, items, repeats: run.repeats }
 }
 
 /** Median voice per English word over the probe runs' English translations. */
@@ -193,11 +199,29 @@ function runR3(c: Case): Set<number> {
   return new Set(c.items.filter((item) => filter.deliver(item.event, item.at)).map((item) => item.index))
 }
 
+/** When each delivered item was delivered (the filter releases held items at its deadline, in time order). */
+const deliveredAt = new Map<string, Map<number, number>>()
+
 function runNow(c: Case): Set<number> {
   const filter = new RotationRepeat<Item>(c.switchedAt, c.oldSaid)
   const kept: Item[] = []
-  for (const item of c.items) kept.push(...filter.deliver(item.event, item, item.at))
-  kept.push(...filter.flush(Infinity))
+  const when = new Map<number, number>()
+  const take = (items: Item[], at: number) => {
+    for (const item of items) when.set(item.index, at)
+    kept.push(...items)
+  }
+  for (const item of c.items) {
+    while (filter.deadline <= item.at) {
+      const at = filter.deadline
+      take(filter.flush(at), at)
+    }
+    take(filter.deliver(item.event, item, item.at), item.at)
+  }
+  while (Number.isFinite(filter.deadline)) {
+    const at = filter.deadline
+    take(filter.flush(at), at)
+  }
+  deliveredAt.set(c.name, when)
   const all = kept.map((item) => item.index)
   // Input transcripts and other events pass at once; output text and audio keep their order.
   const order = kept.filter((item) => item.event.kind !== 'other').map((item) => item.index)
@@ -231,5 +255,27 @@ for (const c of cases) {
   const text = (value: Count) => `repeat text heard ${JSON.stringify(value.repeatText.join(''))}${value.freshTextCut.length > 0 ? `, NEW TEXT CUT ${JSON.stringify(value.freshTextCut.join(''))}` : ''}`
   console.log(`${''.padEnd(25)}   before: ${text(before)}\n${''.padEnd(25)}   now:    ${text(now)}`)
 }
+// Fresh speech held: new pieces (text and voice) the filter delivered later than they arrived, and for how long.
+let heldFresh = 0
+let heldFreshText = 0
+let longestWait = 0
+let longestFreshWait = 0
+for (const c of cases) {
+  const truth = labels(c)
+  const when = deliveredAt.get(c.name)!
+  for (const item of c.items) {
+    const at = when.get(item.index)
+    if (at === undefined) continue
+    const wait = at - item.at
+    longestWait = Math.max(longestWait, wait)
+    if (truth[item.index] === 'fresh' && wait > 0 && item.event.kind !== 'other') {
+      heldFresh += 1
+      if (item.event.kind === 'output') heldFreshText += 1
+      longestFreshWait = Math.max(longestFreshWait, wait)
+    }
+  }
+}
+const freshTotal = cases.reduce((n, c) => n + labels(c).filter((label, index) => label === 'fresh' && c.items[index]!.event.kind === 'output').length, 0)
+console.log(`\nnow: fresh text pieces held ${heldFreshText} of ${freshTotal} (with their audio, ${heldFresh} items), longest a fresh item waited ${longestFreshWait.toFixed(0)} ms; longest any item waited ${longestWait.toFixed(0)} ms`)
 console.log(`\ntotal ms: before repeat heard ${totals.before.repeat.toFixed(0)}, new voice cut ${totals.before.fresh.toFixed(0)}, either heard ${totals.before.either.toFixed(0)} cut ${totals.before.eitherCut.toFixed(0)}`)
 console.log(`          now    repeat heard ${totals.now.repeat.toFixed(0)}, new voice cut ${totals.now.fresh.toFixed(0)}, either heard ${totals.now.either.toFixed(0)} cut ${totals.now.eitherCut.toFixed(0)}`)

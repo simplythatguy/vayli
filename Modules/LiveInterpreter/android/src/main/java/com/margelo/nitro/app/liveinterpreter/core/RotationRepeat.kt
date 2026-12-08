@@ -3,15 +3,15 @@ package com.margelo.nitro.app.liveinterpreter.core
 /**
  * The replacement connection saying again what the old one already said; same rule as
  * RotationRepeat.swift (docs/live-engine.md §1, "Connection rotation"). A replacement output piece whose
- * words (English) or Han characters continue, or start, one contiguous run inside the tail of what the old
- * connection said since the replacement's handle (at most [MAX_TAIL_UNITS]) is only a possible repeat: it is
- * held back, with the audio that follows it, until what follows decides. It is dropped when the next piece
- * continues the same run, or when the run reaches the end of what the old connection said (the run being at
- * least [MIN_RUN_WORDS] words or [MIN_RUN_HAN] characters); it is delivered, in order, when the next piece
- * diverges or nothing follows within [HOLD_MS]. The first piece that matches nothing ends the filter, as does
- * [WINDOW_MS] after the switch. Audio is cut only between dropped pieces, or after a dropped piece that ends
- * the old connection's words less the last [VOICE_AHEAD_MS] of voice before the next piece. Voice before the
- * first text waits for that text. Silence with nothing held and every other event pass. Pure.
+ * words (English) or Han characters start one contiguous run of what the old connection said since the
+ * replacement's handle (at most [MAX_TAIL_UNITS]; anywhere for a distinctive piece, else within [REACH_UNITS] of
+ * the end), or continue it, is only a possible repeat: it is held back with the audio that follows it, and every
+ * held piece stays provisional until the run reaches the end of what the old connection said or is long; then all
+ * are dropped. When a piece diverges, or the oldest held item has waited [HOLD_MS], everything held is delivered in
+ * order. The first piece that matches nothing ends the filter, as does [WINDOW_MS] after the switch. Audio is cut
+ * only between dropped pieces, or after a dropped piece that ends the run less the last [VOICE_AHEAD_MS] of voice
+ * before the next piece. Voice before the first text waits for that text. Silence with nothing held and every
+ * other event pass. Pure.
  */
 class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
   enum class State { UNDECIDED, REPEATING, DONE }
@@ -25,7 +25,7 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
     val after: MutableList<Held<T>> = ArrayList(),
   )
 
-  private enum class Step { CONTINUED, RESTARTED, NONE }
+  private enum class Step { CONTINUED, RESTARTED, PASSED, NONE }
 
   var state = State.UNDECIDED
     private set
@@ -50,7 +50,7 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
 
   val isHolding: Boolean get() = pending.isNotEmpty() || trailing != null
 
-  /** When what is held must be decided at the latest. */
+  /** When what is held must be decided at the latest: [HOLD_MS] after the oldest item held. */
   val deadlineMs: Double get() = if (isHolding) heldSinceMs + HOLD_MS else Double.POSITIVE_INFINITY
 
   /** More output from the old connection (it keeps talking while it drains). */
@@ -101,8 +101,12 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
       !sawText && held.voicedMs > 0 && tail.isNotEmpty() -> pending.add(Piece(before = mutableListOf(held)))
       else -> return listOf(held.item)
     }
-    if (heldSinceMs == Double.POSITIVE_INFINITY) heldSinceMs = atMs
+    hold(atMs)
     return emptyList()
+  }
+
+  private fun hold(atMs: Double) {
+    if (heldSinceMs == Double.POSITIVE_INFINITY) heldSinceMs = atMs
   }
 
   private fun output(text: String, item: T, atMs: Double): List<T> {
@@ -114,6 +118,7 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
         pending.isNotEmpty() -> addAudio(Held(item, 0.0))
         else -> return listOf(item)
       }
+      hold(atMs)
       return emptyList()
     }
     sawText = true
@@ -124,6 +129,8 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
       state = State.DONE
       return out + item
     }
+    // Words the old connection said, but not where a replay of them can start: delivered, the filter goes on.
+    if (step == Step.PASSED) return out + releaseAll() + item
     // Audio after a dropped final piece, followed by another possible repeat: the new piece's voice may have begun in it.
     val ahead = splitTrailing()
     if (step == Step.RESTARTED) out += release()
@@ -134,21 +141,16 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
     } else {
       pending.add(Piece(before = ahead.toMutableList(), text = item to text))
     }
-    if (isClear(runUnits)) {
-      if (runEnds.contains(tail.size)) {
-        // The run reaches the end of what the old connection said: all of it is a replay. Its last piece's audio waits.
-        val last = pending.removeAt(pending.size - 1)
-        drop(pending + Piece(before = last.before, text = last.text))
-        pending = ArrayList()
-        trailing = last.after
-      } else if (pending.size > 1) {
-        // Each piece but the newest is followed by a piece of the same run.
-        drop(pending.dropLast(1))
-        pending = arrayListOf(pending.last())
-      }
+    hold(atMs)
+    if (isClear(runUnits) && (runEnds.contains(tail.size) || isLong(runUnits))) {
+      // The run reaches the end of what the old connection said, or is long: all of it is a replay. Its last piece's
+      // audio waits for what comes next, at most [HOLD_MS] from now.
+      val last = pending.removeAt(pending.size - 1)
+      drop(pending + Piece(before = last.before, text = last.text))
+      pending = ArrayList()
+      trailing = last.after
+      heldSinceMs = atMs
     }
-    // The newest held piece waits for its own continuation.
-    heldSinceMs = if (isHolding) atMs else Double.POSITIVE_INFINITY
     return out
   }
 
@@ -178,6 +180,8 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
       ahead += audio[split - 1].voicedMs
       split -= 1
     }
+    // What carries no voice before that (silence, punctuation) is the dropped piece's.
+    while (split < audio.size && audio[split].voicedMs == 0.0) split += 1
     if (split > 0) drop(listOf(Piece(before = audio.subList(0, split).toMutableList())))
     return audio.subList(split, audio.size).toList()
   }
@@ -188,11 +192,11 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
   private fun release(): List<T> {
     val pieces = pending
     pending = ArrayList()
-    if (trailing == null) heldSinceMs = Double.POSITIVE_INFINITY
+    heldSinceMs = Double.POSITIVE_INFINITY
     return pieces.flatMap { piece -> piece.before.map { it.item } + listOfNotNull(piece.text?.first) + piece.after.map { it.item } }
   }
 
-  /** Continues the run where it ended in the tail, or starts it again where the piece occurs whole. */
+  /** Continues the run, or starts it again where the piece occurs whole and may start one ([Step.PASSED]: it may not). */
   private fun extendRun(units: List<String>): Step {
     val continued = runEnds.filter { startsAt(it, units) }
     if (continued.isNotEmpty()) {
@@ -202,8 +206,14 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
     }
     val starts = (0..tail.size - units.size).filter { startsAt(it, units) }
     if (starts.isEmpty()) return Step.NONE
+    val near = if (isFarStart(units)) starts else starts.filter { tail.size - (it + units.size) <= REACH_UNITS }
+    if (near.isEmpty() || !isStart(units)) {
+      runEnds = emptyList()
+      runUnits = emptyList()
+      return Step.PASSED
+    }
     val restarted = pending.any { it.text != null }
-    runEnds = starts.map { it + units.size }
+    runEnds = near.map { it + units.size }
     runUnits = units
     return if (restarted) Step.RESTARTED else Step.CONTINUED
   }
@@ -216,19 +226,29 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
     /** Output text arrives in batches about a second apart; the batch before the handle counts as said after it. */
     const val BATCH_MS = 1000.0
     const val MAX_TAIL_UNITS = 120
-    const val MIN_RUN_WORDS = 3
-    const val MIN_RUN_HAN = 4
-    /** Longest a possible repeat waits for the next piece: pieces come 1.0 s apart (p50), 1.33 s (p95) in the probe runs. */
+    /** Longest any held item waits, from the oldest held: pieces come 1.0 s apart (p50), 1.33 s (p95) in the probe runs. */
     const val HOLD_MS = 1500.0
+    /** A short piece starts a run only this close to the end of the old words: one more piece (p95 5 words, 6 Han units). */
+    const val REACH_UNITS = 6
     /** A piece's voice started before its text by up to 830 ms in the probe runs (13 of 277 voiced onsets). */
     const val VOICE_AHEAD_MS = 850.0
 
     fun isHan(unit: String): Boolean = unit.codePointCount(0, unit.length) == 1 && ScriptRuns.isHan(unit.codePointAt(0))
 
-    fun isClear(units: List<String>): Boolean {
-      val han = units.count(::isHan)
-      return (units.size - han).toDouble() / MIN_RUN_WORDS + han.toDouble() / MIN_RUN_HAN >= 1
+    /** At least [words] words or [han] Han characters, or the same share of a mix. */
+    fun atLeast(units: List<String>, words: Double, han: Double): Boolean {
+      val count = units.count(::isHan)
+      return (units.size - count) / words + count / han >= 1
     }
+
+    /** Clearly the same words, when the run reaches the end of the old words (RotationRepeat.swift). */
+    fun isClear(units: List<String>) = atLeast(units, 3.0, 4.0)
+    /** A replay wherever it ends: five words or nine Han characters in order (RotationRepeat.swift). */
+    fun isLong(units: List<String>) = atLeast(units, 5.0, 9.0)
+    /** Distinctive enough to start a run anywhere in the old words. */
+    fun isFarStart(units: List<String>) = atLeast(units, 2.0, 3.0)
+    /** The least that starts a run near their end: a word, or two Han characters. */
+    fun isStart(units: List<String>) = atLeast(units, 1.0, 2.0)
 
     /** Lower-cased words of letters and digits, and single Han characters. */
     fun units(text: String): List<String> {

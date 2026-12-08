@@ -6,18 +6,21 @@ import Foundation
 /// rotations in the middle of a paragraph: "the kitchen and living room," twice (probe), and "on Sunday,
 /// I'll probably sleep in … watch a movie together" twice (simulator).
 ///
-/// A replacement output piece whose words (English) or Han characters continue, or start, one contiguous run
-/// inside the tail of what the old connection said since the replacement's handle (at most `maxTailUnits`) is
-/// only a *possible* repeat: the speaker may say the same words again ("I will wash the" after "I will wash the
-/// dishes." starts "I will wash the clothes."). It is held back, with the audio that follows it, until what
-/// follows decides: it is dropped when the next piece continues the same run, or when the run reaches the end
-/// of what the old connection said (in both cases the run must be at least `minRunWords` words or `minRunHan`
-/// characters); it is delivered, in order, when the next piece diverges or nothing follows within `holdMs`. The
-/// first piece that matches nothing ends the filter, as does `windowMs` after the switch.
+/// A replacement output piece whose words (English) or Han characters start one contiguous run of what the old
+/// connection said since the replacement's handle (at most `maxTailUnits`), or continue the run, is only a *possible*
+/// repeat: the speaker may say the same words again ("I will wash the" after "I will wash the dishes." starts "I will
+/// wash the clothes."). A piece starts a run anywhere in those words only if it is itself distinctive (two words or
+/// three Han characters); otherwise only within `reachUnits` of their end, and never as one Han character alone
+/// (council round 5, S-1). It is held back, with the audio that follows it, and every held piece stays provisional
+/// until the run is confirmed as a replay: by reaching the end of what the old connection said (at least three words or
+/// four Han characters) or by being long (five words or nine Han characters in order). Then all of them are dropped.
+/// When a piece diverges, or the oldest held item has waited `holdMs`, everything held is delivered in order, so fresh
+/// words are heard whole however the model batched them (Sol, round 5). The first piece that matches nothing ends the
+/// filter, as does `windowMs` after the switch.
 ///
-/// Audio is cut only where it is positively a repeat's: between two dropped pieces, or after a dropped piece that
-/// ends the old connection's words, less the last `voiceAheadMs` of voice before the next piece (a piece's voice
-/// can start before its text). Voice before the replacement's first text waits for that text and shares its fate.
+/// Audio is cut only where it is positively a repeat's: between two dropped pieces, or after a dropped piece that ends
+/// the run, less the last `voiceAheadMs` of voice before the next piece (a piece's voice can start before its text).
+/// Voice before the replacement's first text waits for that text and shares its fate.
 /// Silence with nothing held, input transcripts and every other event pass at once. Pure; `Item` is what the
 /// caller wants back (the event with its arrival time and connection).
 struct RotationRepeat<Item> {
@@ -60,7 +63,7 @@ struct RotationRepeat<Item> {
 
   var isHolding: Bool { !pending.isEmpty || trailing != nil }
 
-  /// When what is held must be decided at the latest.
+  /// When what is held must be decided at the latest: `holdMs` after the oldest item held.
   var deadlineMs: Double { isHolding ? heldSinceMs + Rule.holdMs : .infinity }
 
   /// More output from the old connection (it keeps talking while it drains).
@@ -111,14 +114,19 @@ struct RotationRepeat<Item> {
     } else {
       return [held.item]
     }
-    if heldSinceMs == .infinity { heldSinceMs = atMs }
+    hold(atMs)
     return []
+  }
+
+  private mutating func hold(_ atMs: Double) {
+    if heldSinceMs == .infinity { heldSinceMs = atMs }
   }
 
   private mutating func output(_ text: String, item: Item, atMs: Double) -> [Item] {
     let units = Rule.units(text)
     if units.isEmpty {
       if trailing != nil { trailing!.append(Held(item: item, voicedMs: 0)) } else if !pending.isEmpty { addAudio(Held(item: item, voicedMs: 0)) } else { return [item] }
+      hold(atMs)
       return []
     }
     sawText = true
@@ -129,6 +137,10 @@ struct RotationRepeat<Item> {
       state = .done
       return out + [item]
     }
+    if step == .passed {
+      // Words the old connection said, but not where a replay of them can start: delivered, the filter goes on.
+      return out + releaseAll() + [item]
+    }
     // Audio after a dropped final piece, followed by another possible repeat: the new piece's voice may have begun in it.
     let ahead = splitTrailing()
     if step == .restarted { out += release() }
@@ -138,24 +150,18 @@ struct RotationRepeat<Item> {
     } else {
       pending.append(Piece(before: ahead, text: (item, text)))
     }
-    if Rule.isClear(runUnits) {
-      if runEnds.contains(tail.count) {
-        // The run reaches the end of what the old connection said: all of it is a replay. Its last piece's audio
-        // waits for what comes next.
-        var last = pending.removeLast()
-        let after = last.after
-        last.after = []
-        drop(pending + [last])
-        pending = []
-        trailing = after
-      } else if pending.count > 1 {
-        // Each piece but the newest is followed by a piece of the same run.
-        drop(Array(pending.dropLast()))
-        pending = [pending[pending.count - 1]]
-      }
+    hold(atMs)
+    if Rule.isClear(runUnits), runEnds.contains(tail.count) || Rule.isLong(runUnits) {
+      // The run reaches the end of what the old connection said, or is long: all of it is a replay. Its last piece's
+      // audio waits for what comes next, at most `holdMs` from now.
+      var last = pending.removeLast()
+      let after = last.after
+      last.after = []
+      drop(pending + [last])
+      pending = []
+      trailing = after
+      heldSinceMs = atMs
     }
-    // The newest held piece waits for its own continuation.
-    heldSinceMs = isHolding ? atMs : .infinity
     return out
   }
 
@@ -185,6 +191,8 @@ struct RotationRepeat<Item> {
       ahead += audio[split - 1].voicedMs
       split -= 1
     }
+    // What carries no voice before that (silence, punctuation) is the dropped piece's.
+    while split < audio.count, audio[split].voicedMs == 0 { split += 1 }
     if split > 0 { drop([Piece(before: Array(audio[..<split]))]) }
     return Array(audio[split...])
   }
@@ -197,13 +205,14 @@ struct RotationRepeat<Item> {
   private mutating func release() -> [Item] {
     let pieces = pending
     pending = []
-    if trailing == nil { heldSinceMs = .infinity }
+    heldSinceMs = .infinity
     return pieces.flatMap { piece in piece.before.map(\.item) + (piece.text.map { [$0.item] } ?? []) + piece.after.map(\.item) }
   }
 
-  private enum Step { case continued, restarted, none }
+  private enum Step { case continued, restarted, passed, none }
 
-  /// Continues the run where it ended in the tail, or starts it again where the piece occurs whole.
+  /// Continues the run where it ended in the tail, or starts it again where the piece occurs whole and may start a run.
+  /// `passed`: the piece occurs in the old words, but not where a run may start.
   private mutating func extendRun(_ units: [String]) -> Step {
     let continued = runEnds.filter { tail[$0...].starts(with: units) }
     if !continued.isEmpty {
@@ -213,8 +222,14 @@ struct RotationRepeat<Item> {
     }
     let starts = units.count > tail.count ? [] : (0...(tail.count - units.count)).filter { tail[$0...].starts(with: units) }
     guard !starts.isEmpty else { return .none }
+    let near = Rule.isFarStart(units) ? starts : starts.filter { tail.count - ($0 + units.count) <= Rule.reachUnits }
+    guard !near.isEmpty, Rule.isStart(units) else {
+      runEnds = []
+      runUnits = []
+      return .passed
+    }
     let restarted = pending.contains { $0.text != nil }
-    runEnds = starts.map { $0 + units.count }
+    runEnds = near.map { $0 + units.count }
     runUnits = units
     return restarted ? .restarted : .continued
   }
@@ -227,12 +242,13 @@ enum RotationRepeatRule {
   static let batchMs = 1000.0
   /// The old connection's most recent units kept for matching (about 30 s of speech).
   static let maxTailUnits = 120
-  /// The shortest run that is clearly the same words.
-  static let minRunWords = 3
-  static let minRunHan = 4
-  /// Longest a possible repeat waits for the next piece: output pieces come 1.0 s apart (p50) and 1.33 s (p95) over
-  /// 1,651 gaps in the probe runs.
+  /// Longest any held item waits, counted from the oldest held: output pieces come 1.0 s apart (p50) and 1.33 s (p95)
+  /// over 1,651 gaps in the probe runs.
   static let holdMs = 1500.0
+  /// A short piece starts a possible run only this close to the end of the old words (units after it): one more output
+  /// piece, which carries at most 5 words or 6 Han units at p95 (979 and 864 pieces of the probe runs), is all that
+  /// arrives within `holdMs` to take the run to the end.
+  static let reachUnits = 6
   /// A piece's voice started before its text by up to 830 ms in the probe runs (13 of 277 voiced onsets).
   static let voiceAheadMs = 850.0
 
@@ -240,11 +256,22 @@ enum RotationRepeatRule {
     unit.unicodeScalars.count == 1 && ScriptRuns.isHan(unit.unicodeScalars.first!)
   }
 
-  /// At least `minRunWords` words or `minRunHan` Han characters, or the same share of a mix.
-  static func isClear(_ units: [String]) -> Bool {
-    let han = units.filter(isHan).count
-    return Double(units.count - han) / Double(minRunWords) + Double(han) / Double(minRunHan) >= 1
+  /// At least `words` words or `han` Han characters, or the same share of a mix.
+  static func atLeast(_ units: [String], words: Double, han: Double) -> Bool {
+    let count = units.filter(isHan).count
+    return Double(units.count - count) / words + Double(count) / han >= 1
   }
+
+  /// The shortest run that is clearly the same words, when it reaches the end of the old words.
+  static func isClear(_ units: [String]) -> Bool { atLeast(units, words: 3, han: 4) }
+  /// A run this long is a replay wherever it ends. Four words would drop the fresh "I will wash the" of "I will wash the
+  /// clothes." after "I will wash the dishes." (Sol, round 4); seven characters the fresh 我今天早上买了 of 我今天早上买了面包。
+  /// after 我今天早上买了牛奶和鸡蛋。.
+  static func isLong(_ units: [String]) -> Bool { atLeast(units, words: 5, han: 9) }
+  /// A piece distinctive enough to start a run anywhere in the old words.
+  static func isFarStart(_ units: [String]) -> Bool { atLeast(units, words: 2, han: 3) }
+  /// The least that starts a run near their end: a word, or two Han characters (one alone is too common).
+  static func isStart(_ units: [String]) -> Bool { atLeast(units, words: 1, han: 2) }
 
   /// Lower-cased words of Latin letters and digits, and single Han characters.
   static func units(_ text: String) -> [String] {

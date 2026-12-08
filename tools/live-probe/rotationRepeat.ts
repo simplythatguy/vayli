@@ -1,23 +1,29 @@
 // The engine's RotationRepeat (Modules/LiveInterpreter/ios/Core/RotationRepeat.swift), for the probe and the
-// replay tool (repeat-replay.ts). A replacement output piece whose words or Han characters continue, or start, one
-// contiguous run inside the tail of what the old connection said is only a possible repeat: it is held back with
-// the audio that follows it until what follows shows which it is. It is dropped when the next piece continues the
-// same run, or when the run reaches the end of what the old connection said (and the run is clearly long enough);
-// it is delivered, in order, when the next piece diverges or nothing follows within `REPEAT_HOLD_MS`. The first
-// piece that matches nothing ends the filter. Audio is cut only when it sits between two dropped pieces, or after
-// a dropped piece that ends the old connection's words (less the last `VOICE_AHEAD_MS` of voice before the next
-// piece, which may be the new words' voice running ahead of their text).
+// replay tool (repeat-replay.ts). A replacement output piece that starts one contiguous run of what the old connection
+// said (anywhere, if the piece is itself two words or three Han characters; else only within `REPEAT_REACH_UNITS` of
+// the end, and not a lone Han character), or continues the run, is only a possible repeat: it is held back with the
+// audio that follows it. Every held piece stays provisional until the run is confirmed as a replay, by reaching the end
+// of what the old connection said (at least three words or four Han characters) or by being long (five words or nine
+// Han characters said again in order): then all of them are dropped. When a piece diverges, or the oldest held item
+// has waited `REPEAT_HOLD_MS`, everything held is delivered in order, so fresh words are heard whole however the model
+// batched them. The first piece that matches nothing ends the filter. Audio is cut only between dropped pieces, or after
+// a dropped piece that ends the run (less the last `VOICE_AHEAD_MS` of voice before the next piece, which may be the new
+// words' voice running ahead of their text).
 
 export const REPEAT_WINDOW_MS = 10_000
 /** Output text arrives in batches about a second apart; the batch before the handle counts as said after it. */
 export const REPEAT_BATCH_MS = 1000
 export const MAX_TAIL_UNITS = 120
-/** Longest a possible repeat waits for the next piece: output pieces come 1.0 s apart (p50), 1.33 s (p95) over 1,651 gaps in the probe runs. */
+/** Longest any held item waits, counted from the oldest: output pieces come 1.0 s apart (p50), 1.33 s (p95) over 1,651 gaps in the probe runs. */
 export const REPEAT_HOLD_MS = 1500
+/**
+ * A short piece starts a possible run only this close to the end of the old connection's words (units after it): one
+ * more output piece, which carries at most 5 words or 6 Han units at p95 (979 and 864 pieces of the probe runs), is all
+ * that arrives within `REPEAT_HOLD_MS` to take the run to the end.
+ */
+export const REPEAT_REACH_UNITS = 6
 /** Voice of a piece can start before its text: by up to 830 ms in the probe runs (13 of 277 onsets). */
 export const VOICE_AHEAD_MS = 850
-const MIN_RUN_WORDS = 3
-const MIN_RUN_HAN = 4
 
 const HAN = /^[㐀-䶿一-鿿豈-﫿]$/
 
@@ -26,10 +32,24 @@ export function repeatUnits(text: string): string[] {
   return text.toLowerCase().replace(/’/g, "'").match(/[㐀-䶿一-鿿豈-﫿]|[\p{L}\p{N}']+/gu) ?? []
 }
 
-function isClear(units: string[]): boolean {
-  const han = units.filter((unit) => HAN.test(unit)).length
-  return (units.length - han) / MIN_RUN_WORDS + han / MIN_RUN_HAN >= 1
+/** At least `words` words or `han` Han characters, or the same share of a mix. */
+function atLeast(units: string[], words: number, han: number): boolean {
+  const count = units.filter((unit) => HAN.test(unit)).length
+  return (units.length - count) / words + count / han >= 1
 }
+
+/** The shortest run that is clearly the same words, when it reaches the end of the old words. */
+const isClear = (units: string[]) => atLeast(units, 3, 4)
+/**
+ * A run this long is a replay wherever it ends: five words or nine Han characters said again in order. Four words would
+ * drop the fresh "I will wash the" of "I will wash the clothes." after "I will wash the dishes." (Sol, round 4), seven
+ * characters the fresh 我今天早上买了 of 我今天早上买了面包。 after 我今天早上买了牛奶和鸡蛋。.
+ */
+const isLong = (units: string[]) => atLeast(units, 5, 9)
+/** A piece distinctive enough to start a run anywhere in the old words: two words or three Han characters. */
+const isFarStart = (units: string[]) => atLeast(units, 2, 3)
+/** The least that starts a run near their end: a word, or two Han characters (one alone is too common). */
+const isStart = (units: string[]) => atLeast(units, 1, 2)
 
 export type ReplacementEvent = { kind: 'output'; text: string } | { kind: 'audio'; voicedMs: number } | { kind: 'other' }
 
@@ -100,6 +120,7 @@ export class RotationRepeat<T = unknown> {
       if (this.trailing !== undefined) this.trailing.push(held)
       else if (this.pending.length > 0) this.addAudio(held)
       else return [...out, item]
+      this.hold(at)
       return out
     }
     this.sawText = true
@@ -107,6 +128,11 @@ export class RotationRepeat<T = unknown> {
     if (step === 'none') {
       out.push(...this.releaseAll())
       this.state = 'done'
+      return [...out, item]
+    }
+    if (step === 'passed') {
+      // Words the old connection said, but not where a replay of its last words could start: delivered.
+      out.push(...this.releaseAll())
       return [...out, item]
     }
     // Audio after a dropped final piece, followed by another possible repeat: the new piece's voice may have begun in it.
@@ -119,20 +145,15 @@ export class RotationRepeat<T = unknown> {
     } else {
       this.pending.push({ before: ahead, text: held, after: [] })
     }
-    if (isClear(this.runUnits)) {
-      if (this.runEnds.includes(this.tail.length)) {
-        // The run reaches the end of what the old connection said: all of it is a replay. Its last piece's audio waits
-        // for what comes next.
-        const last = this.pending.pop()!
-        this.drop([...this.pending.splice(0), { before: last.before, text: last.text, after: [] }])
-        this.trailing = last.after
-      } else if (this.pending.length > 1) {
-        // Each piece but the newest is followed by a piece of the same run.
-        this.drop(this.pending.splice(0, this.pending.length - 1))
-      }
+    this.hold(at)
+    if (isClear(this.runUnits) && (this.runEnds.includes(this.tail.length) || isLong(this.runUnits))) {
+      // The run reaches the end of what the old connection said, or is long: all of it is a replay. Its last piece's
+      // audio waits for what comes next, at most `REPEAT_HOLD_MS` from now.
+      const last = this.pending.pop()!
+      this.drop([...this.pending.splice(0), { before: last.before, text: last.text, after: [] }])
+      this.trailing = last.after
+      this.heldSince = at
     }
-    // The newest held piece waits for its own continuation.
-    this.heldSince = this.holding ? at : Infinity
     return out
   }
 
@@ -173,6 +194,8 @@ export class RotationRepeat<T = unknown> {
       ahead += voicedMs(audio[split - 1]!)
       split -= 1
     }
+    // What carries no voice before that (silence, punctuation) is the dropped piece's.
+    while (split < audio.length && voicedMs(audio[split]!) === 0) split += 1
     this.drop([{ before: audio.slice(0, split), text: undefined, after: [] }])
     return audio.slice(split)
   }
@@ -186,7 +209,7 @@ export class RotationRepeat<T = unknown> {
   private release(): T[] {
     const pieces = this.pending
     this.pending = []
-    if (this.trailing === undefined) this.heldSince = Infinity
+    this.heldSince = Infinity
     return pieces.flatMap((piece) => [...piece.before, ...(piece.text === undefined ? [] : [piece.text]), ...piece.after].map((held) => held.item))
   }
 
@@ -194,8 +217,11 @@ export class RotationRepeat<T = unknown> {
     return index >= 0 && index + units.length <= this.tail.length && units.every((unit, offset) => this.tail[index + offset] === unit)
   }
 
-  /** Continues the run where it ended in the tail, or starts it again where the piece occurs whole. */
-  private extendRun(units: string[]): 'continued' | 'restarted' | 'none' {
+  /**
+   * Continues the run where it ended in the tail, or starts it again where the piece occurs whole near the end of the
+   * old words. `passed`: the piece occurs in the old words, but not where a run may start (a new run is not held).
+   */
+  private extendRun(units: string[]): 'continued' | 'restarted' | 'passed' | 'none' {
     const continued = this.runEnds.filter((end) => this.startsAt(end, units))
     if (continued.length > 0) {
       this.runEnds = continued.map((end) => end + units.length)
@@ -204,8 +230,15 @@ export class RotationRepeat<T = unknown> {
     }
     const starts = this.tail.map((_, index) => index).filter((index) => this.startsAt(index, units))
     if (starts.length === 0) return 'none'
+    // Near the end of the old words any piece may start a run; further back only a piece that is itself distinctive.
+    const near = isFarStart(units) ? starts : starts.filter((start) => this.tail.length - (start + units.length) <= REPEAT_REACH_UNITS)
+    if (near.length === 0 || !isStart(units)) {
+      this.runEnds = []
+      this.runUnits = []
+      return 'passed'
+    }
     const restarted = this.pending.some((piece) => piece.text !== undefined)
-    this.runEnds = starts.map((start) => start + units.length)
+    this.runEnds = near.map((start) => start + units.length)
     this.runUnits = units
     return restarted ? 'restarted' : 'continued'
   }

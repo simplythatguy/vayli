@@ -407,6 +407,19 @@ do {
         "case B, short skipped line: its length rules it out (\(caseB2.placed))")
 }
 
+// UtteranceTracker, council round 5 (A-1): one odd event must not blank or shift the lines after it. Every constructed
+// conversation of tests/fixtures/conversations.tsv (tests/conversations.ts: skips, stalls of 6 s, 8.5 s and 25 s, rotations,
+// questions, short lines, two languages) ends with exactly its own translation on every line outside the event's touched
+// lines, and nothing that belongs to another line on any line. The reviewer's three timelines are the first three.
+do {
+  let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("fixtures/conversations.tsv").path
+  let results = try replayConversations(path: fixture)
+  check(results.count >= 23, "conversations loaded (\(results.count))")
+  for result in results {
+    check(result.failed.isEmpty, "\(result.name): lines \(result.failed.map { $0 + 1 }) (\(result.failed.map { "want \(result.lines[$0].expected.debugDescription) got \(result.lines[$0].shown.debugDescription)" }))")
+  }
+}
+
 // UtteranceTracker: with voice activity frozen (loudspeaker playing), caption silence ends the utterance.
 do {
   let tracker = UtteranceTracker(runId: "c")
@@ -1239,9 +1252,9 @@ do {
   check(LiveProtocol.durationMs("50s") == 50_000 && LiveProtocol.durationMs("1.5s") == 1_500 && LiveProtocol.durationMs("") == nil, "goAway timeLeft parsed")
 }
 
-// RotationRepeat (council round 4): a piece that matches the old connection's words waits for what follows; it is
-// dropped when the next piece continues the same run or the run reaches the end of the old words, and delivered, in
-// order, otherwise. Audio is cut only between dropped pieces. The same cases as tools/live-probe/tests/rotationRepeat.test.ts.
+// RotationRepeat (council rounds 4 and 5): a piece that matches the old connection's words waits for what follows; every
+// held piece is dropped once the run reaches the end of the old words or is long, and all are delivered, in order,
+// otherwise. Audio is cut only between dropped pieces. The same cases as tools/live-probe/tests/rotationRepeat.test.ts.
 do {
   func out(_ text: String, _ language: String = "en") -> ServerEvent { .transcript(kind: .output, text: text, language: language) }
   func voice(_ ms: Int = 250) -> ServerEvent { .audio(pcm: [Int16](repeating: 8000, count: ms * 24)) }
@@ -1264,8 +1277,9 @@ do {
     ("living", out(" living room,"), 21_011), ("l1", voice(), 21_011),
     ("because", out(" because we can walk"), 21_011), ("b1", voice(), 21_011), ("market", out(" to the market"), 21_011),
   ])
-  check(probeKept == ["living", "l1", "because", "b1", "market"] && probe.droppedText == "the kitchen and" && probe.state == .done,
-        "probe 14-20-44: a piece followed by the same run is dropped with its audio; the last one is not proof (\(probeKept))")
+  // Five words said again in order is a replay; the last 850 ms of voice after it may be the next piece's: kept.
+  check(probeKept == ["l1", "because", "b1", "market"] && probe.droppedText == "the kitchen and living room," && probe.state == .done,
+        "probe 14-20-44: a run of five words said again is dropped with the voice between its pieces (\(probeKept))")
   // Probe 2026-12-07T14-07-39 (drain): the replacement's first two pieces are the old connection's last words.
   var drain = RotationRepeat<String>(switchedMs: 14_328, oldSaid: [" After I finish", " cleaning,"])
   let drainKept = replay(&drain, [
@@ -1294,7 +1308,7 @@ do {
         && ahead.deliver(.transcript(kind: .input, text: "我們可以", language: "zh"), item: "input", receivedMs: 1, atMs: 1) == ["input"], "voice before text waits; silence and input pass")
   check(replay(&ahead, [("new", out("Hello,"), 2)]) == ["early", "new"], "and plays before a new piece")
   var repeated = RotationRepeat<String>(switchedMs: 0, oldSaid: [" the kitchen and", " living room because"])
-  check(replay(&repeated, [("early", voice(), 1), ("kitchen", out("the kitchen and"), 2), ("living", out(" living room"), 3), ("new", out(" so we can eat"), 4)]) == ["living", "new"], "or is dropped with a repeated piece")
+  check(replay(&repeated, [("early", voice(), 1), ("kitchen", out("the kitchen and"), 2), ("living", out(" living room"), 3), ("new", out(" so we can eat"), 4)]) == ["new"], "or is dropped with a repeated piece")
   // A quiet rotation, the bounded tail, the window.
   var quiet = RotationRepeat<String>(switchedMs: 0, oldSaid: [])
   check(quiet.deliver(voice(), item: "a", receivedMs: 10, atMs: 10) == ["a"] && quiet.deliver(out("After cleaning,"), item: "t", receivedMs: 20, atMs: 20) == ["t"] && quiet.state == .done, "quiet rotation: untouched")
@@ -1304,6 +1318,58 @@ do {
   var late = RotationRepeat<String>(switchedMs: 0, oldSaid: ["we can watch a movie"])
   check(late.deliver(out("we can watch"), item: "held", receivedMs: 9_000, atMs: 9_000).isEmpty && late.deliver(out(" a movie"), item: "after", receivedMs: 10_001, atMs: 10_001) == ["held", "after"], "the window ends the filter and delivers what it held")
   check(RotationRepeatRule.units("I'll  sleep—in, 明天") == ["i'll", "sleep", "in", "明", "天"], "units: words and Han characters")
+
+  // Sol, round 5 (a): the fresh prefix is heard however the model batches it. Every split of the same sentence, pieces
+  // together, 300 ms and 1000 ms apart, each followed by voice: fresh words are delivered whole; a replay whose pieces come
+  // together is never heard out of order, and is dropped whole when every piece but the last is distinctive.
+  func splits(_ words: [String]) -> [[String]] {
+    guard words.count > 1 else { return [words] }
+    return splits(Array(words.dropFirst())).flatMap { rest in [[words[0]] + rest, [words[0] + rest[0]] + rest.dropFirst()] }
+  }
+  let hasWords = { (label: String) in label.unicodeScalars.contains { CharacterSet.letters.contains($0) } }
+  let isHanPiece = { (piece: String) in piece.unicodeScalars.contains { ScriptRuns.isHan($0) } }
+  var splitFailures: [String] = []
+  let splitCases: [(String, [String], Bool)] = [
+    ("I will wash the dishes.", ["I", " will", " wash", " the", " clothes."], false),
+    ("我今天早上买了牛奶和鸡蛋。", "我今天早上买了面包。".map(String.init), false),
+    ("I will wash the dishes.", ["I", " will", " wash", " the", " dishes."], true),
+    ("我今天早上买了牛奶和鸡蛋。", "我今天早上买了牛奶和鸡蛋。".map(String.init), true),
+  ]
+  for (old, words, isRepeat) in splitCases {
+    for pieces in splits(words) {
+      for gap in [0.0, 300, 1000] {
+        var filter = RotationRepeat<String>(switchedMs: 0, oldSaid: [old])
+        var events: [(String, ServerEvent, Double)] = []
+        for (index, piece) in pieces.enumerated() {
+          let at = 100 + Double(index) * gap
+          events.append((piece, out(piece, isHanPiece(piece) ? "zh" : "en"), at))
+          events.append((piece + "~", voice(), at + 10))
+        }
+        let kept = replay(&filter, events)
+        let texts = kept.filter { !$0.hasSuffix("~") }
+        if !isRepeat {
+          if texts.joined() != words.joined() { splitFailures.append("\(pieces) at \(gap) ms: \(texts)") }
+        } else if gap == 0 {
+          let strip = { (text: String) in text.filter { !"。.".contains($0) } }
+          let heard = strip(texts.filter(hasWords).joined())
+          let distinctive = pieces.dropLast().allSatisfy { (piece: String) -> Bool in
+            isHanPiece(piece) ? piece.filter { $0 != "。" }.count >= 3 : piece.split(separator: " ").count >= 2
+          }
+          if !strip(words.joined()).hasPrefix(heard) || (distinctive && !heard.isEmpty) { splitFailures.append("\(pieces) replay: \(texts)") }
+        }
+      }
+    }
+  }
+  check(splitFailures.isEmpty, "every split: fresh words whole, a replay in order (\(splitFailures.prefix(3)))")
+  // Sol, round 5 (b): no item waits longer than the hold, counted from the oldest held piece.
+  var oldest = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes."])
+  check(oldest.deliver(out("I"), item: "i", receivedMs: 0, atMs: 0).isEmpty && oldest.deliver(out(" will"), item: "will", receivedMs: 1000, atMs: 1000).isEmpty
+        && oldest.deadlineMs == RotationRepeatRule.holdMs && oldest.flush(atMs: RotationRepeatRule.holdMs) == ["i", "will"], "the hold counts from the oldest held piece")
+  // Council round 5, S-1: a short Chinese piece far from the end of the old words is not held; near the end it may be.
+  var far = RotationRepeat<String>(switchedMs: 0, oldSaid: ["我们先吃饭，然后再打扫厨房，最后一起看电影。"])
+  check(far.deliver(out("我们", "zh"), item: "fresh", receivedMs: 1, atMs: 1) == ["fresh"], "a two-character piece far from the end is delivered at once")
+  var near = RotationRepeat<String>(switchedMs: 0, oldSaid: ["我们先吃饭，然后再打扫厨房，最后一起看电影。"])
+  check(near.deliver(out("电影。", "zh"), item: "held", receivedMs: 1, atMs: 1).isEmpty, "near the end it may start a run")
 }
 
 // RotationPlan.owesOutput: what keeps a drain open.

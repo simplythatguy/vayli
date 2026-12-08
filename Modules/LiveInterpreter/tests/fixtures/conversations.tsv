@@ -1,0 +1,2389 @@
+conversation	no event		
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+line	en	她的火车周五晚上到。
+line	en	你今晚想吃面条还是米饭？
+line	en	票价只要二十美元。
+line	en	我明天早上要开会，所以不能在家等。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	Then we can watch a movie 
+step	6000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	7400	translation	zh-Hans		1	-1	然后我们晚点
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	together later.
+step	7900	source	zh-Hans	en	1	-1	together later.
+step	8400	translation	zh-Hans		1	-1	一起看电影。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Lin said she will bring 
+step	11000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	12400	translation	zh-Hans		1	-1	林说她会
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	some fruit home.
+step	12900	source	zh-Hans	en	1	-1	some fruit home.
+step	13400	translation	zh-Hans		1	-1	带些水果回家。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	We should also clean the 
+step	16000	source	zh-Hans	en	1	-1	We should also clean the 
+step	17400	translation	zh-Hans		1	-1	我们明天也
+step	17500	end			0	-1	
+step	17600	source	en	en	1	-1	kitchen tomorrow.
+step	17600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	18400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	Did you finish the 
+step	21000	source	zh-Hans	en	1	-1	Did you finish the 
+step	21900	end			0	-1	
+step	22000	source	en	en	1	-1	groceries?
+step	22000	source	zh-Hans	en	1	-1	groceries?
+step	22400	translation	zh-Hans		1	-1	你买完
+step	23400	translation	zh-Hans		1	-1	菜了吗？
+step	25000	start			0	5	
+step	26000	source	en	en	1	-1	The landlord still has not fixed 
+step	26000	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	27400	translation	zh-Hans		1	-1	房东还是
+step	28100	end			0	-1	
+step	28200	source	en	en	1	-1	the washing machine.
+step	28200	source	zh-Hans	en	1	-1	the washing machine.
+step	28400	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	30000	start			0	6	
+step	31000	source	en	en	1	-1	Can you open the door for 
+step	31000	source	zh-Hans	en	1	-1	Can you open the door for 
+step	32400	translation	zh-Hans		1	-1	你早上能
+step	33400	end			0	-1	
+step	33400	translation	zh-Hans		1	-1	帮他开门吗？
+step	33500	source	en	en	1	-1	him in the morning?
+step	33500	source	zh-Hans	en	1	-1	him in the morning?
+step	35000	start			0	7	
+step	36000	source	en	en	1	-1	I bought milk and eggs 
+step	36000	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	37400	translation	zh-Hans		1	-1	我今天早上
+step	37500	end			0	-1	
+step	37600	source	en	en	1	-1	this morning.
+step	37600	source	zh-Hans	en	1	-1	this morning.
+step	38400	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	My cousin is coming to 
+step	41000	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	42400	translation	zh-Hans		1	-1	我表弟
+step	42800	end			0	-1	
+step	42900	source	en	en	1	-1	visit this weekend.
+step	42900	source	zh-Hans	en	1	-1	visit this weekend.
+step	43400	translation	zh-Hans		1	-1	这个周末要来。
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	She is staying with 
+step	46000	source	zh-Hans	en	1	-1	She is staying with 
+step	47400	translation	zh-Hans		1	-1	她要和我们
+step	47800	end			0	-1	
+step	47900	source	en	en	1	-1	us for two nights.
+step	47900	source	zh-Hans	en	1	-1	us for two nights.
+step	48400	translation	zh-Hans		1	-1	住两个晚上。
+step	50000	start			0	10	
+step	51000	source	en	en	1	-1	Her train gets in on 
+step	51000	source	zh-Hans	en	1	-1	Her train gets in on 
+step	52400	translation	zh-Hans		1	-1	她的火车
+step	52500	end			0	-1	
+step	52600	source	en	en	1	-1	Friday evening.
+step	52600	source	zh-Hans	en	1	-1	Friday evening.
+step	53400	translation	zh-Hans		1	-1	周五晚上到。
+step	55000	start			0	11	
+step	56000	source	en	en	1	-1	Do you want noodles 
+step	56000	source	zh-Hans	en	1	-1	Do you want noodles 
+step	57400	translation	zh-Hans		1	-1	你今晚想吃
+step	57500	end			0	-1	
+step	57600	source	en	en	1	-1	or rice tonight?
+step	57600	source	zh-Hans	en	1	-1	or rice tonight?
+step	58400	translation	zh-Hans		1	-1	面条还是米饭？
+step	60000	start			0	12	
+step	61000	source	en	en	1	-1	The ticket was only 
+step	61000	source	zh-Hans	en	1	-1	The ticket was only 
+step	62200	end			0	-1	
+step	62300	source	en	en	1	-1	twenty dollars.
+step	62300	source	zh-Hans	en	1	-1	twenty dollars.
+step	62400	translation	zh-Hans		1	-1	票价
+step	63400	translation	zh-Hans		1	-1	只要二十美元。
+step	65000	start			0	13	
+step	66000	source	en	en	1	-1	I have a meeting at work tomorrow morning, 
+step	66000	source	zh-Hans	en	1	-1	I have a meeting at work tomorrow morning, 
+step	67400	translation	zh-Hans		1	-1	我明天早上
+step	68400	translation	zh-Hans		1	-1	要开会，
+step	68500	end			0	-1	
+step	68600	source	en	en	1	-1	so I cannot wait at home.
+step	68600	source	zh-Hans	en	1	-1	so I cannot wait at home.
+step	69400	translation	zh-Hans		1	-1	所以不能在家等。
+conversation	probe a: line 1 skipped, the next translations 7.4 s after the line before	0,1	0
+line	en	好的，让我想一想。
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	Okay so let me think about 
+step	1000	source	zh-Hans	en	1	-1	Okay so let me think about 
+step	3400	end			0	-1	
+step	3500	source	en	en	1	-1	that for a second.
+step	3500	source	zh-Hans	en	1	-1	that for a second.
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	I will wash the dishes 
+step	6000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	7400	translation	zh-Hans		1	-1	我今晚饭后
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	after dinner tonight.
+step	7900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	8400	translation	zh-Hans		1	-1	洗碗。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Then we can watch a movie 
+step	11000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	12400	translation	zh-Hans		1	-1	然后我们晚点
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	together later.
+step	12900	source	zh-Hans	en	1	-1	together later.
+step	13400	translation	zh-Hans		1	-1	一起看电影。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	Lin said she will bring 
+step	16000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	17400	translation	zh-Hans		1	-1	林说她会
+step	17800	end			0	-1	
+step	17900	source	en	en	1	-1	some fruit home.
+step	17900	source	zh-Hans	en	1	-1	some fruit home.
+step	18400	translation	zh-Hans		1	-1	带些水果回家。
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	We should also clean the 
+step	21000	source	zh-Hans	en	1	-1	We should also clean the 
+step	22400	translation	zh-Hans		1	-1	我们明天也
+step	22500	end			0	-1	
+step	22600	source	en	en	1	-1	kitchen tomorrow.
+step	22600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	23400	translation	zh-Hans		1	-1	应该打扫厨房。
+conversation	probe b: line 1 skipped, 14 lines	0,1	0
+line	en	好的，让我想一想。
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	第6句是普通的家常话。
+line	en	第7句是普通的家常话。
+line	en	第8句是普通的家常话。
+line	en	第9句是普通的家常话。
+line	en	第10句是普通的家常话。
+line	en	第11句是普通的家常话。
+line	en	第12句是普通的家常话。
+line	en	第13句是普通的家常话。
+line	en	第14句是普通的家常话。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	Okay so let me think about 
+step	1000	source	zh-Hans	en	1	-1	Okay so let me think about 
+step	3400	end			0	-1	
+step	3500	source	en	en	1	-1	that for a second.
+step	3500	source	zh-Hans	en	1	-1	that for a second.
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	I will wash the dishes 
+step	6000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	7400	translation	zh-Hans		1	-1	我今晚饭后
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	after dinner tonight.
+step	7900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	8400	translation	zh-Hans		1	-1	洗碗。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Then we can watch a movie 
+step	11000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	12400	translation	zh-Hans		1	-1	然后我们晚点
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	together later.
+step	12900	source	zh-Hans	en	1	-1	together later.
+step	13400	translation	zh-Hans		1	-1	一起看电影。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	Lin said she will bring 
+step	16000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	17400	translation	zh-Hans		1	-1	林说她会
+step	17800	end			0	-1	
+step	17900	source	en	en	1	-1	some fruit home.
+step	17900	source	zh-Hans	en	1	-1	some fruit home.
+step	18400	translation	zh-Hans		1	-1	带些水果回家。
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	We should also clean the 
+step	21000	source	zh-Hans	en	1	-1	We should also clean the 
+step	22400	translation	zh-Hans		1	-1	我们明天也
+step	22500	end			0	-1	
+step	22600	source	en	en	1	-1	kitchen tomorrow.
+step	22600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	23400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	25000	start			0	5	
+step	26000	source	en	en	1	-1	Sentence number 6 is a fairly 
+step	26000	source	zh-Hans	en	1	-1	Sentence number 6 is a fairly 
+step	27400	translation	zh-Hans		1	-1	第6句是
+step	28100	end			0	-1	
+step	28200	source	en	en	1	-1	ordinary household line.
+step	28200	source	zh-Hans	en	1	-1	ordinary household line.
+step	28400	translation	zh-Hans		1	-1	普通的家常话。
+step	30000	start			0	6	
+step	31000	source	en	en	1	-1	Sentence number 7 is a fairly 
+step	31000	source	zh-Hans	en	1	-1	Sentence number 7 is a fairly 
+step	32400	translation	zh-Hans		1	-1	第7句是
+step	33100	end			0	-1	
+step	33200	source	en	en	1	-1	ordinary household line.
+step	33200	source	zh-Hans	en	1	-1	ordinary household line.
+step	33400	translation	zh-Hans		1	-1	普通的家常话。
+step	35000	start			0	7	
+step	36000	source	en	en	1	-1	Sentence number 8 is a fairly 
+step	36000	source	zh-Hans	en	1	-1	Sentence number 8 is a fairly 
+step	37400	translation	zh-Hans		1	-1	第8句是
+step	38100	end			0	-1	
+step	38200	source	en	en	1	-1	ordinary household line.
+step	38200	source	zh-Hans	en	1	-1	ordinary household line.
+step	38400	translation	zh-Hans		1	-1	普通的家常话。
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	Sentence number 9 is a fairly 
+step	41000	source	zh-Hans	en	1	-1	Sentence number 9 is a fairly 
+step	42400	translation	zh-Hans		1	-1	第9句是
+step	43100	end			0	-1	
+step	43200	source	en	en	1	-1	ordinary household line.
+step	43200	source	zh-Hans	en	1	-1	ordinary household line.
+step	43400	translation	zh-Hans		1	-1	普通的家常话。
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	Sentence number 10 is a fairly 
+step	46000	source	zh-Hans	en	1	-1	Sentence number 10 is a fairly 
+step	47400	translation	zh-Hans		1	-1	第10句是
+step	48100	end			0	-1	
+step	48200	source	en	en	1	-1	ordinary household line.
+step	48200	source	zh-Hans	en	1	-1	ordinary household line.
+step	48400	translation	zh-Hans		1	-1	普通的家常话。
+step	50000	start			0	10	
+step	51000	source	en	en	1	-1	Sentence number 11 is a fairly 
+step	51000	source	zh-Hans	en	1	-1	Sentence number 11 is a fairly 
+step	52400	translation	zh-Hans		1	-1	第11句是
+step	53100	end			0	-1	
+step	53200	source	en	en	1	-1	ordinary household line.
+step	53200	source	zh-Hans	en	1	-1	ordinary household line.
+step	53400	translation	zh-Hans		1	-1	普通的家常话。
+step	55000	start			0	11	
+step	56000	source	en	en	1	-1	Sentence number 12 is a fairly 
+step	56000	source	zh-Hans	en	1	-1	Sentence number 12 is a fairly 
+step	57400	translation	zh-Hans		1	-1	第12句是
+step	58100	end			0	-1	
+step	58200	source	en	en	1	-1	ordinary household line.
+step	58200	source	zh-Hans	en	1	-1	ordinary household line.
+step	58400	translation	zh-Hans		1	-1	普通的家常话。
+step	60000	start			0	12	
+step	61000	source	en	en	1	-1	Sentence number 13 is a fairly 
+step	61000	source	zh-Hans	en	1	-1	Sentence number 13 is a fairly 
+step	62400	translation	zh-Hans		1	-1	第13句是
+step	63100	end			0	-1	
+step	63200	source	en	en	1	-1	ordinary household line.
+step	63200	source	zh-Hans	en	1	-1	ordinary household line.
+step	63400	translation	zh-Hans		1	-1	普通的家常话。
+step	65000	start			0	13	
+step	66000	source	en	en	1	-1	Sentence number 14 is a fairly 
+step	66000	source	zh-Hans	en	1	-1	Sentence number 14 is a fairly 
+step	67400	translation	zh-Hans		1	-1	第14句是
+step	68100	end			0	-1	
+step	68200	source	en	en	1	-1	ordinary household line.
+step	68200	source	zh-Hans	en	1	-1	ordinary household line.
+step	68400	translation	zh-Hans		1	-1	普通的家常话。
+conversation	probe c: line 1 skipped, line 2 starts 3 s after it (its translation within 7 s of line 1)	0,1	0
+line	en	好的，让我想一想。
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	第6句是普通的家常话。
+line	en	第7句是普通的家常话。
+line	en	第8句是普通的家常话。
+line	en	第9句是普通的家常话。
+line	en	第10句是普通的家常话。
+line	en	第11句是普通的家常话。
+line	en	第12句是普通的家常话。
+line	en	第13句是普通的家常话。
+line	en	第14句是普通的家常话。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	Okay so let me think about 
+step	1000	source	zh-Hans	en	1	-1	Okay so let me think about 
+step	2600	end			0	-1	
+step	2700	source	en	en	1	-1	that for a second.
+step	2700	source	zh-Hans	en	1	-1	that for a second.
+step	3000	start			0	1	
+step	4000	source	en	en	1	-1	I will wash the dishes 
+step	4000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	5400	translation	zh-Hans		1	-1	我今晚饭后
+step	5800	end			0	-1	
+step	5900	source	en	en	1	-1	after dinner tonight.
+step	5900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	6400	translation	zh-Hans		1	-1	洗碗。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Then we can watch a movie 
+step	11000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	12400	translation	zh-Hans		1	-1	然后我们晚点
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	together later.
+step	12900	source	zh-Hans	en	1	-1	together later.
+step	13400	translation	zh-Hans		1	-1	一起看电影。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	Lin said she will bring 
+step	16000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	17400	translation	zh-Hans		1	-1	林说她会
+step	17800	end			0	-1	
+step	17900	source	en	en	1	-1	some fruit home.
+step	17900	source	zh-Hans	en	1	-1	some fruit home.
+step	18400	translation	zh-Hans		1	-1	带些水果回家。
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	We should also clean the 
+step	21000	source	zh-Hans	en	1	-1	We should also clean the 
+step	22400	translation	zh-Hans		1	-1	我们明天也
+step	22500	end			0	-1	
+step	22600	source	en	en	1	-1	kitchen tomorrow.
+step	22600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	23400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	25000	start			0	5	
+step	26000	source	en	en	1	-1	Sentence number 6 is a fairly 
+step	26000	source	zh-Hans	en	1	-1	Sentence number 6 is a fairly 
+step	27400	translation	zh-Hans		1	-1	第6句是
+step	28100	end			0	-1	
+step	28200	source	en	en	1	-1	ordinary household line.
+step	28200	source	zh-Hans	en	1	-1	ordinary household line.
+step	28400	translation	zh-Hans		1	-1	普通的家常话。
+step	30000	start			0	6	
+step	31000	source	en	en	1	-1	Sentence number 7 is a fairly 
+step	31000	source	zh-Hans	en	1	-1	Sentence number 7 is a fairly 
+step	32400	translation	zh-Hans		1	-1	第7句是
+step	33100	end			0	-1	
+step	33200	source	en	en	1	-1	ordinary household line.
+step	33200	source	zh-Hans	en	1	-1	ordinary household line.
+step	33400	translation	zh-Hans		1	-1	普通的家常话。
+step	35000	start			0	7	
+step	36000	source	en	en	1	-1	Sentence number 8 is a fairly 
+step	36000	source	zh-Hans	en	1	-1	Sentence number 8 is a fairly 
+step	37400	translation	zh-Hans		1	-1	第8句是
+step	38100	end			0	-1	
+step	38200	source	en	en	1	-1	ordinary household line.
+step	38200	source	zh-Hans	en	1	-1	ordinary household line.
+step	38400	translation	zh-Hans		1	-1	普通的家常话。
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	Sentence number 9 is a fairly 
+step	41000	source	zh-Hans	en	1	-1	Sentence number 9 is a fairly 
+step	42400	translation	zh-Hans		1	-1	第9句是
+step	43100	end			0	-1	
+step	43200	source	en	en	1	-1	ordinary household line.
+step	43200	source	zh-Hans	en	1	-1	ordinary household line.
+step	43400	translation	zh-Hans		1	-1	普通的家常话。
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	Sentence number 10 is a fairly 
+step	46000	source	zh-Hans	en	1	-1	Sentence number 10 is a fairly 
+step	47400	translation	zh-Hans		1	-1	第10句是
+step	48100	end			0	-1	
+step	48200	source	en	en	1	-1	ordinary household line.
+step	48200	source	zh-Hans	en	1	-1	ordinary household line.
+step	48400	translation	zh-Hans		1	-1	普通的家常话。
+step	50000	start			0	10	
+step	51000	source	en	en	1	-1	Sentence number 11 is a fairly 
+step	51000	source	zh-Hans	en	1	-1	Sentence number 11 is a fairly 
+step	52400	translation	zh-Hans		1	-1	第11句是
+step	53100	end			0	-1	
+step	53200	source	en	en	1	-1	ordinary household line.
+step	53200	source	zh-Hans	en	1	-1	ordinary household line.
+step	53400	translation	zh-Hans		1	-1	普通的家常话。
+step	55000	start			0	11	
+step	56000	source	en	en	1	-1	Sentence number 12 is a fairly 
+step	56000	source	zh-Hans	en	1	-1	Sentence number 12 is a fairly 
+step	57400	translation	zh-Hans		1	-1	第12句是
+step	58100	end			0	-1	
+step	58200	source	en	en	1	-1	ordinary household line.
+step	58200	source	zh-Hans	en	1	-1	ordinary household line.
+step	58400	translation	zh-Hans		1	-1	普通的家常话。
+step	60000	start			0	12	
+step	61000	source	en	en	1	-1	Sentence number 13 is a fairly 
+step	61000	source	zh-Hans	en	1	-1	Sentence number 13 is a fairly 
+step	62400	translation	zh-Hans		1	-1	第13句是
+step	63100	end			0	-1	
+step	63200	source	en	en	1	-1	ordinary household line.
+step	63200	source	zh-Hans	en	1	-1	ordinary household line.
+step	63400	translation	zh-Hans		1	-1	普通的家常话。
+step	65000	start			0	13	
+step	66000	source	en	en	1	-1	Sentence number 14 is a fairly 
+step	66000	source	zh-Hans	en	1	-1	Sentence number 14 is a fairly 
+step	67400	translation	zh-Hans		1	-1	第14句是
+step	68100	end			0	-1	
+step	68200	source	en	en	1	-1	ordinary household line.
+step	68200	source	zh-Hans	en	1	-1	ordinary household line.
+step	68400	translation	zh-Hans		1	-1	普通的家常话。
+conversation	probe d: line 1 translated 8.5 s late, then the backlog	0,1	
+line	en	好的，让我想一想。
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	Okay so let me think about 
+step	1000	source	zh-Hans	en	1	-1	Okay so let me think about 
+step	3400	end			0	-1	
+step	3500	source	en	en	1	-1	that for a second.
+step	3500	source	zh-Hans	en	1	-1	that for a second.
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	I will wash the dishes 
+step	6000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	after dinner tonight.
+step	7900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	8500	translation	zh-Hans		1	-1	好的，让我
+step	9500	translation	zh-Hans		1	-1	想一想。
+step	10000	start			0	2	
+step	10500	translation	zh-Hans		1	-1	我今晚饭后
+step	11000	source	en	en	1	-1	Then we can watch a movie 
+step	11000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	11500	translation	zh-Hans		1	-1	洗碗。
+step	12500	translation	zh-Hans		1	-1	然后我们晚点
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	together later.
+step	12900	source	zh-Hans	en	1	-1	together later.
+step	13500	translation	zh-Hans		1	-1	一起看电影。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	Lin said she will bring 
+step	16000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	17400	translation	zh-Hans		1	-1	林说她会
+step	17800	end			0	-1	
+step	17900	source	en	en	1	-1	some fruit home.
+step	17900	source	zh-Hans	en	1	-1	some fruit home.
+step	18400	translation	zh-Hans		1	-1	带些水果回家。
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	We should also clean the 
+step	21000	source	zh-Hans	en	1	-1	We should also clean the 
+step	22400	translation	zh-Hans		1	-1	我们明天也
+step	22500	end			0	-1	
+step	22600	source	en	en	1	-1	kitchen tomorrow.
+step	22600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	23400	translation	zh-Hans		1	-1	应该打扫厨房。
+conversation	skip in the middle	5,6	5
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+line	en	她的火车周五晚上到。
+line	en	你今晚想吃面条还是米饭？
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	Then we can watch a movie 
+step	6000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	7400	translation	zh-Hans		1	-1	然后我们晚点
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	together later.
+step	7900	source	zh-Hans	en	1	-1	together later.
+step	8400	translation	zh-Hans		1	-1	一起看电影。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Lin said she will bring 
+step	11000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	12400	translation	zh-Hans		1	-1	林说她会
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	some fruit home.
+step	12900	source	zh-Hans	en	1	-1	some fruit home.
+step	13400	translation	zh-Hans		1	-1	带些水果回家。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	We should also clean the 
+step	16000	source	zh-Hans	en	1	-1	We should also clean the 
+step	17400	translation	zh-Hans		1	-1	我们明天也
+step	17500	end			0	-1	
+step	17600	source	en	en	1	-1	kitchen tomorrow.
+step	17600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	18400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	Did you finish the 
+step	21000	source	zh-Hans	en	1	-1	Did you finish the 
+step	21900	end			0	-1	
+step	22000	source	en	en	1	-1	groceries?
+step	22000	source	zh-Hans	en	1	-1	groceries?
+step	22400	translation	zh-Hans		1	-1	你买完
+step	23400	translation	zh-Hans		1	-1	菜了吗？
+step	25000	start			0	5	
+step	26000	source	en	en	1	-1	The landlord still has not fixed 
+step	26000	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	28100	end			0	-1	
+step	28200	source	en	en	1	-1	the washing machine.
+step	28200	source	zh-Hans	en	1	-1	the washing machine.
+step	30000	start			0	6	
+step	31000	source	en	en	1	-1	Can you open the door for 
+step	31000	source	zh-Hans	en	1	-1	Can you open the door for 
+step	32400	translation	zh-Hans		1	-1	你早上能
+step	33400	end			0	-1	
+step	33400	translation	zh-Hans		1	-1	帮他开门吗？
+step	33500	source	en	en	1	-1	him in the morning?
+step	33500	source	zh-Hans	en	1	-1	him in the morning?
+step	35000	start			0	7	
+step	36000	source	en	en	1	-1	I bought milk and eggs 
+step	36000	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	37400	translation	zh-Hans		1	-1	我今天早上
+step	37500	end			0	-1	
+step	37600	source	en	en	1	-1	this morning.
+step	37600	source	zh-Hans	en	1	-1	this morning.
+step	38400	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	My cousin is coming to 
+step	41000	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	42400	translation	zh-Hans		1	-1	我表弟
+step	42800	end			0	-1	
+step	42900	source	en	en	1	-1	visit this weekend.
+step	42900	source	zh-Hans	en	1	-1	visit this weekend.
+step	43400	translation	zh-Hans		1	-1	这个周末要来。
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	She is staying with 
+step	46000	source	zh-Hans	en	1	-1	She is staying with 
+step	47400	translation	zh-Hans		1	-1	她要和我们
+step	47800	end			0	-1	
+step	47900	source	en	en	1	-1	us for two nights.
+step	47900	source	zh-Hans	en	1	-1	us for two nights.
+step	48400	translation	zh-Hans		1	-1	住两个晚上。
+step	50000	start			0	10	
+step	51000	source	en	en	1	-1	Her train gets in on 
+step	51000	source	zh-Hans	en	1	-1	Her train gets in on 
+step	52400	translation	zh-Hans		1	-1	她的火车
+step	52500	end			0	-1	
+step	52600	source	en	en	1	-1	Friday evening.
+step	52600	source	zh-Hans	en	1	-1	Friday evening.
+step	53400	translation	zh-Hans		1	-1	周五晚上到。
+step	55000	start			0	11	
+step	56000	source	en	en	1	-1	Do you want noodles 
+step	56000	source	zh-Hans	en	1	-1	Do you want noodles 
+step	57400	translation	zh-Hans		1	-1	你今晚想吃
+step	57500	end			0	-1	
+step	57600	source	en	en	1	-1	or rice tonight?
+step	57600	source	zh-Hans	en	1	-1	or rice tonight?
+step	58400	translation	zh-Hans		1	-1	面条还是米饭？
+conversation	skip twice in a row	3,4,5	3,4
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+line	en	她的火车周五晚上到。
+line	en	你今晚想吃面条还是米饭？
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	Then we can watch a movie 
+step	6000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	7400	translation	zh-Hans		1	-1	然后我们晚点
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	together later.
+step	7900	source	zh-Hans	en	1	-1	together later.
+step	8400	translation	zh-Hans		1	-1	一起看电影。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Lin said she will bring 
+step	11000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	12400	translation	zh-Hans		1	-1	林说她会
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	some fruit home.
+step	12900	source	zh-Hans	en	1	-1	some fruit home.
+step	13400	translation	zh-Hans		1	-1	带些水果回家。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	We should also clean the 
+step	16000	source	zh-Hans	en	1	-1	We should also clean the 
+step	17500	end			0	-1	
+step	17600	source	en	en	1	-1	kitchen tomorrow.
+step	17600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	Did you finish the 
+step	21000	source	zh-Hans	en	1	-1	Did you finish the 
+step	21900	end			0	-1	
+step	22000	source	en	en	1	-1	groceries?
+step	22000	source	zh-Hans	en	1	-1	groceries?
+step	25000	start			0	5	
+step	26000	source	en	en	1	-1	The landlord still has not fixed 
+step	26000	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	27400	translation	zh-Hans		1	-1	房东还是
+step	28100	end			0	-1	
+step	28200	source	en	en	1	-1	the washing machine.
+step	28200	source	zh-Hans	en	1	-1	the washing machine.
+step	28400	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	30000	start			0	6	
+step	31000	source	en	en	1	-1	Can you open the door for 
+step	31000	source	zh-Hans	en	1	-1	Can you open the door for 
+step	32400	translation	zh-Hans		1	-1	你早上能
+step	33400	end			0	-1	
+step	33400	translation	zh-Hans		1	-1	帮他开门吗？
+step	33500	source	en	en	1	-1	him in the morning?
+step	33500	source	zh-Hans	en	1	-1	him in the morning?
+step	35000	start			0	7	
+step	36000	source	en	en	1	-1	I bought milk and eggs 
+step	36000	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	37400	translation	zh-Hans		1	-1	我今天早上
+step	37500	end			0	-1	
+step	37600	source	en	en	1	-1	this morning.
+step	37600	source	zh-Hans	en	1	-1	this morning.
+step	38400	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	My cousin is coming to 
+step	41000	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	42400	translation	zh-Hans		1	-1	我表弟
+step	42800	end			0	-1	
+step	42900	source	en	en	1	-1	visit this weekend.
+step	42900	source	zh-Hans	en	1	-1	visit this weekend.
+step	43400	translation	zh-Hans		1	-1	这个周末要来。
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	She is staying with 
+step	46000	source	zh-Hans	en	1	-1	She is staying with 
+step	47400	translation	zh-Hans		1	-1	她要和我们
+step	47800	end			0	-1	
+step	47900	source	en	en	1	-1	us for two nights.
+step	47900	source	zh-Hans	en	1	-1	us for two nights.
+step	48400	translation	zh-Hans		1	-1	住两个晚上。
+step	50000	start			0	10	
+step	51000	source	en	en	1	-1	Her train gets in on 
+step	51000	source	zh-Hans	en	1	-1	Her train gets in on 
+step	52400	translation	zh-Hans		1	-1	她的火车
+step	52500	end			0	-1	
+step	52600	source	en	en	1	-1	Friday evening.
+step	52600	source	zh-Hans	en	1	-1	Friday evening.
+step	53400	translation	zh-Hans		1	-1	周五晚上到。
+step	55000	start			0	11	
+step	56000	source	en	en	1	-1	Do you want noodles 
+step	56000	source	zh-Hans	en	1	-1	Do you want noodles 
+step	57400	translation	zh-Hans		1	-1	你今晚想吃
+step	57500	end			0	-1	
+step	57600	source	en	en	1	-1	or rice tonight?
+step	57600	source	zh-Hans	en	1	-1	or rice tonight?
+step	58400	translation	zh-Hans		1	-1	面条还是米饭？
+conversation	two skips apart	2,3,8,9	2,8
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+line	en	她的火车周五晚上到。
+line	en	你今晚想吃面条还是米饭？
+line	en	票价只要二十美元。
+line	en	我明天早上要开会，所以不能在家等。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	Then we can watch a movie 
+step	6000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	7400	translation	zh-Hans		1	-1	然后我们晚点
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	together later.
+step	7900	source	zh-Hans	en	1	-1	together later.
+step	8400	translation	zh-Hans		1	-1	一起看电影。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Lin said she will bring 
+step	11000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	some fruit home.
+step	12900	source	zh-Hans	en	1	-1	some fruit home.
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	We should also clean the 
+step	16000	source	zh-Hans	en	1	-1	We should also clean the 
+step	17400	translation	zh-Hans		1	-1	我们明天也
+step	17500	end			0	-1	
+step	17600	source	en	en	1	-1	kitchen tomorrow.
+step	17600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	18400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	Did you finish the 
+step	21000	source	zh-Hans	en	1	-1	Did you finish the 
+step	21900	end			0	-1	
+step	22000	source	en	en	1	-1	groceries?
+step	22000	source	zh-Hans	en	1	-1	groceries?
+step	22400	translation	zh-Hans		1	-1	你买完
+step	23400	translation	zh-Hans		1	-1	菜了吗？
+step	25000	start			0	5	
+step	26000	source	en	en	1	-1	The landlord still has not fixed 
+step	26000	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	27400	translation	zh-Hans		1	-1	房东还是
+step	28100	end			0	-1	
+step	28200	source	en	en	1	-1	the washing machine.
+step	28200	source	zh-Hans	en	1	-1	the washing machine.
+step	28400	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	30000	start			0	6	
+step	31000	source	en	en	1	-1	Can you open the door for 
+step	31000	source	zh-Hans	en	1	-1	Can you open the door for 
+step	32400	translation	zh-Hans		1	-1	你早上能
+step	33400	end			0	-1	
+step	33400	translation	zh-Hans		1	-1	帮他开门吗？
+step	33500	source	en	en	1	-1	him in the morning?
+step	33500	source	zh-Hans	en	1	-1	him in the morning?
+step	35000	start			0	7	
+step	36000	source	en	en	1	-1	I bought milk and eggs 
+step	36000	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	37400	translation	zh-Hans		1	-1	我今天早上
+step	37500	end			0	-1	
+step	37600	source	en	en	1	-1	this morning.
+step	37600	source	zh-Hans	en	1	-1	this morning.
+step	38400	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	My cousin is coming to 
+step	41000	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	42800	end			0	-1	
+step	42900	source	en	en	1	-1	visit this weekend.
+step	42900	source	zh-Hans	en	1	-1	visit this weekend.
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	She is staying with 
+step	46000	source	zh-Hans	en	1	-1	She is staying with 
+step	47400	translation	zh-Hans		1	-1	她要和我们
+step	47800	end			0	-1	
+step	47900	source	en	en	1	-1	us for two nights.
+step	47900	source	zh-Hans	en	1	-1	us for two nights.
+step	48400	translation	zh-Hans		1	-1	住两个晚上。
+step	50000	start			0	10	
+step	51000	source	en	en	1	-1	Her train gets in on 
+step	51000	source	zh-Hans	en	1	-1	Her train gets in on 
+step	52400	translation	zh-Hans		1	-1	她的火车
+step	52500	end			0	-1	
+step	52600	source	en	en	1	-1	Friday evening.
+step	52600	source	zh-Hans	en	1	-1	Friday evening.
+step	53400	translation	zh-Hans		1	-1	周五晚上到。
+step	55000	start			0	11	
+step	56000	source	en	en	1	-1	Do you want noodles 
+step	56000	source	zh-Hans	en	1	-1	Do you want noodles 
+step	57400	translation	zh-Hans		1	-1	你今晚想吃
+step	57500	end			0	-1	
+step	57600	source	en	en	1	-1	or rice tonight?
+step	57600	source	zh-Hans	en	1	-1	or rice tonight?
+step	58400	translation	zh-Hans		1	-1	面条还是米饭？
+step	60000	start			0	12	
+step	61000	source	en	en	1	-1	The ticket was only 
+step	61000	source	zh-Hans	en	1	-1	The ticket was only 
+step	62200	end			0	-1	
+step	62300	source	en	en	1	-1	twenty dollars.
+step	62300	source	zh-Hans	en	1	-1	twenty dollars.
+step	62400	translation	zh-Hans		1	-1	票价
+step	63400	translation	zh-Hans		1	-1	只要二十美元。
+step	65000	start			0	13	
+step	66000	source	en	en	1	-1	I have a meeting at work tomorrow morning, 
+step	66000	source	zh-Hans	en	1	-1	I have a meeting at work tomorrow morning, 
+step	67400	translation	zh-Hans		1	-1	我明天早上
+step	68400	translation	zh-Hans		1	-1	要开会，
+step	68500	end			0	-1	
+step	68600	source	en	en	1	-1	so I cannot wait at home.
+step	68600	source	zh-Hans	en	1	-1	so I cannot wait at home.
+step	69400	translation	zh-Hans		1	-1	所以不能在家等。
+conversation	skip, lines 3.5 s apart	4,5	4
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+line	en	她的火车周五晚上到。
+line	en	你今晚想吃面条还是米饭？
+line	en	票价只要二十美元。
+line	en	我明天早上要开会，所以不能在家等。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	3500	start			0	1	
+step	4500	source	en	en	1	-1	Then we can watch a movie 
+step	4500	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	5900	translation	zh-Hans		1	-1	然后我们晚点
+step	6300	end			0	-1	
+step	6400	source	en	en	1	-1	together later.
+step	6400	source	zh-Hans	en	1	-1	together later.
+step	6900	translation	zh-Hans		1	-1	一起看电影。
+step	7000	start			0	2	
+step	8000	source	en	en	1	-1	Lin said she will bring 
+step	8000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	9400	translation	zh-Hans		1	-1	林说她会
+step	9800	end			0	-1	
+step	9900	source	en	en	1	-1	some fruit home.
+step	9900	source	zh-Hans	en	1	-1	some fruit home.
+step	10400	translation	zh-Hans		1	-1	带些水果回家。
+step	10500	start			0	3	
+step	11500	source	en	en	1	-1	We should also clean the 
+step	11500	source	zh-Hans	en	1	-1	We should also clean the 
+step	12900	translation	zh-Hans		1	-1	我们明天也
+step	13000	end			0	-1	
+step	13100	source	en	en	1	-1	kitchen tomorrow.
+step	13100	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	13900	translation	zh-Hans		1	-1	应该打扫厨房。
+step	14000	start			0	4	
+step	15000	source	en	en	1	-1	Did you finish the 
+step	15000	source	zh-Hans	en	1	-1	Did you finish the 
+step	15900	end			0	-1	
+step	16000	source	en	en	1	-1	groceries?
+step	16000	source	zh-Hans	en	1	-1	groceries?
+step	17500	start			0	5	
+step	18500	source	en	en	1	-1	The landlord still has not fixed 
+step	18500	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	19900	translation	zh-Hans		1	-1	房东还是
+step	20600	end			0	-1	
+step	20700	source	en	en	1	-1	the washing machine.
+step	20700	source	zh-Hans	en	1	-1	the washing machine.
+step	20900	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	21000	start			0	6	
+step	22000	source	en	en	1	-1	Can you open the door for 
+step	22000	source	zh-Hans	en	1	-1	Can you open the door for 
+step	23400	translation	zh-Hans		1	-1	你早上能
+step	24100	end			0	-1	
+step	24200	source	en	en	1	-1	him in the morning?
+step	24200	source	zh-Hans	en	1	-1	him in the morning?
+step	24400	translation	zh-Hans		1	-1	帮他开门吗？
+step	24500	start			0	7	
+step	25500	source	en	en	1	-1	I bought milk and eggs 
+step	25500	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	26900	translation	zh-Hans		1	-1	我今天早上
+step	27000	end			0	-1	
+step	27100	source	en	en	1	-1	this morning.
+step	27100	source	zh-Hans	en	1	-1	this morning.
+step	27900	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	28000	start			0	8	
+step	29000	source	en	en	1	-1	My cousin is coming to 
+step	29000	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	30400	translation	zh-Hans		1	-1	我表弟
+step	30800	end			0	-1	
+step	30900	source	en	en	1	-1	visit this weekend.
+step	30900	source	zh-Hans	en	1	-1	visit this weekend.
+step	31400	translation	zh-Hans		1	-1	这个周末要来。
+step	31500	start			0	9	
+step	32500	source	en	en	1	-1	She is staying with 
+step	32500	source	zh-Hans	en	1	-1	She is staying with 
+step	33900	translation	zh-Hans		1	-1	她要和我们
+step	34300	end			0	-1	
+step	34400	source	en	en	1	-1	us for two nights.
+step	34400	source	zh-Hans	en	1	-1	us for two nights.
+step	34900	translation	zh-Hans		1	-1	住两个晚上。
+step	35000	start			0	10	
+step	36000	source	en	en	1	-1	Her train gets in on 
+step	36000	source	zh-Hans	en	1	-1	Her train gets in on 
+step	37400	translation	zh-Hans		1	-1	她的火车
+step	37500	end			0	-1	
+step	37600	source	en	en	1	-1	Friday evening.
+step	37600	source	zh-Hans	en	1	-1	Friday evening.
+step	38400	translation	zh-Hans		1	-1	周五晚上到。
+step	38500	start			0	11	
+step	39500	source	en	en	1	-1	Do you want noodles 
+step	39500	source	zh-Hans	en	1	-1	Do you want noodles 
+step	40900	translation	zh-Hans		1	-1	你今晚想吃
+step	41000	end			0	-1	
+step	41100	source	en	en	1	-1	or rice tonight?
+step	41100	source	zh-Hans	en	1	-1	or rice tonight?
+step	41900	translation	zh-Hans		1	-1	面条还是米饭？
+step	42000	start			0	12	
+step	43000	source	en	en	1	-1	The ticket was only 
+step	43000	source	zh-Hans	en	1	-1	The ticket was only 
+step	44200	end			0	-1	
+step	44300	source	en	en	1	-1	twenty dollars.
+step	44300	source	zh-Hans	en	1	-1	twenty dollars.
+step	44400	translation	zh-Hans		1	-1	票价
+step	45400	translation	zh-Hans		1	-1	只要二十美元。
+step	45500	start			0	13	
+step	46500	source	en	en	1	-1	I have a meeting at work tomorrow morning, 
+step	46500	source	zh-Hans	en	1	-1	I have a meeting at work tomorrow morning, 
+step	47900	translation	zh-Hans		1	-1	我明天早上
+step	48900	translation	zh-Hans		1	-1	要开会，
+step	49000	end			0	-1	
+step	49100	source	en	en	1	-1	so I cannot wait at home.
+step	49100	source	zh-Hans	en	1	-1	so I cannot wait at home.
+step	49900	translation	zh-Hans		1	-1	所以不能在家等。
+conversation	skip, lines 7 s apart	4,5	4
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	7000	start			0	1	
+step	8000	source	en	en	1	-1	Then we can watch a movie 
+step	8000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	9400	translation	zh-Hans		1	-1	然后我们晚点
+step	9800	end			0	-1	
+step	9900	source	en	en	1	-1	together later.
+step	9900	source	zh-Hans	en	1	-1	together later.
+step	10400	translation	zh-Hans		1	-1	一起看电影。
+step	14000	start			0	2	
+step	15000	source	en	en	1	-1	Lin said she will bring 
+step	15000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	16400	translation	zh-Hans		1	-1	林说她会
+step	16800	end			0	-1	
+step	16900	source	en	en	1	-1	some fruit home.
+step	16900	source	zh-Hans	en	1	-1	some fruit home.
+step	17400	translation	zh-Hans		1	-1	带些水果回家。
+step	21000	start			0	3	
+step	22000	source	en	en	1	-1	We should also clean the 
+step	22000	source	zh-Hans	en	1	-1	We should also clean the 
+step	23400	translation	zh-Hans		1	-1	我们明天也
+step	23500	end			0	-1	
+step	23600	source	en	en	1	-1	kitchen tomorrow.
+step	23600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	24400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	28000	start			0	4	
+step	29000	source	en	en	1	-1	Did you finish the 
+step	29000	source	zh-Hans	en	1	-1	Did you finish the 
+step	29900	end			0	-1	
+step	30000	source	en	en	1	-1	groceries?
+step	30000	source	zh-Hans	en	1	-1	groceries?
+step	35000	start			0	5	
+step	36000	source	en	en	1	-1	The landlord still has not fixed 
+step	36000	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	37400	translation	zh-Hans		1	-1	房东还是
+step	38100	end			0	-1	
+step	38200	source	en	en	1	-1	the washing machine.
+step	38200	source	zh-Hans	en	1	-1	the washing machine.
+step	38400	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	42000	start			0	6	
+step	43000	source	en	en	1	-1	Can you open the door for 
+step	43000	source	zh-Hans	en	1	-1	Can you open the door for 
+step	44400	translation	zh-Hans		1	-1	你早上能
+step	45400	end			0	-1	
+step	45400	translation	zh-Hans		1	-1	帮他开门吗？
+step	45500	source	en	en	1	-1	him in the morning?
+step	45500	source	zh-Hans	en	1	-1	him in the morning?
+step	49000	start			0	7	
+step	50000	source	en	en	1	-1	I bought milk and eggs 
+step	50000	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	51400	translation	zh-Hans		1	-1	我今天早上
+step	51500	end			0	-1	
+step	51600	source	en	en	1	-1	this morning.
+step	51600	source	zh-Hans	en	1	-1	this morning.
+step	52400	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	56000	start			0	8	
+step	57000	source	en	en	1	-1	My cousin is coming to 
+step	57000	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	58400	translation	zh-Hans		1	-1	我表弟
+step	58800	end			0	-1	
+step	58900	source	en	en	1	-1	visit this weekend.
+step	58900	source	zh-Hans	en	1	-1	visit this weekend.
+step	59400	translation	zh-Hans		1	-1	这个周末要来。
+step	63000	start			0	9	
+step	64000	source	en	en	1	-1	She is staying with 
+step	64000	source	zh-Hans	en	1	-1	She is staying with 
+step	65400	translation	zh-Hans		1	-1	她要和我们
+step	65800	end			0	-1	
+step	65900	source	en	en	1	-1	us for two nights.
+step	65900	source	zh-Hans	en	1	-1	us for two nights.
+step	66400	translation	zh-Hans		1	-1	住两个晚上。
+conversation	stall 6 s	4,5	
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+line	en	她的火车周五晚上到。
+line	en	你今晚想吃面条还是米饭？
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	Then we can watch a movie 
+step	6000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	7400	translation	zh-Hans		1	-1	然后我们晚点
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	together later.
+step	7900	source	zh-Hans	en	1	-1	together later.
+step	8400	translation	zh-Hans		1	-1	一起看电影。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Lin said she will bring 
+step	11000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	12400	translation	zh-Hans		1	-1	林说她会
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	some fruit home.
+step	12900	source	zh-Hans	en	1	-1	some fruit home.
+step	13400	translation	zh-Hans		1	-1	带些水果回家。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	We should also clean the 
+step	16000	source	zh-Hans	en	1	-1	We should also clean the 
+step	17400	translation	zh-Hans		1	-1	我们明天也
+step	17500	end			0	-1	
+step	17600	source	en	en	1	-1	kitchen tomorrow.
+step	17600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	18400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	Did you finish the 
+step	21000	source	zh-Hans	en	1	-1	Did you finish the 
+step	21900	end			0	-1	
+step	22000	source	en	en	1	-1	groceries?
+step	22000	source	zh-Hans	en	1	-1	groceries?
+step	25000	start			0	5	
+step	26000	translation	zh-Hans		1	-1	你买完
+step	26000	source	en	en	1	-1	The landlord still has not fixed 
+step	26000	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	27000	translation	zh-Hans		1	-1	菜了吗？
+step	28000	translation	zh-Hans		1	-1	房东还是
+step	28100	end			0	-1	
+step	28200	source	en	en	1	-1	the washing machine.
+step	28200	source	zh-Hans	en	1	-1	the washing machine.
+step	29000	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	30000	start			0	6	
+step	31000	source	en	en	1	-1	Can you open the door for 
+step	31000	source	zh-Hans	en	1	-1	Can you open the door for 
+step	32400	translation	zh-Hans		1	-1	你早上能
+step	33400	end			0	-1	
+step	33400	translation	zh-Hans		1	-1	帮他开门吗？
+step	33500	source	en	en	1	-1	him in the morning?
+step	33500	source	zh-Hans	en	1	-1	him in the morning?
+step	35000	start			0	7	
+step	36000	source	en	en	1	-1	I bought milk and eggs 
+step	36000	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	37400	translation	zh-Hans		1	-1	我今天早上
+step	37500	end			0	-1	
+step	37600	source	en	en	1	-1	this morning.
+step	37600	source	zh-Hans	en	1	-1	this morning.
+step	38400	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	My cousin is coming to 
+step	41000	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	42400	translation	zh-Hans		1	-1	我表弟
+step	42800	end			0	-1	
+step	42900	source	en	en	1	-1	visit this weekend.
+step	42900	source	zh-Hans	en	1	-1	visit this weekend.
+step	43400	translation	zh-Hans		1	-1	这个周末要来。
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	She is staying with 
+step	46000	source	zh-Hans	en	1	-1	She is staying with 
+step	47400	translation	zh-Hans		1	-1	她要和我们
+step	47800	end			0	-1	
+step	47900	source	en	en	1	-1	us for two nights.
+step	47900	source	zh-Hans	en	1	-1	us for two nights.
+step	48400	translation	zh-Hans		1	-1	住两个晚上。
+step	50000	start			0	10	
+step	51000	source	en	en	1	-1	Her train gets in on 
+step	51000	source	zh-Hans	en	1	-1	Her train gets in on 
+step	52400	translation	zh-Hans		1	-1	她的火车
+step	52500	end			0	-1	
+step	52600	source	en	en	1	-1	Friday evening.
+step	52600	source	zh-Hans	en	1	-1	Friday evening.
+step	53400	translation	zh-Hans		1	-1	周五晚上到。
+step	55000	start			0	11	
+step	56000	source	en	en	1	-1	Do you want noodles 
+step	56000	source	zh-Hans	en	1	-1	Do you want noodles 
+step	57400	translation	zh-Hans		1	-1	你今晚想吃
+step	57500	end			0	-1	
+step	57600	source	en	en	1	-1	or rice tonight?
+step	57600	source	zh-Hans	en	1	-1	or rice tonight?
+step	58400	translation	zh-Hans		1	-1	面条还是米饭？
+conversation	stall 8.5 s	4,5	
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+line	en	她的火车周五晚上到。
+line	en	你今晚想吃面条还是米饭？
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	Then we can watch a movie 
+step	6000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	7400	translation	zh-Hans		1	-1	然后我们晚点
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	together later.
+step	7900	source	zh-Hans	en	1	-1	together later.
+step	8400	translation	zh-Hans		1	-1	一起看电影。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Lin said she will bring 
+step	11000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	12400	translation	zh-Hans		1	-1	林说她会
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	some fruit home.
+step	12900	source	zh-Hans	en	1	-1	some fruit home.
+step	13400	translation	zh-Hans		1	-1	带些水果回家。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	We should also clean the 
+step	16000	source	zh-Hans	en	1	-1	We should also clean the 
+step	17400	translation	zh-Hans		1	-1	我们明天也
+step	17500	end			0	-1	
+step	17600	source	en	en	1	-1	kitchen tomorrow.
+step	17600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	18400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	Did you finish the 
+step	21000	source	zh-Hans	en	1	-1	Did you finish the 
+step	21900	end			0	-1	
+step	22000	source	en	en	1	-1	groceries?
+step	22000	source	zh-Hans	en	1	-1	groceries?
+step	25000	start			0	5	
+step	26000	source	en	en	1	-1	The landlord still has not fixed 
+step	26000	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	28100	end			0	-1	
+step	28200	source	en	en	1	-1	the washing machine.
+step	28200	source	zh-Hans	en	1	-1	the washing machine.
+step	28500	translation	zh-Hans		1	-1	你买完
+step	29500	translation	zh-Hans		1	-1	菜了吗？
+step	30000	start			0	6	
+step	30500	translation	zh-Hans		1	-1	房东还是
+step	31000	source	en	en	1	-1	Can you open the door for 
+step	31000	source	zh-Hans	en	1	-1	Can you open the door for 
+step	31500	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	32500	translation	zh-Hans		1	-1	你早上能
+step	33400	end			0	-1	
+step	33500	source	en	en	1	-1	him in the morning?
+step	33500	source	zh-Hans	en	1	-1	him in the morning?
+step	33500	translation	zh-Hans		1	-1	帮他开门吗？
+step	35000	start			0	7	
+step	36000	source	en	en	1	-1	I bought milk and eggs 
+step	36000	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	37400	translation	zh-Hans		1	-1	我今天早上
+step	37500	end			0	-1	
+step	37600	source	en	en	1	-1	this morning.
+step	37600	source	zh-Hans	en	1	-1	this morning.
+step	38400	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	My cousin is coming to 
+step	41000	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	42400	translation	zh-Hans		1	-1	我表弟
+step	42800	end			0	-1	
+step	42900	source	en	en	1	-1	visit this weekend.
+step	42900	source	zh-Hans	en	1	-1	visit this weekend.
+step	43400	translation	zh-Hans		1	-1	这个周末要来。
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	She is staying with 
+step	46000	source	zh-Hans	en	1	-1	She is staying with 
+step	47400	translation	zh-Hans		1	-1	她要和我们
+step	47800	end			0	-1	
+step	47900	source	en	en	1	-1	us for two nights.
+step	47900	source	zh-Hans	en	1	-1	us for two nights.
+step	48400	translation	zh-Hans		1	-1	住两个晚上。
+step	50000	start			0	10	
+step	51000	source	en	en	1	-1	Her train gets in on 
+step	51000	source	zh-Hans	en	1	-1	Her train gets in on 
+step	52400	translation	zh-Hans		1	-1	她的火车
+step	52500	end			0	-1	
+step	52600	source	en	en	1	-1	Friday evening.
+step	52600	source	zh-Hans	en	1	-1	Friday evening.
+step	53400	translation	zh-Hans		1	-1	周五晚上到。
+step	55000	start			0	11	
+step	56000	source	en	en	1	-1	Do you want noodles 
+step	56000	source	zh-Hans	en	1	-1	Do you want noodles 
+step	57400	translation	zh-Hans		1	-1	你今晚想吃
+step	57500	end			0	-1	
+step	57600	source	en	en	1	-1	or rice tonight?
+step	57600	source	zh-Hans	en	1	-1	or rice tonight?
+step	58400	translation	zh-Hans		1	-1	面条还是米饭？
+conversation	stall 8.5 s, lines 3.5 s apart	4,5	
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+line	en	她的火车周五晚上到。
+line	en	你今晚想吃面条还是米饭？
+line	en	票价只要二十美元。
+line	en	我明天早上要开会，所以不能在家等。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	3500	start			0	1	
+step	4500	source	en	en	1	-1	Then we can watch a movie 
+step	4500	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	5900	translation	zh-Hans		1	-1	然后我们晚点
+step	6300	end			0	-1	
+step	6400	source	en	en	1	-1	together later.
+step	6400	source	zh-Hans	en	1	-1	together later.
+step	6900	translation	zh-Hans		1	-1	一起看电影。
+step	7000	start			0	2	
+step	8000	source	en	en	1	-1	Lin said she will bring 
+step	8000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	9400	translation	zh-Hans		1	-1	林说她会
+step	9800	end			0	-1	
+step	9900	source	en	en	1	-1	some fruit home.
+step	9900	source	zh-Hans	en	1	-1	some fruit home.
+step	10400	translation	zh-Hans		1	-1	带些水果回家。
+step	10500	start			0	3	
+step	11500	source	en	en	1	-1	We should also clean the 
+step	11500	source	zh-Hans	en	1	-1	We should also clean the 
+step	12900	translation	zh-Hans		1	-1	我们明天也
+step	13000	end			0	-1	
+step	13100	source	en	en	1	-1	kitchen tomorrow.
+step	13100	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	13900	translation	zh-Hans		1	-1	应该打扫厨房。
+step	14000	start			0	4	
+step	15000	source	en	en	1	-1	Did you finish the 
+step	15000	source	zh-Hans	en	1	-1	Did you finish the 
+step	15900	end			0	-1	
+step	16000	source	en	en	1	-1	groceries?
+step	16000	source	zh-Hans	en	1	-1	groceries?
+step	17500	start			0	5	
+step	18500	source	en	en	1	-1	The landlord still has not fixed 
+step	18500	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	20600	end			0	-1	
+step	20700	source	en	en	1	-1	the washing machine.
+step	20700	source	zh-Hans	en	1	-1	the washing machine.
+step	21000	start			0	6	
+step	22000	source	en	en	1	-1	Can you open the door for 
+step	22000	source	zh-Hans	en	1	-1	Can you open the door for 
+step	22500	translation	zh-Hans		1	-1	你买完
+step	23500	translation	zh-Hans		1	-1	菜了吗？
+step	24100	end			0	-1	
+step	24200	source	en	en	1	-1	him in the morning?
+step	24200	source	zh-Hans	en	1	-1	him in the morning?
+step	24500	translation	zh-Hans		1	-1	房东还是
+step	24500	start			0	7	
+step	25500	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	25500	source	en	en	1	-1	I bought milk and eggs 
+step	25500	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	26500	translation	zh-Hans		1	-1	你早上能
+step	27000	end			0	-1	
+step	27100	source	en	en	1	-1	this morning.
+step	27100	source	zh-Hans	en	1	-1	this morning.
+step	27500	translation	zh-Hans		1	-1	帮他开门吗？
+step	28000	start			0	8	
+step	28500	translation	zh-Hans		1	-1	我今天早上
+step	29000	source	en	en	1	-1	My cousin is coming to 
+step	29000	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	29500	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	30500	translation	zh-Hans		1	-1	我表弟
+step	30800	end			0	-1	
+step	30900	source	en	en	1	-1	visit this weekend.
+step	30900	source	zh-Hans	en	1	-1	visit this weekend.
+step	31500	translation	zh-Hans		1	-1	这个周末要来。
+step	31500	start			0	9	
+step	32500	source	en	en	1	-1	She is staying with 
+step	32500	source	zh-Hans	en	1	-1	She is staying with 
+step	33900	translation	zh-Hans		1	-1	她要和我们
+step	34300	end			0	-1	
+step	34400	source	en	en	1	-1	us for two nights.
+step	34400	source	zh-Hans	en	1	-1	us for two nights.
+step	34900	translation	zh-Hans		1	-1	住两个晚上。
+step	35000	start			0	10	
+step	36000	source	en	en	1	-1	Her train gets in on 
+step	36000	source	zh-Hans	en	1	-1	Her train gets in on 
+step	37400	translation	zh-Hans		1	-1	她的火车
+step	37500	end			0	-1	
+step	37600	source	en	en	1	-1	Friday evening.
+step	37600	source	zh-Hans	en	1	-1	Friday evening.
+step	38400	translation	zh-Hans		1	-1	周五晚上到。
+step	38500	start			0	11	
+step	39500	source	en	en	1	-1	Do you want noodles 
+step	39500	source	zh-Hans	en	1	-1	Do you want noodles 
+step	40900	translation	zh-Hans		1	-1	你今晚想吃
+step	41000	end			0	-1	
+step	41100	source	en	en	1	-1	or rice tonight?
+step	41100	source	zh-Hans	en	1	-1	or rice tonight?
+step	41900	translation	zh-Hans		1	-1	面条还是米饭？
+step	42000	start			0	12	
+step	43000	source	en	en	1	-1	The ticket was only 
+step	43000	source	zh-Hans	en	1	-1	The ticket was only 
+step	44200	end			0	-1	
+step	44300	source	en	en	1	-1	twenty dollars.
+step	44300	source	zh-Hans	en	1	-1	twenty dollars.
+step	44400	translation	zh-Hans		1	-1	票价
+step	45400	translation	zh-Hans		1	-1	只要二十美元。
+step	45500	start			0	13	
+step	46500	source	en	en	1	-1	I have a meeting at work tomorrow morning, 
+step	46500	source	zh-Hans	en	1	-1	I have a meeting at work tomorrow morning, 
+step	47900	translation	zh-Hans		1	-1	我明天早上
+step	48900	translation	zh-Hans		1	-1	要开会，
+step	49000	end			0	-1	
+step	49100	source	en	en	1	-1	so I cannot wait at home.
+step	49100	source	zh-Hans	en	1	-1	so I cannot wait at home.
+step	49900	translation	zh-Hans		1	-1	所以不能在家等。
+conversation	stall 25 s, then the backlog	3,4	
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+line	en	她的火车周五晚上到。
+line	en	你今晚想吃面条还是米饭？
+line	en	票价只要二十美元。
+line	en	我明天早上要开会，所以不能在家等。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	Then we can watch a movie 
+step	6000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	7400	translation	zh-Hans		1	-1	然后我们晚点
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	together later.
+step	7900	source	zh-Hans	en	1	-1	together later.
+step	8400	translation	zh-Hans		1	-1	一起看电影。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Lin said she will bring 
+step	11000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	12400	translation	zh-Hans		1	-1	林说她会
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	some fruit home.
+step	12900	source	zh-Hans	en	1	-1	some fruit home.
+step	13400	translation	zh-Hans		1	-1	带些水果回家。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	We should also clean the 
+step	16000	source	zh-Hans	en	1	-1	We should also clean the 
+step	17500	end			0	-1	
+step	17600	source	en	en	1	-1	kitchen tomorrow.
+step	17600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	Did you finish the 
+step	21000	source	zh-Hans	en	1	-1	Did you finish the 
+step	21900	end			0	-1	
+step	22000	source	en	en	1	-1	groceries?
+step	22000	source	zh-Hans	en	1	-1	groceries?
+step	25000	start			0	5	
+step	26000	source	en	en	1	-1	The landlord still has not fixed 
+step	26000	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	28100	end			0	-1	
+step	28200	source	en	en	1	-1	the washing machine.
+step	28200	source	zh-Hans	en	1	-1	the washing machine.
+step	30000	start			0	6	
+step	31000	source	en	en	1	-1	Can you open the door for 
+step	31000	source	zh-Hans	en	1	-1	Can you open the door for 
+step	33400	end			0	-1	
+step	33500	source	en	en	1	-1	him in the morning?
+step	33500	source	zh-Hans	en	1	-1	him in the morning?
+step	35000	start			0	7	
+step	36000	source	en	en	1	-1	I bought milk and eggs 
+step	36000	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	37500	end			0	-1	
+step	37600	source	en	en	1	-1	this morning.
+step	37600	source	zh-Hans	en	1	-1	this morning.
+step	40000	translation	zh-Hans		1	-1	我们明天也
+step	40000	start			0	8	
+step	41000	translation	zh-Hans		1	-1	应该打扫厨房。
+step	41000	source	en	en	1	-1	My cousin is coming to 
+step	41000	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	42000	translation	zh-Hans		1	-1	你买完
+step	42800	end			0	-1	
+step	42900	source	en	en	1	-1	visit this weekend.
+step	42900	source	zh-Hans	en	1	-1	visit this weekend.
+step	43000	translation	zh-Hans		1	-1	菜了吗？
+step	44000	translation	zh-Hans		1	-1	房东还是
+step	45000	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	45000	start			0	9	
+step	46000	translation	zh-Hans		1	-1	你早上能
+step	46000	source	en	en	1	-1	She is staying with 
+step	46000	source	zh-Hans	en	1	-1	She is staying with 
+step	47000	translation	zh-Hans		1	-1	帮他开门吗？
+step	47800	end			0	-1	
+step	47900	source	en	en	1	-1	us for two nights.
+step	47900	source	zh-Hans	en	1	-1	us for two nights.
+step	48000	translation	zh-Hans		1	-1	我今天早上
+step	49000	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	50000	translation	zh-Hans		1	-1	我表弟
+step	50000	start			0	10	
+step	51000	translation	zh-Hans		1	-1	这个周末要来。
+step	51000	source	en	en	1	-1	Her train gets in on 
+step	51000	source	zh-Hans	en	1	-1	Her train gets in on 
+step	52000	translation	zh-Hans		1	-1	她要和我们
+step	52500	end			0	-1	
+step	52600	source	en	en	1	-1	Friday evening.
+step	52600	source	zh-Hans	en	1	-1	Friday evening.
+step	53000	translation	zh-Hans		1	-1	住两个晚上。
+step	54000	translation	zh-Hans		1	-1	她的火车
+step	55000	translation	zh-Hans		1	-1	周五晚上到。
+step	55000	start			0	11	
+step	56000	source	en	en	1	-1	Do you want noodles 
+step	56000	source	zh-Hans	en	1	-1	Do you want noodles 
+step	57400	translation	zh-Hans		1	-1	你今晚想吃
+step	57500	end			0	-1	
+step	57600	source	en	en	1	-1	or rice tonight?
+step	57600	source	zh-Hans	en	1	-1	or rice tonight?
+step	58400	translation	zh-Hans		1	-1	面条还是米饭？
+step	60000	start			0	12	
+step	61000	source	en	en	1	-1	The ticket was only 
+step	61000	source	zh-Hans	en	1	-1	The ticket was only 
+step	62200	end			0	-1	
+step	62300	source	en	en	1	-1	twenty dollars.
+step	62300	source	zh-Hans	en	1	-1	twenty dollars.
+step	62400	translation	zh-Hans		1	-1	票价
+step	63400	translation	zh-Hans		1	-1	只要二十美元。
+step	65000	start			0	13	
+step	66000	source	en	en	1	-1	I have a meeting at work tomorrow morning, 
+step	66000	source	zh-Hans	en	1	-1	I have a meeting at work tomorrow morning, 
+step	67400	translation	zh-Hans		1	-1	我明天早上
+step	68400	translation	zh-Hans		1	-1	要开会，
+step	68500	end			0	-1	
+step	68600	source	en	en	1	-1	so I cannot wait at home.
+step	68600	source	zh-Hans	en	1	-1	so I cannot wait at home.
+step	69400	translation	zh-Hans		1	-1	所以不能在家等。
+conversation	rotation with no stall		
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+line	en	她的火车周五晚上到。
+line	en	你今晚想吃面条还是米饭？
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	Then we can watch a movie 
+step	6000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	7400	translation	zh-Hans		1	-1	然后我们晚点
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	together later.
+step	7900	source	zh-Hans	en	1	-1	together later.
+step	8400	translation	zh-Hans		1	-1	一起看电影。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Lin said she will bring 
+step	11000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	12400	translation	zh-Hans		1	-1	林说她会
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	some fruit home.
+step	12900	source	zh-Hans	en	1	-1	some fruit home.
+step	13400	translation	zh-Hans		1	-1	带些水果回家。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	We should also clean the 
+step	16000	source	zh-Hans	en	1	-1	We should also clean the 
+step	17400	translation	zh-Hans		1	-1	我们明天也
+step	17500	end			0	-1	
+step	17600	source	en	en	1	-1	kitchen tomorrow.
+step	17600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	18400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	Did you finish the 
+step	21000	source	zh-Hans	en	1	-1	Did you finish the 
+step	21900	end			0	-1	
+step	22000	source	en	en	1	-1	groceries?
+step	22000	source	zh-Hans	en	1	-1	groceries?
+step	22400	translation	zh-Hans		2	-1	你买完
+step	23400	translation	zh-Hans		2	-1	菜了吗？
+step	25000	start			0	5	
+step	26000	source	en	en	1	-1	The landlord still has not fixed 
+step	26000	source	zh-Hans	en	2	-1	The landlord still has not fixed 
+step	27400	translation	zh-Hans		2	-1	房东还是
+step	28100	end			0	-1	
+step	28200	source	en	en	1	-1	the washing machine.
+step	28200	source	zh-Hans	en	2	-1	the washing machine.
+step	28400	translation	zh-Hans		2	-1	没有修好洗衣机。
+step	30000	start			0	6	
+step	31000	source	en	en	1	-1	Can you open the door for 
+step	31000	source	zh-Hans	en	2	-1	Can you open the door for 
+step	32400	translation	zh-Hans		2	-1	你早上能
+step	33400	end			0	-1	
+step	33400	translation	zh-Hans		2	-1	帮他开门吗？
+step	33500	source	en	en	1	-1	him in the morning?
+step	33500	source	zh-Hans	en	2	-1	him in the morning?
+step	35000	start			0	7	
+step	36000	source	en	en	1	-1	I bought milk and eggs 
+step	36000	source	zh-Hans	en	2	-1	I bought milk and eggs 
+step	37400	translation	zh-Hans		2	-1	我今天早上
+step	37500	end			0	-1	
+step	37600	source	en	en	1	-1	this morning.
+step	37600	source	zh-Hans	en	2	-1	this morning.
+step	38400	translation	zh-Hans		2	-1	买了牛奶和鸡蛋。
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	My cousin is coming to 
+step	41000	source	zh-Hans	en	2	-1	My cousin is coming to 
+step	42400	translation	zh-Hans		2	-1	我表弟
+step	42800	end			0	-1	
+step	42900	source	en	en	1	-1	visit this weekend.
+step	42900	source	zh-Hans	en	2	-1	visit this weekend.
+step	43400	translation	zh-Hans		2	-1	这个周末要来。
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	She is staying with 
+step	46000	source	zh-Hans	en	2	-1	She is staying with 
+step	47400	translation	zh-Hans		2	-1	她要和我们
+step	47800	end			0	-1	
+step	47900	source	en	en	1	-1	us for two nights.
+step	47900	source	zh-Hans	en	2	-1	us for two nights.
+step	48400	translation	zh-Hans		2	-1	住两个晚上。
+step	50000	start			0	10	
+step	51000	source	en	en	1	-1	Her train gets in on 
+step	51000	source	zh-Hans	en	2	-1	Her train gets in on 
+step	52400	translation	zh-Hans		2	-1	她的火车
+step	52500	end			0	-1	
+step	52600	source	en	en	1	-1	Friday evening.
+step	52600	source	zh-Hans	en	2	-1	Friday evening.
+step	53400	translation	zh-Hans		2	-1	周五晚上到。
+step	55000	start			0	11	
+step	56000	source	en	en	1	-1	Do you want noodles 
+step	56000	source	zh-Hans	en	2	-1	Do you want noodles 
+step	57400	translation	zh-Hans		2	-1	你今晚想吃
+step	57500	end			0	-1	
+step	57600	source	en	en	1	-1	or rice tonight?
+step	57600	source	zh-Hans	en	2	-1	or rice tonight?
+step	58400	translation	zh-Hans		2	-1	面条还是米饭？
+conversation	stall 6 s at a rotation	4,5	
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+line	en	她的火车周五晚上到。
+line	en	你今晚想吃面条还是米饭？
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	Then we can watch a movie 
+step	6000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	7400	translation	zh-Hans		1	-1	然后我们晚点
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	together later.
+step	7900	source	zh-Hans	en	1	-1	together later.
+step	8400	translation	zh-Hans		1	-1	一起看电影。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Lin said she will bring 
+step	11000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	12400	translation	zh-Hans		1	-1	林说她会
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	some fruit home.
+step	12900	source	zh-Hans	en	1	-1	some fruit home.
+step	13400	translation	zh-Hans		1	-1	带些水果回家。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	We should also clean the 
+step	16000	source	zh-Hans	en	1	-1	We should also clean the 
+step	17400	translation	zh-Hans		1	-1	我们明天也
+step	17500	end			0	-1	
+step	17600	source	en	en	1	-1	kitchen tomorrow.
+step	17600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	18400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	Did you finish the 
+step	21000	source	zh-Hans	en	1	-1	Did you finish the 
+step	21900	end			0	-1	
+step	22000	source	en	en	1	-1	groceries?
+step	22000	source	zh-Hans	en	1	-1	groceries?
+step	25000	start			0	5	
+step	26000	translation	zh-Hans		2	-1	你买完
+step	26000	source	en	en	1	-1	The landlord still has not fixed 
+step	26000	source	zh-Hans	en	2	-1	The landlord still has not fixed 
+step	27000	translation	zh-Hans		2	-1	菜了吗？
+step	28000	translation	zh-Hans		2	-1	房东还是
+step	28100	end			0	-1	
+step	28200	source	en	en	1	-1	the washing machine.
+step	28200	source	zh-Hans	en	2	-1	the washing machine.
+step	29000	translation	zh-Hans		2	-1	没有修好洗衣机。
+step	30000	start			0	6	
+step	31000	source	en	en	1	-1	Can you open the door for 
+step	31000	source	zh-Hans	en	2	-1	Can you open the door for 
+step	32400	translation	zh-Hans		2	-1	你早上能
+step	33400	end			0	-1	
+step	33400	translation	zh-Hans		2	-1	帮他开门吗？
+step	33500	source	en	en	1	-1	him in the morning?
+step	33500	source	zh-Hans	en	2	-1	him in the morning?
+step	35000	start			0	7	
+step	36000	source	en	en	1	-1	I bought milk and eggs 
+step	36000	source	zh-Hans	en	2	-1	I bought milk and eggs 
+step	37400	translation	zh-Hans		2	-1	我今天早上
+step	37500	end			0	-1	
+step	37600	source	en	en	1	-1	this morning.
+step	37600	source	zh-Hans	en	2	-1	this morning.
+step	38400	translation	zh-Hans		2	-1	买了牛奶和鸡蛋。
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	My cousin is coming to 
+step	41000	source	zh-Hans	en	2	-1	My cousin is coming to 
+step	42400	translation	zh-Hans		2	-1	我表弟
+step	42800	end			0	-1	
+step	42900	source	en	en	1	-1	visit this weekend.
+step	42900	source	zh-Hans	en	2	-1	visit this weekend.
+step	43400	translation	zh-Hans		2	-1	这个周末要来。
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	She is staying with 
+step	46000	source	zh-Hans	en	2	-1	She is staying with 
+step	47400	translation	zh-Hans		2	-1	她要和我们
+step	47800	end			0	-1	
+step	47900	source	en	en	1	-1	us for two nights.
+step	47900	source	zh-Hans	en	2	-1	us for two nights.
+step	48400	translation	zh-Hans		2	-1	住两个晚上。
+step	50000	start			0	10	
+step	51000	source	en	en	1	-1	Her train gets in on 
+step	51000	source	zh-Hans	en	2	-1	Her train gets in on 
+step	52400	translation	zh-Hans		2	-1	她的火车
+step	52500	end			0	-1	
+step	52600	source	en	en	1	-1	Friday evening.
+step	52600	source	zh-Hans	en	2	-1	Friday evening.
+step	53400	translation	zh-Hans		2	-1	周五晚上到。
+step	55000	start			0	11	
+step	56000	source	en	en	1	-1	Do you want noodles 
+step	56000	source	zh-Hans	en	2	-1	Do you want noodles 
+step	57400	translation	zh-Hans		2	-1	你今晚想吃
+step	57500	end			0	-1	
+step	57600	source	en	en	1	-1	or rice tonight?
+step	57600	source	zh-Hans	en	2	-1	or rice tonight?
+step	58400	translation	zh-Hans		2	-1	面条还是米饭？
+conversation	stall 25 s at a rotation, lag stays (run 1)	4,5	
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	12000	start			0	1	
+step	13000	source	en	en	1	-1	Then we can watch a movie 
+step	13000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	14400	translation	zh-Hans		1	-1	然后我们晚点
+step	14800	end			0	-1	
+step	14900	source	en	en	1	-1	together later.
+step	14900	source	zh-Hans	en	1	-1	together later.
+step	15400	translation	zh-Hans		1	-1	一起看电影。
+step	24000	start			0	2	
+step	25000	source	en	en	1	-1	Lin said she will bring 
+step	25000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	26400	translation	zh-Hans		1	-1	林说她会
+step	26800	end			0	-1	
+step	26900	source	en	en	1	-1	some fruit home.
+step	26900	source	zh-Hans	en	1	-1	some fruit home.
+step	27400	translation	zh-Hans		1	-1	带些水果回家。
+step	36000	start			0	3	
+step	37000	source	en	en	1	-1	We should also clean the 
+step	37000	source	zh-Hans	en	1	-1	We should also clean the 
+step	38400	translation	zh-Hans		2	-1	我们明天也
+step	38500	end			0	-1	
+step	38600	source	en	en	1	-1	kitchen tomorrow.
+step	38600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	39400	translation	zh-Hans		2	-1	应该打扫厨房。
+step	48000	start			0	4	
+step	49000	source	en	en	1	-1	Did you finish the 
+step	49000	source	zh-Hans	en	2	-1	Did you finish the 
+step	49900	end			0	-1	
+step	50000	source	en	en	1	-1	groceries?
+step	50000	source	zh-Hans	en	2	-1	groceries?
+step	60000	start			0	5	
+step	61000	source	en	en	1	-1	The landlord still has not fixed 
+step	61000	source	zh-Hans	en	2	-1	The landlord still has not fixed 
+step	63100	end			0	-1	
+step	63200	source	en	en	1	-1	the washing machine.
+step	63200	source	zh-Hans	en	2	-1	the washing machine.
+step	72000	start			0	6	
+step	72300	translation	zh-Hans		2	-1	你买完
+step	73000	source	en	en	1	-1	Can you open the door for 
+step	73000	source	zh-Hans	en	2	-1	Can you open the door for 
+step	73300	translation	zh-Hans		2	-1	菜了吗？
+step	75400	end			0	-1	
+step	75500	source	en	en	1	-1	him in the morning?
+step	75500	source	zh-Hans	en	2	-1	him in the morning?
+step	84000	start			0	7	
+step	84300	translation	zh-Hans		2	-1	房东还是
+step	85000	source	en	en	1	-1	I bought milk and eggs 
+step	85000	source	zh-Hans	en	2	-1	I bought milk and eggs 
+step	85300	translation	zh-Hans		2	-1	没有修好洗衣机。
+step	86500	end			0	-1	
+step	86600	source	en	en	1	-1	this morning.
+step	86600	source	zh-Hans	en	2	-1	this morning.
+step	96000	start			0	8	
+step	96300	translation	zh-Hans		2	-1	你早上能
+step	97000	source	en	en	1	-1	My cousin is coming to 
+step	97000	source	zh-Hans	en	2	-1	My cousin is coming to 
+step	97300	translation	zh-Hans		2	-1	帮他开门吗？
+step	98800	end			0	-1	
+step	98900	source	en	en	1	-1	visit this weekend.
+step	98900	source	zh-Hans	en	2	-1	visit this weekend.
+step	108000	start			0	9	
+step	108300	translation	zh-Hans		2	-1	我今天早上
+step	109000	source	en	en	1	-1	She is staying with 
+step	109000	source	zh-Hans	en	2	-1	She is staying with 
+step	109300	translation	zh-Hans		2	-1	买了牛奶和鸡蛋。
+step	110800	end			0	-1	
+step	110900	source	en	en	1	-1	us for two nights.
+step	110900	source	zh-Hans	en	2	-1	us for two nights.
+step	120300	translation	zh-Hans		2	-1	我表弟
+step	121300	translation	zh-Hans		2	-1	这个周末要来。
+step	132300	translation	zh-Hans		2	-1	她要和我们
+step	133300	translation	zh-Hans		2	-1	住两个晚上。
+conversation	skip right after a rotation (no known lag)	4,5	4
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+line	en	她的火车周五晚上到。
+line	en	你今晚想吃面条还是米饭？
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	Then we can watch a movie 
+step	6000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	7400	translation	zh-Hans		1	-1	然后我们晚点
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	together later.
+step	7900	source	zh-Hans	en	1	-1	together later.
+step	8400	translation	zh-Hans		1	-1	一起看电影。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Lin said she will bring 
+step	11000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	12400	translation	zh-Hans		1	-1	林说她会
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	some fruit home.
+step	12900	source	zh-Hans	en	1	-1	some fruit home.
+step	13400	translation	zh-Hans		1	-1	带些水果回家。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	We should also clean the 
+step	16000	source	zh-Hans	en	1	-1	We should also clean the 
+step	17400	translation	zh-Hans		1	-1	我们明天也
+step	17500	end			0	-1	
+step	17600	source	en	en	1	-1	kitchen tomorrow.
+step	17600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	18400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	Did you finish the 
+step	21000	source	zh-Hans	en	1	-1	Did you finish the 
+step	21900	end			0	-1	
+step	22000	source	en	en	1	-1	groceries?
+step	22000	source	zh-Hans	en	1	-1	groceries?
+step	25000	start			0	5	
+step	26000	source	en	en	1	-1	The landlord still has not fixed 
+step	26000	source	zh-Hans	en	2	-1	The landlord still has not fixed 
+step	27400	translation	zh-Hans		2	-1	房东还是
+step	28100	end			0	-1	
+step	28200	source	en	en	1	-1	the washing machine.
+step	28200	source	zh-Hans	en	2	-1	the washing machine.
+step	28400	translation	zh-Hans		2	-1	没有修好洗衣机。
+step	30000	start			0	6	
+step	31000	source	en	en	1	-1	Can you open the door for 
+step	31000	source	zh-Hans	en	2	-1	Can you open the door for 
+step	32400	translation	zh-Hans		2	-1	你早上能
+step	33400	end			0	-1	
+step	33400	translation	zh-Hans		2	-1	帮他开门吗？
+step	33500	source	en	en	1	-1	him in the morning?
+step	33500	source	zh-Hans	en	2	-1	him in the morning?
+step	35000	start			0	7	
+step	36000	source	en	en	1	-1	I bought milk and eggs 
+step	36000	source	zh-Hans	en	2	-1	I bought milk and eggs 
+step	37400	translation	zh-Hans		2	-1	我今天早上
+step	37500	end			0	-1	
+step	37600	source	en	en	1	-1	this morning.
+step	37600	source	zh-Hans	en	2	-1	this morning.
+step	38400	translation	zh-Hans		2	-1	买了牛奶和鸡蛋。
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	My cousin is coming to 
+step	41000	source	zh-Hans	en	2	-1	My cousin is coming to 
+step	42400	translation	zh-Hans		2	-1	我表弟
+step	42800	end			0	-1	
+step	42900	source	en	en	1	-1	visit this weekend.
+step	42900	source	zh-Hans	en	2	-1	visit this weekend.
+step	43400	translation	zh-Hans		2	-1	这个周末要来。
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	She is staying with 
+step	46000	source	zh-Hans	en	2	-1	She is staying with 
+step	47400	translation	zh-Hans		2	-1	她要和我们
+step	47800	end			0	-1	
+step	47900	source	en	en	1	-1	us for two nights.
+step	47900	source	zh-Hans	en	2	-1	us for two nights.
+step	48400	translation	zh-Hans		2	-1	住两个晚上。
+step	50000	start			0	10	
+step	51000	source	en	en	1	-1	Her train gets in on 
+step	51000	source	zh-Hans	en	2	-1	Her train gets in on 
+step	52400	translation	zh-Hans		2	-1	她的火车
+step	52500	end			0	-1	
+step	52600	source	en	en	1	-1	Friday evening.
+step	52600	source	zh-Hans	en	2	-1	Friday evening.
+step	53400	translation	zh-Hans		2	-1	周五晚上到。
+step	55000	start			0	11	
+step	56000	source	en	en	1	-1	Do you want noodles 
+step	56000	source	zh-Hans	en	2	-1	Do you want noodles 
+step	57400	translation	zh-Hans		2	-1	你今晚想吃
+step	57500	end			0	-1	
+step	57600	source	en	en	1	-1	or rice tonight?
+step	57600	source	zh-Hans	en	2	-1	or rice tonight?
+step	58400	translation	zh-Hans		2	-1	面条还是米饭？
+conversation	skip before a question	3,4	3
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+line	en	她要和我们住两个晚上。
+line	en	她的火车周五晚上到。
+line	en	你今晚想吃面条还是米饭？
+line	en	票价只要二十美元。
+line	en	我明天早上要开会，所以不能在家等。
+line	en	请不要把鞋子放在走廊上。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	We should also clean the 
+step	1000	source	zh-Hans	en	1	-1	We should also clean the 
+step	2400	translation	zh-Hans		1	-1	我们明天也
+step	2500	end			0	-1	
+step	2600	source	en	en	1	-1	kitchen tomorrow.
+step	2600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	3400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	Did you finish the 
+step	6000	source	zh-Hans	en	1	-1	Did you finish the 
+step	6900	end			0	-1	
+step	7000	source	en	en	1	-1	groceries?
+step	7000	source	zh-Hans	en	1	-1	groceries?
+step	7400	translation	zh-Hans		1	-1	你买完
+step	8400	translation	zh-Hans		1	-1	菜了吗？
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	The landlord still has not fixed 
+step	11000	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	12400	translation	zh-Hans		1	-1	房东还是
+step	13100	end			0	-1	
+step	13200	source	en	en	1	-1	the washing machine.
+step	13200	source	zh-Hans	en	1	-1	the washing machine.
+step	13400	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	15000	start			0	3	
+step	16000	source	en	en	1	-1	Can you open the door for 
+step	16000	source	zh-Hans	en	1	-1	Can you open the door for 
+step	18400	end			0	-1	
+step	18500	source	en	en	1	-1	him in the morning?
+step	18500	source	zh-Hans	en	1	-1	him in the morning?
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	I bought milk and eggs 
+step	21000	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	22400	translation	zh-Hans		1	-1	我今天早上
+step	22500	end			0	-1	
+step	22600	source	en	en	1	-1	this morning.
+step	22600	source	zh-Hans	en	1	-1	this morning.
+step	23400	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	25000	start			0	5	
+step	26000	source	en	en	1	-1	My cousin is coming to 
+step	26000	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	27400	translation	zh-Hans		1	-1	我表弟
+step	27800	end			0	-1	
+step	27900	source	en	en	1	-1	visit this weekend.
+step	27900	source	zh-Hans	en	1	-1	visit this weekend.
+step	28400	translation	zh-Hans		1	-1	这个周末要来。
+step	30000	start			0	6	
+step	31000	source	en	en	1	-1	She is staying with 
+step	31000	source	zh-Hans	en	1	-1	She is staying with 
+step	32400	translation	zh-Hans		1	-1	她要和我们
+step	32800	end			0	-1	
+step	32900	source	en	en	1	-1	us for two nights.
+step	32900	source	zh-Hans	en	1	-1	us for two nights.
+step	33400	translation	zh-Hans		1	-1	住两个晚上。
+step	35000	start			0	7	
+step	36000	source	en	en	1	-1	Her train gets in on 
+step	36000	source	zh-Hans	en	1	-1	Her train gets in on 
+step	37400	translation	zh-Hans		1	-1	她的火车
+step	37500	end			0	-1	
+step	37600	source	en	en	1	-1	Friday evening.
+step	37600	source	zh-Hans	en	1	-1	Friday evening.
+step	38400	translation	zh-Hans		1	-1	周五晚上到。
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	Do you want noodles 
+step	41000	source	zh-Hans	en	1	-1	Do you want noodles 
+step	42400	translation	zh-Hans		1	-1	你今晚想吃
+step	42500	end			0	-1	
+step	42600	source	en	en	1	-1	or rice tonight?
+step	42600	source	zh-Hans	en	1	-1	or rice tonight?
+step	43400	translation	zh-Hans		1	-1	面条还是米饭？
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	The ticket was only 
+step	46000	source	zh-Hans	en	1	-1	The ticket was only 
+step	47200	end			0	-1	
+step	47300	source	en	en	1	-1	twenty dollars.
+step	47300	source	zh-Hans	en	1	-1	twenty dollars.
+step	47400	translation	zh-Hans		1	-1	票价
+step	48400	translation	zh-Hans		1	-1	只要二十美元。
+step	50000	start			0	10	
+step	51000	source	en	en	1	-1	I have a meeting at work tomorrow morning, 
+step	51000	source	zh-Hans	en	1	-1	I have a meeting at work tomorrow morning, 
+step	52400	translation	zh-Hans		1	-1	我明天早上
+step	53400	translation	zh-Hans		1	-1	要开会，
+step	53500	end			0	-1	
+step	53600	source	en	en	1	-1	so I cannot wait at home.
+step	53600	source	zh-Hans	en	1	-1	so I cannot wait at home.
+step	54400	translation	zh-Hans		1	-1	所以不能在家等。
+step	55000	start			0	11	
+step	56000	source	en	en	1	-1	Please do not leave your 
+step	56000	source	zh-Hans	en	1	-1	Please do not leave your 
+step	57400	translation	zh-Hans		1	-1	请不要把鞋子
+step	58100	end			0	-1	
+step	58200	source	en	en	1	-1	shoes in the hallway.
+step	58200	source	zh-Hans	en	1	-1	shoes in the hallway.
+step	58400	translation	zh-Hans		1	-1	放在走廊上。
+conversation	short lines: a short line skipped	1,2	1
+line	en	我今晚饭后洗碗。
+line	en	好的。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	是的。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	当然。
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	5000	start			0	1	
+step	5700	end			0	-1	
+step	6000	source	en	en	1	-1	Okay.
+step	6000	source	zh-Hans	en	1	-1	Okay.
+step	7500	start			0	2	
+step	8500	source	en	en	1	-1	Then we can watch a movie 
+step	8500	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	9900	translation	zh-Hans		1	-1	然后我们晚点
+step	10300	end			0	-1	
+step	10400	source	en	en	1	-1	together later.
+step	10400	source	zh-Hans	en	1	-1	together later.
+step	10900	translation	zh-Hans		1	-1	一起看电影。
+step	12500	start			0	3	
+step	13500	source	en	en	1	-1	Lin said she will bring 
+step	13500	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	14900	translation	zh-Hans		1	-1	林说她会
+step	15300	end			0	-1	
+step	15400	source	en	en	1	-1	some fruit home.
+step	15400	source	zh-Hans	en	1	-1	some fruit home.
+step	15900	translation	zh-Hans		1	-1	带些水果回家。
+step	17500	start			0	4	
+step	18500	source	en	en	1	-1	We should also clean the 
+step	18500	source	zh-Hans	en	1	-1	We should also clean the 
+step	19900	translation	zh-Hans		1	-1	我们明天也
+step	20000	end			0	-1	
+step	20100	source	en	en	1	-1	kitchen tomorrow.
+step	20100	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	20900	translation	zh-Hans		1	-1	应该打扫厨房。
+step	22500	start			0	5	
+step	23200	end			0	-1	
+step	23500	source	en	en	1	-1	Yes.
+step	23500	source	zh-Hans	en	1	-1	Yes.
+step	24900	translation	zh-Hans		1	-1	是的。
+step	25000	start			0	6	
+step	26000	source	en	en	1	-1	Did you finish the 
+step	26000	source	zh-Hans	en	1	-1	Did you finish the 
+step	26900	end			0	-1	
+step	27000	source	en	en	1	-1	groceries?
+step	27000	source	zh-Hans	en	1	-1	groceries?
+step	27400	translation	zh-Hans		1	-1	你买完
+step	28400	translation	zh-Hans		1	-1	菜了吗？
+step	30000	start			0	7	
+step	31000	source	en	en	1	-1	The landlord still has not fixed 
+step	31000	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	32400	translation	zh-Hans		1	-1	房东还是
+step	33100	end			0	-1	
+step	33200	source	en	en	1	-1	the washing machine.
+step	33200	source	zh-Hans	en	1	-1	the washing machine.
+step	33400	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	35000	start			0	8	
+step	36000	source	en	en	1	-1	Can you open the door for 
+step	36000	source	zh-Hans	en	1	-1	Can you open the door for 
+step	37400	translation	zh-Hans		1	-1	你早上能
+step	38400	end			0	-1	
+step	38400	translation	zh-Hans		1	-1	帮他开门吗？
+step	38500	source	en	en	1	-1	him in the morning?
+step	38500	source	zh-Hans	en	1	-1	him in the morning?
+step	40000	start			0	9	
+step	40700	end			0	-1	
+step	41000	source	en	en	1	-1	Sure.
+step	41000	source	zh-Hans	en	1	-1	Sure.
+step	42400	translation	zh-Hans		1	-1	当然。
+step	42500	start			0	10	
+step	43500	source	en	en	1	-1	I bought milk and eggs 
+step	43500	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	44900	translation	zh-Hans		1	-1	我今天早上
+step	45000	end			0	-1	
+step	45100	source	en	en	1	-1	this morning.
+step	45100	source	zh-Hans	en	1	-1	this morning.
+step	45900	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	47500	start			0	11	
+step	48500	source	en	en	1	-1	My cousin is coming to 
+step	48500	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	49900	translation	zh-Hans		1	-1	我表弟
+step	50300	end			0	-1	
+step	50400	source	en	en	1	-1	visit this weekend.
+step	50400	source	zh-Hans	en	1	-1	visit this weekend.
+step	50900	translation	zh-Hans		1	-1	这个周末要来。
+conversation	short lines: a long line skipped before a short reply	2,3	2
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	en	林说她会带些水果回家。
+line	en	真的吗？
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	en	我今天早上买了牛奶和鸡蛋。
+line	en	我表弟这个周末要来。
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2400	translation	zh-Hans		1	-1	我今晚饭后
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3400	translation	zh-Hans		1	-1	洗碗。
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	Then we can watch a movie 
+step	6000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	7400	translation	zh-Hans		1	-1	然后我们晚点
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	together later.
+step	7900	source	zh-Hans	en	1	-1	together later.
+step	8400	translation	zh-Hans		1	-1	一起看电影。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Lin said she will bring 
+step	11000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	some fruit home.
+step	12900	source	zh-Hans	en	1	-1	some fruit home.
+step	14000	start			0	3	
+step	14700	end			0	-1	
+step	15000	source	en	en	1	-1	Really?
+step	15000	source	zh-Hans	en	1	-1	Really?
+step	16400	translation	zh-Hans		1	-1	真的吗？
+step	16500	start			0	4	
+step	17500	source	en	en	1	-1	We should also clean the 
+step	17500	source	zh-Hans	en	1	-1	We should also clean the 
+step	18900	translation	zh-Hans		1	-1	我们明天也
+step	19000	end			0	-1	
+step	19100	source	en	en	1	-1	kitchen tomorrow.
+step	19100	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	19900	translation	zh-Hans		1	-1	应该打扫厨房。
+step	21500	start			0	5	
+step	22500	source	en	en	1	-1	Did you finish the 
+step	22500	source	zh-Hans	en	1	-1	Did you finish the 
+step	23400	end			0	-1	
+step	23500	source	en	en	1	-1	groceries?
+step	23500	source	zh-Hans	en	1	-1	groceries?
+step	23900	translation	zh-Hans		1	-1	你买完
+step	24900	translation	zh-Hans		1	-1	菜了吗？
+step	26500	start			0	6	
+step	27500	source	en	en	1	-1	The landlord still has not fixed 
+step	27500	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	28900	translation	zh-Hans		1	-1	房东还是
+step	29600	end			0	-1	
+step	29700	source	en	en	1	-1	the washing machine.
+step	29700	source	zh-Hans	en	1	-1	the washing machine.
+step	29900	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	31500	start			0	7	
+step	32500	source	en	en	1	-1	Can you open the door for 
+step	32500	source	zh-Hans	en	1	-1	Can you open the door for 
+step	33900	translation	zh-Hans		1	-1	你早上能
+step	34900	end			0	-1	
+step	34900	translation	zh-Hans		1	-1	帮他开门吗？
+step	35000	source	en	en	1	-1	him in the morning?
+step	35000	source	zh-Hans	en	1	-1	him in the morning?
+step	36500	start			0	8	
+step	37500	source	en	en	1	-1	I bought milk and eggs 
+step	37500	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	38900	translation	zh-Hans		1	-1	我今天早上
+step	39000	end			0	-1	
+step	39100	source	en	en	1	-1	this morning.
+step	39100	source	zh-Hans	en	1	-1	this morning.
+step	39900	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	41500	start			0	9	
+step	42500	source	en	en	1	-1	My cousin is coming to 
+step	42500	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	43900	translation	zh-Hans		1	-1	我表弟
+step	44300	end			0	-1	
+step	44400	source	en	en	1	-1	visit this weekend.
+step	44400	source	zh-Hans	en	1	-1	visit this weekend.
+step	44900	translation	zh-Hans		1	-1	这个周末要来。
+conversation	two languages: a Chinese line skipped while English lines go on	3,6	3
+line	zh	 Are you home tomorrow morning?
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	zh	 I think we should call the landlord first.
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	zh	 A new hot pot place opened downstairs.
+line	zh	 I just got off work, so tired.
+line	en	你买完菜了吗？
+line	en	房东还是没有修好洗衣机。
+line	zh	 The rent is due next Monday.
+line	zh	 Dinner is almost ready.
+step	0	start			0	0	
+step	1000	source	en	zh-Hans	1	-1	你明天上午在家吗？
+step	1000	source	zh-Hans	zh-Hans	1	-1	你明天上午在家吗？
+step	2020	end			0	-1	
+step	2400	translation	en		1	-1	 Are you home
+step	3400	translation	en		1	-1	 tomorrow morning?
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	I will wash the dishes 
+step	6000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	7400	translation	zh-Hans		1	-1	我今晚饭后
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	after dinner tonight.
+step	7900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	8400	translation	zh-Hans		1	-1	洗碗。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Then we can watch a movie 
+step	11000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	12400	translation	zh-Hans		1	-1	然后我们晚点
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	together later.
+step	12900	source	zh-Hans	en	1	-1	together later.
+step	13400	translation	zh-Hans		1	-1	一起看电影。
+step	15000	start			0	3	
+step	16000	source	en	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	16000	source	zh-Hans	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	18280	end			0	-1	
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	Lin said she will bring 
+step	21000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	22400	translation	zh-Hans		1	-1	林说她会
+step	22800	end			0	-1	
+step	22900	source	en	en	1	-1	some fruit home.
+step	22900	source	zh-Hans	en	1	-1	some fruit home.
+step	23400	translation	zh-Hans		1	-1	带些水果回家。
+step	25000	start			0	5	
+step	26000	source	en	en	1	-1	We should also clean the 
+step	26000	source	zh-Hans	en	1	-1	We should also clean the 
+step	27400	translation	zh-Hans		1	-1	我们明天也
+step	27500	end			0	-1	
+step	27600	source	en	en	1	-1	kitchen tomorrow.
+step	27600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	28400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	30000	start			0	6	
+step	31000	source	en	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	31000	source	zh-Hans	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	32380	end			0	-1	
+step	32400	translation	en		1	-1	 A new hot pot place
+step	33400	translation	en		1	-1	 opened downstairs.
+step	35000	start			0	7	
+step	36000	source	en	zh-Hans	1	-1	我刚下班，太累了。
+step	36000	source	zh-Hans	zh-Hans	1	-1	我刚下班，太累了。
+step	37020	end			0	-1	
+step	37400	translation	en		1	-1	 I just got off work,
+step	38400	translation	en		1	-1	 so tired.
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	Did you finish the 
+step	41000	source	zh-Hans	en	1	-1	Did you finish the 
+step	41900	end			0	-1	
+step	42000	source	en	en	1	-1	groceries?
+step	42000	source	zh-Hans	en	1	-1	groceries?
+step	42400	translation	zh-Hans		1	-1	你买完
+step	43400	translation	zh-Hans		1	-1	菜了吗？
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	The landlord still has not fixed 
+step	46000	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	47400	translation	zh-Hans		1	-1	房东还是
+step	48100	end			0	-1	
+step	48200	source	en	en	1	-1	the washing machine.
+step	48200	source	zh-Hans	en	1	-1	the washing machine.
+step	48400	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	50000	start			0	10	
+step	51000	source	en	zh-Hans	1	-1	房租下周一交。
+step	51000	source	zh-Hans	zh-Hans	1	-1	房租下周一交。
+step	51660	end			0	-1	
+step	52400	translation	en		1	-1	 The rent is due
+step	53400	translation	en		1	-1	 next Monday.
+step	55000	start			0	11	
+step	56000	source	en	zh-Hans	1	-1	饭快好了。
+step	56000	source	zh-Hans	zh-Hans	1	-1	饭快好了。
+step	56300	end			0	-1	
+step	57400	translation	en		1	-1	 Dinner is
+step	58400	translation	en		1	-1	 almost ready.
+conversation	two languages: an English line stalled 8.5 s	4,5	
+line	zh	 Are you home tomorrow morning?
+line	en	我今晚饭后洗碗。
+line	en	然后我们晚点一起看电影。
+line	zh	 I think we should call the landlord first.
+line	en	林说她会带些水果回家。
+line	en	我们明天也应该打扫厨房。
+line	en	你买完菜了吗？
+line	zh	 A new hot pot place opened downstairs.
+line	en	房东还是没有修好洗衣机。
+line	en	你早上能帮他开门吗？
+line	zh	 I just got off work, so tired.
+step	0	start			0	0	
+step	1000	source	en	zh-Hans	1	-1	你明天上午在家吗？
+step	1000	source	zh-Hans	zh-Hans	1	-1	你明天上午在家吗？
+step	2020	end			0	-1	
+step	2400	translation	en		1	-1	 Are you home
+step	3400	translation	en		1	-1	 tomorrow morning?
+step	5000	start			0	1	
+step	6000	source	en	en	1	-1	I will wash the dishes 
+step	6000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	7400	translation	zh-Hans		1	-1	我今晚饭后
+step	7800	end			0	-1	
+step	7900	source	en	en	1	-1	after dinner tonight.
+step	7900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	8400	translation	zh-Hans		1	-1	洗碗。
+step	10000	start			0	2	
+step	11000	source	en	en	1	-1	Then we can watch a movie 
+step	11000	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	12400	translation	zh-Hans		1	-1	然后我们晚点
+step	12800	end			0	-1	
+step	12900	source	en	en	1	-1	together later.
+step	12900	source	zh-Hans	en	1	-1	together later.
+step	13400	translation	zh-Hans		1	-1	一起看电影。
+step	15000	start			0	3	
+step	16000	source	en	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	16000	source	zh-Hans	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	17400	translation	en		1	-1	 I think we should
+step	18280	end			0	-1	
+step	18400	translation	en		1	-1	 call the landlord first.
+step	20000	start			0	4	
+step	21000	source	en	en	1	-1	Lin said she will bring 
+step	21000	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	22800	end			0	-1	
+step	22900	source	en	en	1	-1	some fruit home.
+step	22900	source	zh-Hans	en	1	-1	some fruit home.
+step	25000	start			0	5	
+step	26000	source	en	en	1	-1	We should also clean the 
+step	26000	source	zh-Hans	en	1	-1	We should also clean the 
+step	27500	end			0	-1	
+step	27600	source	en	en	1	-1	kitchen tomorrow.
+step	27600	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	28500	translation	zh-Hans		1	-1	林说她会
+step	29500	translation	zh-Hans		1	-1	带些水果回家。
+step	30000	start			0	6	
+step	30500	translation	zh-Hans		1	-1	我们明天也
+step	31000	source	en	en	1	-1	Did you finish the 
+step	31000	source	zh-Hans	en	1	-1	Did you finish the 
+step	31500	translation	zh-Hans		1	-1	应该打扫厨房。
+step	31900	end			0	-1	
+step	32000	source	en	en	1	-1	groceries?
+step	32000	source	zh-Hans	en	1	-1	groceries?
+step	32500	translation	zh-Hans		1	-1	你买完
+step	33500	translation	zh-Hans		1	-1	菜了吗？
+step	35000	start			0	7	
+step	36000	source	en	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	36000	source	zh-Hans	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	37380	end			0	-1	
+step	37400	translation	en		1	-1	 A new hot pot place
+step	38400	translation	en		1	-1	 opened downstairs.
+step	40000	start			0	8	
+step	41000	source	en	en	1	-1	The landlord still has not fixed 
+step	41000	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	42400	translation	zh-Hans		1	-1	房东还是
+step	43100	end			0	-1	
+step	43200	source	en	en	1	-1	the washing machine.
+step	43200	source	zh-Hans	en	1	-1	the washing machine.
+step	43400	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	45000	start			0	9	
+step	46000	source	en	en	1	-1	Can you open the door for 
+step	46000	source	zh-Hans	en	1	-1	Can you open the door for 
+step	47400	translation	zh-Hans		1	-1	你早上能
+step	48400	end			0	-1	
+step	48400	translation	zh-Hans		1	-1	帮他开门吗？
+step	48500	source	en	en	1	-1	him in the morning?
+step	48500	source	zh-Hans	en	1	-1	him in the morning?
+step	50000	start			0	10	
+step	51000	source	en	zh-Hans	1	-1	我刚下班，太累了。
+step	51000	source	zh-Hans	zh-Hans	1	-1	我刚下班，太累了。
+step	52020	end			0	-1	
+step	52400	translation	en		1	-1	 I just got off work,
+step	53400	translation	en		1	-1	 so tired.
