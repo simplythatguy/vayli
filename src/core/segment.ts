@@ -205,7 +205,9 @@ export class Segmenter {
     for (let k = n; k > 0; k = this.back[k]!) {
       const id = this.ids[k]!
       if (id >= 0 && dictionary.isAlone(id)) alone = true
-      else if (id < 0 || !dictionary.isParticle(id)) other = true
+      // 了 after it says something changed or got done, which a set phrase cannot take: 你好了吗 is 你 好 了 吗 "are you
+      // ready?", not "hello" + 了 吗.
+      else if (id < 0 || !dictionary.isParticle(id) || dictionary.wordOf(id) === '了') other = true
     }
     return alone && other
   }

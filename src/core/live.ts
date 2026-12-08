@@ -140,12 +140,6 @@ export interface LineMarks {
   isFirstAppearance(word: string, lineId: string | undefined): boolean
 }
 
-/** The core's running translation lag (10.4's L): text-to-text, measured per turn. */
-export interface LagSource {
-  current(): number
-  observe(at: number, lagMs: number): void
-}
-
 export interface LiveLineOptions {
   readonly id?: string
   readonly marks?: LineMarks
@@ -154,7 +148,6 @@ export interface LiveLineOptions {
   /** Whose turn, when known (speaker recognition). Otherwise decided by the language of the first chunk. */
   readonly side?: TurnSide
   readonly now?: () => number
-  readonly lag?: LagSource
   /** What was said lately, by anyone: translation text that reads it back in the same language is dropped (read-back). */
   readonly recent?: RecentSaid
   /** Set once the engine has sent reaction events: a short run of the other language waits for its decision. */
@@ -329,7 +322,6 @@ export class LiveLine {
   private readonly marks: LineMarks | undefined
   private readonly mode: Language
   private readonly now: () => number
-  private readonly lag: LagSource | undefined
   private lineId: string | undefined
   private side: TurnSide | null
   private snapshot: LineSnapshot = EMPTY
@@ -344,7 +336,6 @@ export class LiveLine {
   private timed = false
   private lastAt = 0
   private readonly events: ChunkEvents[] = []
-  private readonly lagSeen = { en: false, zh: false }
   private readonly acks: PendingAck[] = []
   /** Bumped by anything that can change a closed chunk (word states, the spotlight, acknowledgements). */
   private generation = 0
@@ -373,7 +364,6 @@ export class LiveLine {
     this.mode = options.said ?? 'zh'
     this.side = options.side ?? null
     this.now = options.now ?? (() => Date.now())
-    this.lag = options.lag
     this.chunker = new Chunker(this.mode)
     this.recent = options.recent
     this.runsSeen = options.runs
@@ -478,11 +468,6 @@ export class LiveLine {
     const changed = stream.set(kept, at, language === 'zh' ? this.analyzer : undefined)
     if (!changed && final === stream.final) return this.snapshot
     stream.final = final
-    if (!this.lagSeen[language] && stream.text.length > 0) {
-      this.lagSeen[language] = true
-      const saidFirst = this.said.arrivals.first
-      if (this.timed && saidFirst !== undefined) this.lag?.observe(at, at - saidFirst)
-    }
     this.rebuild(at, language === 'en')
     return this.snapshot
   }
@@ -668,7 +653,6 @@ export class LiveLine {
               const k = indexes[i]
               return k === undefined ? undefined : this.said.arrivals.at(Math.max(0, ranges[k]!.end - 1))
             },
-            lagMs: this.lag?.current() ?? CHUNK_RULES.lagMs,
           }
         : undefined
     const enTiming = timing(this.en, zhIndex)
@@ -1053,23 +1037,3 @@ export function finishedChunk(input: FinishedChunkInput): Chunk {
   }
 }
 
-/** The window of 10.4's L: the running median over the last 20 s. */
-export const LAG_WINDOW_MS = 20_000
-
-/** 10.4's L, measured as how far a turn's first translation text runs behind its first said text. */
-export function createLagTracker(initialMs: number = CHUNK_RULES.lagMs): LagSource {
-  const samples: { at: number; ms: number }[] = []
-  return {
-    observe(at, ms) {
-      if (!Number.isFinite(ms) || ms < 0) return
-      samples.push({ at, ms })
-      while (samples.length > 0 && samples[0]!.at < at - LAG_WINDOW_MS) samples.shift()
-      if (samples.length > 50) samples.shift()
-    },
-    current() {
-      if (samples.length === 0) return initialMs
-      const sorted = samples.map((sample) => sample.ms).sort((a, b) => a - b)
-      return sorted[Math.floor(sorted.length / 2)]!
-    },
-  }
-}

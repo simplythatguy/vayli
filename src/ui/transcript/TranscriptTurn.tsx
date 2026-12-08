@@ -318,6 +318,7 @@ function sameChunk(a: TranscriptChunk, b: TranscriptChunk): boolean {
       a.spoken === b.spoken &&
       a.lead === b.lead &&
       a.reserve === b.reserve &&
+      a.continues === b.continues &&
       a.stage === b.stage &&
       sameAcks(a.acks, b.acks) &&
       sameWords(a.words, b.words))
@@ -338,6 +339,8 @@ interface ChunkProps {
   /** The spotlight's gloss, when it belongs to this chunk and its pause has come. */
   readonly gloss?: { readonly word: LineWord; readonly meaning: string }
   readonly holdWord?: string
+  /** Sits under the chunk above as its continuation (`TranscriptChunk.continues`), with no chunk gap. */
+  readonly continues?: boolean
 }
 
 /**
@@ -346,7 +349,7 @@ interface ChunkProps {
  * said line never moves when it comes. The Chinese line's closing punctuation hangs.
  */
 const Chunk = memo(
-  function Chunk({ chunk, owner, mode, view, pressedWordId, onWordPress, onPeek, onEnglishPress, onAckPress, gloss: due, holdWord }: ChunkProps) {
+  function Chunk({ chunk, owner, mode, view, pressedWordId, onWordPress, onPeek, onEnglishPress, onAckPress, gloss: due, holdWord, continues = false }: ChunkProps) {
     const c = useColors()
     const spoken = chunk.spoken ?? (owner ? 'en' : 'zh')
     const lead = chunk.lead ?? (spoken === 'zh' ? 'en' : 'zh')
@@ -404,7 +407,8 @@ const Chunk = memo(
     const acks = stage !== undefined && stage.said === undefined ? undefined : chunk.acks
     return (
       <>
-        <View>
+        {/* A continuation's said line follows the said line above as its next line would (line boxes touch). */}
+        <View layout={continues ? { marginTop: -size.chunk.between } : undefined}>
           {first}
           {first !== null && second !== null ? <View layout={{ height: size.chunk.inner }} /> : null}
           {second}
@@ -427,9 +431,20 @@ const Chunk = memo(
     a.onEnglishPress === b.onEnglishPress &&
     a.onAckPress === b.onAckPress &&
     a.holdWord === b.holdWord &&
+    a.continues === b.continues &&
     a.gloss?.word === b.gloss?.word &&
     a.gloss?.meaning === b.gloss?.meaning,
 )
+
+/**
+ * Whether chunk `i` sits as the continuation of the one above: it has no lead of its own, and nothing (an
+ * acknowledgement line, or the spotlight's gloss, which arrives at a pause) stands between it and the said line above.
+ */
+function continues(chunks: readonly TranscriptChunk[], i: number, glossWordId?: string): boolean {
+  const above = chunks[i - 1]
+  if (chunks[i]?.continues !== true || above === undefined) return false
+  return (above.acks === undefined || above.acks.length === 0) && (glossWordId === undefined || !above.words.some((w) => w.id === glossWordId))
+}
 
 /** A turn with no chunks is one chunk (History, saved lines). */
 function chunksOf(line: TranscriptLineData): readonly TranscriptChunk[] {
@@ -503,7 +518,7 @@ export const TranscriptTurn = memo(
       if (top === undefined) {
         const speakerTop = line.speaker !== undefined || line.speakerSlot === true ? slotHeight() : 0
         const measured = chunks.length > 1 ? content.current?.getFrame().height : undefined
-        top = measured !== undefined && measured > 0 ? measured + between : speakerTop
+        top = measured !== undefined && measured > 0 ? measured + (continues(chunks, chunks.length - 1, glossWord?.wordId) ? 0 : between) : speakerTop
         tops.current.set(newest.id, top)
       }
       minHeight = top + room
@@ -548,6 +563,7 @@ export const TranscriptTurn = memo(
             <Chunk
               key={chunk.id}
               chunk={chunk}
+              continues={continues(chunks, i, glossWord?.wordId)}
               owner={owner}
               mode={mode}
               view={view}

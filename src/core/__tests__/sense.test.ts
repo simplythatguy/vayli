@@ -241,6 +241,46 @@ describe('meaning in this sentence', () => {
     expect(at('门铃响了。', '响')).toMatch(/ring|sound/)
   })
 
+  test('round 4B: errors seen and not fixed in round 4, with no translation', () => {
+    const at = (zh: string, word: string, nth = 0) => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.flatMap((token, i) => (token.text === word ? [i] : []))[nth]
+      return index === undefined ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, '').meaning
+    }
+    const token = (zh: string, word: string) => analyzer.split(zh).find((t) => t.text === word)
+    // 快 before a verb in a command is "hurry"; with 了 after it is still "about to"; after a verb or 得 "fast".
+    for (const zh of ['饭好了，快来吃。', '快去睡觉。', '快走吧。', '快吃吧，要凉了。', '你快回来。']) expect(at(zh, '快')).toMatch(/^hurry/)
+    expect(at('冰箱里的牛奶快过期了。', '快')).toMatch(/about to|almost/)
+    expect(at('车快来了。', '快')).toMatch(/about to|almost/)
+    expect(at('他跑得快。', '快')).toMatch(/^fast/)
+    // 了 after a result said right after its verb is a completed action; after a state on its own a change.
+    expect(at('衣服淋湿了。', '了')).toMatch(/complet/)
+    expect(at('碗洗干净了。', '了')).toMatch(/complet/)
+    expect(at('杯子摔破了。', '了')).toMatch(/complet/)
+    expect(at('天黑了。', '了')).toMatch(/change/)
+    expect(at('门开了。', '了')).toMatch(/change/)
+    expect(at('我得走了。', '了')).toMatch(/change/)
+    // 得 opening its clause, or after a subject, before what is to be done, is děi "have to"; the respelling follows.
+    for (const [zh, en] of [['洗衣机坏了，得叫人来修。', 'have to'], ['我得走了。', 'have to'], ['这个得修。', 'have to'], ['我的车得修。', 'have to']] as const) {
+      expect(at(zh, '得')).toMatch(new RegExp(en))
+      expect(token(zh, '得')?.pinyin).toMatch(/^d[ěé]i$/)
+      expect(token(zh, '得')?.respelling).toBe(analyzer.split('我得走')[1]!.respelling)
+    }
+    expect(token('他跑得快。', '得')?.pinyin).toBe('de')
+    expect(token('他急得哭了。', '得')?.pinyin).toBe('de')
+    expect(token('我写得很好。', '得')?.pinyin).toBe('de')
+    // 你好了吗 asks whether you are ready: 你 好 了 吗, not the greeting. The greeting with a particle stays whole.
+    expect(analyzer.split('你好了吗？').map((t) => t.text)).toEqual(['你', '好', '了', '吗', '？'])
+    expect(at('你好了吗？', '好')).toMatch(/ready|done/)
+    expect(analyzer.split('你好吗？').map((t) => t.text)).toEqual(['你好', '吗', '？'])
+    expect(analyzer.split('你好啊！').map((t) => t.text)).toEqual(['你好', '啊', '！'])
+    // A word CC-CEDICT gives only as a pointer shows its target's meaning (the build), and 一块儿 is "together" before a verb.
+    expect(at('你等一会儿。', '等一会儿')).toMatch(/wait/i)
+    expect(at('这个好玩儿。', '好玩儿')).toMatch(/amusing|fun/)
+    expect(at('我们一块儿去吧。', '一块儿')).toBe('together')
+    expect(at('给我一块儿肉。', '一块儿')).toMatch(/piece/)
+  })
+
   test("round 4: Opus's 30 household sentences (council r4 probe), no wrong meaning offline", () => {
     // Each sentence of run/council/r4-probes/probe.test.ts, with the words the reviewer named and the ones that were right.
     const at = (zh: string, word: string) => {

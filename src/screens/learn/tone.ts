@@ -150,8 +150,8 @@ export interface ToneFeedback {
   /** Tones that sounded right on strong evidence (`SURE_MATCH`). */
   readonly right: number
   /**
-   * Tones the recogniser matched on weak evidence: shown and worded as unclear ("couldn't tell"), never as right; counted
-   * with the right ones only for Hard against Again when another tone was clearly different.
+   * Tones the recogniser matched on weak evidence: called unclear (no words; the drawn pitch over the target shows them),
+   * never right; counted with the right ones only for Hard against Again when another tone was clearly different.
    */
   readonly weak: number
   readonly different: number

@@ -78,6 +78,19 @@ const staged = new StagedFeed({ getLines: () => feed.getLines(), subscribe: (fn)
 // When each word shows on screen (a said line as one piece is one start): never two in a frame.
 const trace = new RevealTrace()
 staged.subscribe(() => trace.observe(staged.getLines(), t))
+// A chunk with no translation of its own sits as the continuation of the one above (`continues`): record whether it
+// was known when its said line first showed, so that its place never changed after anything of it was on screen.
+const continuesWhenShown = new Map<string, boolean>()
+const lastContinues = new Map<string, boolean>()
+staged.subscribe(() => {
+  for (const line of staged.getLines()) {
+    for (const chunk of line.chunks ?? []) {
+      lastContinues.set(chunk.id, chunk.continues === true)
+      const shown = chunk.stage === undefined ? true : chunk.stage.said !== undefined || chunk.stage.lead.length > 0
+      if (shown && !continuesWhenShown.has(chunk.id)) continuesWhenShown.set(chunk.id, chunk.continues === true)
+    }
+  }
+})
 if (which === 'back') streamTurns(feed, BACK, activity, clock)
 else streamParagraph(feed, activity, false, clock)
 run(80_000)
@@ -126,6 +139,9 @@ console.log(`  of which: the queue ${q(queue)}`)
 console.log(`lead word behind its voice (text + ${VOICE_AFTER_TEXT_MS} ms) (ms): ${q(behindVoice)}`)
 console.log(`gap between word starts within a chunk (ms): ${q(gaps)}`)
 console.log(`said line behind its chunk closing (ms): ${q(saidBehindClose)}`)
+const continuations = [...lastContinues].filter(([, value]) => value).map(([id]) => id)
+const changedAfterShown = [...continuesWhenShown].filter(([id, value]) => lastContinues.get(id) !== value).map(([id]) => id)
+console.log(`chunks shown as a continuation of the one above: ${continuations.length} (${continuations.join(', ')}); continuation changed after the chunk showed: ${changedAfterShown.length}${changedAfterShown.length > 0 ? ` (${changedAfterShown.join(', ')})` : ''}`)
 const frame = trace.most(1000 / 60)
 const window100 = trace.most(100)
 console.log(`most starts in one frame (1/60 s): ${frame.count}${frame.count > 1 ? ` at ${(frame.at / 1000).toFixed(2)} s: ${frame.words.join(' ')}` : ''}; in any 100 ms: ${window100.count}`)

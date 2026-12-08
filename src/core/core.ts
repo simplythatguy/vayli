@@ -6,7 +6,7 @@ import { CurrentConversation, SpotlightHistory, StageStore } from './conversatio
 import type { Dictionary } from './dict/dictionary'
 import type { GeminiOptions } from './gemini'
 import { Knowledge, type KnownSource, type WordState, type WordStateListener } from './knowledge'
-import { createLagTracker, finishedChunk, LiveLine, type Chunk, type LineMarks, type LineSnapshot, type TurnSide, type WordView } from './live'
+import { finishedChunk, LiveLine, type Chunk, type LineMarks, type LineSnapshot, type TurnSide, type WordView } from './live'
 import { toSimplified } from './hant'
 import { ConversationLog, type Language, type LoggedChunk, type LoggedSpotlight, type Utterance } from './log'
 import { PhraseBank, type KnownPhraseMeaning, type PhraseEntry, type PhraseMeaning, type Reply } from './phrases'
@@ -288,7 +288,6 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
   const srs = new ReviewScheduler(storage, options.srs)
   const phrases = new PhraseBank(storage, analyzer, knowledge)
   const lines = new Set<LiveLine>()
-  const lag = createLagTracker()
   const gemini = (): GeminiOptions => ({ ...options.gemini, apiKey: options.gemini?.apiKey?.() })
 
   knowledge.subscribe((changes) => {
@@ -484,7 +483,6 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
         ...(create?.side === undefined ? {} : { side: create.side }),
         marks,
         now,
-        lag,
         recent,
         runs,
       })

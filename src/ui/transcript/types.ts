@@ -63,6 +63,12 @@ export interface TranscriptChunk {
   /** Acknowledgements placed after this chunk (11.11). */
   readonly acks?: readonly TranscriptAck[]
   /**
+   * The translator made one sentence of this chunk and the one before: it has no lead line of its own (its translation
+   * ends the lead above), so its said line sits under the said line above as that line's continuation, not a chunk gap
+   * below it (calm transcript 12.11). Known before its said line shows, so nothing shown moves.
+   */
+  readonly continues?: boolean
+  /**
    * This language has not arrived yet and one line of its role's size is held for it, so nothing moves when it
    * comes (the translation arrives about two seconds after what was said). Ignored while the chunk is staged.
    */

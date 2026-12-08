@@ -316,6 +316,7 @@ A turn is a run of **chunks**. A chunk is one sentence, or one clause of a long 
 | Wrapped lines of one chunk | line boxes touch (Chinese 24/34, English 17/23) | 34/46, 24/31 | 9.5–11 |
 | A chunk's Chinese and its English (either order) | 2 | 2 | 10.5–12.5 |
 | A chunk's English and its gloss | 4 | 4 | 16.5 |
+| A chunk with no translation of its own (`joined`) under the said line above (round 4B, 12.11) | line boxes touch | line boxes touch | not measured |
 | Two chunks of one speaker | 20 | 28 | 28–28.5 |
 | Two turns | 40 | 56 | 47.5–51.5 |
 
@@ -358,7 +359,7 @@ The translation arrives as its own text stream, a little behind the speech, with
 
 - **Where it may break:** after a sentence end (. ? ! …), a semicolon or a clause mark (, : —), or before a conjunction or subject pronoun that opens the next chunk's clause and translates its first word (因为 → "because", 我 → "I"; never after "and", "the", "to"…). Never at a plain word, so a chunk's English never starts mid-phrase or ends on "and".
 - **Which one:** of the places that have arrived, the one that best fits the chunk: its length against about 4 English characters per Chinese character (with the spread measured on hand-checked pairs, wider for short chunks), the kind of its end against the chunk's end (a question ends with a question mark), and the marks inside each. `CHUNK_RULES.align` in `src/core/chunks.ts` has the costs and where they were measured.
-- **Two chunks, one English piece:** when the English has no mark where the Chinese has one, the piece covers both chunks; the later one shows its Chinese with no English of its own (`joined`; its English is the end of the line above). 如果你在的话，能不能帮我开一下门， / 让他进去看看？ is one English sentence, "If you are, could you open the door for me and let him in to take a look?": it sits under the first, and 让他进去看看？ follows with no English line. Whether the chunk after a piece is joined is decided by the text after it ("Once it's fixed, …" fits 修好了… and not 让他进去看看？), and only while nothing of that chunk has shown.
+- **Two chunks, one English piece:** when the English has no mark where the Chinese has one, the piece covers both chunks; the later one shows its Chinese with no English of its own (`joined`; its English is the end of the line above). 如果你在的话，能不能帮我开一下门， / 让他进去看看？ is one English sentence, "If you are, could you open the door for me and let him in to take a look?": it sits under the first, and 让他进去看看？ follows with no English line, as the next line of the Chinese above it (round 4B, 12.11). Whether the chunk after a piece is joined is decided by the text after it ("Once it's fixed, …" fits 修好了… and not 让他进去看看？), and only while nothing of that chunk has shown.
 - **Nothing shown moves:** a word shows only once no place to break could fall before it. When a better place could still arrive, the words after the best place so far wait for it, **at most 900 ms** from the first of them (`align.waitMs`, the same as the stager's longest wait for a word's voice); then the choice is made on what has arrived.
 - **Timing plays no part in the choice** except that bound: the same text splits the same way however its pieces arrive.
 
@@ -558,12 +559,12 @@ The same five-turn exchange (`SCALE_TURNS` in `build.mjs`) in the 631 pt Live ar
 | `transcript.speakerTimeAfter` | none | 300 (s of quiet after which the speaker line carries the time again) |
 | `transcript.returnAfter` | none | 3 (s) |
 | `chunk` rule constants | none | `{ min: 4, clauseMin: 8, linesMax: 2, pauseMs: 450, particleGapMs: 250, finalAfterMs: 300 }` |
-| `align` | none | `{ gateMs: 150, forceMs: 1200, lagInitial: 1.0, lagWindow: 20 }` (round 4: the gate and the force are gone; the rule is in 10.4 and its costs in `CHUNK_RULES.align`) |
+| `align` | none | none (round 4 removed the time gate and the forced break; round 4B removed the unread token, and the core no longer measures the lag `L`. The rule is in 10.4 and its costs in `CHUNK_RULES.align`) |
 
 **Learning core:**
 
 - `chunker(turn)`: the rule in 10.3, incremental: it takes each word (final flag, punctuation, arrival time) and returns chunk boundaries as they happen; closed boundaries never change. One for Chinese (roommate turns), one in words for English (owner turns). Unit tests with the mockup sentences, unpunctuated input (pause and particle fallbacks), a 40-character run with no breaks (length cap), and late punctuation.
-- `aligner(turn)`: the rule in 10.4. It assigns each translation word to a chunk and reports "reserve a line" on a closed chunk that has no English yet. It needs the lag `L` from the latency log. Unit tests: one-to-two, two-to-one, run-on, dropped interjection.
+- `aligner(turn)`: the rule in 10.4. It assigns each translation word to a chunk and reports "reserve a line" on a closed chunk that has no English yet. It needs no lag since round 4 (the break is chosen on the text; only `align.waitMs` bounds the wait). Unit tests: one-to-two, two-to-one, run-on, dropped interjection.
 - Spotlight unchanged; it reports the chunk that holds the spotlight word, for the gloss.
 
 **Kit (`src/ui/`):**
@@ -1012,7 +1013,7 @@ At each chunk's opening, the column is placed **once**:
 
 ### 12.10 What the builders must change
 
-- **Tokens:** `rest: { fromBottom: 272, floor: 116 }` (the floor is new; `fromBottomTable` and `minFraction` go); `read: { cps: 15, minS: 1.5, takeInS: 1.0 }`; `align.enPerHan: 4.2`; `advance: { durationMs: 280, curve: 'glide' }` (`minOpenS` removed in round 2).
+- **Tokens:** `rest: { fromBottom: 272, floor: 116 }` (the floor is new; `fromBottomTable` and `minFraction` go); `read: { cps: 15, minS: 1.5, takeInS: 1.0 }` (with English at 4.2 characters per Chinese character, `READING.enPerHan` in the core); `advance: { durationMs: 280, curve: 'glide' }` (`minOpenS` removed in round 2).
 - **Core:** each chunk's read-by time (subtitle model) and predicted lead height; the spotlight rule "one on screen at a time" (it needs to know when a chunk leaves the clear area, which the feed reports); (the 1.2 s minimum open time in the chunker was built and later removed, round 2).
 - **Feed:** the placement in 12.4 at each chunk opening (target, guard, floor, never down); one scroll per opening; the said-line anchor while lead lines fill; the tail at the pause; "Latest" with the count of new chunks.
 - **Prove it on the simulator:**
@@ -1032,11 +1033,15 @@ The owner asked for short chunks, each with its own translation directly under i
 |---|---|
 | 你明天在家吗？ | Will you be home tomorrow? |
 | 如果你在的话，能不能帮我开一下门， | If you are, could you open the door for me and let him in to take a look? |
-| 让他进去看看？ | (none of its own: its English ends the line above) |
+| 让他进去看看？ | (none of its own: its English ends the line above; since round 4B it sits as the next line of the Chinese above) |
 | 修好了你给我发个消息就行， | Once it's fixed, just send me a message, |
 | 我中午回来再洗。 | and I'll come back at noon and wash again. |
 
 The 16 chunks: 0 with English off a clause in both recordings and in every timing tried; the 15 English lines hold exactly their chunks' English (the old rule, on the design's timing: 5 chunks off a clause, 9 of 16 right). The cost is one chunk with no English line of its own where the translator made one sentence of two Chinese clauses; the owner hears it in the voice and reads it in the line above.
+
+**Where that chunk sits (round 4B).** In the round 4 recordings 让他进去看看？ stood alone a chunk gap (28) below 如果你在的话，能不能帮我开一下门，, the same distance as a new chunk, with nothing over it: it read as a chunk whose English had gone missing, a stray line (`built/motion/after7-voices-para-dark.mp4`, 33–36 s). The owner asked for small chunks with the translation as the primary line over what was said; a said line with no primary over it breaks that reading. It belongs to the chunk above: one English sentence over two Chinese clauses. So a chunk the translator joined to the one before (`joined` in the core, `continues` on the kit's chunk) now sits as the next line of the said line above (line boxes touching, as a wrapped line of one chunk), not a chunk gap below it (`TranscriptTurn`). Not when an acknowledgement line or the spotlight's gloss stands under the chunk above: then the chunk gap stays, so the line never reads as part of them.
+
+Nothing shown moves for it: Live draws a chunk's said line only once both its lines are done, and the core decides `joined` before that. Checked on every timing the alignment check tries (`bun tools/reveal-check/align.ts`, which now counts a chunk whose `joined` changes after its said line would show as moved text: 32 joined chunks over the 20 variations, 0 changed) and in Live's pipeline with the stager (`bun tools/reveal-check/simulate.ts`: 1 continuation, 0 changed after the chunk showed). Recorded in both appearances (Release JS bundle in a copy of the Release app, simulator "Ting Motion", fixture `voices-para`, 67 s from launch: `built/motion/after8-voices-para-{dark,light}.mp4`, strips `after8-voices-para-*-strip.jpg`); before and after at the same moment, dark then light, in `built/motion/continuation-r4b-before-after.png`. `measure.ts` on the full recordings (20 frames a second, 3–64 s): in the transcript text below the name line, 0 layout shifts, 0 changed text, 0 partly revealed words in both; at most one word starting per frame; the column's step after the joined chunk still dips the text's brightness by 4–5 %, recovered within 0.6 s (36.2 s dark, 36.8 s light), as in round 4 (36.0 s, 36.65 s). The light run also has a 5 % flash at 8.2 s, while the name line above is changing (8.0 s), which round 4's light run did not show; it was not looked into further.
 
 The recordings, measured as in `docs/MOTION.md` ("The whole paragraph with voices"), are in that section.
 

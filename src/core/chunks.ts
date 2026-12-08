@@ -59,8 +59,6 @@ export const CHUNK_RULES = {
   particlePauseMs: 250,
   /** English characters per Chinese character in household speech (median 4.0 over 163 hand-checked lines). */
   englishPerChar: 4.0,
-  /** Translation lag before any is measured (10.4: L starts at 1.0 s). */
-  lagMs: 1000,
   /**
    * Where a translation breaks between the chunks it translates (`TranslationAligner`; docs/learning-core.md,
    * "Translations over the chunks"). Costs are in nats (minus the log of how likely). Measured on hand-checked pairs
@@ -775,8 +773,6 @@ export interface AlignTiming {
   readonly translationAt: (offset: number) => number | undefined
   /** Arrival time of the last word of source chunk `index` (into the ranges passed). */
   readonly sourceEndAt: (index: number) => number | undefined
-  /** The translation lag (10.4's L), in ms. Not read here since round 4 (no time gate); `live.ts` still passes it. */
-  readonly lagMs: number
 }
 
 export interface AlignOptions {

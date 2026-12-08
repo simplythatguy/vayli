@@ -169,6 +169,7 @@ export function stream(core: LearningCore, testCase: AlignCase, timing: Timing, 
   const updateTr = (text: string, options: { at: number; final?: boolean }) => (testCase.said === 'zh' ? line.updateEnglish(text, options) : line.update(text, options))
   // What each chunk has shown: its settled words (never to change or move).
   const shown = new Map<number, string>()
+  const joinedWhenDrawn = new Map<number, boolean>()
   const moves: string[] = []
   const check = () => {
     for (const chunk of line.getSnapshot().chunks) {
@@ -177,6 +178,12 @@ export function stream(core: LearningCore, testCase: AlignCase, timing: Timing, 
       const was = shown.get(chunk.index) ?? ''
       if (!settled.startsWith(was) && !(tr.done && lineText(chunk).replace(/\s+/g, ' ').startsWith(was))) moves.push(`chunk ${chunk.index + 1}: "${was}" → "${settled}"`)
       if (settled.length >= was.length) shown.set(chunk.index, settled)
+      // Live draws a chunk's said line once both its lines are done (src/app/liveFeed.ts), and places a chunk with no
+      // translation of its own as the continuation of the one above: that must be known by then and never change.
+      const drawn = chunk.closed && chunk.lead.done && chunk.secondary.done
+      const joinedThen = joinedWhenDrawn.get(chunk.index)
+      if (joinedThen === undefined && drawn) joinedWhenDrawn.set(chunk.index, chunk.joined)
+      else if (joinedThen !== undefined && joinedThen !== chunk.joined) moves.push(`chunk ${chunk.index + 1}: joined ${joinedThen} → ${chunk.joined} after its said line showed`)
     }
   }
   // Delivery and settling, per translation character.

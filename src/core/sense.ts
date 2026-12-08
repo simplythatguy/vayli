@@ -252,6 +252,10 @@ const RESULT: Record<string, string> = {
   饱: '(full)',
   碎: '(to pieces)',
   醒: '(awake)',
+  湿: '(wet; soaked)',
+  脏: '(dirty)',
+  破: '(broken; torn)',
+  熟: '(cooked; done)',
 }
 const DIRECTION: Record<string, string> = { 来: '(here; this way)', 去: '(there; away)', 回: '(back)', 进: '(in)', 出: '(out)', 起: '(up)', 回来: '(back here)', 回去: '(back there)', 起来: '(up; start to)', 出来: '(out)', 下来: '(down)', 下去: '(down; on)', 上来: '(up here)', 进来: '(in here)', 进去: '(in there)' }
 /** Time words that put 再 "then": 等一下我们再吃, 吃完再走. */
@@ -314,7 +318,12 @@ const PARTICLES: Record<string, Rule> = {
     if (before.includes('太')) return '(so…!)'
     // 快过期了, 要下雨了: about to. Not 要 inside "what you want" (你要的东西我买到了: 要 + 的).
     if (c.before.some((t, i) => /^(快|快要|就要|要)$/.test(t.text) && c.before[i + 1]?.text !== '的')) return '(about to happen)'
+    // 我得走了, 该睡觉了: what has to happen now, not done.
+    if (c.before.some((t) => (t.text === '得' && t.numbered === 'dei3') || /^(该|应该|必须)$/.test(t.text))) return '(change: now)'
     if (c.prev !== undefined && c.attached && (/^(完|好|到|掉|光|走)$/.test(c.prev.text) || isVerbResult(c.dictionary, c.prev.text))) return '(completed action)'
+    // After a result said right after its verb (洗干净了, 擦干了, 摔坏了): the action is done, not a change of state.
+    const verb = c.before[c.before.length - 2]
+    if (c.prev !== undefined && c.attached && RESULT[c.prev.text] !== undefined && isVerb(verb) && verb.end === c.prev.start) return '(completed action)'
     return '(change: now)'
   },
   // At a clause end after a pronoun it names whose (这是我的 "mine", 是你的吗 "yours"); after anything else it is emphasis.
@@ -374,6 +383,12 @@ function isDegree(c: Context): boolean {
 function isVerbResult(dictionary: Dictionary, text: string): boolean {
   if (text.length !== 2 || RESULT[text.charAt(1)] === undefined) return false
   return dictionary.lookup(text.charAt(0))?.gloss.startsWith('to ') === true
+}
+
+function togetherOrPiece(c: Context): string | undefined {
+  if (c.next?.text === '钱') return 'one yuan; a dollar'
+  if (acts(c.next) || (c.clauseEnd && c.prev !== undefined)) return 'together'
+  return undefined
 }
 
 /** A word that acts (its sense is "to …"), helping verbs included: 刚回来, 来帮你, 晚睡. */
@@ -475,6 +490,10 @@ const RULES: Record<string, Rule> = {
   着: (c) => (c.token.numbered === 'zhao2' ? '(manage to; succeed)' : undefined),
   // A moment, or in a moment, whatever the English says ("just now" once matched its rare "now...now..." sense).
   一会儿: () => 'a moment; in a moment',
+  // 一块儿 is the erhua 一块: before a verb or ending its clause it is "together" (我们一块儿去吧, 跟我一块儿), before a
+  // thing "a piece" (一块儿肉), before 钱 "one yuan".
+  一块儿: (c) => togetherOrPiece(c),
+  一块: (c) => togetherOrPiece(c),
   一会: () => 'a moment; in a moment',
   // 把菜热一下, 热热饭, 我去热饭: warming food up. 今天好热, 天热了 stay "hot".
   热: (c) => {
@@ -788,6 +807,8 @@ const RULES: Record<string, Rule> = {
     const t = c.translation
     if (c.next !== undefined && /^(点|一点|些|一些)$/.test(c.next.text)) return 'quick; hurry'
     if (c.prev !== undefined && (c.prev.text === '得' || c.prev.text === '很' || c.prev.text === '太' || isVerb(c.prev))) return 'fast'
+    // Before a verb with no 了 or 要 to say "about to", a command: 饭好了，快来吃 "hurry", 快去睡觉, 快走吧.
+    if (acts(c.next) && !c.after.some((t2) => /^(了|要|快要)$/.test(t2.text))) return 'hurry; quickly'
     if (t.has(/ (almost|nearly|about to|soon|close to|running out|any minute) /)) return 'about to; almost'
     // 快过期了, 快到了, 快好了: nearly there.
     if (c.next !== undefined && c.after.some((t2) => t2.text === '了')) return 'about to; almost'

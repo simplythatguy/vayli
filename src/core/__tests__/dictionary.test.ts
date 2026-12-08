@@ -163,6 +163,24 @@ describe('default reading of a character on its own', () => {
     expect(tai.filter((sense) => sense === 'platform')).toEqual([])
   })
 
+  test('a first sense that only points at another entry shows that entry\'s meaning (round 4B)', () => {
+    const d = loadDictionary()
+    // "erhua variant of 等一会", "see 他妈的", "variant of 干嘛", "abbr. for 体格检查" are not meanings.
+    expect(d.lookup('等一会儿')?.readings[0]?.senses[0]).toMatch(/wait/i)
+    expect(d.lookup('妈的')?.readings[0]?.senses[0]).toMatch(/damn/)
+    expect(d.lookup('干吗')?.readings[0]?.senses[0]).toMatch(/what/)
+    expect(d.lookup('体检')?.readings[0]?.senses[0]).toMatch(/physical exam/)
+    expect(d.lookup('玩意儿')?.readings[0]?.senses[0]).toMatch(/toy|thing/)
+    // No heard word or HSK word leads with a pointer, except where CC-CEDICT has no entry for the target.
+    const pointer = /^((old|archaic|ancient|erhua|Japanese|unofficial|erroneous|Taiwan) )*variant of \p{Script=Han}|^see \p{Script=Han}|^abbr\. (for|of|to) \p{Script=Han}|^same as \p{Script=Han}/u
+    const left: string[] = []
+    for (let id = 0; id < d.size; id++) {
+      if (d.cost(id) >= 14 && d.hsk(id) === 0) continue
+      for (const reading of d.entry(id).readings) if (pointer.test(reading.senses[0] ?? '')) left.push(`${d.wordOf(id)}: ${reading.senses[0]}`)
+    }
+    expect(left).toEqual(['面的: abbr. of 面包车的士'])
+  })
+
   test('words keep their own reading of the character', () => {
     const d = loadDictionary()
     expect(d.lookup('下雨')?.readings[0]?.marked).toBe('xià yǔ')

@@ -729,11 +729,123 @@ for (const word of words) {
   costs.set(word, cost)
 }
 
+// ---------------------------------------------------------------- pointer senses
+/**
+ * A sense that only points at another entry: "erhua variant of 等一會|等一会[deng3 yi1 hui4]", "see 他媽的|他妈的[ta1 ma1
+ * de5]", "old variant of 出[chu1]", "abbr. for 體格檢查|体格检查[ti3 ge2 jian3 cha2]", "same as 媽的|妈的[ma1 de5]",
+ * optionally followed by the target's gloss ("see 琵琶[pi2 pa5], pipa lute", "abbr. for 立體交叉|立体交叉 overpass"), but not
+ * by where it is used ("variant of 扒[pa2] in 扒手", which is no meaning of 扒 on its own). It is not a meaning: 等一会儿 showed
+ * "erhua variant of 等一会". When a reading's first shown sense is one, the build replaces it with the target entry's
+ * shown senses (`resolvedSenses`).
+ */
+const POINTER = new RegExp(
+  String.raw`^(?:(?:(?:old|archaic|ancient|erhua|Japanese|unofficial|erroneous|Taiwan|non-standard|dialectal|obsolete) )*variant of|see(?: also)?|abbr\. (?:for|of|to)|same as) ` +
+    String.raw`(?:[^\s|\[,;]+\|)?(\p{Script=Han}[\p{Script=Han}，·]*)(?:\[([^\]]+)\])?($|[,;]? (?!in |used ).*$)`,
+  'u',
+)
+interface Pointer {
+  readonly word: string
+  readonly pinyin?: string
+  /** What follows the target after a comma, cleaned: "illegal construction". */
+  readonly gloss?: string
+  /** The raw text after the target. */
+  readonly rest?: string
+}
+function pointerOf(raw: string): Pointer | undefined {
+  const match = POINTER.exec(raw)
+  if (match === null) return undefined
+  const gloss = /^, (.+)$/.exec(match[3] ?? '')?.[1]
+  return { word: match[1]!, pinyin: match[2], gloss: gloss === undefined ? undefined : cleanSense(gloss) || undefined, rest: match[3] }
+}
+
 // ---------------------------------------------------------------- pack
+interface BuiltReading extends SourceReading {
+  readonly raw: RawReading
+  /** How many senses, and characters of them, the reading may keep (fewer for a word nobody says). */
+  readonly limit: number
+  readonly maxChars: number
+}
+const built = new Map<string, BuiltReading[]>()
+for (const word of words) {
+  const rare = (subtitleCounts.get(word) ?? 0) < RARE_COUNT
+  built.set(
+    word,
+    orderReadings(word, cedict.get(word)!).map((reading) => {
+      const override = SENSE_OVERRIDES[word + ' ' + reading.pinyin]
+      const senses = lastResort(promoteShort(cleanSenses(reading.senses, rare ? RARE_MAX_SENSES : MAX_SENSES, rare ? RARE_MAX_READING_CHARS : MAX_READING_CHARS, reading.leads), isProper(reading.pinyin)))
+      // An override's parts are not listed again after it (台 "platform; stage; desk", not "… / desk; table / platform").
+      const parts = override?.split('; ') ?? []
+      return { pinyin: reading.pinyin, raw: reading, limit: rare ? RARE_MAX_SENSES : MAX_SENSES, maxChars: rare ? RARE_MAX_READING_CHARS : MAX_READING_CHARS, senses: override === undefined ? senses : [override, ...senses.filter((sense) => sense !== override && !parts.includes(sense))] }
+    }),
+  )
+}
+
+/** The raw sense a shown sense came from, when it is a pointer. */
+function shownPointer(reading: BuiltReading, shown: string): Pointer | undefined {
+  for (const raw of reading.raw.senses) {
+    const target = pointerOf(raw)
+    // The shown sense may have been shortened, so match on the pointer itself ("abbr. for 众议院").
+    if (target === undefined) continue
+    const head = cleanSense(raw.slice(0, raw.length - (target.rest?.length ?? 0)))
+    if (shown === head || /^[ ,;]/.test(shown.slice(head.length)) && shown.startsWith(head)) return target
+  }
+  return undefined
+}
+
+/**
+ * The senses a reading shows once a leading pointer is followed to its target: the target reading's own shown senses
+ * (the one with the pointer's pinyin, else its first), then the reading's own senses that are not pointers. A chain is
+ * followed (a variant of a variant); a loop, or a target CC-CEDICT does not have, leaves the reading as it is.
+ */
+const pointerCounts = { resolved: 0, chains: 0, loops: 0, missing: 0 }
+function resolvedSenses(reading: BuiltReading, seen: Set<string>): readonly string[] {
+  const first = reading.senses[0]
+  const target = first === undefined ? undefined : shownPointer(reading, first)
+  if (target === undefined) return reading.senses
+  const candidates = built.get(target.word)
+  if (candidates === undefined) {
+    // No such entry: the pointer's own gloss, when it has one ("abbr. for 违章建筑, illegal construction").
+    pointerCounts.missing++
+    return target.gloss === undefined ? reading.senses : [shortHead(target.gloss), ...reading.senses.slice(1)]
+  }
+  const pinyin = target.pinyin?.replace(/\s+/g, ' ').trim().toLowerCase()
+  const next = candidates.find((candidate) => candidate.pinyin.toLowerCase() === pinyin) ?? candidates[0]!
+  const key = `${target.word} ${next.pinyin}`
+  if (seen.has(key)) {
+    pointerCounts.loops++
+    return reading.senses
+  }
+  seen.add(key)
+  if (seen.size > 2) pointerCounts.chains++
+  const targetSenses = resolvedSenses(next, seen)
+  if (targetSenses[0] !== undefined && shownPointer(next, targetSenses[0]) !== undefined) return reading.senses
+  const own = reading.senses.slice(1).filter((sense) => shownPointer(reading, sense) === undefined)
+  // Within the reading's own limits, as `cleanSenses` keeps them: the first sense always, then while they fit.
+  const out: string[] = []
+  let total = 0
+  for (const sense of [...targetSenses, ...own.filter((sense) => !targetSenses.includes(sense))]) {
+    if (out.length > 0 && (out.length >= reading.limit || total + sense.length > reading.maxChars)) break
+    out.push(sense)
+    total += sense.length
+  }
+  return out
+}
+const resolved = new Map<string, SourceReading[]>()
+for (const [word, readings] of built) {
+  resolved.set(
+    word,
+    readings.map((reading) => {
+      const senses = resolvedSenses(reading, new Set([`${word} ${reading.pinyin}`]))
+      if (senses !== reading.senses) pointerCounts.resolved++
+      return { pinyin: reading.pinyin, senses }
+    }),
+  )
+}
+
 const entries: SourceEntry[] = []
 let droppedProper = 0
 for (const word of words) {
-  const raw = orderReadings(word, cedict.get(word)!)
+  const raw = cedict.get(word)!
   const heard = subtitleCounts.get(word) ?? 0
   const properOnly = raw.every((reading) => isProper(reading.pinyin))
   // Names and places nobody says in the subtitle corpus are dropped to keep the asset small.
@@ -741,14 +853,7 @@ for (const word of words) {
     droppedProper++
     continue
   }
-  const rare = heard < RARE_COUNT
-  const readings: SourceReading[] = raw.map((reading) => {
-    const override = SENSE_OVERRIDES[word + ' ' + reading.pinyin]
-    const senses = lastResort(promoteShort(cleanSenses(reading.senses, rare ? RARE_MAX_SENSES : MAX_SENSES, rare ? RARE_MAX_READING_CHARS : MAX_READING_CHARS, reading.leads), isProper(reading.pinyin)))
-    // An override's parts are not listed again after it (台 "platform; stage; desk", not "… / desk; table / platform").
-    const parts = override?.split('; ') ?? []
-    return { pinyin: reading.pinyin, senses: override === undefined ? senses : [override, ...senses.filter((sense) => sense !== override && !parts.includes(sense))] }
-  })
+  const readings = resolved.get(word)!
   const pos = jiebaPos.get(word)
   entries.push({
     word,
@@ -785,6 +890,7 @@ console.log(
       dataChars: data.data.length,
       subtitleTotal,
       jiebaTotal,
+      pointers: pointerCounts,
     },
     null,
     2,

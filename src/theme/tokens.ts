@@ -369,8 +369,6 @@ export const transcript = {
   returnAfter: 3,
   /** The chunk rule (10.3), at the one transcript size (CPL 10, so two lines are 20 characters). */
   chunk: { min: 4, clauseMin: 8, maxChars: 20, pauseMs: 450, particleGapMs: 250, finalAfterMs: 300 },
-  /** English alignment (10.4). */
-  align: { gateMs: 150, forceMs: 1200, lagInitial: 1.0, lagWindow: 20, enPerHan: 4.2, enLineChars: 25 },
 } as const
 
 /** The smallest text anywhere is 13 pt (the badge digit, 12, is the one exception). */

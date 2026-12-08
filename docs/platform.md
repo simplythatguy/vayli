@@ -200,20 +200,19 @@ In words and phrases: tone 2 is read as tone 3 54 times in 240 and as tone 1 22 
 
 1. **Wiring** (`src/App.tsx`): `installToneRecorder({ pauseLive: () => live.lendMicrophone() })`. `LiveSession.lendMicrophone()` (`src/app/liveSession.ts`) does nothing when the demo engine runs, when the owner paused listening, or when nothing is listening. Otherwise it asks the engine to hold the microphone (`LiveEngine.holdMicrophone(true)`, [10.7](#107-the-live-engines-microphone-hold)) and resolves with the function that gives it back (`holdMicrophone(false)`, once). An engine without the hold is paused through the toggle instead (stop, then start again: a reconnect of about a second).
 2. **Stop on silence:** `ToneRecorder.onAutoStop` (optional in `src/screens/learn/tone.ts`; the platform recorder and the development fake both have it). `SpeakCard` subscribes while recording and calls its own stop, so the result comes 650 ms after the owner falls silent, with no tap. The tap still works.
-3. **Three calls per syllable** (`toneFeedback`, `SyllableCall`): `right` (verdict `match`: it sounded right), `different` (verdict `mismatch`: clearly another tone) and `unclear` (`unclear` or `silent`, or no verdict and nothing detected). An unclear syllable is never shown or graded as a mistake: its voice line is drawn in `inkTertiary` and "unclear" (`inkQuiet`) sits under it where "you" and the heard tone sit under a different one.
-4. **Copy, tones only, and only what it can say** (the method misses most wrong tones and almost never calls a right one wrong, 10.3):
-   - all sounded right: "4 of 4 tones sounded right."
-   - one clearly different: "3 of 4 tones sounded right. 你 dips, then rises." (the first different syllable and its target shape)
-   - some unclear: "3 of 4 tones sounded right, 1 unclear." (and the fix, when one is different)
-   - none could be judged: "Ting couldn't tell these tones. Try again."
+3. **Three calls per syllable** (`toneFeedback`, `SyllableCall`): `right` (verdict `match` with confidence of at least `SURE_MATCH`, 0.3: strong evidence), `different` (verdict `mismatch`: clearly another tone) and `unclear` (`unclear` or `silent`, no verdict and nothing detected, or a `match` below `SURE_MATCH`, counted as `weak`). An unclear syllable is never shown or graded as a mistake.
+4. **What the result shows** (round 4; `SpeakCard`, DESIGN-SYSTEM 14.5): every syllable shows its target contour (dotted) with the owner's drawn pitch over it; a syllable clearly a different tone also shows "you" and the tone heard under it. Words only on strong evidence, since on real conversation only about 7 % of right attempts are strong matches (the round 4 review):
+   - every tone a strong match: "4 of 4 tones sounded right." (one syllable: "That tone sounded right.")
+   - one clearly different: "3 of 4 tones sounded right. 你 dips, then rises." (the first different syllable and its target shape); beside syllables it could not tell, only the fix: "你 dips, then rises."
+   - weak evidence and nothing clearly different (a weak match, an unclear syllable): no sentence at all; the drawn pitch against each target is the answer, and the grade bar stands where Next would be, so the owner grades from the picture
    - the wrong number of syllables (`countMismatch`): "Say all 4 syllables once." (one syllable: "Say 你 once."); no per-syllable marks
    - nothing heard: "Nothing heard. Hold the phone closer and try again."
-   - one syllable: "That tone sounded right." / "你 dips, then rises." / "Ting couldn't tell this tone. Try again."
+   - a recording that failed: why ("Microphone access is off. Turn it on in Settings." or "Recording stopped."), with Try again as the primary
 
-   "Sounded right" rather than "right" or "correct": a `match` means the expected tone was plausible (probability ≥ 0.10), not that the tone was proven. Nothing on the card mentions pronunciation (a test checks the lines).
-5. **Grade** (`gradeFromFeedback`), from the judged syllables only: none different is Good; at least half of the judged ones right is Hard; less is Again; nothing judged (all unclear, or the wrong syllable count) is Hard; nothing heard is Again.
-6. **Room for two lines:** the summary's slot is two lines high from the start, so a longer line never moves the reply.
-7. **Fixtures** for screenshots: `navigate('ReviewSession', { fixture: 'speakResultUnclear' })` (one sounded right, one unclear, one different) and `{ fixture: 'speakResultCount' }`.
+   "Sounded right" rather than "right" or "correct": a `match` means the expected tone was plausible, not that the tone was proven. Nothing on the card mentions pronunciation (a test checks the lines).
+5. **Grade** (`gradeFromFeedback`): a tone clearly different gives Hard when at least half of the judged tones (strong and weak matches and different ones) matched, else Again; every tone a strong match gives Good; anything weaker (weak matches or unclear syllables and nothing different, the wrong syllable count, nothing heard, a failed recording) is the owner's grade. Easy is never given automatically.
+6. **Room for two lines:** the summary's slot is two lines high from the start, so a line appearing (or none) never moves the reply.
+7. **Fixtures** for screenshots: `navigate('ReviewSession', { fixture: 'speakResultWeak' })` (weak evidence only: drawn pitches and the grade bar, no sentence), `{ fixture: 'speakResultUnclear' }` (one unclear, one clearly different), `{ fixture: 'speakResultCount' }` and `{ fixture: 'speakResultFailed' }`.
 8. **Android:** nothing to do; `installToneRecorder` registers nothing there, so the card stays listen-and-self-grade.
 
 ### 10.5 Verification (2026-12-07)

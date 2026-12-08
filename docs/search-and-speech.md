@@ -173,7 +173,7 @@ Measured with the same Hermes harness the earlier numbers used (`hermesc -O` byt
 | Per keystroke (5 queries typed letter by letter, 800 keystrokes) | 8.60, 8.76, 2.37 ms mean | 8.65, 8.51, 3.09 ms mean |
 | Bytecode, search check bundle | 7.12 MB | 10.97 MB |
 
-Asset: 11.13 MB source (7.24 MB before). The search part: sound 1.19 M chars (118,620 readings), English tokens 0.39 M chars (46,305 tokens), postings 1.77 M chars (589,307 entry ids), prior 0.12 M chars.
+Asset: 11.13 MB source (7.24 MB before). The search part: sound 1.19 M chars (118,620 readings), English tokens 0.39 M chars (46,305 tokens), postings 1.77 M chars (589,307 entry ids), prior 0.12 M chars. After round 4B (pointer senses resolved to their targets' meanings, [learning-core.md](learning-core.md#dictionary-asset)): 11.41 MB source, English tokens 0.40 M chars, postings 1.86 M chars; the timings above were measured on the 11.13 MB asset and not re-run.
 
 In Bun (`bun test src/core/__tests__/search.test.ts` prints the line), with the Mac at load average 12–50: first Latin query 2–5 ms, per keystroke median 0.16–0.34 ms, p99 1.0–1.8 ms over 1,660 keystrokes. One run at load average 33 had a p99 of 20 ms and failed that test's 5 ms limit; the code before this change did the same at the start of the session (19.4 ms).
 

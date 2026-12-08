@@ -1134,6 +1134,7 @@ export class LiveFeed {
         // The core leads by side; say so when that is not the language not said (speaker recognition, 11.5, 11.6).
         ...(c.lead.language !== (c.said === 'zh' ? 'en' : 'zh') ? { lead: c.lead.language as 'zh' | 'en' } : {}),
         ...(waiting === undefined || c.joined ? {} : { reserve: waiting }),
+        ...(c.joined ? { continues: true } : {}),
         ...(acks === undefined ? {} : { acks }),
       }
     })

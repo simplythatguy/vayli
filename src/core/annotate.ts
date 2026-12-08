@@ -50,7 +50,19 @@ const DEGREE = new Set(['很', '太', '挺', '真', '好', '多', '特别', '非
 const NUMERAL_CHARS = '零〇一二三四五六七八九十百千万亿两几'
 const NOT_BEFORE_PARTICLE_GUO = new Set(['不', '没', '要', '想', '能', '会', '可以', '得', '别', '先', '再', '就', '刚', '快', '难'])
 
-type Context = { readonly prev: Token | undefined; readonly next: Token | undefined }
+type Context = {
+  readonly prev: Token | undefined
+  readonly next: Token | undefined
+  /** The token before `prev`, when it is in the same clause. */
+  readonly before?: Token | undefined
+  /** Whether a token is something done: a verb, or a word that leads into one (先, 马上, 把). */
+  readonly doing?: (token: Token | undefined) => boolean
+}
+
+/** Words that point at a thing, so the word after them, or they themselves, are a subject (这个得修). */
+const DEMONSTRATIVES = new Set(['这', '那', '这个', '那个', '这些', '那些', '这儿', '那儿', '这里', '那里'])
+/** Words that lead into what is to be done: 得先…, 得马上…, 得把…. */
+const LEADS_INTO_ACTION = new Set(['先', '马上', '赶紧', '赶快', '快', '早点', '好好', '再', '去', '来', '把', '给', '跟', '自己', '多', '少'])
 
 const isNumeralText = (text: string | undefined) =>
   text !== undefined && text.length > 0 && [...text].every((ch) => NUMERAL_CHARS.includes(ch))
@@ -62,12 +74,15 @@ const isCounting = (token: Token | undefined) =>
  * Picks the reading of a one-character word from its neighbours. Returns
  * numbered pinyin, or undefined to use the dictionary default.
  */
-function contextReading(char: string, { prev, next }: Context): string | undefined {
+function contextReading(char: string, { prev, next, before, doing = () => false }: Context): string | undefined {
   const p = prev?.text
   const n = next?.text
   switch (char) {
     case '得':
       if (p !== undefined && (PRONOUNS.has(p) || ['就', '还', '也', '都', '必须', '总', '可', '又'].includes(p)) && isHanWord(next)) return 'dei3'
+      // "Have to" before what is to be done: opening its clause (得叫人来修) or after a subject that is plainly a thing
+      // (这个得修, 这些碗得洗, 我的车得修). The manner 得 follows a verb or a quality (跑得快, 急得哭了), never these.
+      if ((prev === undefined || prev.kind === 'punct' || DEMONSTRATIVES.has(p!) || before !== undefined && (isCounting(before) || DEMONSTRATIVES.has(before.text) || before.text === '的')) && doing(next)) return 'dei3'
       return 'de5'
     case '长':
       if (n !== undefined && ['得', '大', '高', '胖', '出', '成'].includes(n)) return 'zhang3'
@@ -130,6 +145,14 @@ function contextReading(char: string, { prev, next }: Context): string | undefin
   }
 }
 
+/** Something done: a word whose everyday sense is "to …" (叫, 修, 走), or one that leads into it (先, 马上, 把). */
+function doing(dictionary: Dictionary, token: Token | undefined): boolean {
+  if (token === undefined || token.kind !== 'word') return false
+  if (LEADS_INTO_ACTION.has(token.text)) return true
+  const entry = dictionary.entry(token.entryId)
+  return !entry.particle && entry.gloss.startsWith('to ')
+}
+
 function pickReading(dictionary: Dictionary, token: Token, context: Context): string {
   const readings = dictionary.numberedReadings(token.entryId)
   if (token.text.length === 1) {
@@ -190,7 +213,8 @@ export function annotate(dictionary: Dictionary, tokens: readonly Token[]): Anno
     let gloss = ''
     let isParticle = false
     if (token.kind === 'word') {
-      const context = { prev: tokens[t - 1], next: tokens[t + 1] }
+      const prev = tokens[t - 1]
+      const context: Context = { prev, next: tokens[t + 1], before: prev === undefined || prev.kind === 'punct' ? undefined : tokens[t - 2], doing: (other) => doing(dictionary, other) }
       numbered = pickReading(dictionary, token, context)
       const entry = dictionary.entry(token.entryId)
       const reading = entry.readings.find((item) => item.numbered === numbered) ?? entry.readings[0]
