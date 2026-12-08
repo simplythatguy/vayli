@@ -1,7 +1,7 @@
 // Replays recorded Live Translate runs (tools/live-probe/results/*.json) with their clip's speech times through the
 // engine's UtteranceTracker, offline, and prints where every translation piece was placed and each line's final text.
 //   sh Modules/LiveInterpreter/tests/swift/tracker/run.sh results/<run>.json clips/<clip>.json [--gap-ms 1000]
-//     [--oracle tracker/oracle/<clip>.tsv] [--summary] [--parts]
+//     [--oracle tracker/oracle/<clip>.tsv] [--summary] [--parts] [--readbacks] [--lags]
 // Speech starts and ends come from the engine's own voice activity (`VoiceActivity`, 600 ms hangover) run over the clip's
 // audio (clips/<clip>.wav) in the engine's 40 ms chunks, as `LiveEngine` reports them; `--parts` uses the clip's parts
 // instead (round 5's replay). Transcripts arrive as recorded.
@@ -25,6 +25,9 @@ let gapMs = arguments.firstIndex(of: "--gap-ms").map { Double(arguments[$0 + 1])
 let oraclePath = arguments.firstIndex(of: "--oracle").map { arguments[$0 + 1] }
 let summaryOnly = arguments.contains("--summary")
 let byParts = arguments.contains("--parts")
+/// `--lags` (with `--parts` and `--oracle`): prints, per translation piece, how long after its line began it came, whether its
+/// session had transcribed that line and the newer lines by then, for measuring which line a piece can translate.
+let lagsMode = arguments.contains("--lags")
 let run = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: arguments[1]))) as! [String: Any]
 let clip = try JSONDecoder().decode(Clip.self, from: Data(contentsOf: URL(fileURLWithPath: arguments[2])))
 let chunkMs = run["chunkMs"] as? Double ?? 40
@@ -73,6 +76,11 @@ var order: [String] = []
 var clock = (items.first?.at ?? 0) - 100
 /// Every output piece in arrival order, and the line it ended up on (attributed from each line's translation growth).
 var pieces: [(at: Double, session: String, text: String, placedOn: String?, placedAt: Double?)] = []
+/// Per piece (same index as `pieces`): each line's index and start, and when its session's first source piece on it came.
+var heardAt: [String: Double] = [:]
+/// Per session: when each of its input pieces arrived.
+var inputArrivals: [String: [Double]] = [:]
+var pieceState: [[(line: Int, startMs: Double, heardMs: Double?)]] = []
 func say(_ line: String) { if !summaryOnly { print(line) } }
 /// Attributes what each line's translation gained to the earliest run of unplaced pieces of that session that spells it.
 func attribute(since before: [String: String], atMs: Double) {
@@ -117,11 +125,19 @@ for (at, item) in items {
     let before = snapshot()
     tracker.source(text: text, language: language, sessionTarget: session, atMs: at)
     attribute(since: before, atMs: at)
-    let placed = tracker.takeSourcePlacements().map { "\($0.session == session ? "" : "held \($0.session) ")\(index($0.utteranceId)) \($0.text.debugDescription)" }.joined(separator: " + ")
+    inputArrivals[session, default: []].append(at)
+    let placements = tracker.takeSourcePlacements()
+    for placement in placements where heardAt["\(placement.session) \(placement.utteranceId)"] == nil {
+      heardAt["\(placement.session) \(placement.utteranceId)"] = at
+    }
+    let placed = placements.map { "\($0.session == session ? "" : "held \($0.session) ")\(index($0.utteranceId)) \($0.text.debugDescription)" }.joined(separator: " + ")
     say(String(format: "%7.0f   source %@ %@ => %@", at, session, text.debugDescription, placed.isEmpty ? "held" : placed))
   case .output(let session, let text, let language):
     let before = snapshot()
     pieces.append((at, session, text, nil, nil))
+    pieceState.append(order.enumerated().compactMap { index, id in
+      tracker.utterance(id: id).map { (index + 1, $0.speechStartMs, heardAt["\(session) \(id)"]) }
+    })
     _ = tracker.translation(text: text, language: language, sessionTarget: session, atMs: at)
     attribute(since: before, atMs: at)
     let grew = tracker.utterances.filter { $0.translation != (before[$0.id] ?? "") }.map { index($0.id) }
@@ -148,6 +164,39 @@ if let oraclePath {
       exit(1)
     }
     return found
+  }
+  if arguments.contains("--readbacks") {
+    // Where every piece labelled as a possible read-back ended up: on no line (silenced or dropped), or on which line.
+    for piece in pieces where label(piece).readBack {
+      print(String(format: "readback %@ %@ %.0f %@ -> %@", URL(fileURLWithPath: arguments[2]).deletingPathExtension().lastPathComponent,
+                   piece.session, piece.at, piece.text.debugDescription, piece.placedOn.map(index) ?? "none"))
+    }
+  }
+  if lagsMode {
+    // One row per piece labelled for lines (not a read-back): its lines; for the first of them whether it is that line's
+    // first piece of the session, the lag from the line's start and from the session's own first source piece on it; and
+    // for the newest later line in a language the session translates that had begun: how long before, and whether the
+    // session had transcribed it. Tab-separated, for `lags.ts`.
+    var first: Set<String> = []
+    let family = { (language: String) in language.hasPrefix("zh") ? "zh" : "en" }
+    for (index, piece) in pieces.enumerated() {
+      let found = label(piece)
+      let state = pieceState[index]
+      guard !found.readBack, let line = found.lines.min(), let own = state.first(where: { $0.line == line }) else { continue }
+      let isFirst = first.insert("\(piece.session) \(line)").inserted
+      let previous = pieces[..<index].last { $0.session == piece.session }
+      let afterEnd = previous.map { UtteranceTracker.sentenceEnds.contains($0.text.trimmingCharacters(in: .whitespaces).last ?? " ") } ?? true
+      let newer = state.filter { $0.line > found.lines.max()! && $0.startMs < piece.at && $0.line <= clip.parts.count
+        && family(clip.parts[$0.line - 1].language) != family(piece.session) }.last
+      print(["lag", URL(fileURLWithPath: arguments[2]).deletingPathExtension().lastPathComponent, piece.session,
+             String(format: "%.0f", piece.at), found.lines.sorted().map(String.init).joined(separator: "/"), isFirst ? "first" : "more",
+             String(format: "%.0f", piece.at - own.startMs), own.heardMs.map { String(format: "%.0f", piece.at - $0) } ?? "-",
+             newer.map { String(format: "%.0f", piece.at - $0.startMs) } ?? "-", newer.map { $0.heardMs.map { _ in "heard" } ?? "unheard" } ?? "-",
+             piece.text.debugDescription, afterEnd ? "after-end" : "mid", previous.map { String(format: "%.0f", piece.at - $0.at) } ?? "-",
+             // The session's first input piece that can hold the line's first words (600 ms after it began, the measured
+             // minimum is 647): how long before this piece it came (negative: the output came first).
+             (inputArrivals[piece.session] ?? []).first { $0 >= own.startMs + UtteranceTracker.sourceHeadMinMs }.map { String(format: "%.0f", piece.at - $0) } ?? "none"].joined(separator: "\t"))
+    }
   }
   // The clip parts each line covers: its own part when lines are the parts; else the parts its speech overlaps (voice
   // activity joins parts closer than its hangover), or the nearest part for a line made for text with no speech.

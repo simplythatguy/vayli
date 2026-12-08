@@ -90,7 +90,10 @@ const QUALITY = new Set(
     'grieved remorseful regretful worn headache stomachache toothache pain fear dread fearful amazed astonished surprised shocked disappointed ' +
     'gloomy jittery restless irritable irascible impatient pride sticky hard stiff soft beaten nausea nauseous happiness joy lively bustling ' +
     'boring frustrated terrified panicked guilty grateful thankful relieved content bland greasy swollen bloated sweaty freezing icy chilly ' +
-    'damp humid moist slippery').split(' '),
+    'damp humid moist slippery ' +
+    // Round 7: said after 好 "so" at the start of a clause (妈呀，好可怕; 好麻烦啊), as of a subject.
+    'awful dreadful terrible horrible scary frightening dangerous strange weird odd troublesome inconvenient annoying ' +
+    'interesting fun delicious tasty expensive difficult convenient lovely pitiful pathetic disgusting unwell').split(' '),
 )
 /** English verbs for a reaction of the body or the feelings: after a state, the manner 得 leads into one (急得哭, 冷得发抖). */
 const REACTION_ENGLISH = /^(\([^)]*\) )?to (cry|weep|sob|laugh|smile|giggle|jump|leap|tremble|shiver|shake|shudder|sweat|perspire|faint|pass out|blush|flush|scream|shout|yell|howl|wail|sigh|gasp|pant|stamp|choke|vomit|throw up|collapse|shed tears|burst|break down|go crazy|lose one's temper)\b/
@@ -222,7 +225,7 @@ const amount = (token: Token | undefined): boolean =>
  * counts when it is wholly one (round 6B): 冰 "ice" is also "(of an object) to feel cold" (冰得手都麻了), 潮 "tide" also
  * "damp; moist; humid", 难堪 "hard to take" also "embarrassed".
  */
-function isQuality(dictionary: Dictionary, token: Token | undefined): boolean {
+export function isQuality(dictionary: Dictionary, token: Token | undefined): boolean {
   if (token === undefined || token.kind !== 'word') return false
   const senses = dictionary.entry(token.entryId).readings[0]?.senses ?? []
   // One word, or a word and its degree: "thirsty", "scalding hot", "very hot" (not "hot pot", "old man"); "to feel cold".
@@ -396,7 +399,7 @@ export function annotate(dictionary: Dictionary, tokens: readonly Token[]): Anno
       const sense = reading?.senses[0] ?? ''
       gloss = reading === entry.readings[0] ? entry.gloss : shortSense(sense)
       if (entry.particle) isParticle = ['得', '着', '过', '地'].includes(token.text) ? numbered.endsWith('5') : true
-    } else if (token.kind === 'number' && /^[零〇一二三四五六七八九十百千万亿两]+$/.test(token.text)) {
+    } else if (token.kind === 'number' && /^第?[零〇一二三四五六七八九十百千万亿两]+$/.test(token.text)) {
       numbered = numberReading(dictionary, token.text)
     }
     numberedList.push(numbered)
@@ -502,8 +505,10 @@ function yiTone(tokens: readonly Token[], syllables: MutableSyllable[], owner: n
   const prevChar = syllables[i - 1]?.char
   const nextChar = syllables[i + 1]?.char
   // Ordinals and counting: 第一, 十一, 一二三, 一九九八.
-  if (token.text.startsWith('第') || (prevChar !== undefined && owner[i - 1] === owner[i] && NUMERAL_CHARS.includes(prevChar))) return 1
-  if (prevChar === '第') return 1
+  // An ordinal made one number (第一百, round 7) counts like a number after its 第: dì yìbǎi.
+  const big = nextChar !== undefined && '百千万亿'.includes(nextChar) && owner[i + 1] === owner[i]
+  if ((token.text.startsWith('第') && !big) || (prevChar !== undefined && owner[i - 1] === owner[i] && NUMERAL_CHARS.includes(prevChar))) return 1
+  if (prevChar === '第' && !big) return 1
   // 一 ending a longer word keeps yī: weekdays (周一, 星期一), 统一, 唯一, 万一, 之一.
   if (token.kind === 'word' && token.text.length > 1 && token.text.endsWith('一') && owner[i + 1] !== owner[i]) return 1
   if (token.kind === 'number') {

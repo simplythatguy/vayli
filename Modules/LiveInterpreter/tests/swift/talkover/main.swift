@@ -134,26 +134,43 @@ final class EchoPath {
 
 // MARK: One run through the engine's gate
 
+/// How the gate is run: `off` the gate before R6 (no detection), `stop` the rule before R7 (the loudspeaker stops at
+/// the onset; the EN session hears the raw microphone), `now` the engine's rule (the phone speaks through a stretch
+/// shorter than `CaptureGate.reactionMaxMs`; the EN session hears the microphone with the echo subtracted).
+enum Rule: String { case off, stop, now }
+
 struct Outcome {
   /// Per chunk: start sample, and whether the EN session heard it (not silenced).
   var heard: [(start: Int64, real: Bool)] = []
   var onsets: [TalkOverDetector.Onset] = []
+  var events: [(event: CaptureGate.Event, atMs: Double)] = []
+  /// When the loudspeaker was stopped for a reply (nil: it spoke through).
+  var stoppedAtMs: Double?
   var stats = TalkOverDetector.Stats()
   var readyAtMs: Double?
   var path: [[Float]] = []
   var lags: Range<Int> = 0..<0
+  /// What the EN session heard, split into the phone's echo and the reply (the same per-bin gains applied to each).
+  var echoHeard: [Float] = []
+  var replyHeard: [Float] = []
 }
 
 /// Plays `played` (16 kHz) from 0 ms through the loudspeaker; the microphone hears it through `echo`
-/// and `reply` from `replyAtMs`. With `detect`, the engine's talk-over detection runs and pauses the
-/// speaker when it fires, as LiveEngine does (20 ms later, the player's reaction).
+/// and `reply` from `replyAtMs`. With a detecting rule, the engine's talk-over detection runs and stops the
+/// speaker when the gate says so, as LiveEngine does (20 ms later, the player's reaction).
 var trace: ((TalkOverDetector.Frame) -> Void)?
 
-func run(played: [Int16], reply: [Int16]?, replyAtMs: Double, echo: EchoPath, detect: Bool, settings: TalkOverDetector.Settings = .standard, tailMs: Double = 1500) -> Outcome {
+func run(played: [Int16], reply: [Int16]?, replyAtMs: Double, echo: EchoPath, rule: Rule, settings: TalkOverDetector.Settings = harnessSettings, tailMs: Double = 1500) -> Outcome {
   let speaker = LoudspeakerReference()
-  let detector = detect ? TalkOverDetector(settings: settings) : nil
-  detector?.onFrame = trace
-  let gate = CaptureGate(detector: detector)
+  let detector = rule == .off ? nil : TalkOverDetector(settings: settings)
+  // The gains of each frame, by its first sample (capture time × 16 here).
+  var gains: [Int64: [Float]] = [:]
+  detector?.onFrame = { frame in
+    trace?(frame)
+    if let frameGains = frame.gains { gains[Int64((frame.atMs * 16).rounded())] = frameGains }
+  }
+  let gap = ProcessInfo.processInfo.environment["GAP"].flatMap { Double($0) } ?? CaptureGate.gapMs
+  let gate = CaptureGate(detector: detector, reactionMaxMs: rule == .stop ? 0 : CaptureGate.reactionMaxMs, gapMs: gap)
   var echoGate = EchoGate()
   let referenceLeadMs = echo.path == .room ? 25.0 : 0
   // The voice's 250 ms chunks, as scheduled: echo windows from their voiced spans.
@@ -169,34 +186,78 @@ func run(played: [Int16], reply: [Int16]?, replyAtMs: Double, echo: EchoPath, de
   }
   let replyStart = Int((replyAtMs * 16).rounded())
   let totalMs = max(Double(played.count) / 16, reply.map { replyAtMs + Double($0.count) / 16 } ?? 0) + tailMs
+  let totalSamples = Int(totalMs * 16) + 640
   var outcome = Outcome()
+  var echoMic = [Float](repeating: 0, count: totalSamples)
+  var replyMic = [Float](repeating: 0, count: totalSamples)
+  var decidedChunks: [CaptureGate.Chunk] = []
   let chunkSize = 640
   var sample: Int64 = 0
   while Double(sample) / 16 < totalMs {
     let fromMs = Double(sample) / 16
     let toMs = fromMs + Double(chunkSize) / 16
-    var mic = echo.echo(played: speaker, endMs: toMs, count: chunkSize)
+    let echoPart = echo.echo(played: speaker, endMs: toMs, count: chunkSize)
+    var mic = echoPart
+    for index in 0..<chunkSize { echoMic[Int(sample) + index] = echoPart[index] }
     if let reply {
       for index in 0..<chunkSize {
         let at = Int(sample) + index - replyStart
-        if at >= 0 && at < reply.count { mic[index] += Float(reply[at]) / 32768 }
+        if at >= 0 && at < reply.count {
+          mic[index] += Float(reply[at]) / 32768
+          replyMic[Int(sample) + index] = Float(reply[at]) / 32768
+        }
       }
     }
     let pcm = mic.map { Int16(max(-32768, min(32767, ($0 * 32768).rounded()))) }
     let audible = echoGate.overlapsPlayback(fromMs: fromMs, toMs: toMs) ? ["zh-Hans"] : []
     let step = gate.push(CaptureGate.Chunk(samples: pcm, start: sample, fromMs: fromMs, toMs: toMs, audible: audible, ownPlayback: false))
-    for chunk in step.decided { outcome.heard.append((chunk.start, !chunk.isSilenced(for: "en"))) }
-    if let onset = step.onset {
-      outcome.onsets.append(onset)
-      let stopMs = onset.decidedAtMs + 20
-      speaker.cut(afterMs: stopMs)
-      detector?.reference.cut(afterMs: stopMs - referenceLeadMs)
-      echoGate.close(atMs: stopMs)
+    decidedChunks += step.decided
+    for event in step.events {
+      outcome.events.append((event, toMs))
+      switch event {
+      case .started(let onset): outcome.onsets.append(onset)
+      case .reply(let onset):
+        guard outcome.stoppedAtMs == nil else { break }
+        let stopMs = (rule == .stop ? onset.decidedAtMs : toMs) + 20
+        outcome.stoppedAtMs = stopMs
+        speaker.cut(afterMs: stopMs)
+        detector?.reference.cut(afterMs: stopMs - referenceLeadMs)
+        echoGate.close(atMs: stopMs)
+      case .reaction: break
+      }
     }
     if outcome.readyAtMs == nil, detector?.stats.isReady == true { outcome.readyAtMs = toMs }
     sample += Int64(chunkSize)
   }
-  for chunk in gate.flush() { outcome.heard.append((chunk.start, !chunk.isSilenced(for: "en"))) }
+  decidedChunks += gate.flush()
+  // The echo and the reply through the same gains (frames every 160 samples from 0, as the detector frames them).
+  func through(_ signal: [Float]) -> [Float] {
+    var add = OverlapAdd(keep: .max / 2)
+    var start = 0
+    while start + BandAnalysis.size <= signal.count {
+      let frame = Array(signal[start..<(start + BandAnalysis.size)])
+      let frameGains = gains[Int64(start)]
+      add.add(frame, spectrum: BandAnalysis.spectrum(frame), gains: frameGains, at: Int64(start))
+      start += BandAnalysis.hop
+    }
+    return add.samples(from: 0, count: start) ?? []
+  }
+  let echoClean = rule == .now ? through(echoMic) : echoMic
+  let replyClean = rule == .now ? through(replyMic) : replyMic
+  outcome.echoHeard = [Float](repeating: 0, count: totalSamples)
+  outcome.replyHeard = [Float](repeating: 0, count: totalSamples)
+  for chunk in decidedChunks {
+    let real = !chunk.isSilenced(for: "en")
+    outcome.heard.append((chunk.start, real))
+    guard real else { continue }
+    let cleaned = chunk.decision == .talk && !chunk.audible.isEmpty
+    for index in 0..<chunk.samples.count {
+      let at = Int(chunk.start) + index
+      guard at < totalSamples else { break }
+      outcome.echoHeard[at] = cleaned && at < echoClean.count ? echoClean[at] : echoMic[at]
+      outcome.replyHeard[at] = cleaned && at < replyClean.count ? replyClean[at] : replyMic[at]
+    }
+  }
   outcome.stats = detector?.stats ?? TalkOverDetector.Stats()
   outcome.path = detector?.learnedPath ?? []
   outcome.lags = detector?.learnedLags ?? 0..<0
@@ -261,6 +322,21 @@ func sentenceEnds(_ samples: [Int16]) -> [Int] {
 
 // MARK: Measurements
 
+/// Detector settings from `name=value` arguments (measurement only): over (`subtractDb`), floor (`floorDb`).
+let harnessSettings: TalkOverDetector.Settings = {
+  var settings = TalkOverDetector.Settings.standard
+  for argument in CommandLine.arguments.dropFirst(4) {
+    let parts = argument.split(separator: "=")
+    guard parts.count == 2, let value = Double(parts[1]) else { continue }
+    switch parts[0] {
+    case "over": settings.subtractDb = Float(value)
+    case "floor": settings.floorDb = Float(value)
+    default: break
+    }
+  }
+  return settings
+}()
+
 let levels: [Double] = CommandLine.arguments.count > 3 ? CommandLine.arguments[3].split(separator: ",").compactMap { Double($0) } : [-12, -6, 0, 6, 12]
 let explainMisses = CommandLine.arguments.contains("--misses")
 let named: Set<Double> = [-12, -6, 0]
@@ -277,10 +353,12 @@ func falseOnsets() {
       var worstName = ""
       var readyMs: [Double] = []
       var neverReady = 0
+      var heardEcho = 0
       for (index, recording) in all.enumerated() {
         let echo = EchoPath(path: path, gainDb: level, seed: UInt64(index + 1))
-        let outcome = run(played: recording.samples, reply: nil, replyAtMs: 0, echo: echo, detect: true, tailMs: 500)
+        let outcome = run(played: recording.samples, reply: nil, replyAtMs: 0, echo: echo, rule: .now, tailMs: 500)
         onsets += outcome.onsets.count
+        heardEcho += outcome.echoHeard.contains { $0 != 0 } ? 1 : 0
         if outcome.stats.closestFalseDb > worst { worst = outcome.stats.closestFalseDb; worstName = recording.name }
         let firstSpeechMs = Double(frames(recording.samples).firstIndex(of: true) ?? 0) * 10
         if let ready = outcome.readyAtMs { readyMs.append(ready - firstSpeechMs) } else { neverReady += 1 }
@@ -288,62 +366,100 @@ func falseOnsets() {
       }
       readyMs.sort()
       let median = readyMs.isEmpty ? 0 : readyMs[readyMs.count / 2]
-      print("\(path.rawValue) echo \(Int(level)) dB\(named.contains(level) ? "" : " (stress)"): onsets \(onsets); closest echo-only frame \(String(format: "%.1f", worst)) dB from deciding (\(worstName)); ready \(Int(median)) ms (median) after the phone first spoke, never in \(neverReady)")
+      print("\(path.rawValue) echo \(Int(level)) dB\(named.contains(level) ? "" : " (stress)"): onsets \(onsets); recordings where the EN session heard any of the phone \(heardEcho); closest echo-only frame \(String(format: "%.1f", worst)) dB from deciding (\(worstName)); ready \(Int(median)) ms (median) after the phone first spoke, never in \(neverReady)")
     }
   }
 }
 
+func percentile(_ values: [Double], _ p: Double) -> Double {
+  guard !values.isEmpty else { return .nan }
+  let sorted = values.sorted()
+  return sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * p))]
+}
+
+/// dBFS of each 10 ms frame of `signal` from `start`.
+func frameDb(_ signal: [Float], start: Int, count: Int) -> [Double] {
+  (0..<count).map { frame in
+    var sum = 0.0
+    for index in 0..<160 {
+      let at = start + frame * 160 + index
+      if at >= 0 && at < signal.count { sum += Double(signal[at]) * Double(signal[at]) }
+    }
+    return 10 * log10(sum / 160 + 1e-12)
+  }
+}
+
+/// The voice detector's speech level (`VoiceActivity`: level 0.3 = −42 dBFS).
+let voiceDb = 0.3 * 60 - 60
+
 struct Tally {
-  var cases = 0, detected = 0, cold = 0, coldDetected = 0
-  var delays: [Double] = [], losses: [Double] = [], todayLosses: [Double] = []
-  var heardVoiced = 0, todayVoiced = 0, totalVoiced = 0
-  var textKept = 0.0, todayTextKept = 0.0, textTotal = 0.0
-  var onsetsBeforeReply = 0
-
-  func percentile(_ values: [Double], _ p: Double) -> Double {
-    guard !values.isEmpty else { return .nan }
-    let sorted = values.sorted()
-    return sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * p))]
-  }
+  var cases = 0, cold = 0
+  var started = 0, stopped = 0, stopDelays: [Double] = []
+  var losses: [Double] = []
+  var replyFrames = 0, replyHeard = 0
+  /// Frames of the phone's echo the EN session heard at speech level, ms, per case; and the echo's level against the
+  /// reply's over the frames where both were heard.
+  var echoMs: [Double] = []
+  var echoOverReply: [Double] = []
+  var stretchMs: [Double] = []
+  /// Replies whose voice goes on past the bound plus the detection delay while the phone still plays (they need the
+  /// phone stopped), and how many of them stopped it.
+  var long = 0, longStopped = 0
 }
 
-/// Of `reply` placed at `replyAtMs`: ms from its first voiced frame to the first audio the EN session
-/// heard of it, and how many of its voiced frames the EN session heard.
-func measure(_ outcome: Outcome, reply: [Int16], replyAtMs: Double) -> (lossMs: Double, heard: Int, total: Int) {
+/// One case under a rule: what the EN session heard of the reply (a voiced frame counts as heard when it reaches the
+/// session within 6 dB of its level) and of the phone's echo.
+func score(_ outcome: Outcome, reply: [Int16], replyAtMs: Double, playbackEndMs: Double, warm: Bool, into tally: inout Tally) {
   let voiced = frames(reply)
-  guard let first = voiced.firstIndex(of: true) else { return (0, 0, 0) }
-  let replyStart = Int64(replyAtMs * 16)
-  var real = Set<Int64>()
-  for chunk in outcome.heard where chunk.real { real.insert(chunk.start) }
-  func heard(_ frame: Int) -> Bool { real.contains((replyStart + Int64(frame * 160)) / 640 * 640) }
-  let firstHeard = voiced.indices.first { voiced[$0] && heard($0) }
-  let lossMs = firstHeard.map { Double($0 - first) * 10 } ?? Double(voiced.count - first) * 10
-  return (lossMs, voiced.indices.filter { voiced[$0] && heard($0) }.count, voiced.filter { $0 }.count)
-}
-
-/// Text of the reply a caption rule keeps, modelled: characters spread evenly over the voiced span,
-/// each caption piece arriving `lagMs` after its last character was said (recorded runs: 1.5–2.5 s,
-/// `ack-zh-para`). The rule before R6 dropped Chinese captions arriving up to 3.3 s after the phone stopped
-/// (the echo window's 300 ms tail plus 3 s).
-let oldCaptionWindowMs = 3300.0
-func textKept(reply: Reply, replyAtMs: Double, playbackEndMs: Double, lagMs: Double = 2000) -> (today: Double, total: Double) {
-  let voiced = frames(reply.samples)
-  guard let first = voiced.firstIndex(of: true), let last = voiced.lastIndex(of: true) else { return (0, 0) }
-  let characters = reply.text.unicodeScalars.filter { $0.value >= 0x4E00 && $0.value <= 0x9FFF }.count
-  guard characters > 0 else { return (0, 0) }
-  var kept = 0.0
-  for index in 0..<characters {
-    let saidMs = replyAtMs + Double(first) * 10 + Double(last - first) * 10 * Double(index + 1) / Double(characters)
-    if saidMs + lagMs > playbackEndMs + oldCaptionWindowMs { kept += 1 }
+  guard let first = voiced.firstIndex(of: true), let last = voiced.lastIndex(of: true) else { return }
+  let replyStart = Int(replyAtMs * 16)
+  let replyOnsetMs = replyAtMs + Double(first) * 10
+  tally.cases += 1
+  if !warm { tally.cold += 1; return }
+  let original = frameDb(reply.map { Float($0) / 32768 }, start: 0, count: voiced.count)
+  let heard = frameDb(outcome.replyHeard, start: replyStart, count: voiced.count)
+  let echo = frameDb(outcome.echoHeard, start: replyStart, count: voiced.count)
+  let kept = voiced.indices.map { voiced[$0] && heard[$0] >= original[$0] - 6 }
+  if outcome.events.contains(where: { if case .started(let onset) = $0.event { return onset.atMs >= replyOnsetMs - 300 } else { return false } }) { tally.started += 1 }
+  let stoppedForIt = outcome.stoppedAtMs.map { $0 >= replyOnsetMs } ?? false
+  if let stop = outcome.stoppedAtMs, stoppedForIt { tally.stopped += 1; tally.stopDelays.append(stop - replyOnsetMs) }
+  let needEnd = replyOnsetMs + CaptureGate.reactionMaxMs + 500
+  if replyAtMs + Double(last) * 10 > needEnd && playbackEndMs > needEnd {
+    tally.long += 1
+    if stoppedForIt { tally.longStopped += 1 }
+    if !stoppedForIt && ProcessInfo.processInfo.environment["MISSES"] != nil {
+      // 10 ms frames from the reply's first voiced frame: reply voiced (r), heard by EN at speech level (h), echo heard (e).
+      let heardAll = frameDb(outcome.replyHeard, start: replyStart, count: voiced.count)
+      let mixed = frameDb(zip(outcome.replyHeard, outcome.echoHeard).map { $0 + $1 }, start: replyStart, count: voiced.count)
+      var line = ""
+      for index in first...last { line += voiced[index] ? (mixed[index] >= voiceDb ? "R" : "r") : (mixed[index] >= voiceDb ? "e" : (heardAll[index] > -90 ? "." : "_")) }
+      let described = outcome.events.map { event -> String in
+        switch event.event {
+        case .started(let onset): return "started \(Int(onset.atMs - replyOnsetMs))"
+        case .reply(let onset): return "reply \(Int(onset.atMs - replyOnsetMs)) decided \(Int(event.atMs - replyOnsetMs))"
+        case .reaction(let onset, let length): return "reaction \(Int(onset.atMs - replyOnsetMs))+\(Int(length))"
+        }
+      }
+      print("  miss: \(described) playback ends +\(Int(playbackEndMs - replyOnsetMs))")
+      print("    \(line)")
+    }
   }
-  return (kept, Double(characters))
+  for case (.reaction(_, let length), _) in outcome.events { tally.stretchMs.append(length) }
+  let firstKept = kept.firstIndex(of: true)
+  tally.losses.append(firstKept.map { Double($0 - first) * 10 } ?? Double(voiced.count - first) * 10)
+  tally.replyFrames += voiced.filter { $0 }.count
+  tally.replyHeard += kept.filter { $0 }.count
+  let allEcho = frameDb(outcome.echoHeard, start: 0, count: outcome.echoHeard.count / 160)
+  tally.echoMs.append(Double(allEcho.filter { $0 >= voiceDb }.count) * 10)
+  for index in voiced.indices where voiced[index] && heard[index] > -90 && echo[index] > -90 { tally.echoOverReply.append(echo[index] - heard[index]) }
 }
 
 func replyRuns() {
   let all = recordings()
-  let turns = replies(limit: 40, short: false)
-  let reactions = replies(limit: 20, short: true)
-  guard !turns.isEmpty else {
+  let only = ProcessInfo.processInfo.environment["ONLY"]
+  let turns = only == "reactions" ? [] : replies(limit: 40, short: false)
+  let reactions = only == "turns" ? [] : replies(limit: 20, short: true)
+  guard !turns.isEmpty || !reactions.isEmpty else {
     print("ASCEND audio not found under tools/speaker-probe/data/ascend: run tools/speaker-probe/fetch-ascend.ts first")
     return
   }
@@ -356,61 +472,36 @@ func replyRuns() {
     }
   }
   print("## Replies over the phone's voice: \(turns.count) turns (1–6 s) and \(reactions.count) reactions (< 0.8 s) from ASCEND, \(spans.count) playback endings")
+  print("rules: stop = the loudspeaker stops at the onset, the EN session hears the raw microphone (R6); now = it speaks through a stretch under \(Int(CaptureGate.reactionMaxMs)) ms, the EN session hears the echo subtracted (R7)")
   for (label, set) in [("turns", turns), ("reactions", reactions)] {
     for path in Path.allCases {
       for level in levels {
         for before in [500.0, 1000, 2000, 3000] {
-          var tally = Tally()
+          var tallies: [Rule: Tally] = [.stop: Tally(), .now: Tally()]
           for (index, reply) in set.enumerated() {
             let span = spans[(index * 7 + Int(before) / 500) % spans.count]
             let endMs = Double(span.samples.count) / 16
             // The reply's first voiced frame lands `before` ms before the phone stops.
             let lead = Double(frames(reply.samples).firstIndex(of: true) ?? 0) * 10
             let atMs = endMs - before - lead
-            let echo = EchoPath(path: path, gainDb: level, seed: UInt64(index + 3))
-            let today = run(played: span.samples, reply: reply.samples, replyAtMs: atMs, echo: echo, detect: false)
-            let echo2 = EchoPath(path: path, gainDb: level, seed: UInt64(index + 3))
-            let now = run(played: span.samples, reply: reply.samples, replyAtMs: atMs, echo: echo2, detect: true)
-            let old = measure(today, reply: reply.samples, replyAtMs: atMs)
-            let new = measure(now, reply: reply.samples, replyAtMs: atMs)
-            tally.cases += 1
-            let replyOnsetMs = atMs + lead
-            if now.onsets.contains(where: { $0.atMs < replyOnsetMs - 300 }) { tally.onsetsBeforeReply += 1 }
-            let warm = now.readyAtMs.map { $0 <= replyOnsetMs } ?? false
-            if !warm { tally.cold += 1 }
-            if let onset = now.onsets.first(where: { $0.atMs >= replyOnsetMs - 300 }) {
-              if warm { tally.detected += 1 } else { tally.coldDetected += 1 }
-              tally.delays.append(onset.decidedAtMs - replyOnsetMs)
-            } else if explainMisses && warm {
-              // What the detector saw during the reply's overlap with the phone.
-              var seen: [TalkOverDetector.Frame] = []
-              trace = { seen.append($0) }
-              let again = run(played: span.samples, reply: reply.samples, replyAtMs: atMs, echo: EchoPath(path: path, gainDb: level, seed: UInt64(index + 3)), detect: true)
-              let st = again.stats
-              print("  span \(span.name) \(span.samples.count / 16000) s, voiced \(frames(span.samples).filter { $0 }.count / 100) s; delay \(st.delayMs.map { String(Int($0)) } ?? "-") corr \(st.delayCorrelation) learned \(st.learnedFrames) echo \(st.echoFrames) ready at \(again.readyAtMs.map { String(Int($0)) } ?? "-") reply at \(Int(replyOnsetMs))")
-              trace = nil
-              let during = seen.filter { $0.atMs >= replyOnsetMs && $0.atMs < endMs }
-              let excess = during.filter(\.isExcess).count
-              let margins = during.map { frame in (0..<6).map { frame.micDb[$0] - max(frame.expectedDb[$0], frame.noiseDb[$0] + 6) - frame.thresholdDb[$0] }.sorted(by: >)[1] }.sorted(by: >)
-              print("  miss \(reply.id) \(reply.text) ready \(during.first?.isReady ?? false) frames \(during.count) excess \(excess) best second-band margins \(margins.prefix(5).map { Int($0) }) replyDb \(Int(activeDb(reply.samples)))")
+            for rule in [Rule.stop, .now] {
+              let echo = EchoPath(path: path, gainDb: level, seed: UInt64(index + 3))
+              let outcome = run(played: span.samples, reply: reply.samples, replyAtMs: atMs, echo: echo, rule: rule)
+              let warm = outcome.readyAtMs.map { $0 <= atMs + lead } ?? false
+              score(outcome, reply: reply.samples, replyAtMs: atMs, playbackEndMs: endMs, warm: warm, into: &tallies[rule]!)
             }
-            tally.losses.append(new.lossMs)
-            tally.todayLosses.append(old.lossMs)
-            tally.heardVoiced += new.heard
-            tally.todayVoiced += old.heard
-            tally.totalVoiced += new.total
-            let text = textKept(reply: reply, replyAtMs: atMs, playbackEndMs: endMs)
-            tally.todayTextKept += text.today
-            tally.textTotal += text.total
           }
           func f(_ value: Double) -> String { value.isNaN ? "-" : String(Int(value.rounded())) }
-          print("\(label) \(path.rawValue) echo \(Int(level)) dB\(named.contains(level) ? "" : " (stress)"), reply starts \(Int(before)) ms before the phone stops: "
-            + "detected \(tally.detected)/\(tally.cases - tally.cold) with the detector warm, \(tally.coldDetected)/\(tally.cold) cold (delay p50 \(f(tally.percentile(tally.delays, 0.5))) ms, p90 \(f(tally.percentile(tally.delays, 0.9))) ms); "
-            + "first-word loss p50/p90/max: today \(f(tally.percentile(tally.todayLosses, 0.5)))/\(f(tally.percentile(tally.todayLosses, 0.9)))/\(f(tally.percentile(tally.todayLosses, 1))) ms, "
-            + "now \(f(tally.percentile(tally.losses, 0.5)))/\(f(tally.percentile(tally.losses, 0.9)))/\(f(tally.percentile(tally.losses, 1))) ms; "
-            + "voiced speech the EN session heard: today \(tally.todayVoiced * 100 / max(1, tally.totalVoiced))%, now \(tally.heardVoiced * 100 / max(1, tally.totalVoiced))%; "
-            + "caption characters kept today \(Int(tally.todayTextKept * 100 / max(1, tally.textTotal)))%"
-            + (tally.onsetsBeforeReply > 0 ? "; ONSETS BEFORE THE REPLY \(tally.onsetsBeforeReply)" : ""))
+          func line(_ t: Tally) -> String {
+            let warm = t.cases - t.cold
+            return "heard \(t.started)/\(warm), phone stopped \(t.stopped)/\(warm) (after p50 \(f(percentile(t.stopDelays, 0.5))) ms; replies going on past \(Int(CaptureGate.reactionMaxMs) + 500) ms while it plays: \(t.longStopped)/\(t.long) stopped it); "
+              + "first-word loss p50/p90 \(f(percentile(t.losses, 0.5)))/\(f(percentile(t.losses, 0.9))) ms; reply frames heard \(t.replyHeard * 100 / max(1, t.replyFrames))%; "
+              + "echo at speech level heard p50/max \(f(percentile(t.echoMs, 0.5)))/\(f(percentile(t.echoMs, 1))) ms, echo vs reply p50 \(f(percentile(t.echoOverReply, 0.5))) dB"
+              + (t.stretchMs.isEmpty ? "" : "; stretches ended p50/max \(f(percentile(t.stretchMs, 0.5)))/\(f(percentile(t.stretchMs, 1))) ms")
+          }
+          print("\(label) \(path.rawValue) \(Int(level)) dB\(named.contains(level) ? "" : " (stress)"), \(Int(before)) ms before the phone stops, \(tallies[.now]!.cases - tallies[.now]!.cold) warm:")
+          print("  stop: \(line(tallies[.stop]!))")
+          print("  now:  \(line(tallies[.now]!))")
         }
       }
     }
@@ -425,7 +516,7 @@ func diagnose() {
   var frames: [TalkOverDetector.Frame] = []
   trace = { frames.append($0) }
   let index = recordings().firstIndex { $0.name == recording.name }!
-  let outcome = run(played: recording.samples, reply: nil, replyAtMs: 0, echo: EchoPath(path: path, gainDb: level, seed: UInt64(index + 1)), detect: true, tailMs: 500)
+  let outcome = run(played: recording.samples, reply: nil, replyAtMs: 0, echo: EchoPath(path: path, gainDb: level, seed: UInt64(index + 1)), rule: .now, tailMs: 500)
   let voiced = frames.first { $0.micDb.max()! > -60 }
   print("first frame with sound \(voiced.map { Int($0.atMs) } ?? -1) ms, ready at \(Int(frames.first { $0.isReady }?.atMs ?? -1)) ms, stats \(outcome.stats)")
   func row(_ v: [Float]) -> String { v.map { String(format: "%6.1f", $0) }.joined() }
@@ -521,7 +612,113 @@ func captionRule(reuse: Bool, lagMs: Double) {
   print("  echo pieces missed (first 15): \(missed)")
 }
 
+/// `erle`: how much of the phone's echo the subtraction removes on pure playback once the path is learned (every
+/// frame cleaned, as a stretch's would be): energy and frames at speech level, raw against cleaned.
+func echoRemoved() {
+  let settings = harnessSettings
+  let limit = ProcessInfo.processInfo.environment["RECORDINGS"].flatMap { Int($0) } ?? .max
+  let all = Array(recordings().prefix(limit))
+  for path in Path.allCases {
+    for level in levels {
+      var raw = 0.0, clean = 0.0, rawFrames = 0, cleanFrames = 0, total = 0
+      for (index, recording) in all.enumerated() {
+        var gains: [Int64: [Float]] = [:]
+        var ready: Double?
+        trace = { frame in
+          if let g = frame.gains { gains[Int64((frame.atMs * 16).rounded())] = g }
+          if frame.isReady && ready == nil { ready = frame.atMs }
+        }
+        let echo = EchoPath(path: path, gainDb: level, seed: UInt64(index + 1))
+        // The echo alone, as the microphone hears it.
+        var mic: [Float] = []
+        let reference = LoudspeakerReference()
+        reference.add(recording.samples, startMs: 0)
+        var at = 0
+        while at + 640 <= recording.samples.count { mic += echo.echo(played: reference, endMs: Double(at + 640) / 16, count: 640); at += 640 }
+        _ = run(played: recording.samples, reply: nil, replyAtMs: 0, echo: EchoPath(path: path, gainDb: level, seed: UInt64(index + 1)), rule: .now, settings: settings, tailMs: 0)
+        trace = nil
+        guard let readyMs = ready else { print("  \(recording.name): never ready (\(gains.count) frames with gains)"); continue }
+        var add = OverlapAdd(keep: .max / 2)
+        var start = 0
+        while start + 256 <= mic.count {
+          let frame = Array(mic[start..<(start + 256)])
+          add.add(frame, spectrum: BandAnalysis.spectrum(frame), gains: gains[Int64(start)], at: Int64(start))
+          start += 160
+        }
+        let cleaned = add.samples(from: 0, count: start) ?? []
+        let from = Int(readyMs * 16) + 16000
+        guard from < cleaned.count else { continue }
+        for index in from..<cleaned.count { raw += Double(mic[index] * mic[index]); clean += Double(cleaned[index] * cleaned[index]) }
+        if ProcessInfo.processInfo.environment["BANDS"] != nil {
+          var rawBand = [Double](repeating: 0, count: 8), cleanBand = [Double](repeating: 0, count: 8)
+          var noGains = 0, frames = 0
+          var at = from
+          while at + 256 <= cleaned.count {
+            frames += 1
+            if gains[Int64(at / 160 * 160)] == nil { noGains += 1 }
+            let r = BandAnalysis.magnitudes(BandAnalysis.spectrum(Array(mic[at..<(at + 256)])))
+            let c = BandAnalysis.magnitudes(BandAnalysis.spectrum(Array(cleaned[at..<(at + 256)])))
+            for bin in 0..<BandAnalysis.bins {
+              let group = bin < 3 ? 0 : bin >= 112 ? 7 : BandAnalysis.bandOfBin[bin] + 1
+              rawBand[group] += Double(r[bin] * r[bin]); cleanBand[group] += Double(c[bin] * c[bin])
+            }
+            at += 1600
+          }
+          let total = rawBand.reduce(0, +)
+          print("  \(recording.name.prefix(24)): frames without gains \(noGains)/\(frames); per group (<150, 6 bands, >7k) share of raw energy % / removed dB: " + (0..<8).map { String(format: "%.0f/%.0f", rawBand[$0] / total * 100, 10 * log10(rawBand[$0] / max(cleanBand[$0], 1e-20))) }.joined(separator: " "))
+        }
+        let rawDb = frameDb(mic, start: from, count: (cleaned.count - from) / 160)
+        let cleanDb = frameDb(cleaned, start: from, count: (cleaned.count - from) / 160)
+        rawFrames += rawDb.filter { $0 >= voiceDb }.count
+        cleanFrames += cleanDb.filter { $0 >= voiceDb }.count
+        total += rawDb.count
+      }
+      print("\(path.rawValue) \(Int(level)) dB: echo energy removed \(String(format: "%.1f", 10 * log10(raw / max(clean, 1e-12)))) dB; 10 ms frames at speech level \(rawFrames) raw → \(cleanFrames) cleaned (of \(total))")
+    }
+  }
+}
+
+/// `resume`: where a voice stopped for a talker resumes (`ResumePoint`), on the phone's recorded Chinese voice at
+/// 24 kHz. Stops every 97 ms inside speech; for each, how much already heard plays again, against resuming from the
+/// start of the 250 ms chunk that was playing (the rule before R7) and from the exact stop.
+func resumePoints() {
+  let names = ((try? FileManager.default.contentsOfDirectory(atPath: results.path)) ?? []).filter { $0.hasSuffix("raw-zh-Hans.wav") }.sorted()
+  var repeats: [Double] = [], chunkRepeats: [Double] = [], inDip = 0, noDip = 0, stops = 0
+  var dipDepth: [Double] = []
+  for name in names {
+    guard let audio = load(results.appendingPathComponent(name)), audio.rate == 24000 else { continue }
+    let samples = audio.samples
+    let frame = 240
+    let levels = stride(from: 0, to: samples.count - frame, by: frame).map { AudioLevel.level(samples[$0..<($0 + frame)]) }
+    var stop = 24000
+    while stop < samples.count - 24000 {
+      defer { stop += 2328 }
+      // Inside speech: the frame before the stop is voiced.
+      guard levels[stop / frame - 1] >= AudioLevel.voiceThreshold else { continue }
+      stops += 1
+      let from = ResumePoint.sample(in: samples, stop: stop, sampleRate: 24000)
+      repeats.append(Double(stop - from) / 24)
+      chunkRepeats.append(Double(stop % 6000) / 24)
+      if from == stop {
+        let before = levels[max(0, stop / frame - 11)..<(stop / frame - 1)].max() ?? 0
+        if (levels[stop / frame - 1] - before) * 60 <= -ResumePoint.dipDb { inDip += 1 } else { noDip += 1 }
+      } else {
+        // How deep the dip it resumed at is, against the loudest frame after it up to the stop.
+        let at = from / frame
+        let after = levels[(at + 1)...(stop / frame - 1)].max() ?? levels[at]
+        dipDepth.append((after - levels[at]) * 60)
+      }
+    }
+  }
+  func f(_ value: Double) -> String { String(Int(value.rounded())) }
+  print("## Resume point: \(stops) stops inside speech in \(names.count) recordings of the phone's Chinese voice")
+  print("syllable start (now): replayed p50/p90/max \(f(percentile(repeats, 0.5)))/\(f(percentile(repeats, 0.9)))/\(f(percentile(repeats, 1))) ms; resumed where it stopped \(inDip) (stop in a dip) + \(noDip) (no dip within \(ResumePoint.searchMs) ms); dip depth p10/p50 \(f(percentile(dipDepth, 0.1)))/\(f(percentile(dipDepth, 0.5))) dB")
+  print("chunk start (R6): replayed p50/p90/max \(f(percentile(chunkRepeats, 0.5)))/\(f(percentile(chunkRepeats, 0.9)))/\(f(percentile(chunkRepeats, 1))) ms")
+}
+
 switch mode {
+case "resume": resumePoints()
+case "erle": echoRemoved()
 case "captions":
   for lag in [2000.0, 2800.0, 3500.0] { captionRule(reuse: false, lagMs: lag) }
   for lag in [2000.0, 2800.0, 3500.0] { captionRule(reuse: true, lagMs: lag) }

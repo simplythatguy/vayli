@@ -47,8 +47,14 @@ final class TranslationVoice {
   private var heldSpeech = false
   /// When the oldest speech now held arrived (turn order in speakerTurns).
   private(set) var heldSpeechSinceMs: Double?
-  /// Scheduled items not yet played, by serial, so an engine restart can re-queue them.
+  /// Scheduled items not yet played, by serial, so an engine restart can re-queue them; and when each starts playing
+  /// (monotonic ms, before output latency) at what rate.
   private var inFlight: [Int: HeldAudio.Item] = [:]
+  private var inFlightTiming: [Int: (startMs: Double, rate: Double)] = [:]
+  /// The last item heard to its end, and when it ended: a pause can resume inside it (`ResumePoint`).
+  private var lastPlayed: (item: HeldAudio.Item, endMs: Double)?
+  /// Of the last pause: how much already heard plays again (back to the start of the syllable it stopped in), ms.
+  private(set) var lastResumeRepeatMs = 0.0
   private var serial = 0
   /// Audio on the player not yet played, ms. The pump keeps at most `pumpAheadMs` there.
   private var onPlayerMs = 0.0
@@ -116,6 +122,8 @@ final class TranslationVoice {
     drainedAtMs = nil
     speechEndsMs = 0
     inFlight.removeAll()
+    inFlightTiming.removeAll()
+    lastPlayed = nil
     onPlayerMs = 0
     pending.removeAll()
     heldMs = 0
@@ -154,16 +162,32 @@ final class TranslationVoice {
     return content
   }
 
-  /// Stops what is playing at once and keeps it (someone talks over the loudspeaker): the audio not played yet
-  /// goes back in front of what waits, from the start of its chunk, and the voice is held until `release`.
-  /// Returns the held content in ms.
+  /// Stops what is playing at once and keeps it (someone talks over the loudspeaker): the audio not heard yet goes
+  /// back in front of what waits, from the start of the syllable it stopped in (`ResumePoint`: nothing already heard
+  /// plays again but that syllable's start), and the voice is held until `release`. Returns the held content in ms.
   @discardableResult
   func pause() -> Double {
-    let taken = takeInFlight()
-    isHeld = true
-    pending.prepend(taken.items)
-    heldMs = pending.durationMs
     let nowMs = MonotonicClock.nowMs()
+    let timed = inFlight.keys.sorted().map { (item: inFlight[$0]!, timing: inFlightTiming[$0]) }
+    _ = takeInFlight()
+    // What was played and is on the player, as one line of audio (leading silence as zeros), with the last item heard
+    // in front when the first in flight followed it directly; and where in it the voice stopped (by the clock).
+    var audio: [Int16] = []
+    if let lastPlayed, let firstStart = timed.first?.timing?.startMs, abs(lastPlayed.endMs - firstStart) < 50 {
+      audio = [Int16](repeating: 0, count: lastPlayed.item.leadingSilenceSamples) + lastPlayed.item.pcm
+    }
+    var stop = audio.count
+    for entry in timed {
+      let samples = [Int16](repeating: 0, count: entry.item.leadingSilenceSamples) + entry.item.pcm
+      let elapsed = entry.timing.map { (nowMs - $0.startMs) / 1000 * Double(LiveProtocol.outputSampleRate) * $0.rate } ?? 0
+      stop += max(0, min(samples.count, Int(elapsed)))
+      audio += samples
+    }
+    let from = ResumePoint.sample(in: audio, stop: stop, sampleRate: LiveProtocol.outputSampleRate)
+    lastResumeRepeatMs = Double(stop - from) / Double(LiveProtocol.outputSampleRate) * 1000
+    isHeld = true
+    if from < audio.count { pending.prepend([HeldAudio.Item(leadingSilenceSamples: 0, pcm: Array(audio[from...]), fadeIn: true)]) }
+    heldMs = pending.durationMs
     if heldMs > 0 {
       heldSpeech = true
       heldSpeechSinceMs = heldSpeechSinceMs ?? nowMs
@@ -185,6 +209,7 @@ final class TranslationVoice {
   func takeInFlight() -> (items: [HeldAudio.Item], ms: Double) {
     let items = inFlight.sorted { $0.key < $1.key }.map(\.value)
     inFlight.removeAll()
+    inFlightTiming.removeAll()
     generation += 1
     player.stop()
     outstanding = 0
@@ -319,6 +344,7 @@ final class TranslationVoice {
     serial += 1
     let id = serial
     inFlight[id] = item
+    inFlightTiming[id] = (startMs, rate)
     let ms = Double(item.samples) / Double(LiveProtocol.outputSampleRate) * 1000
     onPlayerMs += ms
     let scheduledGeneration = generation
@@ -326,7 +352,11 @@ final class TranslationVoice {
       let playedAtMs = MonotonicClock.nowMs()
       self?.queue.async {
         guard let self, self.generation == scheduledGeneration else { return }
+        if let played = self.inFlight[id], let timing = self.inFlightTiming[id] {
+          self.lastPlayed = (played, timing.startMs + Double(played.samples) / Double(LiveProtocol.outputSampleRate) * 1000 / timing.rate)
+        }
         self.inFlight[id] = nil
+        self.inFlightTiming[id] = nil
         self.onPlayerMs = max(0, self.onPlayerMs - ms)
         self.outstanding = max(0, self.outstanding - 1)
         if self.outstanding == 0 && self.pending.isEmpty { self.drainedAtMs = playedAtMs }

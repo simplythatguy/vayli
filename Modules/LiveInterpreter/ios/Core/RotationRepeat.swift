@@ -19,14 +19,15 @@ import Foundation
 /// filter, as does `windowMs` after the switch.
 ///
 /// Matching words cannot tell a replay from a new sentence that begins the same way (Sol, round 6: old "I will wash the
-/// dishes tonight.", fresh "I will wash the dishes" + " tomorrow."). What can: a replay translates audio from before the
-/// switch, which the replacement never transcribes (on every recorded rotation its first input piece continues where the
-/// old connection's input stopped), while a new sentence is transcribed by the replacement before it is translated (all
-/// 221 translation starts of the probe runs). New words that match the old words can only come from the speaker saying
-/// those words again, and then the replacement's own transcript shares them with what the old connection heard. So a run
-/// is confirmed as a replay only while the replacement's input since the switch shares no run of two words or two Han
-/// characters with the old connection's input (since `heardLeadMs` before the handle); once it does, everything held is
-/// delivered and the filter ends: the owner may hear a repeat, never lose new words to one.
+/// dishes tonight.", fresh "I will wash the dishes" + " tomorrow."), nor from a paraphrase (council round 7: fresh 碗明天再刷吧
+/// translated as "I will wash the dishes" + " tomorrow."). What can: a replay translates audio from before the switch,
+/// which the replacement never transcribes (on every recorded rotation its first input piece continues where the old
+/// connection's input stopped), while new words are transcribed by the replacement before they are translated (all 221
+/// translation starts of the probe runs; on the nine hand-labelled runs every line's first translation piece came at
+/// least 103 ms after the session's first transcript piece that could hold the line, 60 of 60). So a replay can be
+/// confirmed only from output that arrived before the replacement's first input piece since the switch plus
+/// `inputLeadMs`: once output arrives later than that, everything held is delivered and the filter ends. The owner may
+/// hear a repeat, never lose new words to one. No word of the input is compared.
 ///
 /// Audio is cut only where it is positively a repeat's: between two dropped pieces, or after a dropped piece that ends
 /// the run, less the last `voiceAheadMs` of voice before the next piece (a piece's voice can start before its text).
@@ -56,12 +57,9 @@ struct RotationRepeat<Item> {
   private(set) var droppedVoicedMs = 0.0
   /// The old connection's units since the handle, oldest first, at most `maxTailUnits`.
   private var tail: [String] = []
-  /// What the old connection heard (its input transcript since `heardLeadMs` before the handle) and what the replacement
-  /// has heard since the switch, as units.
-  private var oldHeard: [String] = []
-  private var newHeard: [String] = []
-  /// The replacement heard again words the old connection heard: nothing can be confirmed as a replay any more.
-  private(set) var heardAgain = false
+  /// When the replacement's first input piece since the switch arrived: output from `inputLeadMs` after it may translate
+  /// new words, so nothing can be confirmed as a replay any more.
+  private(set) var firstInputMs: Double?
   /// Where in `tail` the current run can end (exclusive), and its units.
   private var runEnds: [Int] = []
   private var runUnits: [String] = []
@@ -72,10 +70,9 @@ struct RotationRepeat<Item> {
   private var heldSinceMs = Double.infinity
   private var sawText = false
 
-  init(switchedMs: Double, oldSaid pieces: [String], oldHeard heard: [String] = []) {
+  init(switchedMs: Double, oldSaid pieces: [String]) {
     self.switchedMs = switchedMs
     for piece in pieces { oldSaid(piece) }
-    for piece in heard { oldHeard(piece) }
   }
 
   var isHolding: Bool { !pending.isEmpty || trailing != nil }
@@ -92,11 +89,6 @@ struct RotationRepeat<Item> {
     runEnds = runEnds.map { $0 - excess }.filter { $0 >= 0 }
   }
 
-  /// More input transcript from the old connection (it transcribes what it heard before the switch while it drains).
-  mutating func oldHeard(_ text: String) {
-    oldHeard += Rule.units(text)
-  }
-
   /// One event of the replacement. `receivedMs`: when it arrived (for the window); `atMs`: when the filter sees it
   /// (held-back events are seen when the drain ends). Returns the items to deliver now, in order.
   mutating func deliver(_ event: ServerEvent, item: Item, receivedMs: Double, atMs: Double) -> [Item] {
@@ -111,14 +103,15 @@ struct RotationRepeat<Item> {
       let voicedMs = AudioLevel.voicedSpan(pcm, sampleRate: LiveProtocol.outputSampleRate).map { Double($0.count) * 1000 / Double(LiveProtocol.outputSampleRate) } ?? 0
       return out + audio(Held(item: item, voicedMs: voicedMs), atMs: atMs)
     case .transcript(.output, let text, _):
-      return out + output(text, item: item, atMs: atMs)
-    case .transcript(.input, let text, _), .transcript(.interimInput, let text, _):
-      newHeard += Rule.units(text)
-      if Rule.sharesRun(newHeard, oldHeard) {
-        heardAgain = true
+      if let first = firstInputMs, receivedMs >= first + Rule.inputLeadMs {
+        // The replacement has heard new speech and this can be its translation.
         out += releaseAll()
         state = .done
+        return out + [item]
       }
+      return out + output(text, item: item, atMs: atMs)
+    case .transcript(.input, let text, _), .transcript(.interimInput, let text, _):
+      if firstInputMs == nil, !Rule.units(text).isEmpty { firstInputMs = receivedMs }
       return out + [item]
     default:
       return out + [item]
@@ -181,7 +174,7 @@ struct RotationRepeat<Item> {
       pending.append(Piece(before: ahead, text: (item, text)))
     }
     hold(atMs)
-    if !heardAgain, Rule.isClear(runUnits), runEnds.contains(tail.count) || Rule.isLong(runUnits) {
+    if Rule.isClear(runUnits), runEnds.contains(tail.count) || Rule.isLong(runUnits) {
       // The run reaches the end of what the old connection said, or is long: all of it is a replay. Its last piece's
       // audio waits for what comes next, at most `holdMs` from now.
       var last = pending.removeLast()
@@ -281,17 +274,11 @@ enum RotationRepeatRule {
   static let reachUnits = 6
   /// A piece's voice started before its text by up to 830 ms in the probe runs (13 of 277 voiced onsets).
   static let voiceAheadMs = 850.0
-  /// The old connection's input heard since this long before the handle is what its output since the handle (and one
-  /// batch before) translates: on the recorded rotations a translation piece came 1.25-2.5 s after its source piece.
-  static let heardLeadMs = 4000.0
-
-  /// `heard` contains a run of two units (two words or two Han characters) that `old` contains.
-  static func sharesRun(_ heard: [String], _ old: [String]) -> Bool {
-    guard heard.count >= 2, old.count >= 2 else { return false }
-    var pairs = Set<String>()
-    for index in 0..<(old.count - 1) { pairs.insert(old[index] + " " + old[index + 1]) }
-    return (0..<(heard.count - 1)).contains { pairs.contains(heard[$0] + " " + heard[$0 + 1]) }
-  }
+  /// Output that arrives this long after the replacement's first input piece can be the translation of new words: a line's
+  /// first translation piece came at least 103 ms after the session's first transcript piece that could hold it (60 lines
+  /// of the nine hand-labelled runs, `tracker/score.sh --parts --lags`; p50 about 1.3 s), and never before it (also 221 of
+  /// 221 translation starts of the probe runs).
+  static let inputLeadMs = 100.0
 
   static func isHan(_ unit: String) -> Bool {
     unit.unicodeScalars.count == 1 && ScriptRuns.isHan(unit.unicodeScalars.first!)

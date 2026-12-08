@@ -3901,3 +3901,1074 @@ step	27000	source	zh-Hans	zh-Hans	1	-1	房租下周一交。
 step	27660	end			0	-1	
 step	28400	translation	en		1	-1	 The rent is due
 step	29400	translation	en		1	-1	 next Monday.
+conversation	reciprocal (probe p2 a): Good night / 晚安, then thanks, No problem / 没问题！, See you tomorrow / 明天见		
+line	en	晚安。
+line	zh	 Good night.
+line	zh	 Thanks for picking up my package.
+line	en	没问题。
+line	zh	 No problem!
+line	en	明天见。
+line	zh	 See you tomorrow.
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	Good night.
+step	1000	source	zh-Hans	en	1	-1	Good night.
+step	1000	end			0	-1	
+step	1600	start			0	1	
+step	1900	translation	zh-Hans		1	-1	晚安。
+step	2540	end			0	-1	
+step	2600	source	en	zh-Hans	1	-1	晚安。
+step	2600	source	zh-Hans	zh-Hans	1	-1	晚安。
+step	3500	translation	en		1	-1	 Good night.
+step	6000	start			0	2	
+step	7000	source	en	zh-Hans	1	-1	谢谢你帮我拿快递。
+step	7000	source	zh-Hans	zh-Hans	1	-1	谢谢你帮我拿快递。
+step	7800	end			0	-1	
+step	7900	translation	en		1	-1	 Thanks for picking up my package.
+step	8200	start			0	3	
+step	9200	source	en	en	1	-1	No problem.
+step	9200	source	zh-Hans	en	1	-1	No problem.
+step	9200	end			0	-1	
+step	10100	translation	zh-Hans		1	-1	没问题。
+step	10800	start			0	4	
+step	11800	source	en	zh-Hans	1	-1	没问题！
+step	11800	source	zh-Hans	zh-Hans	1	-1	没问题！
+step	11920	end			0	-1	
+step	12700	translation	en		1	-1	 No problem!
+step	14000	start			0	5	
+step	15000	source	en	en	1	-1	See you t
+step	15000	source	zh-Hans	en	1	-1	See you t
+step	15300	end			0	-1	
+step	15400	source	en	en	1	-1	omorrow.
+step	15400	source	zh-Hans	en	1	-1	omorrow.
+step	15800	start			0	6	
+step	15900	translation	zh-Hans		1	-1	明天见。
+step	16800	source	en	zh-Hans	1	-1	明天见。
+step	16800	source	zh-Hans	zh-Hans	1	-1	明天见。
+step	16920	end			0	-1	
+step	17700	translation	en		1	-1	 See you tomorrow.
+conversation	reciprocal (probe p2 b): 谢谢 / Thank you, Okay / 好的, then a question and its answer		
+line	zh	 Thank you.
+line	en	谢谢。
+line	en	好的。
+line	zh	 Okay.
+line	en	房租是周一交吗？
+line	zh	 The rent is due on Monday.
+step	0	start			0	0	
+step	940	end			0	-1	
+step	1000	source	en	zh-Hans	1	-1	谢谢。
+step	1000	source	zh-Hans	zh-Hans	1	-1	谢谢。
+step	1500	start			0	1	
+step	1900	translation	en		1	-1	 Thank you.
+step	2500	source	en	en	1	-1	Thank you.
+step	2500	source	zh-Hans	en	1	-1	Thank you.
+step	2500	end			0	-1	
+step	3400	translation	zh-Hans		1	-1	谢谢。
+step	5000	start			0	2	
+step	5700	end			0	-1	
+step	6000	source	en	en	1	-1	Okay.
+step	6000	source	zh-Hans	en	1	-1	Okay.
+step	6300	start			0	3	
+step	6900	translation	zh-Hans		1	-1	好的。
+step	7240	end			0	-1	
+step	7300	source	en	zh-Hans	1	-1	好的。
+step	7300	source	zh-Hans	zh-Hans	1	-1	好的。
+step	8200	translation	en		1	-1	 Okay.
+step	10000	start			0	4	
+step	11000	source	en	en	1	-1	Is the rent due 
+step	11000	source	zh-Hans	en	1	-1	Is the rent due 
+step	11800	end			0	-1	
+step	11900	source	en	en	1	-1	on Monday?
+step	11900	source	zh-Hans	en	1	-1	on Monday?
+step	11900	translation	zh-Hans		1	-1	房租是周一交吗？
+step	12200	start			0	5	
+step	13200	source	en	zh-Hans	1	-1	房租是周一交。
+step	13200	source	zh-Hans	zh-Hans	1	-1	房租是周一交。
+step	13860	end			0	-1	
+step	14100	translation	en		1	-1	 The rent is due on Monday.
+conversation	reciprocal 0 (en first) and the next three lines		
+line	en	晚安。
+line	zh	 Good night.
+line	zh	 Are you home tomorrow morning?
+line	en	我今晚饭后洗碗。
+line	zh	 I think we should call the landlord first.
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	Good night.
+step	1000	source	zh-Hans	en	1	-1	Good night.
+step	1000	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	zh-Hans		1	-1	晚安。
+step	2540	end			0	-1	
+step	2600	source	en	zh-Hans	1	-1	晚安。
+step	2600	source	zh-Hans	zh-Hans	1	-1	晚安。
+step	4000	translation	en		1	-1	 Good night.
+step	4600	start			0	2	
+step	5600	source	en	zh-Hans	1	-1	你明天上午在家吗？
+step	5600	source	zh-Hans	zh-Hans	1	-1	你明天上午在家吗？
+step	6620	end			0	-1	
+step	7000	translation	en		1	-1	 Are you home
+step	8000	translation	en		1	-1	 tomorrow morning?
+step	8600	start			0	3	
+step	9600	source	en	en	1	-1	I will wash the dishes 
+step	9600	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	11000	translation	zh-Hans		1	-1	我今晚饭后
+step	11400	end			0	-1	
+step	11500	source	en	en	1	-1	after dinner tonight.
+step	11500	source	zh-Hans	en	1	-1	after dinner tonight.
+step	12000	translation	zh-Hans		1	-1	洗碗。
+step	12600	start			0	4	
+step	13600	source	en	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	13600	source	zh-Hans	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	15000	translation	en		1	-1	 I think we should
+step	15880	end			0	-1	
+step	16000	translation	en		1	-1	 call the landlord first.
+conversation	reciprocal 0 (zh first) and the next three lines		
+line	zh	 Good night.
+line	en	晚安。
+line	en	我今晚饭后洗碗。
+line	zh	 Are you home tomorrow morning?
+line	en	然后我们晚点一起看电影。
+step	0	start			0	0	
+step	940	end			0	-1	
+step	1000	source	en	zh-Hans	1	-1	晚安。
+step	1000	source	zh-Hans	zh-Hans	1	-1	晚安。
+step	1600	start			0	1	
+step	2400	translation	en		1	-1	 Good night.
+step	2600	source	en	en	1	-1	Good night.
+step	2600	source	zh-Hans	en	1	-1	Good night.
+step	2600	end			0	-1	
+step	4000	translation	zh-Hans		1	-1	晚安。
+step	4600	start			0	2	
+step	5600	source	en	en	1	-1	I will wash the dishes 
+step	5600	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	7000	translation	zh-Hans		1	-1	我今晚饭后
+step	7400	end			0	-1	
+step	7500	source	en	en	1	-1	after dinner tonight.
+step	7500	source	zh-Hans	en	1	-1	after dinner tonight.
+step	8000	translation	zh-Hans		1	-1	洗碗。
+step	8600	start			0	3	
+step	9600	source	en	zh-Hans	1	-1	你明天上午在家吗？
+step	9600	source	zh-Hans	zh-Hans	1	-1	你明天上午在家吗？
+step	10620	end			0	-1	
+step	11000	translation	en		1	-1	 Are you home
+step	12000	translation	en		1	-1	 tomorrow morning?
+step	12600	start			0	4	
+step	13600	source	en	en	1	-1	Then we can watch a movie 
+step	13600	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	15000	translation	zh-Hans		1	-1	然后我们晚点
+step	15400	end			0	-1	
+step	15500	source	en	en	1	-1	together later.
+step	15500	source	zh-Hans	en	1	-1	together later.
+step	16000	translation	zh-Hans		1	-1	一起看电影。
+conversation	reciprocal 1 (en first) and the next three lines		
+line	en	谢谢。
+line	zh	 Thank you.
+line	zh	 I think we should call the landlord first.
+line	en	然后我们晚点一起看电影。
+line	zh	 A new hot pot place opened downstairs.
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	Thank you.
+step	1000	source	zh-Hans	en	1	-1	Thank you.
+step	1000	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	zh-Hans		1	-1	谢谢。
+step	2540	end			0	-1	
+step	2600	source	en	zh-Hans	1	-1	谢谢。
+step	2600	source	zh-Hans	zh-Hans	1	-1	谢谢。
+step	4000	translation	en		1	-1	 Thank you.
+step	4600	start			0	2	
+step	5600	source	en	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	5600	source	zh-Hans	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	7000	translation	en		1	-1	 I think we should
+step	7880	end			0	-1	
+step	8000	translation	en		1	-1	 call the landlord first.
+step	8600	start			0	3	
+step	9600	source	en	en	1	-1	Then we can watch a movie 
+step	9600	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	11000	translation	zh-Hans		1	-1	然后我们晚点
+step	11400	end			0	-1	
+step	11500	source	en	en	1	-1	together later.
+step	11500	source	zh-Hans	en	1	-1	together later.
+step	12000	translation	zh-Hans		1	-1	一起看电影。
+step	12600	start			0	4	
+step	13600	source	en	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	13600	source	zh-Hans	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	14980	end			0	-1	
+step	15000	translation	en		1	-1	 A new hot pot place
+step	16000	translation	en		1	-1	 opened downstairs.
+conversation	reciprocal 1 (zh first) and the next three lines		
+line	zh	 Thank you.
+line	en	谢谢。
+line	en	然后我们晚点一起看电影。
+line	zh	 I think we should call the landlord first.
+line	en	林说她会带些水果回家。
+step	0	start			0	0	
+step	940	end			0	-1	
+step	1000	source	en	zh-Hans	1	-1	谢谢。
+step	1000	source	zh-Hans	zh-Hans	1	-1	谢谢。
+step	1600	start			0	1	
+step	2400	translation	en		1	-1	 Thank you.
+step	2600	source	en	en	1	-1	Thank you.
+step	2600	source	zh-Hans	en	1	-1	Thank you.
+step	2600	end			0	-1	
+step	4000	translation	zh-Hans		1	-1	谢谢。
+step	4600	start			0	2	
+step	5600	source	en	en	1	-1	Then we can watch a movie 
+step	5600	source	zh-Hans	en	1	-1	Then we can watch a movie 
+step	7000	translation	zh-Hans		1	-1	然后我们晚点
+step	7400	end			0	-1	
+step	7500	source	en	en	1	-1	together later.
+step	7500	source	zh-Hans	en	1	-1	together later.
+step	8000	translation	zh-Hans		1	-1	一起看电影。
+step	8600	start			0	3	
+step	9600	source	en	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	9600	source	zh-Hans	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	11000	translation	en		1	-1	 I think we should
+step	11880	end			0	-1	
+step	12000	translation	en		1	-1	 call the landlord first.
+step	12600	start			0	4	
+step	13600	source	en	en	1	-1	Lin said she will bring 
+step	13600	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	15000	translation	zh-Hans		1	-1	林说她会
+step	15400	end			0	-1	
+step	15500	source	en	en	1	-1	some fruit home.
+step	15500	source	zh-Hans	en	1	-1	some fruit home.
+step	16000	translation	zh-Hans		1	-1	带些水果回家。
+conversation	reciprocal 2 (en first) and the next three lines		
+line	en	好的。
+line	zh	 Okay.
+line	zh	 A new hot pot place opened downstairs.
+line	en	林说她会带些水果回家。
+line	zh	 I just got off work, so tired.
+step	0	start			0	0	
+step	700	end			0	-1	
+step	1000	source	en	en	1	-1	Okay.
+step	1000	source	zh-Hans	en	1	-1	Okay.
+step	1600	start			0	1	
+step	2400	translation	zh-Hans		1	-1	好的。
+step	2540	end			0	-1	
+step	2600	source	en	zh-Hans	1	-1	好的。
+step	2600	source	zh-Hans	zh-Hans	1	-1	好的。
+step	4000	translation	en		1	-1	 Okay.
+step	4600	start			0	2	
+step	5600	source	en	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	5600	source	zh-Hans	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	6980	end			0	-1	
+step	7000	translation	en		1	-1	 A new hot pot place
+step	8000	translation	en		1	-1	 opened downstairs.
+step	8600	start			0	3	
+step	9600	source	en	en	1	-1	Lin said she will bring 
+step	9600	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	11000	translation	zh-Hans		1	-1	林说她会
+step	11400	end			0	-1	
+step	11500	source	en	en	1	-1	some fruit home.
+step	11500	source	zh-Hans	en	1	-1	some fruit home.
+step	12000	translation	zh-Hans		1	-1	带些水果回家。
+step	12600	start			0	4	
+step	13600	source	en	zh-Hans	1	-1	我刚下班，太累了。
+step	13600	source	zh-Hans	zh-Hans	1	-1	我刚下班，太累了。
+step	14620	end			0	-1	
+step	15000	translation	en		1	-1	 I just got off work,
+step	16000	translation	en		1	-1	 so tired.
+conversation	reciprocal 2 (zh first) and the next three lines		
+line	zh	 Okay.
+line	en	好的。
+line	en	林说她会带些水果回家。
+line	zh	 A new hot pot place opened downstairs.
+line	en	我们明天也应该打扫厨房。
+step	0	start			0	0	
+step	940	end			0	-1	
+step	1000	source	en	zh-Hans	1	-1	好的。
+step	1000	source	zh-Hans	zh-Hans	1	-1	好的。
+step	1600	start			0	1	
+step	2300	end			0	-1	
+step	2400	translation	en		1	-1	 Okay.
+step	2600	source	en	en	1	-1	Okay.
+step	2600	source	zh-Hans	en	1	-1	Okay.
+step	4000	translation	zh-Hans		1	-1	好的。
+step	4600	start			0	2	
+step	5600	source	en	en	1	-1	Lin said she will bring 
+step	5600	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	7000	translation	zh-Hans		1	-1	林说她会
+step	7400	end			0	-1	
+step	7500	source	en	en	1	-1	some fruit home.
+step	7500	source	zh-Hans	en	1	-1	some fruit home.
+step	8000	translation	zh-Hans		1	-1	带些水果回家。
+step	8600	start			0	3	
+step	9600	source	en	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	9600	source	zh-Hans	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	10980	end			0	-1	
+step	11000	translation	en		1	-1	 A new hot pot place
+step	12000	translation	en		1	-1	 opened downstairs.
+step	12600	start			0	4	
+step	13600	source	en	en	1	-1	We should also clean the 
+step	13600	source	zh-Hans	en	1	-1	We should also clean the 
+step	15000	translation	zh-Hans		1	-1	我们明天也
+step	15100	end			0	-1	
+step	15200	source	en	en	1	-1	kitchen tomorrow.
+step	15200	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	16000	translation	zh-Hans		1	-1	应该打扫厨房。
+conversation	reciprocal 3 (en first) and the next three lines		
+line	en	明天见。
+line	zh	 See you tomorrow.
+line	zh	 I just got off work, so tired.
+line	en	我们明天也应该打扫厨房。
+line	zh	 The rent is due next Monday.
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	See you t
+step	1000	source	zh-Hans	en	1	-1	See you t
+step	1200	end			0	-1	
+step	1300	source	en	en	1	-1	omorrow.
+step	1300	source	zh-Hans	en	1	-1	omorrow.
+step	1600	start			0	1	
+step	2400	translation	zh-Hans		1	-1	明天见。
+step	2600	source	en	zh-Hans	1	-1	明天见。
+step	2600	source	zh-Hans	zh-Hans	1	-1	明天见。
+step	2720	end			0	-1	
+step	4000	translation	en		1	-1	 See you tomorrow.
+step	4600	start			0	2	
+step	5600	source	en	zh-Hans	1	-1	我刚下班，太累了。
+step	5600	source	zh-Hans	zh-Hans	1	-1	我刚下班，太累了。
+step	6620	end			0	-1	
+step	7000	translation	en		1	-1	 I just got off work,
+step	8000	translation	en		1	-1	 so tired.
+step	8600	start			0	3	
+step	9600	source	en	en	1	-1	We should also clean the 
+step	9600	source	zh-Hans	en	1	-1	We should also clean the 
+step	11000	translation	zh-Hans		1	-1	我们明天也
+step	11100	end			0	-1	
+step	11200	source	en	en	1	-1	kitchen tomorrow.
+step	11200	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	12000	translation	zh-Hans		1	-1	应该打扫厨房。
+step	12600	start			0	4	
+step	13600	source	en	zh-Hans	1	-1	房租下周一交。
+step	13600	source	zh-Hans	zh-Hans	1	-1	房租下周一交。
+step	14260	end			0	-1	
+step	15000	translation	en		1	-1	 The rent is due
+step	16000	translation	en		1	-1	 next Monday.
+conversation	reciprocal 3 (zh first) and the next three lines		
+line	zh	 See you tomorrow.
+line	en	明天见。
+line	en	我们明天也应该打扫厨房。
+line	zh	 I just got off work, so tired.
+line	en	你买完菜了吗？
+step	0	start			0	0	
+step	1000	source	en	zh-Hans	1	-1	明天见。
+step	1000	source	zh-Hans	zh-Hans	1	-1	明天见。
+step	1120	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	en		1	-1	 See you tomorrow.
+step	2600	source	en	en	1	-1	See you t
+step	2600	source	zh-Hans	en	1	-1	See you t
+step	2900	end			0	-1	
+step	3000	source	en	en	1	-1	omorrow.
+step	3000	source	zh-Hans	en	1	-1	omorrow.
+step	4000	translation	zh-Hans		1	-1	明天见。
+step	4600	start			0	2	
+step	5600	source	en	en	1	-1	We should also clean the 
+step	5600	source	zh-Hans	en	1	-1	We should also clean the 
+step	7000	translation	zh-Hans		1	-1	我们明天也
+step	7100	end			0	-1	
+step	7200	source	en	en	1	-1	kitchen tomorrow.
+step	7200	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	8000	translation	zh-Hans		1	-1	应该打扫厨房。
+step	8600	start			0	3	
+step	9600	source	en	zh-Hans	1	-1	我刚下班，太累了。
+step	9600	source	zh-Hans	zh-Hans	1	-1	我刚下班，太累了。
+step	10620	end			0	-1	
+step	11000	translation	en		1	-1	 I just got off work,
+step	12000	translation	en		1	-1	 so tired.
+step	12600	start			0	4	
+step	13600	source	en	en	1	-1	Did you finish the 
+step	13600	source	zh-Hans	en	1	-1	Did you finish the 
+step	14500	end			0	-1	
+step	14600	source	en	en	1	-1	groceries?
+step	14600	source	zh-Hans	en	1	-1	groceries?
+step	15000	translation	zh-Hans		1	-1	你买完
+step	16000	translation	zh-Hans		1	-1	菜了吗？
+conversation	reciprocal 4 (en first) and the next three lines		
+line	en	早上好。
+line	zh	 Good morning.
+line	zh	 The rent is due next Monday.
+line	en	你买完菜了吗？
+line	zh	 Dinner is almost ready.
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	Good morning.
+step	1000	source	zh-Hans	en	1	-1	Good morning.
+step	1000	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	zh-Hans		1	-1	早上好。
+step	2600	source	en	zh-Hans	1	-1	早上好。
+step	2600	source	zh-Hans	zh-Hans	1	-1	早上好。
+step	2720	end			0	-1	
+step	4000	translation	en		1	-1	 Good morning.
+step	4600	start			0	2	
+step	5600	source	en	zh-Hans	1	-1	房租下周一交。
+step	5600	source	zh-Hans	zh-Hans	1	-1	房租下周一交。
+step	6260	end			0	-1	
+step	7000	translation	en		1	-1	 The rent is due
+step	8000	translation	en		1	-1	 next Monday.
+step	8600	start			0	3	
+step	9600	source	en	en	1	-1	Did you finish the 
+step	9600	source	zh-Hans	en	1	-1	Did you finish the 
+step	10500	end			0	-1	
+step	10600	source	en	en	1	-1	groceries?
+step	10600	source	zh-Hans	en	1	-1	groceries?
+step	11000	translation	zh-Hans		1	-1	你买完
+step	12000	translation	zh-Hans		1	-1	菜了吗？
+step	12600	start			0	4	
+step	13600	source	en	zh-Hans	1	-1	饭快好了。
+step	13600	source	zh-Hans	zh-Hans	1	-1	饭快好了。
+step	13900	end			0	-1	
+step	15000	translation	en		1	-1	 Dinner is
+step	16000	translation	en		1	-1	 almost ready.
+conversation	reciprocal 4 (zh first) and the next three lines		
+line	zh	 Good morning.
+line	en	早上好。
+line	en	你买完菜了吗？
+line	zh	 The rent is due next Monday.
+line	en	房东还是没有修好洗衣机。
+step	0	start			0	0	
+step	1000	source	en	zh-Hans	1	-1	早上好。
+step	1000	source	zh-Hans	zh-Hans	1	-1	早上好。
+step	1120	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	en		1	-1	 Good morning.
+step	2600	source	en	en	1	-1	Good morning.
+step	2600	source	zh-Hans	en	1	-1	Good morning.
+step	2600	end			0	-1	
+step	4000	translation	zh-Hans		1	-1	早上好。
+step	4600	start			0	2	
+step	5600	source	en	en	1	-1	Did you finish the 
+step	5600	source	zh-Hans	en	1	-1	Did you finish the 
+step	6500	end			0	-1	
+step	6600	source	en	en	1	-1	groceries?
+step	6600	source	zh-Hans	en	1	-1	groceries?
+step	7000	translation	zh-Hans		1	-1	你买完
+step	8000	translation	zh-Hans		1	-1	菜了吗？
+step	8600	start			0	3	
+step	9600	source	en	zh-Hans	1	-1	房租下周一交。
+step	9600	source	zh-Hans	zh-Hans	1	-1	房租下周一交。
+step	10260	end			0	-1	
+step	11000	translation	en		1	-1	 The rent is due
+step	12000	translation	en		1	-1	 next Monday.
+step	12600	start			0	4	
+step	13600	source	en	en	1	-1	The landlord still has not fixed 
+step	13600	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	15000	translation	zh-Hans		1	-1	房东还是
+step	15700	end			0	-1	
+step	15800	source	en	en	1	-1	the washing machine.
+step	15800	source	zh-Hans	en	1	-1	the washing machine.
+step	16000	translation	zh-Hans		1	-1	没有修好洗衣机。
+conversation	reciprocal 5 (en first) and the next three lines		
+line	en	没问题。
+line	zh	 No problem.
+line	zh	 Dinner is almost ready.
+line	en	房东还是没有修好洗衣机。
+line	zh	 Are you home tomorrow morning?
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	No problem.
+step	1000	source	zh-Hans	en	1	-1	No problem.
+step	1000	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	zh-Hans		1	-1	没问题。
+step	2600	source	en	zh-Hans	1	-1	没问题。
+step	2600	source	zh-Hans	zh-Hans	1	-1	没问题。
+step	2720	end			0	-1	
+step	4000	translation	en		1	-1	 No problem.
+step	4600	start			0	2	
+step	5600	source	en	zh-Hans	1	-1	饭快好了。
+step	5600	source	zh-Hans	zh-Hans	1	-1	饭快好了。
+step	5900	end			0	-1	
+step	7000	translation	en		1	-1	 Dinner is
+step	8000	translation	en		1	-1	 almost ready.
+step	8600	start			0	3	
+step	9600	source	en	en	1	-1	The landlord still has not fixed 
+step	9600	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	11000	translation	zh-Hans		1	-1	房东还是
+step	11700	end			0	-1	
+step	11800	source	en	en	1	-1	the washing machine.
+step	11800	source	zh-Hans	en	1	-1	the washing machine.
+step	12000	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	12600	start			0	4	
+step	13600	source	en	zh-Hans	1	-1	你明天上午在家吗？
+step	13600	source	zh-Hans	zh-Hans	1	-1	你明天上午在家吗？
+step	14620	end			0	-1	
+step	15000	translation	en		1	-1	 Are you home
+step	16000	translation	en		1	-1	 tomorrow morning?
+conversation	reciprocal 5 (zh first) and the next three lines		
+line	zh	 No problem.
+line	en	没问题。
+line	en	房东还是没有修好洗衣机。
+line	zh	 Dinner is almost ready.
+line	en	你早上能帮他开门吗？
+step	0	start			0	0	
+step	1000	source	en	zh-Hans	1	-1	没问题。
+step	1000	source	zh-Hans	zh-Hans	1	-1	没问题。
+step	1120	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	en		1	-1	 No problem.
+step	2600	source	en	en	1	-1	No problem.
+step	2600	source	zh-Hans	en	1	-1	No problem.
+step	2600	end			0	-1	
+step	4000	translation	zh-Hans		1	-1	没问题。
+step	4600	start			0	2	
+step	5600	source	en	en	1	-1	The landlord still has not fixed 
+step	5600	source	zh-Hans	en	1	-1	The landlord still has not fixed 
+step	7000	translation	zh-Hans		1	-1	房东还是
+step	7700	end			0	-1	
+step	7800	source	en	en	1	-1	the washing machine.
+step	7800	source	zh-Hans	en	1	-1	the washing machine.
+step	8000	translation	zh-Hans		1	-1	没有修好洗衣机。
+step	8600	start			0	3	
+step	9600	source	en	zh-Hans	1	-1	饭快好了。
+step	9600	source	zh-Hans	zh-Hans	1	-1	饭快好了。
+step	9900	end			0	-1	
+step	11000	translation	en		1	-1	 Dinner is
+step	12000	translation	en		1	-1	 almost ready.
+step	12600	start			0	4	
+step	13600	source	en	en	1	-1	Can you open the door for 
+step	13600	source	zh-Hans	en	1	-1	Can you open the door for 
+step	15000	translation	zh-Hans		1	-1	你早上能
+step	16000	end			0	-1	
+step	16000	translation	zh-Hans		1	-1	帮他开门吗？
+step	16100	source	en	en	1	-1	him in the morning?
+step	16100	source	zh-Hans	en	1	-1	him in the morning?
+conversation	reciprocal 6 (en first) and the next three lines		
+line	en	你好。
+line	zh	 Hello.
+line	zh	 Are you home tomorrow morning?
+line	en	你早上能帮他开门吗？
+line	zh	 I think we should call the landlord first.
+step	0	start			0	0	
+step	700	end			0	-1	
+step	1000	source	en	en	1	-1	Hello.
+step	1000	source	zh-Hans	en	1	-1	Hello.
+step	1600	start			0	1	
+step	2400	translation	zh-Hans		1	-1	你好。
+step	2540	end			0	-1	
+step	2600	source	en	zh-Hans	1	-1	你好。
+step	2600	source	zh-Hans	zh-Hans	1	-1	你好。
+step	4000	translation	en		1	-1	 Hello.
+step	4600	start			0	2	
+step	5600	source	en	zh-Hans	1	-1	你明天上午在家吗？
+step	5600	source	zh-Hans	zh-Hans	1	-1	你明天上午在家吗？
+step	6620	end			0	-1	
+step	7000	translation	en		1	-1	 Are you home
+step	8000	translation	en		1	-1	 tomorrow morning?
+step	8600	start			0	3	
+step	9600	source	en	en	1	-1	Can you open the door for 
+step	9600	source	zh-Hans	en	1	-1	Can you open the door for 
+step	11000	translation	zh-Hans		1	-1	你早上能
+step	12000	end			0	-1	
+step	12000	translation	zh-Hans		1	-1	帮他开门吗？
+step	12100	source	en	en	1	-1	him in the morning?
+step	12100	source	zh-Hans	en	1	-1	him in the morning?
+step	12600	start			0	4	
+step	13600	source	en	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	13600	source	zh-Hans	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	15000	translation	en		1	-1	 I think we should
+step	15880	end			0	-1	
+step	16000	translation	en		1	-1	 call the landlord first.
+conversation	reciprocal 6 (zh first) and the next three lines		
+line	zh	 Hello.
+line	en	你好。
+line	en	你早上能帮他开门吗？
+line	zh	 Are you home tomorrow morning?
+line	en	我今天早上买了牛奶和鸡蛋。
+step	0	start			0	0	
+step	940	end			0	-1	
+step	1000	source	en	zh-Hans	1	-1	你好。
+step	1000	source	zh-Hans	zh-Hans	1	-1	你好。
+step	1600	start			0	1	
+step	2300	end			0	-1	
+step	2400	translation	en		1	-1	 Hello.
+step	2600	source	en	en	1	-1	Hello.
+step	2600	source	zh-Hans	en	1	-1	Hello.
+step	4000	translation	zh-Hans		1	-1	你好。
+step	4600	start			0	2	
+step	5600	source	en	en	1	-1	Can you open the door for 
+step	5600	source	zh-Hans	en	1	-1	Can you open the door for 
+step	7000	translation	zh-Hans		1	-1	你早上能
+step	8000	end			0	-1	
+step	8000	translation	zh-Hans		1	-1	帮他开门吗？
+step	8100	source	en	en	1	-1	him in the morning?
+step	8100	source	zh-Hans	en	1	-1	him in the morning?
+step	8600	start			0	3	
+step	9600	source	en	zh-Hans	1	-1	你明天上午在家吗？
+step	9600	source	zh-Hans	zh-Hans	1	-1	你明天上午在家吗？
+step	10620	end			0	-1	
+step	11000	translation	en		1	-1	 Are you home
+step	12000	translation	en		1	-1	 tomorrow morning?
+step	12600	start			0	4	
+step	13600	source	en	en	1	-1	I bought milk and eggs 
+step	13600	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	15000	translation	zh-Hans		1	-1	我今天早上
+step	15100	end			0	-1	
+step	15200	source	en	en	1	-1	this morning.
+step	15200	source	zh-Hans	en	1	-1	this morning.
+step	16000	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+conversation	reciprocal 7 (en first) and the next three lines		
+line	en	生日快乐！
+line	zh	 Happy birthday!
+line	zh	 I think we should call the landlord first.
+line	en	我今天早上买了牛奶和鸡蛋。
+line	zh	 A new hot pot place opened downstairs.
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	Happy birthday!
+step	1000	source	zh-Hans	en	1	-1	Happy birthday!
+step	1000	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	zh-Hans		1	-1	生日快乐！
+step	2600	source	en	zh-Hans	1	-1	生日快乐！
+step	2600	source	zh-Hans	zh-Hans	1	-1	生日快乐！
+step	2900	end			0	-1	
+step	4000	translation	en		1	-1	 Happy birthday!
+step	4600	start			0	2	
+step	5600	source	en	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	5600	source	zh-Hans	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	7000	translation	en		1	-1	 I think we should
+step	7880	end			0	-1	
+step	8000	translation	en		1	-1	 call the landlord first.
+step	8600	start			0	3	
+step	9600	source	en	en	1	-1	I bought milk and eggs 
+step	9600	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	11000	translation	zh-Hans		1	-1	我今天早上
+step	11100	end			0	-1	
+step	11200	source	en	en	1	-1	this morning.
+step	11200	source	zh-Hans	en	1	-1	this morning.
+step	12000	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	12600	start			0	4	
+step	13600	source	en	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	13600	source	zh-Hans	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	14980	end			0	-1	
+step	15000	translation	en		1	-1	 A new hot pot place
+step	16000	translation	en		1	-1	 opened downstairs.
+conversation	reciprocal 7 (zh first) and the next three lines		
+line	zh	 Happy birthday!
+line	en	生日快乐！
+line	en	我今天早上买了牛奶和鸡蛋。
+line	zh	 I think we should call the landlord first.
+line	en	我表弟这个周末要来。
+step	0	start			0	0	
+step	1000	source	en	zh-Hans	1	-1	生日快乐！
+step	1000	source	zh-Hans	zh-Hans	1	-1	生日快乐！
+step	1200	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	en		1	-1	 Happy birthday!
+step	2600	source	en	en	1	-1	Happy birthday!
+step	2600	source	zh-Hans	en	1	-1	Happy birthday!
+step	2600	end			0	-1	
+step	4000	translation	zh-Hans		1	-1	生日快乐！
+step	4600	start			0	2	
+step	5600	source	en	en	1	-1	I bought milk and eggs 
+step	5600	source	zh-Hans	en	1	-1	I bought milk and eggs 
+step	7000	translation	zh-Hans		1	-1	我今天早上
+step	7100	end			0	-1	
+step	7200	source	en	en	1	-1	this morning.
+step	7200	source	zh-Hans	en	1	-1	this morning.
+step	8000	translation	zh-Hans		1	-1	买了牛奶和鸡蛋。
+step	8600	start			0	3	
+step	9600	source	en	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	9600	source	zh-Hans	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	11000	translation	en		1	-1	 I think we should
+step	11880	end			0	-1	
+step	12000	translation	en		1	-1	 call the landlord first.
+step	12600	start			0	4	
+step	13600	source	en	en	1	-1	My cousin is coming to 
+step	13600	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	15000	translation	zh-Hans		1	-1	我表弟
+step	15400	end			0	-1	
+step	15500	source	en	en	1	-1	visit this weekend.
+step	15500	source	zh-Hans	en	1	-1	visit this weekend.
+step	16000	translation	zh-Hans		1	-1	这个周末要来。
+conversation	reciprocal 8 (en first) and the next three lines		
+line	en	新年快乐！
+line	zh	 Happy New Year!
+line	zh	 A new hot pot place opened downstairs.
+line	en	我表弟这个周末要来。
+line	zh	 I just got off work, so tired.
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	Happy New 
+step	1000	source	zh-Hans	en	1	-1	Happy New 
+step	1200	end			0	-1	
+step	1300	source	en	en	1	-1	Year!
+step	1300	source	zh-Hans	en	1	-1	Year!
+step	1600	start			0	1	
+step	2400	translation	zh-Hans		1	-1	新年快乐！
+step	2600	source	en	zh-Hans	1	-1	新年快乐！
+step	2600	source	zh-Hans	zh-Hans	1	-1	新年快乐！
+step	2900	end			0	-1	
+step	4000	translation	en		1	-1	 Happy New Year!
+step	4600	start			0	2	
+step	5600	source	en	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	5600	source	zh-Hans	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	6980	end			0	-1	
+step	7000	translation	en		1	-1	 A new hot pot place
+step	8000	translation	en		1	-1	 opened downstairs.
+step	8600	start			0	3	
+step	9600	source	en	en	1	-1	My cousin is coming to 
+step	9600	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	11000	translation	zh-Hans		1	-1	我表弟
+step	11400	end			0	-1	
+step	11500	source	en	en	1	-1	visit this weekend.
+step	11500	source	zh-Hans	en	1	-1	visit this weekend.
+step	12000	translation	zh-Hans		1	-1	这个周末要来。
+step	12600	start			0	4	
+step	13600	source	en	zh-Hans	1	-1	我刚下班，太累了。
+step	13600	source	zh-Hans	zh-Hans	1	-1	我刚下班，太累了。
+step	14620	end			0	-1	
+step	15000	translation	en		1	-1	 I just got off work,
+step	16000	translation	en		1	-1	 so tired.
+conversation	reciprocal 8 (zh first) and the next three lines		
+line	zh	 Happy New Year!
+line	en	新年快乐！
+line	en	我表弟这个周末要来。
+line	zh	 A new hot pot place opened downstairs.
+line	en	她要和我们住两个晚上。
+step	0	start			0	0	
+step	1000	source	en	zh-Hans	1	-1	新年快乐！
+step	1000	source	zh-Hans	zh-Hans	1	-1	新年快乐！
+step	1200	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	en		1	-1	 Happy New Year!
+step	2600	source	en	en	1	-1	Happy New 
+step	2600	source	zh-Hans	en	1	-1	Happy New 
+step	2900	end			0	-1	
+step	3000	source	en	en	1	-1	Year!
+step	3000	source	zh-Hans	en	1	-1	Year!
+step	4000	translation	zh-Hans		1	-1	新年快乐！
+step	4600	start			0	2	
+step	5600	source	en	en	1	-1	My cousin is coming to 
+step	5600	source	zh-Hans	en	1	-1	My cousin is coming to 
+step	7000	translation	zh-Hans		1	-1	我表弟
+step	7400	end			0	-1	
+step	7500	source	en	en	1	-1	visit this weekend.
+step	7500	source	zh-Hans	en	1	-1	visit this weekend.
+step	8000	translation	zh-Hans		1	-1	这个周末要来。
+step	8600	start			0	3	
+step	9600	source	en	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	9600	source	zh-Hans	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	10980	end			0	-1	
+step	11000	translation	en		1	-1	 A new hot pot place
+step	12000	translation	en		1	-1	 opened downstairs.
+step	12600	start			0	4	
+step	13600	source	en	en	1	-1	She is staying with 
+step	13600	source	zh-Hans	en	1	-1	She is staying with 
+step	15000	translation	zh-Hans		1	-1	她要和我们
+step	15400	end			0	-1	
+step	15500	source	en	en	1	-1	us for two nights.
+step	15500	source	zh-Hans	en	1	-1	us for two nights.
+step	16000	translation	zh-Hans		1	-1	住两个晚上。
+conversation	reciprocal 9 (en first) and the next three lines		
+line	en	你好吗？
+line	zh	 How are you?
+line	zh	 I just got off work, so tired.
+line	en	她要和我们住两个晚上。
+line	zh	 The rent is due next Monday.
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	How are 
+step	1000	source	zh-Hans	en	1	-1	How are 
+step	1200	end			0	-1	
+step	1300	source	en	en	1	-1	you?
+step	1300	source	zh-Hans	en	1	-1	you?
+step	1600	start			0	1	
+step	2400	translation	zh-Hans		1	-1	你好吗？
+step	2600	source	en	zh-Hans	1	-1	你好吗？
+step	2600	source	zh-Hans	zh-Hans	1	-1	你好吗？
+step	2720	end			0	-1	
+step	4000	translation	en		1	-1	 How are you?
+step	4600	start			0	2	
+step	5600	source	en	zh-Hans	1	-1	我刚下班，太累了。
+step	5600	source	zh-Hans	zh-Hans	1	-1	我刚下班，太累了。
+step	6620	end			0	-1	
+step	7000	translation	en		1	-1	 I just got off work,
+step	8000	translation	en		1	-1	 so tired.
+step	8600	start			0	3	
+step	9600	source	en	en	1	-1	She is staying with 
+step	9600	source	zh-Hans	en	1	-1	She is staying with 
+step	11000	translation	zh-Hans		1	-1	她要和我们
+step	11400	end			0	-1	
+step	11500	source	en	en	1	-1	us for two nights.
+step	11500	source	zh-Hans	en	1	-1	us for two nights.
+step	12000	translation	zh-Hans		1	-1	住两个晚上。
+step	12600	start			0	4	
+step	13600	source	en	zh-Hans	1	-1	房租下周一交。
+step	13600	source	zh-Hans	zh-Hans	1	-1	房租下周一交。
+step	14260	end			0	-1	
+step	15000	translation	en		1	-1	 The rent is due
+step	16000	translation	en		1	-1	 next Monday.
+conversation	reciprocal 9 (zh first) and the next three lines		
+line	zh	 How are you?
+line	en	你好吗？
+line	en	她要和我们住两个晚上。
+line	zh	 I just got off work, so tired.
+line	en	她的火车周五晚上到。
+step	0	start			0	0	
+step	1000	source	en	zh-Hans	1	-1	你好吗？
+step	1000	source	zh-Hans	zh-Hans	1	-1	你好吗？
+step	1120	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	en		1	-1	 How are you?
+step	2600	source	en	en	1	-1	How are 
+step	2600	source	zh-Hans	en	1	-1	How are 
+step	2900	end			0	-1	
+step	3000	source	en	en	1	-1	you?
+step	3000	source	zh-Hans	en	1	-1	you?
+step	4000	translation	zh-Hans		1	-1	你好吗？
+step	4600	start			0	2	
+step	5600	source	en	en	1	-1	She is staying with 
+step	5600	source	zh-Hans	en	1	-1	She is staying with 
+step	7000	translation	zh-Hans		1	-1	她要和我们
+step	7400	end			0	-1	
+step	7500	source	en	en	1	-1	us for two nights.
+step	7500	source	zh-Hans	en	1	-1	us for two nights.
+step	8000	translation	zh-Hans		1	-1	住两个晚上。
+step	8600	start			0	3	
+step	9600	source	en	zh-Hans	1	-1	我刚下班，太累了。
+step	9600	source	zh-Hans	zh-Hans	1	-1	我刚下班，太累了。
+step	10620	end			0	-1	
+step	11000	translation	en		1	-1	 I just got off work,
+step	12000	translation	en		1	-1	 so tired.
+step	12600	start			0	4	
+step	13600	source	en	en	1	-1	Her train gets in on 
+step	13600	source	zh-Hans	en	1	-1	Her train gets in on 
+step	15000	translation	zh-Hans		1	-1	她的火车
+step	15100	end			0	-1	
+step	15200	source	en	en	1	-1	Friday evening.
+step	15200	source	zh-Hans	en	1	-1	Friday evening.
+step	16000	translation	zh-Hans		1	-1	周五晚上到。
+conversation	reciprocal 10 (en first) and the next three lines		
+line	en	周末愉快。
+line	zh	 Have a good weekend.
+line	zh	 The rent is due next Monday.
+line	en	她的火车周五晚上到。
+line	zh	 Dinner is almost ready.
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	Have a good 
+step	1000	source	zh-Hans	en	1	-1	Have a good 
+step	1200	end			0	-1	
+step	1300	source	en	en	1	-1	weekend.
+step	1300	source	zh-Hans	en	1	-1	weekend.
+step	1600	start			0	1	
+step	2400	translation	zh-Hans		1	-1	周末愉快。
+step	2600	source	en	zh-Hans	1	-1	周末愉快。
+step	2600	source	zh-Hans	zh-Hans	1	-1	周末愉快。
+step	2900	end			0	-1	
+step	4000	translation	en		1	-1	 Have a good weekend.
+step	4600	start			0	2	
+step	5600	source	en	zh-Hans	1	-1	房租下周一交。
+step	5600	source	zh-Hans	zh-Hans	1	-1	房租下周一交。
+step	6260	end			0	-1	
+step	7000	translation	en		1	-1	 The rent is due
+step	8000	translation	en		1	-1	 next Monday.
+step	8600	start			0	3	
+step	9600	source	en	en	1	-1	Her train gets in on 
+step	9600	source	zh-Hans	en	1	-1	Her train gets in on 
+step	11000	translation	zh-Hans		1	-1	她的火车
+step	11100	end			0	-1	
+step	11200	source	en	en	1	-1	Friday evening.
+step	11200	source	zh-Hans	en	1	-1	Friday evening.
+step	12000	translation	zh-Hans		1	-1	周五晚上到。
+step	12600	start			0	4	
+step	13600	source	en	zh-Hans	1	-1	饭快好了。
+step	13600	source	zh-Hans	zh-Hans	1	-1	饭快好了。
+step	13900	end			0	-1	
+step	15000	translation	en		1	-1	 Dinner is
+step	16000	translation	en		1	-1	 almost ready.
+conversation	reciprocal 10 (zh first) and the next three lines		
+line	zh	 Have a good weekend.
+line	en	周末愉快。
+line	en	她的火车周五晚上到。
+line	zh	 The rent is due next Monday.
+line	en	你今晚想吃面条还是米饭？
+step	0	start			0	0	
+step	1000	source	en	zh-Hans	1	-1	周末愉快。
+step	1000	source	zh-Hans	zh-Hans	1	-1	周末愉快。
+step	1200	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	en		1	-1	 Have a good weekend.
+step	2600	source	en	en	1	-1	Have a good 
+step	2600	source	zh-Hans	en	1	-1	Have a good 
+step	3200	end			0	-1	
+step	3300	source	en	en	1	-1	weekend.
+step	3300	source	zh-Hans	en	1	-1	weekend.
+step	4000	translation	zh-Hans		1	-1	周末愉快。
+step	4600	start			0	2	
+step	5600	source	en	en	1	-1	Her train gets in on 
+step	5600	source	zh-Hans	en	1	-1	Her train gets in on 
+step	7000	translation	zh-Hans		1	-1	她的火车
+step	7100	end			0	-1	
+step	7200	source	en	en	1	-1	Friday evening.
+step	7200	source	zh-Hans	en	1	-1	Friday evening.
+step	8000	translation	zh-Hans		1	-1	周五晚上到。
+step	8600	start			0	3	
+step	9600	source	en	zh-Hans	1	-1	房租下周一交。
+step	9600	source	zh-Hans	zh-Hans	1	-1	房租下周一交。
+step	10260	end			0	-1	
+step	11000	translation	en		1	-1	 The rent is due
+step	12000	translation	en		1	-1	 next Monday.
+step	12600	start			0	4	
+step	13600	source	en	en	1	-1	Do you want noodles 
+step	13600	source	zh-Hans	en	1	-1	Do you want noodles 
+step	15000	translation	zh-Hans		1	-1	你今晚想吃
+step	15100	end			0	-1	
+step	15200	source	en	en	1	-1	or rice tonight?
+step	15200	source	zh-Hans	en	1	-1	or rice tonight?
+step	16000	translation	zh-Hans		1	-1	面条还是米饭？
+conversation	reciprocal 11 (en first) and the next three lines		
+line	en	谢谢你的晚饭。
+line	zh	 Thank you for dinner.
+line	zh	 Dinner is almost ready.
+line	en	你今晚想吃面条还是米饭？
+line	zh	 Are you home tomorrow morning?
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	Thank you for 
+step	1000	source	zh-Hans	en	1	-1	Thank you for 
+step	1200	end			0	-1	
+step	1300	source	en	en	1	-1	dinner.
+step	1300	source	zh-Hans	en	1	-1	dinner.
+step	1600	start			0	1	
+step	2400	translation	zh-Hans		1	-1	谢谢你的晚饭。
+step	2600	source	en	zh-Hans	1	-1	谢谢你的晚饭。
+step	2600	source	zh-Hans	zh-Hans	1	-1	谢谢你的晚饭。
+step	3260	end			0	-1	
+step	4000	translation	en		1	-1	 Thank you for dinner.
+step	4600	start			0	2	
+step	5600	source	en	zh-Hans	1	-1	饭快好了。
+step	5600	source	zh-Hans	zh-Hans	1	-1	饭快好了。
+step	5900	end			0	-1	
+step	7000	translation	en		1	-1	 Dinner is
+step	8000	translation	en		1	-1	 almost ready.
+step	8600	start			0	3	
+step	9600	source	en	en	1	-1	Do you want noodles 
+step	9600	source	zh-Hans	en	1	-1	Do you want noodles 
+step	11000	translation	zh-Hans		1	-1	你今晚想吃
+step	11100	end			0	-1	
+step	11200	source	en	en	1	-1	or rice tonight?
+step	11200	source	zh-Hans	en	1	-1	or rice tonight?
+step	12000	translation	zh-Hans		1	-1	面条还是米饭？
+step	12600	start			0	4	
+step	13600	source	en	zh-Hans	1	-1	你明天上午在家吗？
+step	13600	source	zh-Hans	zh-Hans	1	-1	你明天上午在家吗？
+step	14620	end			0	-1	
+step	15000	translation	en		1	-1	 Are you home
+step	16000	translation	en		1	-1	 tomorrow morning?
+conversation	reciprocal 11 (zh first) and the next three lines		
+line	zh	 Thank you for dinner.
+line	en	谢谢你的晚饭。
+line	en	你今晚想吃面条还是米饭？
+line	zh	 Dinner is almost ready.
+line	en	票价只要二十美元。
+step	0	start			0	0	
+step	1000	source	en	zh-Hans	1	-1	谢谢你的晚饭。
+step	1000	source	zh-Hans	zh-Hans	1	-1	谢谢你的晚饭。
+step	1200	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	en		1	-1	 Thank you for dinner.
+step	2600	source	en	en	1	-1	Thank you for 
+step	2600	source	zh-Hans	en	1	-1	Thank you for 
+step	3200	end			0	-1	
+step	3300	source	en	en	1	-1	dinner.
+step	3300	source	zh-Hans	en	1	-1	dinner.
+step	4000	translation	zh-Hans		1	-1	谢谢你的晚饭。
+step	4600	start			0	2	
+step	5600	source	en	en	1	-1	Do you want noodles 
+step	5600	source	zh-Hans	en	1	-1	Do you want noodles 
+step	7000	translation	zh-Hans		1	-1	你今晚想吃
+step	7100	end			0	-1	
+step	7200	source	en	en	1	-1	or rice tonight?
+step	7200	source	zh-Hans	en	1	-1	or rice tonight?
+step	8000	translation	zh-Hans		1	-1	面条还是米饭？
+step	8600	start			0	3	
+step	9600	source	en	zh-Hans	1	-1	饭快好了。
+step	9600	source	zh-Hans	zh-Hans	1	-1	饭快好了。
+step	9900	end			0	-1	
+step	11000	translation	en		1	-1	 Dinner is
+step	12000	translation	en		1	-1	 almost ready.
+step	12600	start			0	4	
+step	13600	source	en	en	1	-1	The ticket was only 
+step	13600	source	zh-Hans	en	1	-1	The ticket was only 
+step	14800	end			0	-1	
+step	14900	source	en	en	1	-1	twenty dollars.
+step	14900	source	zh-Hans	en	1	-1	twenty dollars.
+step	15000	translation	zh-Hans		1	-1	票价
+step	16000	translation	zh-Hans		1	-1	只要二十美元。
+conversation	reciprocal 12 (en first) and the next three lines		
+line	en	辛苦了。
+line	zh	 Thanks for your hard work.
+line	zh	 Are you home tomorrow morning?
+line	en	票价只要二十美元。
+line	zh	 I think we should call the landlord first.
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	Thanks for your 
+step	1000	source	zh-Hans	en	1	-1	Thanks for your 
+step	1200	end			0	-1	
+step	1300	source	en	en	1	-1	hard work.
+step	1300	source	zh-Hans	en	1	-1	hard work.
+step	1600	start			0	1	
+step	2400	translation	zh-Hans		1	-1	辛苦了。
+step	2600	source	en	zh-Hans	1	-1	辛苦了。
+step	2600	source	zh-Hans	zh-Hans	1	-1	辛苦了。
+step	2720	end			0	-1	
+step	4000	translation	en		1	-1	 Thanks for your hard work.
+step	4600	start			0	2	
+step	5600	source	en	zh-Hans	1	-1	你明天上午在家吗？
+step	5600	source	zh-Hans	zh-Hans	1	-1	你明天上午在家吗？
+step	6620	end			0	-1	
+step	7000	translation	en		1	-1	 Are you home
+step	8000	translation	en		1	-1	 tomorrow morning?
+step	8600	start			0	3	
+step	9600	source	en	en	1	-1	The ticket was only 
+step	9600	source	zh-Hans	en	1	-1	The ticket was only 
+step	10800	end			0	-1	
+step	10900	source	en	en	1	-1	twenty dollars.
+step	10900	source	zh-Hans	en	1	-1	twenty dollars.
+step	11000	translation	zh-Hans		1	-1	票价
+step	12000	translation	zh-Hans		1	-1	只要二十美元。
+step	12600	start			0	4	
+step	13600	source	en	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	13600	source	zh-Hans	zh-Hans	1	-1	我觉得我们应该先给房东打个电话。
+step	15000	translation	en		1	-1	 I think we should
+step	15880	end			0	-1	
+step	16000	translation	en		1	-1	 call the landlord first.
+conversation	reciprocal 12 (zh first) and the next three lines		
+line	zh	 Thanks for your hard work.
+line	en	辛苦了。
+line	en	票价只要二十美元。
+line	zh	 Are you home tomorrow morning?
+line	en	我明天早上要开会，所以不能在家等。
+step	0	start			0	0	
+step	1000	source	en	zh-Hans	1	-1	辛苦了。
+step	1000	source	zh-Hans	zh-Hans	1	-1	辛苦了。
+step	1120	end			0	-1	
+step	1600	start			0	1	
+step	2400	translation	en		1	-1	 Thanks for your hard work.
+step	2600	source	en	en	1	-1	Thanks for your 
+step	2600	source	zh-Hans	en	1	-1	Thanks for your 
+step	3500	end			0	-1	
+step	3600	source	en	en	1	-1	hard work.
+step	3600	source	zh-Hans	en	1	-1	hard work.
+step	4000	translation	zh-Hans		1	-1	辛苦了。
+step	4600	start			0	2	
+step	5600	source	en	en	1	-1	The ticket was only 
+step	5600	source	zh-Hans	en	1	-1	The ticket was only 
+step	6800	end			0	-1	
+step	6900	source	en	en	1	-1	twenty dollars.
+step	6900	source	zh-Hans	en	1	-1	twenty dollars.
+step	7000	translation	zh-Hans		1	-1	票价
+step	8000	translation	zh-Hans		1	-1	只要二十美元。
+step	8600	start			0	3	
+step	9600	source	en	zh-Hans	1	-1	你明天上午在家吗？
+step	9600	source	zh-Hans	zh-Hans	1	-1	你明天上午在家吗？
+step	10620	end			0	-1	
+step	11000	translation	en		1	-1	 Are you home
+step	12000	translation	en		1	-1	 tomorrow morning?
+step	12600	start			0	4	
+step	13600	source	en	en	1	-1	I have a meeting at work tomorrow morning, 
+step	13600	source	zh-Hans	en	1	-1	I have a meeting at work tomorrow morning, 
+step	15000	translation	zh-Hans		1	-1	我明天早上
+step	16000	translation	zh-Hans		1	-1	要开会，
+step	16100	end			0	-1	
+step	16200	source	en	en	1	-1	so I cannot wait at home.
+step	16200	source	zh-Hans	en	1	-1	so I cannot wait at home.
+step	17000	translation	zh-Hans		1	-1	所以不能在家等。

@@ -240,7 +240,8 @@ export class Segmenter {
    * - 妈的 with nothing after it in its clause (`splitMomsFromCurse`);
    * - 长得 by what is said after it, past any degree words (`splitGrow`);
    * - 把 + object: the object gives its last character back to the verb when no verb follows in the run
-   *   (`splitObjectFromVerb`), so everything after 把.
+   *   (`splitObjectFromVerb`), so everything after 把;
+   * - a degree word + 好 (很好, 挺 + 好…): + something done ending the clause, how easy it is (`splitEasyTo`, round 7).
    *
    * The others read only the word before, the word itself or the next word (`splitLittle`, `splitName`,
    * `splitSurnameFromVerb`, `splitWeekday`, `splitComparedCount`, `splitResultFromObject`, `splitMannerFromThing`,
@@ -275,6 +276,16 @@ export class Segmenter {
       if (/^(最好|得了|妈的|长得|几分|十分)$/.test(token.text)) return token.start
       if ((token.text === '最' && next.startsWith('好')) || (token.text === '得' && next === '了') || (token.text === '妈' && next === '的') || (/^[几十]$/.test(token.text) && next === '分') || (token.text === '长' && next === '得')) return token.start
       if (token.text === '把') return Math.min(hold, token.end)
+      if ((token.text.length >= 2 && token.text.endsWith('好') && EASE_DEGREE.test(token.text.slice(0, -1))) || (EASE_DEGREE.test(token.text) && next.startsWith('好'))) return token.start
+    }
+    // Round 7: numerals still arriving may join one number with what comes (两三 + 百 is 两三百, 第二 + 十一 is 第二十一),
+    // or stop being one (三千五 + 一个): the trailing run of numerals, and a 第 or money unit right before it, is open.
+    let numerals = end
+    while (numerals > runStart && CHINESE_NUMERALS.includes(text.charAt(numerals - 1))) numerals--
+    if (numerals < end) {
+      if (numerals > runStart && /[第块元毛角]/.test(text.charAt(numerals - 1))) numerals--
+      const first = tokens.find((token) => token.end > numerals && token.start < end)
+      if (first !== undefined) hold = Math.min(hold, first.start)
     }
     return hold
   }
@@ -334,6 +345,10 @@ export class Segmenter {
     splitCountedPoints(text, out, firstIndex, dictionary)
     splitCountFromWord(text, out, firstIndex, dictionary)
     mergeNumerals(out, firstIndex, dictionary)
+    mergeOrdinal(text, out, firstIndex, dictionary)
+    splitCountedTime(text, out, firstIndex, dictionary)
+    splitOClock(text, out, firstIndex, dictionary)
+    splitEasyTo(text, out, firstIndex, dictionary)
     splitSuperlative(text, out, firstIndex, dictionary)
     splitLittle(text, out, firstIndex, dictionary)
     splitObjectFromVerb(text, out, firstIndex, dictionary)
@@ -750,7 +765,8 @@ function splitCountedPoints(text: string, list: Token[], from: number, dictionar
     const count = word.text.slice(0, -1)
     if (![...count].every((ch) => CHINESE_NUMERALS.includes(ch) || ch === '几')) continue
     const before = touching(list, k)
-    const counted = before !== undefined && (isNumeralToken(before) || /(点|毛|块|角|元)$/.test(before.text))
+    // Round 7: after numerals only when they and the count still make one number (三百 + 十分 is not 三百十 + 分).
+    const counted = before !== undefined && ((isNumeralToken(before) && numberValue(numeralsBefore(list, k) + count) !== undefined) || /(点|毛|块|角|元)$/.test(before.text))
     // 十分 ending its clause only after a score was got (得了十分, 考十分): 这个菜十分 is a line still being said ("very").
     const scored = count === '几' || (before !== undefined && (before.text.endsWith('了') || acts(dictionary, before)))
     const ends = /^(几|十)$/.test(count) && scored && list.slice(k + 1).every((rest) => rest.entryId >= 0 && dictionary.isParticle(rest.entryId))
@@ -767,6 +783,24 @@ function splitCountedPoints(text: string, list: Token[], from: number, dictionar
  * numerals and one character that is a word on its own, the numerals join the number (mergeNumerals) and the character
  * stands alone. Runs before the numerals are joined; 十一 + 点 and 一百分 are left to the rules above.
  */
+/**
+ * The numerals that touch `list[k]` from before, read back through every touching numeral word, kept words too (so a split
+ * resumed after 一万二 decides as the whole text does), and an ordinal's numerals (第二 gives 二).
+ */
+function numeralsBefore(list: readonly Token[], k: number): string {
+  let numerals = ''
+  for (let b = k - 1; b >= 0; b--) {
+    const token = list[b]!
+    if (token.end !== list[b + 1]!.start) break
+    if (isNumeralToken(token)) numerals = token.text + numerals
+    else {
+      if (/^第/.test(token.text)) numerals = token.text.slice(1) + numerals
+      break
+    }
+  }
+  return numerals
+}
+
 function splitCountFromWord(text: string, list: Token[], from: number, dictionary: Dictionary): void {
   for (let k = Math.max(from, 1); k < list.length; k++) {
     const word = list[k]!
@@ -774,7 +808,11 @@ function splitCountFromWord(text: string, list: Token[], from: number, dictionar
     const count = word.text.slice(0, -1)
     if (![...count].every((ch) => CHINESE_NUMERALS.includes(ch))) continue
     const before = touching(list, k)
-    if (before === undefined || !isNumeralToken(before) || isNumeralToken(word)) continue
+    // Round 7: after an ordinal too (第二 + 十位 "the tens place" is 第二十 + 位, mergeOrdinal).
+    if (before === undefined || !(isNumeralToken(before) || /^第[零〇一二三四五六七八九十百千万两]*$/.test(before.text)) || isNumeralToken(word)) continue
+    // Only when the count still reads as one number with the numerals before it (二十 + 一天 is 二十一 天; 一万二 + 一个
+    // stays: 一万二一 is no number, round 7).
+    if (numberValue(numeralsBefore(list, k) + count) === undefined) continue
     const number = { text: count, start: word.start, end: word.end - 1, kind: 'number' as const, entryId: dictionary.idAt(text, word.start, count.length) }
     const unit = wordToken(text, word.end - 1, word.end, dictionary)
     if (unit !== undefined) list.splice(k, 1, number, unit)
@@ -903,19 +941,15 @@ function isNumeralToken(token: Token): boolean {
  * 万一 or 一一 that the dictionary chose on their own are left alone.
  */
 function mergeNumerals(list: Token[], from: number, dictionary: Dictionary): void {
-  let write = from
+  // A new list: splitting a run that is not one number can give more tokens than it read (round 7).
+  const out: Token[] = []
   let read = from
   while (read < list.length) {
     const token = list[read]!
-    if (!isNumeralToken(token)) {
-      list[write++] = token
-      read++
-      continue
-    }
     let end = read + 1
-    while (end < list.length && isNumeralToken(list[end]!)) end++
+    if (isNumeralToken(token)) while (end < list.length && isNumeralToken(list[end]!)) end++
     if (end - read === 1) {
-      list[write++] = token
+      out.push(token)
       read++
       continue
     }
@@ -923,18 +957,235 @@ function mergeNumerals(list: Token[], from: number, dictionary: Dictionary): voi
       .slice(read, end)
       .map((item) => item.text)
       .join('')
-    let hasUnit = false
-    for (let i = 0; i < text.length; i++) if (NUMERAL_UNITS.indexOf(text.charAt(i)) >= 0) hasUnit = true
-    if (hasUnit) {
-      list[write++] = {
-        text,
-        start: token.start,
-        end: list[end - 1]!.end,
-        kind: 'number',
-        entryId: dictionary.idOf(text),
-      }
-    } else for (let r = read; r < end; r++) list[write++] = list[r]!
+    const hasUnit = /[十百千万亿]/.test(text)
+    // Round 7: only as much of the run as reads as one number (三千五一个月 is 三千五 + 一个 + 月, not 三千五一 + 个 + 月):
+    // the longest start of it that does, and the characters after it are split again with the word that follows them.
+    let length = text.length
+    while (hasUnit && length >= 2 && numberValue(text.slice(0, length)) === undefined) length--
+    if (!hasUnit || length < 2 || !/[十百千万亿]/.test(text.slice(0, length))) {
+      for (let r = read; r < end; r++) out.push(list[r]!)
+      read = end
+      continue
+    }
+    const start = token.start
     read = end
+    // The rest is read the same way, from where the number stopped (三千八两百 is 三千八 + 两百); a numeral that starts no
+    // number stands alone, and the last may make one word with the word after it (一 + 个 is 一个).
+    let at = 0
+    while (at < text.length) {
+      let size = at === 0 ? length : text.length - at
+      while (size >= 2 && !(/[十百千万亿]/.test(text.slice(at, at + size)) && numberValue(text.slice(at, at + size)) !== undefined)) size--
+      if (size >= 2) {
+        const part = text.slice(at, at + size)
+        out.push({ text: part, start: start + at, end: start + at + size, kind: 'number', entryId: dictionary.idOf(part) })
+        at += size
+        continue
+      }
+      const next = list[end]
+      const joined = at === text.length - 1 && next !== undefined && read === end && next.start === list[end - 1]!.end && next.kind === 'word' ? dictionary.idOf(text.charAt(at) + next.text) : -1
+      if (joined >= 0) {
+        out.push({ text: text.charAt(at) + next!.text, start: start + at, end: next!.end, kind: 'word', entryId: joined })
+        read = end + 1
+      } else out.push({ text: text.charAt(at), start: start + at, end: start + at + 1, kind: 'word', entryId: dictionary.idOf(text.charAt(at)) })
+      at++
+    }
   }
-  list.length = write
+  list.length = from
+  for (const token of out) list.push(token)
+}
+
+const DIGIT_VALUE: Readonly<Record<string, number>> = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
+const SMALL_UNIT: Readonly<Record<string, number>> = { 十: 10, 百: 100, 千: 1000 }
+
+/**
+ * A number below ten thousand in Chinese numerals: 三百五十 350, 十二 12, 一百零五 105. A digit after 百 or 千 with no
+ * 零 before it counts the next unit down, as it is said (两百八 280, 三千五 3,500). Undefined when the text is not one
+ * number (two digits in a row, units out of order, a 零 at the end).
+ */
+function belowTenThousand(text: string): number | undefined {
+  if (text.length === 0) return undefined
+  let value = 0
+  let last = 10_000
+  let digit: number | undefined
+  let afterZero = false
+  let zero = false
+  for (const ch of text) {
+    const unit = SMALL_UNIT[ch]
+    if (unit !== undefined) {
+      if (unit >= last) return undefined
+      // 十 on its own counts one ten (十二, 一百零十 is not said but 一千零十 is).
+      const times = digit ?? (unit === 10 && (value === 0 || zero) ? 1 : undefined)
+      if (times === undefined || (times === 0 && unit !== 10)) return undefined
+      value += times * unit
+      last = unit
+      digit = undefined
+      zero = false
+      continue
+    }
+    const d = DIGIT_VALUE[ch]
+    if (d === undefined) return undefined
+    if (d === 0) {
+      if (digit !== undefined || value === 0 || zero) return undefined
+      zero = true
+      continue
+    }
+    if (digit !== undefined) return undefined
+    digit = d
+    afterZero = zero
+    zero = false
+  }
+  if (zero) return undefined
+  if (digit === undefined) return value
+  if (last === 10_000) return digit
+  return value + (afterZero || last === 10 ? digit : (digit * last) / 10)
+}
+
+/** Below 10,000 × `unit` and what follows it: 一万二 12,000 (a digit alone counts the next unit down), 一万零五百 10,500. */
+function withBigUnit(text: string, mark: string, unit: number, below: (part: string) => number | undefined): number | undefined {
+  const at = text.indexOf(mark)
+  if (at < 0) return below(text)
+  if (at === 0 || text.indexOf(mark, at + 1) >= 0) return undefined
+  const high = below(text.slice(0, at))
+  if (high === undefined) return undefined
+  const rest = text.slice(at + 1)
+  if (rest.length === 0) return high * unit
+  if (rest.length === 1 && DIGIT_VALUE[rest] !== undefined && DIGIT_VALUE[rest] !== 0) return high * unit + (DIGIT_VALUE[rest]! * unit) / 10
+  const low = rest.charAt(0) === '零' || rest.charAt(0) === '〇' ? below(rest.slice(1)) : below(rest)
+  return low === undefined || low >= unit ? undefined : high * unit + low
+}
+
+function exactNumber(text: string): number | undefined {
+  const belowWan = (part: string) => belowTenThousand(part)
+  const belowYi = (part: string) => withBigUnit(part, '万', 10_000, belowWan)
+  return withBigUnit(text, '亿', 100_000_000, belowYi)
+}
+
+/**
+ * What a run of Chinese numerals counts (round 7): a value (三千五 3500), a range said with two neighbouring digits
+ * (五六十 50–60, 十五六 15–16, 两三百 200–300), or undefined when the run is not one number.
+ */
+export function numberValue(text: string): { readonly low: number; readonly high: number } | undefined {
+  const exact = exactNumber(text)
+  if (exact !== undefined) return { low: exact, high: exact }
+  for (let i = 0; i + 1 < text.length; i++) {
+    const a = DIGIT_VALUE[text.charAt(i)]
+    const b = DIGIT_VALUE[text.charAt(i + 1)]
+    if (a === undefined || b === undefined || a === 0 || b !== a + 1) continue
+    const low = exactNumber(text.slice(0, i + 1) + text.slice(i + 2))
+    const high = exactNumber(text.slice(0, i) + text.slice(i + 1))
+    if (low !== undefined && high !== undefined && low < high) return { low, high }
+  }
+  return undefined
+}
+
+/**
+ * 第 + a count is one ordinal (round 7, the backlog's 第二十一名): the best split gives 第二 "second" + 十一 or 第一 +
+ * 百, and 第 + 十二 or 第 + 八 alone. When 第 or a 第 word touches numerals that make one number with its own, the
+ * whole is a number, 第二十一 "21st". 第一 and 第二 with no numeral after them stay words, and so do 第二天, 第几.
+ */
+function mergeOrdinal(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = from; k + 1 < list.length; k++) {
+    const head = list[k]!
+    const after = list[k + 1]!
+    // 你是第几个到的: 第 + 几个 "a few" is 第几 "which number" + 个; 好几个人 is 好几 "several" + 个 (not 好 "good").
+    // A price per unit (两块五一斤, 三块五一个): 五一 "May Day" after a money unit, before a measure, is 五 + 一 (+ the measure).
+    if (/^[二两三四五六七八九]一$/.test(head.text) && k > 0 && /(块|元|毛|角)$/.test(touching(list, k)?.text ?? '') && after.start === head.end && after.kind === 'word') {
+      const digit = wordToken(text, head.start, head.start + 1, dictionary)
+      const perUnit = wordToken(text, head.start + 1, after.end, dictionary)
+      const one = wordToken(text, head.start + 1, head.end, dictionary)
+      if (digit !== undefined && perUnit !== undefined) list.splice(k, 2, digit, perUnit)
+      else if (digit !== undefined && one !== undefined) list.splice(k, 1, digit, one)
+      continue
+    }
+    if ((head.text === '第' || head.text === '好') && after.start === head.end && after.text.length > 1 && after.text.charAt(0) === '几') {
+      const which = wordToken(text, head.start, after.start + 1, dictionary)
+      const rest = wordToken(text, after.start + 1, after.end, dictionary)
+      if (which !== undefined && rest !== undefined) list.splice(k, 2, which, rest)
+      continue
+    }
+    if (!/^第[零〇一二三四五六七八九十百千万两]*$/.test(head.text)) continue
+    let end = k + 1
+    while (end < list.length && list[end]!.start === list[end - 1]!.end && isNumeralToken(list[end]!)) end++
+    if (end === k + 1) continue
+    const ordinal = list.slice(k, end).map((token) => token.text).join('')
+    const count = numberValue(ordinal.slice(1))
+    if (count === undefined || count.low !== count.high) continue
+    list.splice(k, end - k, { text: ordinal, start: head.start, end: list[end - 1]!.end, kind: 'number', entryId: dictionary.idOf(ordinal) })
+  }
+}
+
+/**
+ * After a count, 点 is o'clock (or a decimal point) and the rest is a word of its own (round 7, the round-7 blind set):
+ * 我们下午三点见 split as 三 + 点见 "to check an amount" (`PREFER_SPLIT` covers that one) and the like; 点钟 stays.
+ */
+function splitOClock(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = Math.max(from, 1); k < list.length; k++) {
+    const word = list[k]!
+    if (word.kind !== 'word' || word.text.length !== 2 || word.text.charAt(0) !== '点' || word.text === '点钟') continue
+    const before = touching(list, k)
+    if (before === undefined || !(isNumeralToken(before) || before.text === '几')) continue
+    const point = wordToken(text, word.start, word.start + 1, dictionary)
+    const rest = wordToken(text, word.start + 1, word.end, dictionary)
+    if (point !== undefined && rest !== undefined) list.splice(k, 1, point, rest)
+  }
+}
+
+/** Units of time a count is followed by: 两年前, 三天后, 五分钟以后. */
+const TIME_UNIT = /^(年|天|月|周|日|夜|晚|小时|分钟|秒|秒钟|星期|礼拜|个月|个星期|个礼拜|个小时)/
+/**
+ * After a count, a time unit + 前/后/内/里/以前/以后 is the unit and when (round 7): 两年前 split as 两 + 年前 "by the end of
+ * the year", 三天后 as 三 + 天后 "female superstar"; they are 两 年 前 "two years ago", 三 天 后 "three days later".
+ */
+function splitCountedTime(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = Math.max(from, 1); k < list.length; k++) {
+    const word = list[k]!
+    const match = TIME_UNIT.exec(word.text)
+    if (match === null || word.kind !== 'word' || word.text.length === match[0].length) continue
+    if (!/^(前|后|内|里|以前|以后|之前|之后|以内|之内)$/.test(word.text.slice(match[0].length))) continue
+    const before = touching(list, k)
+    if (before === undefined || !(isNumeralToken(before) || /^(几|半|多|两|好几)$/.test(before.text))) continue
+    const unit = wordToken(text, word.start, word.start + match[0].length, dictionary)
+    const when = wordToken(text, word.start + match[0].length, word.end, dictionary)
+    if (unit !== undefined && when !== undefined) list.splice(k, 1, unit, when)
+  }
+}
+
+/** Degree words that say how easy a thing is to do: 很好找 "very easy to find", 不好买 "hard to buy". */
+const EASE_DEGREE = /^(很|挺|真|太|不|蛮|特别|非常|比较|还|超|好|不太|不大|有点|更)$/
+/**
+ * A degree word + 好 + something done, ending its clause, says how easy it is to do (round 7, council A-3): 他挺好说话的
+ * split as 挺好 "very good" + 说话; it is 挺 + 好说话 "easy to talk to". When the degree word and 好 are one word (挺好,
+ * 很好, 不好) and something done follows to the end of the clause, they part; 好 then joins the deed when the dictionary
+ * has the pair (好说话, 好用, 好办), and stands as "easy to" before it when not (很好找, 不好买). 天气很好出去玩吧 keeps
+ * 很好: more is done after 出去.
+ */
+function splitEasyTo(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  // 这条路不好走: 好走 "take care" (a farewell, 一路好走, 您好走) after a degree word, ending its clause, is 好 + 走.
+  for (let k = Math.max(from, 1); k < list.length; k++) {
+    const word = list[k]!
+    const degree = touching(list, k)
+    if (word.text !== '好走' || degree === undefined || !EASE_DEGREE.test(degree.text) || !restOfRun(list, k).every((token) => token.entryId >= 0 && dictionary.isParticle(token.entryId))) continue
+    const good = wordToken(text, word.start, word.start + 1, dictionary)
+    const go = wordToken(text, word.start + 1, word.end, dictionary)
+    if (good !== undefined && go !== undefined) list.splice(k, 1, good, go)
+  }
+  for (let k = from; k + 1 < list.length; k++) {
+    const word = list[k]!
+    const deed = list[k + 1]!
+    if (deed.start !== word.end || !acts(dictionary, deed) || /^(是|有|在|要|会|能|想|让|叫|给)$/.test(deed.text)) continue
+    if (!restOfRun(list, k + 1).every((token) => token.entryId >= 0 && dictionary.isParticle(token.entryId))) continue
+    let at = k
+    if (word.text.length >= 2 && word.text.endsWith('好') && EASE_DEGREE.test(word.text.slice(0, -1))) {
+      // 不太好 + 用: 不太 is two words when the dictionary lacks it.
+      const degree = wordToken(text, word.start, word.end - 1, dictionary) ?? (word.text.length === 3 ? [wordToken(text, word.start, word.start + 1, dictionary), wordToken(text, word.start + 1, word.end - 1, dictionary)] : undefined)
+      const good = wordToken(text, word.end - 1, word.end, dictionary)
+      if (degree === undefined || good === undefined || (Array.isArray(degree) && degree.some((part) => part === undefined))) continue
+      const parts = (Array.isArray(degree) ? degree : [degree]) as Token[]
+      list.splice(k, 1, ...parts, good)
+      at = k + parts.length
+    } else if (word.text !== '好' || touching(list, k) === undefined || !EASE_DEGREE.test(touching(list, k)!.text)) continue
+    // Not a word that is one only as a clause of its own, nor the farewell 好走 (不好走 is not 不 + 好走 "take care").
+    const pair = wordToken(text, list[at]!.start, deed.end, dictionary)
+    if (pair !== undefined && !dictionary.isAlone(pair.entryId) && pair.text !== '好走') list.splice(at, 2, pair)
+  }
 }

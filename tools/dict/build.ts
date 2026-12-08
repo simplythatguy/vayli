@@ -82,6 +82,8 @@ const WORD_DEFAULTS: Record<string, string> = {
   告诉: 'gao4 su5',
   // Round 6: 老公 is "husband" (lǎogōng). CC-CEDICT's lǎogong "eunuch" led because it has more senses ("see also 老公").
   老公: 'lao3 gong1',
+  // Round 7: 这样省事 "saves trouble" (shěngshì); CC-CEDICT's xǐngshì "perceptive" led.
+  省事: 'sheng3 shi4',
 }
 
 // First sense to show for a reading when CC-CEDICT's order leads with a rare meaning.
@@ -322,6 +324,35 @@ const SENSE_OVERRIDES: Record<string, string> = {
   '平摊 ping2 tan1': 'to split (costs) equally; to share equally',
   // Seen while fixing it (一度电, 两百度电): at home 电 is electricity (CC-CEDICT leads with "lightning").
   '电 dian4': 'electricity; electric',
+  // Round 7 (council round 7, A-3, and the round-7 families): what these are said for at home. 划算 led with "to
+  // calculate" (这个挺划算的 is "a good deal"), 实惠 with "tangible benefit", 值 with "value" (值吗？ "is it worth it?"),
+  // 拿下 with "to arrest" (拿下耳机 "take your earphones off"); 电费 and 话费 are the bills.
+  '划算 hua2 suan4': 'worth it; a good deal',
+  '实惠 shi2 hui4': 'affordable; good value',
+  '值 zhi2': '(to be) worth; value',
+  '拿下 na2 xia4': 'to take down; to take off',
+  '电费 dian4 fei4': 'electricity bill',
+  '话费 hua4 fei4': 'phone bill; call charges',
+  // 刷手机's first sense ("to scroll on one's smartphone") is one character over the line, which then showed its second.
+  '刷手机 shua1 shou3 ji1': "to scroll on one's phone",
+  // 学好中文 is learning it well (CC-CEDICT: "to follow good examples"); 一份饺子 is a serving (its only sense was the
+  // measure for gifts and papers).
+  '学好 xue2 hao3': 'to learn well; to master',
+  '份 fen4': 'portion; serving; share',
+  // The round-7 blind set, scored once, then fixed: what each is said for at home. 今天几号？ is the date (CC-CEDICT's only
+  // sense of 几号 is slang for heroin); 把定位发给我 sends it (发给 led with "to issue"); 存钱 deposits (存 led with "to
+  // exist"); 晒被子 dries it in the sun; 请客 treats someone; 涨价 goes up in price; 粘锅 sticks; 语音 is a voice message;
+  // 咸 is salty (a translation with "salt" in it picked "salted").
+  '几号 ji3 hao4': 'what date?; which number?',
+  '发给 fa1 gei3': 'to send to; to give to',
+  '存 cun2': 'to deposit; to save; to store',
+  '晒 shai4': 'to dry in the sun; to bask in the sun',
+  '请客 qing3 ke4': 'to treat (someone); to pay for a meal',
+  '涨价 zhang3 jia4': 'to go up in price; to raise prices',
+  '粘 zhan1': 'to stick (to); to adhere',
+  '语音 yu3 yin1': 'voice message; voice',
+  '咸 xian2': 'salty',
+  '回老家 hui2 lao3 jia1': "to go back to one's hometown",
 }
 
 /** Spoken words CC-CEDICT lacks. 好的 is also one-clause-only (below). */
@@ -335,6 +366,32 @@ const EXTRA_ENTRIES: readonly { readonly word: string; readonly pinyin: string; 
   { word: '大扫除', pinyin: 'da4 sao3 chu2', senses: ['a thorough cleaning (of the home); to clean the whole place'] },
   // Round 6B: written with a Latin letter and kept whole by the splitter (segment.ts, `mixedWordFrom`); CC-CEDICT lacks it.
   { word: 'A4纸', pinyin: 'A si4 zhi3', senses: ['A4 paper'] },
+  // Round 7: a household bill is one word, thing + 费 (网费 split as 网 + 费 "to cost"). CC-CEDICT has 电费, 水费, 话费,
+  // 物业费, 学费, 房费, 运费, 服务费 and 管理费, and lacks these.
+  { word: '网费', pinyin: 'wang3 fei4', senses: ['internet bill; internet fee'] },
+  { word: '水电费', pinyin: 'shui3 dian4 fei4', senses: ['water and electricity bills; utilities'] },
+  { word: '煤气费', pinyin: 'mei2 qi4 fei4', senses: ['gas bill'] },
+  { word: '燃气费', pinyin: 'ran2 qi4 fei4', senses: ['gas bill'] },
+  { word: '暖气费', pinyin: 'nuan3 qi4 fei4', senses: ['heating bill'] },
+  { word: '取暖费', pinyin: 'qu3 nuan3 fei4', senses: ['heating bill'] },
+  { word: '宽带费', pinyin: 'kuan1 dai4 fei4', senses: ['broadband bill'] },
+  { word: '电话费', pinyin: 'dian4 hua4 fei4', senses: ['phone bill'] },
+  { word: '手机费', pinyin: 'shou3 ji1 fei4', senses: ['phone bill'] },
+  { word: '停车费', pinyin: 'ting2 che1 fei4', senses: ['parking fee'] },
+  { word: '快递费', pinyin: 'kuai4 di4 fei4', senses: ['delivery fee; shipping fee'] },
+  { word: '配送费', pinyin: 'pei4 song4 fei4', senses: ['delivery fee'] },
+  { word: '打包费', pinyin: 'da3 bao1 fei4', senses: ['packaging fee'] },
+  { word: '中介费', pinyin: 'zhong1 jie4 fei4', senses: ["agency fee; broker's fee"] },
+  { word: '维修费', pinyin: 'wei2 xiu1 fei4', senses: ['repair fee; repair costs'] },
+  { word: '垃圾费', pinyin: 'la1 ji1 fei4', senses: ['garbage collection fee'] },
+  { word: '卫生费', pinyin: 'wei4 sheng1 fei4', senses: ['sanitation fee'] },
+  // Round 7: 他挺好说话的 "easy to talk to" (挺 + 好说话, not 挺好 "very good" + 说话); segment.ts joins 好 + a verb after a
+  // degree word when the dictionary has the pair.
+  { word: '好说话', pinyin: 'hao3 shuo1 hua4', senses: ['easygoing; easy to talk to'] },
+  // Round 7: 你是第几个到的 split as 第 + 几个 "a few"; 第几 asks which in order (segment.ts, `mergeOrdinal`).
+  { word: '第几', pinyin: 'di4 ji3', senses: ['which number?'] },
+  // The round-7 blind set: 真的假的？ "really?" is one set reaction, not 真的 + 假 + 的.
+  { word: '真的假的', pinyin: 'zhen1 de5 jia3 de5', senses: ['really?; are you serious?'] },
 ]
 
 /**
@@ -374,8 +431,9 @@ const ALONE = new Set('好的 知道了 对了 有了 那是 是的 你好'.spli
 // 不想 "unexpectedly" is 不 想 "don't want to" in speech; the others swallow an ordinary pair (你等一下 is not
 // 你等 "you all", 我跟人说 not 跟人 "to marry", 把门关上 not 把门 "to keep goal"). Round 6: 你来得真早 is not 来得
 // "to emerge", 急得直哭 not 得直 "to win an appeal", 我来过三次 not 三次 "third". Round 6B: 你妈在家吗 is "your mom", not
-// the curse 你妈.
-const PREFER_SPLIT = new Set('我去 家的 坏了 完了 水下 到家 个人 好多 放进 没了 到了 想睡 得很 穿着 不想 你我 了了 很是 走你 你等 我等 把门 跟人 给事 在教 到得 对地 来得 得直 三次 四次 你妈'.split(' '))
+// the curse 你妈. Round 7: 汤里再加点盐 is 加 点 "add a little", not 加点 "to work extra hours"; 三点见 is 三 点 见 "see you
+// at three", not 点见 "to check an amount".
+const PREFER_SPLIT = new Set('我去 家的 坏了 完了 水下 到家 个人 好多 放进 没了 到了 想睡 得很 穿着 不想 你我 了了 很是 走你 你等 我等 把门 跟人 给事 在教 到得 对地 来得 得直 三次 四次 你妈 加点 点见'.split(' '))
 const PREFER_SPLIT_PENALTY = 3
 
 // Function words that are never coloured or counted.

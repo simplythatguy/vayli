@@ -62,9 +62,13 @@ final class LoudspeakerReference {
 struct BandAnalysis {
   static let size = 256
   static let hop = 160
+  /// Bins 0…128 (62.5 Hz each) of a real frame.
+  static let bins = size / 2 + 1
   /// Band edges in FFT bins (62.5 Hz each): 150–400, 400–800, 800–1500, 1500–2500, 2500–4000, 4000–7000 Hz.
   static let bands: [Range<Int>] = [3..<7, 7..<13, 13..<24, 24..<40, 40..<64, 64..<112]
-  private static let window: [Float] = (0..<size).map { 0.5 - 0.5 * Float(cos(2 * Double.pi * Double($0) / Double(size))) }
+  /// The band each bin belongs to; bins below the first band or above the last take the nearest one.
+  static let bandOfBin: [Int] = (0..<bins).map { bin in bands.firstIndex { $0.contains(bin) } ?? (bin < bands[0].lowerBound ? 0 : bands.count - 1) }
+  static let window: [Float] = (0..<size).map { 0.5 - 0.5 * Float(cos(2 * Double.pi * Double($0) / Double(size))) }
   private static let cosines: [Float] = (0..<(size / 2)).map { Float(cos(-2 * Double.pi * Double($0) / Double(size))) }
   private static let sines: [Float] = (0..<(size / 2)).map { Float(sin(-2 * Double.pi * Double($0) / Double(size))) }
   private static let reversed: [Int] = (0..<size).map { index in
@@ -76,9 +80,45 @@ struct BandAnalysis {
 
   /// `samples`: exactly `size` values, −1…1.
   static func amplitudes(_ samples: [Float]) -> [Float] {
+    amplitudes(spectrum(samples))
+  }
+
+  /// The Hann-windowed spectrum of `size` samples, all `size` bins.
+  static func spectrum(_ samples: [Float]) -> (real: [Float], imag: [Float]) {
     var real = [Float](repeating: 0, count: size)
     var imag = [Float](repeating: 0, count: size)
     for index in 0..<size { real[reversed[index]] = samples[index] * window[index] }
+    transform(&real, &imag)
+    return (real, imag)
+  }
+
+  /// The time signal of a spectrum (the inverse of `spectrum`, window still applied).
+  static func inverse(real: [Float], imag: [Float]) -> [Float] {
+    var re = [Float](repeating: 0, count: size)
+    var im = [Float](repeating: 0, count: size)
+    for index in 0..<size {
+      re[reversed[index]] = real[index]
+      im[reversed[index]] = -imag[index]
+    }
+    transform(&re, &im)
+    return re.map { $0 / Float(size) }
+  }
+
+  static func amplitudes(_ spectrum: (real: [Float], imag: [Float])) -> [Float] {
+    bands.map { band in
+      var sum: Float = 0
+      for bin in band { sum += spectrum.real[bin] * spectrum.real[bin] + spectrum.imag[bin] * spectrum.imag[bin] }
+      return (sum / Float(band.count)).squareRoot() / Float(size)
+    }
+  }
+
+  /// Magnitude of bins 0…128, on the scale of the band amplitudes.
+  static func magnitudes(_ spectrum: (real: [Float], imag: [Float])) -> [Float] {
+    (0..<bins).map { (spectrum.real[$0] * spectrum.real[$0] + spectrum.imag[$0] * spectrum.imag[$0]).squareRoot() / Float(size) }
+  }
+
+  /// In-place radix-2 FFT of bit-reversed input.
+  private static func transform(_ real: inout [Float], _ imag: inout [Float]) {
     var length = 2
     while length <= size {
       let half = length / 2
@@ -99,11 +139,64 @@ struct BandAnalysis {
       }
       length <<= 1
     }
-    return bands.map { band in
-      var sum: Float = 0
-      for bin in band { sum += real[bin] * real[bin] + imag[bin] * imag[bin] }
-      return (sum / Float(band.count)).squareRoot() / Float(size)
+  }
+}
+
+/// Overlap-add of the detector's frames (256 samples every 160, Hann on analysis and synthesis, normalised by the
+/// summed squared window): a frame left as it is gives back the input exactly; a frame with gains per bin gives the
+/// input with those bins scaled. A sample is final once no later frame covers it.
+struct OverlapAdd {
+  /// Final samples kept for reading back (the capture gate reads them within a second).
+  var keep = 32_000
+  private var sum: [Float] = []
+  private var norm: [Float] = []
+  /// Absolute sample of `sum[0]`.
+  private(set) var start: Int64 = 0
+  /// Samples before this are final.
+  private(set) var finalEnd: Int64 = 0
+
+  /// Adds the frame whose first sample is `at`. `gains`: one per bin 0…128, or nil to keep the frame as it is.
+  mutating func add(_ frame: [Float], spectrum: (real: [Float], imag: [Float]), gains: [Float]?, at: Int64) {
+    if sum.isEmpty { start = at }
+    let offset = Int(at - start)
+    guard offset >= 0 else { return }
+    let needed = offset + BandAnalysis.size
+    if sum.count < needed {
+      sum += [Float](repeating: 0, count: needed - sum.count)
+      norm += [Float](repeating: 0, count: needed - norm.count)
     }
+    let window = BandAnalysis.window
+    if let gains {
+      var real = spectrum.real, imag = spectrum.imag
+      for bin in 0..<BandAnalysis.bins {
+        real[bin] *= gains[bin]
+        imag[bin] *= gains[bin]
+        if bin > 0 && bin < BandAnalysis.size / 2 {
+          real[BandAnalysis.size - bin] *= gains[bin]
+          imag[BandAnalysis.size - bin] *= gains[bin]
+        }
+      }
+      let out = BandAnalysis.inverse(real: real, imag: imag)
+      for index in 0..<BandAnalysis.size { sum[offset + index] += out[index] * window[index] }
+    } else {
+      for index in 0..<BandAnalysis.size { sum[offset + index] += frame[index] * window[index] * window[index] }
+    }
+    for index in 0..<BandAnalysis.size { norm[offset + index] += window[index] * window[index] }
+    finalEnd = at + Int64(BandAnalysis.hop)
+    let drop = Int(finalEnd - start) - keep
+    if drop > 0 {
+      sum.removeFirst(drop)
+      norm.removeFirst(drop)
+      start += Int64(drop)
+    }
+  }
+
+  /// Samples `from..<from+count` (−1…1), as far as they are known; samples not final yet are what is known so far.
+  /// Nil when any of them is older than what is kept or not reached yet.
+  func samples(from: Int64, count: Int) -> [Float]? {
+    let offset = Int(from - start)
+    guard !sum.isEmpty, offset >= 0, offset + count <= sum.count else { return nil }
+    return (offset..<(offset + count)).map { norm[$0] > 1e-6 ? sum[$0] / norm[$0] : 0 }
   }
 }
 
@@ -158,6 +251,13 @@ final class TalkOverDetector {
     /// and how well it must predict them by then (average error, dB).
     var readyFrames = 60
     var readyFitDb: Float = 3
+    /// Nothing is learned this long after a frame where someone was over the speaker: the phone keeps speaking through
+    /// a reaction and up to `CaptureGate.reactionMaxMs` into a reply, and a talker's quieter frames must not teach.
+    var quietBeforeLearningMs = 1000.0
+    /// Echo subtraction (`cleaned`): the lowest gain a bin is turned down to, dB, and the margin against the band's
+    /// threshold of the echo it takes off, dB (measured in tests/swift/talkover, `erle` and `replies`).
+    var floorDb: Float = -30
+    var subtractDb: Float = -3
     static let standard = Settings()
   }
 
@@ -205,6 +305,8 @@ final class TalkOverDetector {
     let noiseDb: [Float]
     let thresholdDb: [Float]
     let isExcess: Bool
+    /// Gains per bin 0…128 the echo subtraction applied to this frame (nil: the frame was kept as it is).
+    let gains: [Float]?
     let isReady: Bool
     let delayMs: Double?
   }
@@ -219,6 +321,11 @@ final class TalkOverDetector {
   private let bandCount = BandAnalysis.bands.count
   private var filter: [[Float]]
   private var history: [[Float]]
+  /// The played audio's bin magnitudes, newest first, `taps` frames (the echo subtraction's reference).
+  private var binHistory: [[Float]]
+  private var output = OverlapAdd()
+  /// Capture time of the last frame that was excess (someone over the speaker); −infinity before any.
+  private(set) var lastExcessAtMs = -Double.infinity
   private var noise: [Float]
   private var threshold: [Float]
   /// Per band: the running `quantile` of how far the microphone is above the expected echo on echo-only frames, dB.
@@ -251,6 +358,7 @@ final class TalkOverDetector {
     riseLimit = (pow(10, settings.riseDbPerSecond / 20 / 100) - 1) / settings.stepSize
     filter = Array(repeating: Array(repeating: 0, count: settings.taps), count: bandCount)
     history = Array(repeating: Array(repeating: 0, count: settings.taps), count: bandCount)
+    binHistory = Array(repeating: Array(repeating: 0, count: BandAnalysis.bins), count: settings.taps)
     noise = Array(repeating: settings.noiseFloorMin, count: bandCount)
     threshold = Array(repeating: settings.marginDb, count: bandCount)
     spread = Array(repeating: settings.marginDb - settings.headroomDb, count: bandCount)
@@ -274,7 +382,10 @@ final class TalkOverDetector {
       let frameStartSample = bufferStartSample
       let frameStartMs = bufferStartMs
       let frameEndMs = frameStartMs + Double(BandAnalysis.size) / LoudspeakerReference.sampleRate
-      if let found = analyse(frame, startSample: frameStartSample, startMs: frameStartMs, endMs: frameEndMs) { onset = onset ?? found }
+      let spectrum = BandAnalysis.spectrum(frame)
+      let step = analyse(frame, spectrum: spectrum, startSample: frameStartSample, startMs: frameStartMs, endMs: frameEndMs)
+      if let found = step.onset { onset = onset ?? found }
+      output.add(frame, spectrum: spectrum, gains: step.gains.flatMap { $0.contains { $0 < 1 } ? $0 : nil }, at: frameStartSample)
       micBuffer.removeFirst(BandAnalysis.hop)
       bufferStartSample += Int64(BandAnalysis.hop)
       bufferStartMs += Double(BandAnalysis.hop) / LoudspeakerReference.sampleRate
@@ -283,15 +394,36 @@ final class TalkOverDetector {
     return onset
   }
 
-  private func analyse(_ frame: [Float], startSample: Int64, startMs: Double, endMs: Double) -> Onset? {
+  /// The microphone with the phone's echo subtracted, `count` samples from `from` (16 kHz), once final (about 16 ms
+  /// after they were processed): bins are turned down by how much of them the learned echo path explains
+  /// (`gains`). Where the loudspeaker is silent or the path is not learned, the samples are the microphone's.
+  func cleaned(from: Int64, count: Int) -> [Int16]? {
+    guard from + Int64(count) <= output.finalEnd, let samples = output.samples(from: from, count: count) else { return nil }
+    return samples.map { Int16(max(-32768, min(32767, ($0 * 32768).rounded()))) }
+  }
+
+  /// What is known of `cleaned` now, final or not (stopping: nothing more will come). Nil when not kept.
+  func cleanedSoFar(from: Int64, count: Int) -> [Int16]? {
+    output.samples(from: from, count: count)?.map { Int16(max(-32768, min(32767, ($0 * 32768).rounded()))) }
+  }
+
+  /// Whether `cleaned` has the samples up to `end`.
+  func isCleaned(upTo end: Int64) -> Bool { end <= output.finalEnd }
+  /// `cleaned` is final before this sample.
+  var cleanedEnd: Int64 { output.finalEnd }
+
+  private func analyse(_ frame: [Float], spectrum micSpectrum: (real: [Float], imag: [Float]), startSample: Int64, startMs: Double, endMs: Double) -> (onset: Onset?, gains: [Float]?) {
     frameIndex += 1
-    let mic = BandAnalysis.amplitudes(frame)
+    let mic = BandAnalysis.amplitudes(micSpectrum)
     // A clipped frame (the microphone saturated by the speaker) is distorted beyond any echo model: it
     // neither decides nor teaches.
     let clipped = frame.contains { abs($0) >= 0.98 }
     if clipped { stats.clippedFrames += 1 }
     let leadMs = Double(settings.leadFrames) * 10
-    let played = BandAnalysis.amplitudes(reference.window(endMs: endMs + leadMs, count: BandAnalysis.size))
+    let playedSpectrum = BandAnalysis.spectrum(reference.window(endMs: endMs + leadMs, count: BandAnalysis.size))
+    let played = BandAnalysis.amplitudes(playedSpectrum)
+    binHistory.removeLast()
+    binHistory.insert(BandAnalysis.magnitudes(playedSpectrum), at: 0)
     var referenceActive = false
     for band in 0..<bandCount {
       history[band].removeLast()
@@ -308,7 +440,7 @@ final class TalkOverDetector {
     guard audible else {
       recent.removeAll()
       fired = false
-      return nil
+      return (nil, nil)
     }
     stats.echoFrames += 1
     var expected = [Float](repeating: 0, count: bandCount)
@@ -340,7 +472,7 @@ final class TalkOverDetector {
     // any deciding band already looks like someone else (one band above its threshold) teaches nothing: a
     // talker who has not been caught yet must not be learned as echo.
     var learned = false
-    if delayLag != nil && excessBands == 0 && !fired && !clipped {
+    if delayLag != nil && excessBands == 0 && !fired && !clipped && startMs - lastExcessAtMs >= settings.quietBeforeLearningMs {
       // The path, per band, from frames that say something about it: the microphone well above the noise in
       // that band (how loud the echo is), or the played audio so loud there (50 dB over the noise) that a
       // microphone at the noise means the speaker cannot make that band. A frame whose echo would sink in the
@@ -385,24 +517,56 @@ final class TalkOverDetector {
       let sum = taps.reduce(0, +)
       return sum > 0 ? 20 * log10(sum) : -.infinity
     }
+    let gains = stats.isReady ? subtraction(mic: BandAnalysis.magnitudes(micSpectrum), excessDb: excessDb, lags: lags, ahead: ahead) : nil
     if let onFrame {
       func db(_ values: [Float]) -> [Float] { values.map { 20 * log10($0 + 1e-7) } }
       onFrame(Frame(atMs: startMs, micDb: db(mic), expectedDb: db(expected), noiseDb: db(noise), thresholdDb: threshold,
-                    isExcess: isExcess, isReady: stats.isReady, delayMs: stats.delayMs))
+                    isExcess: isExcess, gains: gains, isReady: stats.isReady, delayMs: stats.delayMs))
     }
+    if isExcess { lastExcessAtMs = startMs }
     recent.append((isExcess, startSample, startMs))
     if recent.count > settings.windowFrames { recent.removeFirst(recent.count - settings.windowFrames) }
     let count = recent.filter(\.excess).count
     if fired {
       if count == 0 { fired = false }
-      return nil
+      return (nil, gains)
     }
-    guard isExcess, count >= settings.fireFrames, let first = recent.first(where: \.excess) else { return nil }
+    guard isExcess, count >= settings.fireFrames, let first = recent.first(where: \.excess) else { return (nil, gains) }
     fired = true
     stats.onsets += 1
     stats.lastOnsetExcessDb = margin
     stats.lastDelayMs = endMs - first.atMs
-    return Onset(sample: first.sample, atMs: first.atMs, decidedAtMs: endMs)
+    return (Onset(sample: first.sample, atMs: first.atMs, decidedAtMs: endMs), gains)
+  }
+
+  /// Echo subtraction gains for one frame, per bin. A band the expected echo explains (not above its threshold, as
+  /// deciding judges it) is turned down to `floorDb` whole. In a band with more than the echo in it, each bin loses the
+  /// learned path of its band applied to the played audio's bin magnitude (the largest prediction over the next frames,
+  /// as deciding does), scaled by the band's threshold plus `subtractDb`, never below `floorDb`. A band that has not
+  /// learned is kept as it is.
+  private func subtraction(mic: [Float], excessDb: [Float], lags: Range<Int>, ahead: Int) -> [Float] {
+    let floor = pow(10, settings.floorDb / 20)
+    let scale = threshold.map { pow(10, ($0 + settings.subtractDb) / 20) }
+    // Every band that has learned on `readyFrames` frames, fitting or not: a band that does not fit well enough to
+    // decide still predicts most of its echo (measured: 13 dB removed with deciding bands only, 21–30 dB with these).
+    let learned = (0..<bandCount).map { bandFrames[$0] >= settings.readyFrames }
+    var bounds = [Float](repeating: 0, count: BandAnalysis.bins)
+    for bin in 0..<BandAnalysis.bins {
+      let band = BandAnalysis.bandOfBin[bin]
+      guard learned[band] else { continue }
+      for shift in 0...ahead {
+        var estimate: Float = 0
+        for tap in lags { estimate += filter[band][tap] * binHistory[tap - shift][bin] }
+        bounds[bin] = max(bounds[bin], estimate)
+      }
+    }
+    var gains = [Float](repeating: 1, count: BandAnalysis.bins)
+    for bin in 0..<BandAnalysis.bins {
+      let band = BandAnalysis.bandOfBin[bin]
+      guard learned[band], mic[bin] > 0 else { continue }
+      gains[bin] = excessDb[band] <= 0 ? floor : max(floor, 1 - scale[band] * bounds[bin] / mic[bin])
+    }
+    return gains
   }
 
   /// The echo path changed at once (the phone's volume, its route): the bands learn again from the next frames
@@ -478,5 +642,42 @@ final class TalkOverDetector {
     }
     delayLag = best.lag
     stats.delayMs = Double(best.lag - settings.leadFrames) * 10
+  }
+}
+
+/// Where a voice stopped for a talker resumes (docs/live-engine.md §4, "Talk-over"): at the start of the syllable it
+/// was saying, found in the audio itself. The service sends no word timing, and its text marks are a chunk apart
+/// (`VoiceMark`, about 250 ms), so the start is the last dip in level before the stop: a 10 ms frame at least `dipDb`
+/// below the loudest frame after it up to the stop, or under the speech level. Searched back at most `searchMs`; when
+/// the stop fell in a dip, or no dip is that close, it resumes where it stopped.
+enum ResumePoint {
+  static let dipDb = 9.0
+  static let searchMs = 300
+  /// −45 dBFS (`AudioLevel.voiceThreshold`).
+  static let quietLevel = AudioLevel.voiceThreshold
+
+  /// `audio`: what was played up to and past the stop; `stop`: the first sample not played. Returns the sample to
+  /// resume from (≤ `stop`).
+  static func sample(in audio: [Int16], stop: Int, sampleRate: Int) -> Int {
+    let frame = sampleRate / 100
+    guard stop > frame, stop <= audio.count else { return max(0, min(stop, audio.count)) }
+    // Frames ending at the stop, newest last.
+    let count = min(stop / frame, searchMs / 10 + 1)
+    let first = stop - count * frame
+    let levels = (0..<count).map { index -> Double in
+      let from = first + index * frame
+      return AudioLevel.level(audio[from..<(from + frame)])
+    }
+    func db(_ level: Double) -> Double { level * 60 - 60 }
+    let last = count - 1
+    // Already between syllables: quiet, or well under what came just before.
+    let before = levels[max(0, last - 10)..<last].max() ?? levels[last]
+    if levels[last] < quietLevel || db(levels[last]) <= db(before) - dipDb { return stop }
+    var loudestAfter = levels[last]
+    for index in stride(from: last - 1, through: 0, by: -1) {
+      if levels[index] < quietLevel || db(levels[index]) <= db(loudestAfter) - dipDb { return first + index * frame }
+      loudestAfter = max(loudestAfter, levels[index])
+    }
+    return stop
   }
 }

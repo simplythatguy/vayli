@@ -3,7 +3,7 @@ import { loadDictionary, MAX_MEANING_LENGTH, meaningInSentence } from '../index'
 import { Analyzer } from '../analyzer'
 import { COMMON_SURNAMES } from '../segment'
 import { decideSpotlight } from '../calm'
-import { BLIND, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, BLIND7, BLIND8, BLIND9, BLIND9_GROUPS, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
+import { BLIND, BLIND10, BLIND10_GROUPS, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, BLIND7, BLIND8, BLIND9, BLIND9_GROUPS, DEV, GRAMMAR, R7_FAMILIES, TEST, type MeaningCase } from './fixtures/meanings'
 import { report } from './helpers'
 
 const dictionary = loadDictionary()
@@ -48,6 +48,8 @@ describe('meaning in this sentence', () => {
       ['round-5 blind (86 household sentences written after the round-5 rules)', BLIND7, 0.75],
       ['round-6 blind (85 household sentences, 100 cases, written after the round-6 rules; measured 91/100 and 90/100 without, 2026-12-08; five targets moved to the word the splitter gives)', BLIND8, 0.75],
       ['round-6B blind (120 household sentences in six groups, written after the round-6B rules; measured 92/120 and 86/120 without, 2026-12-08; nine targets moved to the word the splitter gives, three patterns written wrong)', BLIND9, 0.75],
+      ['round-7 families (117 cases in seven families, written before running; measured 40/117 and 30/117 without, 2026-12-08; six targets moved to the word the splitter gives)', R7_FAMILIES.flatMap(([, cases]) => cases), 0.95],
+      ['round-7 blind (120 household sentences in six groups, written after the round-7 families were fixed; measured 97/120 and 94/120 without, 2026-12-08; eleven targets moved to the word the splitter gives, one pattern written too narrow)', BLIND10, 0.9],
     ] as const) {
       const offline = score(set, true)
       const bare = score(set, false)
@@ -692,6 +694,75 @@ describe('meaning in this sentence', () => {
       lines.push(`${name} ${right}/${cases.length}`)
     }
     report(`round-6B blind set by group, no translation: ${lines.join(', ')}`)
+  })
+
+  test('round 7: the reviewer\'s meanings (council round 7, A-3) and the backlog, with no translation', () => {
+    const at = (zh: string, word: string, nth = 0) => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.flatMap((token, i) => (token.text === word ? [i] : []))[nth]
+      return index === undefined ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, '').meaning
+    }
+    const split = (zh: string) => analyzer.split(zh).map((t) => t.text).join(' ')
+    const token = (zh: string, word: string) => analyzer.split(zh).find((t) => t.text === word)
+    expect(at('这个挺划算的。', '划算')).toMatch(/worth|deal/)
+    for (const zh of ['想吃什么随便点。', '我想点个宫保鸡丁。', '你再点一个菜吧。', '多点几个菜。', '帮我点个外卖。', '你们点了吗？']) expect(`${zh} ${at(zh, '点')}`).toMatch(/to order/)
+    expect(at('想点办法。', '点')).toMatch(/some/)
+    expect(at('我没睡好。', '好')).toMatch(/well/)
+    expect(at('我吃好了。', '好')).toMatch(/well/)
+    expect(at('你好点了没？', '好')).toBe('better')
+    expect(at('你好点了没？', '点')).toBe('a bit')
+    expect(at('饭做好了。', '好')).toMatch(/done/)
+    expect(split('他挺好说话的。')).toBe('他 挺 好说话 的 。')
+    expect(at('他挺好说话的。', '好说话')).toMatch(/easy/)
+    expect(at('这个地方很好找。', '好')).toBe('easy to')
+    expect(split('这条路不好走。')).toBe('这 条 路 不 好 走 。')
+    expect(split('一路好走。')).toContain('好走')
+    expect(split('天气很好出去玩吧')).toContain('出去')
+    // Numbers written out always have a meaning; money tails are the next unit down.
+    expect(at('一共两百八十。', '两百八十')).toBe('280')
+    expect(split('房租三千五一个月。')).toBe('房租 三千五 一个 月 。')
+    expect(at('房租三千五一个月。', '三千五')).toBe('3,500')
+    expect(at('一百零五块。', '一百零五')).toBe('105')
+    expect(at('来了五六十个人。', '五六十')).toBe('50–60')
+    expect(at('这个三块五。', '五')).toBe('50 cents (¥3.50)')
+    expect(at('两百八，便宜点吧。', '两百八')).toBe('280')
+    expect(at('找你十块零五。', '五')).toBe('5 cents (¥10.05)')
+    expect(at('两块五一斤。', '五')).toBe('50 cents (¥2.50)')
+    expect(split('三千八两百块。')).toBe('三千八 两百 块 。')
+    // 转 with an app, money, an amount or a person after it.
+    expect(at('微信转你了。', '转')).toMatch(/transfer/)
+    expect(at('我转你五十。', '转')).toMatch(/transfer/)
+    expect(at('你把钱转给我。', '转给')).toMatch(/transfer/)
+    expect(at('你转过来。', '转')).toMatch(/turn/)
+    // Fees, ordinals, the year after a count.
+    for (const word of ['网费', '煤气费', '水电费']) expect(`${word} ${at(`${word}该交了。`, word)}`).toMatch(/bill|utilit/)
+    expect(at('网费该交了。', '交')).toMatch(/pay/)
+    expect(split('他考了第二十一名。')).toBe('他 考 了 第二十一 名 。')
+    expect(at('他考了第二十一名。', '第二十一')).toBe('21st')
+    expect(at('他考了第二十一名。', '名')).toMatch(/place/)
+    expect(token('第一百个客人', '第一百')?.pinyin).toBe('dìyìbǎi')
+    expect(at('我在这儿住了三年。', '年')).toBe('year')
+    expect(split('两年前我来过。')).toBe('两 年 前 我 来 过 。')
+    expect(at('两年前我来过。', '前')).toMatch(/ago/)
+    // The rest of the backlog.
+    expect(at('妈呀，好可怕。', '好')).toMatch(/so/)
+    expect(at('好主意！', '好')).toBe('good')
+    expect(at('你先拿下耳机。', '拿下')).toMatch(/take (off|down)/)
+    expect(at('他端上菜来了。', '来')).toMatch(/here/)
+    expect(at('坐车来。', '来')).toMatch(/come/)
+  })
+
+  test('round 7: the round-7 families and blind set by group, no translation', () => {
+    const lines: string[] = []
+    for (const [name, cases] of [...R7_FAMILIES, ...BLIND10_GROUPS]) {
+      const right = cases.filter((testCase) => {
+        const tokens = analyzer.split(testCase.zh)
+        const index = tokens.flatMap((t, i) => (t.text === testCase.word ? [i] : []))[testCase.nth ?? 0]
+        return index !== undefined && testCase.ok.test(meaningInSentence(dictionary, tokens, index, '').meaning)
+      }).length
+      lines.push(`${name} ${right}/${cases.length}`)
+    }
+    report(`round-7 families and blind set by group, no translation: ${lines.join(', ')}`)
   })
 
   // The same 163 cases through Gemini (`refineLines`) run in gemini-live.test.ts, with the real key.

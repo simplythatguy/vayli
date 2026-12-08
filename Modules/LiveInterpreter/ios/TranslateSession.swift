@@ -60,12 +60,10 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   /// Rotations so far, and how many of the replacement's events waited for a drain.
   private(set) var rotations = 0
   private(set) var heldBackEvents = 0
-  /// Connection numbers by task, the count so far, and the active connection's output and input text (for
-  /// `RotationRepeat`).
+  /// Connection numbers by task, the count so far, and the active connection's output text (for `RotationRepeat`).
   private var connectionNumbers: [Int: Int] = [:]
   private var connectionCount = 0
   private var recentOutput: [(ms: Double, text: String)] = []
-  private var recentInput: [(ms: Double, text: String)] = []
   /// When the handle the replacement was opened from arrived, and the filter of its repeat.
   private var replacementHandleMs = -Double.infinity
   private var repeatFilter: RotationRepeat<Delivery>?
@@ -127,7 +125,6 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
     pending.removeAll()
     repeatFilter = nil
     recentOutput.removeAll()
-    recentInput.removeAll()
     urlSession.invalidateAndCancel()
   }
 
@@ -186,16 +183,13 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
     default:
       let connection = connectionNumbers[task.taskIdentifier] ?? 0
       if task === active, Self.isMeaningful(event) { plan.lastOutputMs = receivedMs }
-      if task === active, case .transcript(let kind, let text, _) = event {
-        if kind == .output { recentOutput.append((receivedMs, text)) } else { recentInput.append((receivedMs, text)) }
+      if task === active, case .transcript(.output, let text, _) = event {
+        recentOutput.append((receivedMs, text))
         recentOutput.removeAll { receivedMs - $0.ms > 30_000 }
-        recentInput.removeAll { receivedMs - $0.ms > 30_000 }
       }
       if task === draining {
         if RotationPlan.owesOutput(event, target: target) { drainLastEventMs = receivedMs }
-        if case .transcript(let kind, let text, _) = event {
-          if kind == .output { repeatFilter?.oldSaid(text) } else { repeatFilter?.oldHeard(text) }
-        }
+        if case .transcript(.output, let text, _) = event { repeatFilter?.oldSaid(text) }
         onEvent?(event, receivedMs, connection)
       } else if draining != nil {
         heldBack.append((event, receivedMs, connection))
@@ -244,16 +238,14 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   }
 
   /// From a switch, the replacement's repeat of what the old connection said since the replacement's handle is
-  /// dropped. One text batch (about 1 s) before the handle is included: its words can belong to the part in flight. What
-  /// the old connection heard since `RotationRepeatRule.heardLeadMs` before the handle tells new words said again from a
-  /// replay. Anything a previous filter still holds is delivered first.
+  /// dropped. One text batch (about 1 s) before the handle is included: its words can belong to the part in flight. The
+  /// replacement's own first input piece ends what can be confirmed as a replay (`RotationRepeat`). Anything a previous
+  /// filter still holds is delivered first.
   private func startRepeatFilter(atMs: Double) {
     if var previous = repeatFilter { deliver(previous.flush(atMs: .infinity), atMs: atMs) }
     let said = recentOutput.filter { $0.ms >= replacementHandleMs - RotationRepeatRule.batchMs }.map(\.text)
-    let heard = recentInput.filter { $0.ms >= replacementHandleMs - RotationRepeatRule.heardLeadMs }.map(\.text)
-    repeatFilter = RotationRepeat(switchedMs: atMs, oldSaid: said, oldHeard: heard)
+    repeatFilter = RotationRepeat(switchedMs: atMs, oldSaid: said)
     recentOutput.removeAll()
-    recentInput.removeAll()
   }
 
   /// Voiced translated audio or any text; the connection keeps sending silent chunks.

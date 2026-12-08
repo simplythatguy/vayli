@@ -6,9 +6,9 @@
  * (the sense whose words appear in it), then the dictionary's first usable
  * sense. See docs/learning-core.md, "Calm transcript".
  */
-import type { AnnotatedToken } from './annotate'
+import { isQuality, type AnnotatedToken } from './annotate'
 import type { Dictionary } from './dict/dictionary'
-import { COMMON_SURNAMES, isAddressWord, nameParts } from './segment'
+import { COMMON_SURNAMES, isAddressWord, nameParts, numberValue } from './segment'
 
 /** Where a meaning came from: Gemini's refinement, a context rule, the translation, or the dictionary's first sense. */
 export type MeaningSource = 'gemini' | 'rule' | 'translation' | 'dictionary'
@@ -254,7 +254,7 @@ const AUXILIARY = new Set('要 想 会 能 可以 应该 应 该 得 打算 准�
 const isVerb = (token: AnnotatedToken | undefined): token is AnnotatedToken =>
   token !== undefined && token.learnable && !AUXILIARY.has(token.text) && token.gloss.startsWith('to ')
 /** Verbs of moving or carrying, which take 来 去 回 进 出 起 after them (拿来, 带回, 搬进). */
-const MOTION = /^(拿|带|送|寄|搬|跑|走|回|进|出|上|下|过|买|借|传|递|扔|放|叫|接|拉|推|抱|开|飞|爬|跳|站|坐|穿|找|取|捡|提|收)/
+const MOTION = /^(拿|带|送|寄|搬|跑|走|回|进|出|上|下|过|买|借|传|递|扔|放|叫|接|拉|推|抱|开|飞|爬|跳|站|坐|穿|找|取|捡|提|收|端|抬|扛|运|捎|退|发|还|交)/
 /** What a word means right after a verb (a result or direction complement): 吃完, 做好, 买到, 关上, 坐下, 拿来. */
 const RESULT: Record<string, string> = {
   完: '(finished)',
@@ -283,7 +283,7 @@ const RESULT: Record<string, string> = {
   破: '(broken; torn)',
   熟: '(cooked; done)',
 }
-const DIRECTION: Record<string, string> = { 来: '(here; this way)', 去: '(there; away)', 回: '(back)', 进: '(in)', 出: '(out)', 起: '(up)', 回来: '(back here)', 回去: '(back there)', 起来: '(up; start to)', 出来: '(out)', 下来: '(down)', 下去: '(down; on)', 上来: '(up here)', 进来: '(in here)', 进去: '(in there)' }
+const DIRECTION: Record<string, string> = { 来: '(here; this way)', 去: '(there; away)', 回: '(back)', 进: '(in)', 出: '(out)', 起: '(up)', 回来: '(back here)', 回去: '(back there)', 过来: '(over here)', 过去: '(over there)', 起来: '(up; start to)', 出来: '(out)', 下来: '(down)', 下去: '(down; on)', 上来: '(up here)', 进来: '(in here)', 进去: '(in there)' }
 /** Time words that put 再 "then": 等一下我们再吃, 吃完再走. */
 const LATER = /等|一会|待会|以后|之后|回头|明天|晚点|下次|先|完|了/
 const PERIOD = /^(个|次|周|星期|礼拜|月|回|年|半年|辈子)/
@@ -404,7 +404,8 @@ function isDegree(c: Context): boolean {
   if (!feeling && !c.after.slice(1).every((t) => t.particle)) return false
   if (!feeling && next.gloss.startsWith('to ') && !/^to (be|feel)\b/.test(next.gloss)) return false
   const prev = c.prev
-  if (prev === undefined) return next.text.length === 1
+  // Round 7: 好可怕, 好麻烦啊 (a quality by its English, annotate.ts `isQuality`); 好主意！ 好消息 stay "good".
+  if (prev === undefined) return next.text.length === 1 || isQuality(c.dictionary, next)
   return !ATTRIBUTIVE.test(prev.text) && prev.kind !== 'number' && !NUMERALS.test(prev.text) && !isVerb(prev)
 }
 
@@ -525,7 +526,7 @@ function exaggeration(c: Context, list: readonly Alternative[]): string | undefi
 /** Words that say something of what comes before them, never a thing a measure counts: 很, 太, 不, 也, 多少 … */
 const SAID_OF = /^(很|太|真|挺|好|不|没|没有|别|也|都|就|还|又|才|再|是|在|有|多少|几|怎么|怎么样|什么|哪|谁|最|更|比较|特别|非常|有点|有些|这么|那么|不能|不会|可以|能|会|要|已经|一直|快|马上|刚|跟|和|给|被|把|比)$/
 /** Words that name a unit of something: the measure sense of a measure word (那双鞋 "pair", 一杯水 "cup"). */
-const UNIT = /^(a )?(pair|couple|cup|glass|bottle|bowl|plate|box|case|bag|pouch|sack|pack|packet|piece|slice|lump|chunk|sheet|strip|item|set|suit|kind|type|sort|layer|floor|story|row|portion|share|bunch|bundle|handful|mouthful|drop|head|meal|round|trip|page|copy|volume|section|stick|bar|loaf|pot|basket|bucket|spoonful|tablet|pill|grain)\b/
+const UNIT = /^(a )?(pair|couple|cup|glass|bottle|bowl|plate|box|case|bag|pouch|sack|pack|packet|piece|slice|lump|chunk|sheet|strip|item|set|suit|kind|type|sort|layer|floor|story|row|portion|share|bunch|bundle|handful|mouthful|drop|head|meal|round|trip|page|copy|volume|section|stick|bar|loaf|pot|basket|bucket|spoonful|tablet|pill|grain|year|day|month|week|hour|minute|night|meter|metre|kilometer|kilogram|gram|liter|litre)\b/
 /**
  * A measure word after a number, 这/那/哪/每/几: what one of it is (那双鞋 "pair", 一件衣服 "item", 两瓶啤酒 "bottle"), or
  * what it counts when the dictionary has only "classifier for …" (这本书 "(measure: books)").
@@ -549,7 +550,7 @@ function measureMeaning(c: Context, list: readonly Alternative[]): string | unde
 
 /** Right after a number, 几, 多少 or 好几: 三块, 几毛, 多少次. */
 const afterCount = (c: Context): boolean =>
-  c.prev !== undefined && c.attached && (c.prev.kind === 'number' || NUMERALS.test(c.prev.text) || /^(多少|好几|第[一二三四五六七八九十几]+)$/.test(c.prev.text))
+  c.prev !== undefined && c.attached && (c.prev.kind === 'number' || NUMERALS.test(c.prev.text) || /^(多少|好几|第[一二三四五六七八九十百千万两零几]+)$/.test(c.prev.text))
 /** After a count or 这/那/哪/每: a measure word's place (这道题, 那块蛋糕). */
 const afterMeasureLead = (c: Context): boolean => afterCount(c) || (c.prev !== undefined && c.attached && /^[这那哪每]$/.test(c.prev.text))
 /** Money in the English: "five yuan", "three bucks", "how much". */
@@ -571,7 +572,7 @@ function pieceOrMoney(c: Context): string | undefined {
   // 这块蛋糕, 那块地, 那块给他: a piece (of land, cloth, cake).
   if (!afterCount(c)) return 'piece'
   if (c.before.some((t2) => INTO_PIECES.test(t2.text))) return 'piece'
-  if (next === undefined || next.particle || /^(毛|角|分|多|半|左右|一个|一斤|一份|一位)$/.test(next.text) || next.kind === 'number' || NUMERALS.test(next.text)) return 'yuan; kuai (money)'
+  if (next === undefined || next.particle || /^(毛|角|分|多|半|左右|一个|一斤|一份|一位)$/.test(next.text) || next.kind === 'number' || NUMERALS.test(next.text) || /^[一二两三四五六七八九十]+(毛|角|分)$/.test(next.text)) return 'yuan; kuai (money)'
   return next.learnable && !acts(next) ? 'piece' : 'yuan; kuai (money)'
 }
 
@@ -600,12 +601,20 @@ const ZODIAC = /^(鼠|老鼠|牛|虎|老虎|兔|兔子|龙|小龙|大龙|蛇|马
  * (早点在桌上, 早点好了, 早点是包子). 晚点 before what is to be done is "a bit later"; otherwise the dictionary's "late;
  * delayed" (火车晚点了).
  */
+const actsInSomeSense = (c: Context): boolean => {
+  const next = c.next
+  if (next === undefined || !next.learnable) return false
+  if (acts(next)) return true
+  const senses = readingSenses(c.dictionary, next)?.senses ?? []
+  return senses.some((sense) => sense.split(/;\s*/).some((part) => part.startsWith('to ')))
+}
 function earlierOrLater(c: Context, early: boolean): string | undefined {
   if (early) {
     const content = c.before.filter((t2) => !t2.particle)
     const last = content[content.length - 1]
     const eaten = last !== undefined && (/^(的|个|份|这|那|这个|那个|些|顿)$/.test(last.text) || isVerb(last))
-    const said = c.next !== undefined && !c.next.particle && (!acts(c.next) || /^(是|在|有)$/.test(c.next.text))
+    // Round 7: something done in any sense (休息 "rest; to rest": 早点休息 is "rest early", not breakfast).
+    const said = c.next !== undefined && !c.next.particle && (!actsInSomeSense(c) || /^(是|在|有)$/.test(c.next.text))
     return c.translation.has(/ breakfast /) || eaten || said ? 'breakfast' : undefined
   }
   // 火车晚点了: the dictionary's "late; delayed". 我晚点回来, 晚点再说: a bit later.
@@ -640,8 +649,163 @@ const greetingEnd = (c: Context): boolean => c.after.every((t2) => /^(啊|呀|�
 /** Illnesses one catches: 得了感冒 "caught a cold". */
 const ILLNESS = /\b(cold|flu|influenza|fever|disease|illness|sickness|ill|sick|cancer|infection|pneumonia|cough|covid|allergy|allergies)\b/
 
+// ---------------------------------------------------------------------------
+// Round 7 (council round 7, A-3): the families behind the reviewer's meanings.
+
+/**
+ * Verbs whose result 好 says the thing is made or done (饭做好了, 衣服洗好了, 你能写好吗). After any other verb it says the
+ * deed went well (没睡好 "didn't sleep well", 吃好了, 坐好, 门锁好了, 听好了), and after a verb of saying or deciding it
+ * is settled (说好了 "agreed", 想好了 "decided").
+ */
+const MAKING = /^(做|弄|搞|修|修理|写|洗|煮|烧|炒|蒸|烤|炖|煲|包|装|安装|收拾|准备|整理|打扫|办|买|订|定|安排|画|剪|切|热|叠|铺|搭|缝|补|填|换|充|泡|晾|晒|擦|刷|拖|扫|打包|打印|签|处理|解决|布置|设置|下载|配|调|化|梳|拌|腌|揉|擀|印|拍|录|存|算|改|翻译|做饭|洗碗)$/
+/** 好点了, 好一点, 好多了, 好些了: better (than before). */
+function better(c: Context): boolean {
+  const next = c.next
+  if (next === undefined) return false
+  if (/^(点|一点|些|一些|点儿|一点儿)$/.test(next.text)) return c.after.slice(1).every((t2) => t2.particle || /^(没|没有|吗|儿)$/.test(t2.text)) || c.after[1]?.text === '的'
+  // 好多了, 好很多 (not 好多人 "so many people").
+  return (/^(多|很多|得多)$/.test(next.text) && c.after.slice(1).length > 0 && c.after.slice(1).every((t2) => t2.particle)) || next.text === '多了'
+}
+function goodAsResult(c: Context, verb: AnnotatedToken): string {
+  if (better(c)) return 'better'
+  if (/^(说|讲|商量|约|谈|想)$/.test(verb.text)) return '(settled; agreed)'
+  return MAKING.test(verb.text) ? RESULT['好']! : '(well; properly)'
+}
+/** 很好找, 不好买, 挺好做: a degree word + 好 + something done, ending its clause, says how easy it is (segment.ts, `splitEasyTo`). */
+const EASE_DEGREE = /^(很|挺|真|太|不|蛮|特别|非常|比较|还|超|好|不太|不大|有点|更)$/
+function easyTo(c: Context): boolean {
+  return c.prev !== undefined && c.attached && EASE_DEGREE.test(c.prev.text) && acts(c.next) && c.after.slice(1).every((t2) => t2.particle)
+}
+/** Food, drink and takeout one orders: 宫保鸡丁, 外卖, 奶茶, 两个菜. */
+const FOOD_ENGLISH = /\b(dish|dishes|chicken|pork|beef|lamb|mutton|fish|noodle|noodles|rice|soup|tofu|dumpling|dumplings|takeout|takeaway|tea|coffee|drink|drinks|beer|meal|food|snack|snacks|pizza|hamburger|burger|stir-fried|stew|hot pot|hotpot|barbecue|kebab|duck|shrimp|eggs?|salad|dessert|cake|porridge|bun|buns|pancake|spicy)\b/i
+const isFood = (t2: AnnotatedToken | undefined): boolean =>
+  t2 !== undefined && t2.learnable && (FOOD.test(t2.text) || /(菜|饭|面|汤|茶|奶茶|咖啡|饮料|外卖|酒|肉|鸡|鸭|鱼|虾|饺子|包子)$/.test(t2.text) || FOOD_ENGLISH.test(t2.gloss))
+/** What 点 orders, past a count or a measure (点个外卖, 点几个菜, 点两份饺子). */
+function orderedThing(c: Context): AnnotatedToken | undefined {
+  return c.after.find((t2) => t2.learnable && !/^(个|一个|几个|两个|三个|份|一份|两份|几份|些|一些|一下|杯|一杯|碗|一碗|盘|一盘)$/.test(t2.text) && !NUMERALS.test(t2.text))
+}
+/** 点 with nothing after it orders when the one before only says who or how (随便点, 你点吧, 你们点了吗, 我们先点). */
+const ORDERS_ALONE = /^(随便|想|再|先|要|你|您|我|你们|我们|他|她|他们|大家|来|帮|都|还|没|一起|自己|已经|刚|就|多|赶紧|快)$/
+/** A money unit after a count: 三块, 五毛. */
+const MONEY_UNIT: Readonly<Record<string, number>> = { 块: 1, 元: 1, 毛: 0.1, 角: 0.1, 分: 0.01 }
+const countOf = (t2: AnnotatedToken | undefined): number | undefined => {
+  if (t2 === undefined) return undefined
+  if (/^\d+(\.\d+)?$/.test(t2.text)) return Number(t2.text)
+  const value = numberValue(t2.text)
+  return value !== undefined && value.low === value.high ? value.low : undefined
+}
+/** 1,234 and 12.5: digits with a comma every three. */
+function grouped(n: number): string {
+  const [whole, part] = String(Math.round(n * 100) / 100).split('.')
+  return whole!.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (part === undefined ? '' : `.${part}`)
+}
+const ordinalSuffix = (n: number): string => (n % 100 >= 11 && n % 100 <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th')
+/** A number written out (两百八十 "280", 三千五 "3,500", 五六十 "50–60", 第二十一 "21st"); digits show as they are. */
+function numberMeaning(token: AnnotatedToken): string {
+  const ordinal = token.text.startsWith('第')
+  const value = numberValue(ordinal ? token.text.slice(1) : token.text)
+  if (value === undefined) return token.gloss
+  if (ordinal) return `${grouped(value.low)}${ordinalSuffix(value.low)}`
+  return value.low === value.high ? grouped(value.low) : `${grouped(value.low)}–${grouped(value.high)}`
+}
+/**
+ * The number after a money unit with nothing after it is the next unit down, as it is said (三块五 ¥3.50, 四十八块五,
+ * 十块零五 ¥10.05, 五毛五): "50 cents (¥3.50)". The amount is read back through the clause's counts and units.
+ */
+function moneyTail(c: Context): string | undefined {
+  const tail = countOf(c.token)
+  // Nothing after it, or a price per unit (三块五一个, 两块五一斤).
+  const perUnit = c.next !== undefined && /^一(个|斤|份|碗|杯|瓶|盒|袋|包|次|位|天|晚|月|个月|年|公斤|块|张|件|双|把|本|条|只|根|盘|箱|桶|束|朵|颗|片|节|两)?$/.test(c.next.text)
+  if (tail === undefined || tail >= 10 || !Number.isInteger(tail) || !(c.next === undefined || c.next.particle || c.next.text === '钱' || perUnit)) return undefined
+  let at = c.before.length - 1
+  let zero = false
+  if (c.before[at]?.text === '零') {
+    zero = true
+    at--
+  }
+  // 一块五: the dictionary keeps 一块 as one word; its count is inside it.
+  const unitWord = c.before[at]?.text ?? ''
+  const unit = MONEY_UNIT[unitWord.slice(-1)]
+  const inside = unitWord.length > 1 ? countOf({ ...c.before[at]!, text: unitWord.slice(0, -1) }) : undefined
+  if (unit === undefined || unit === 0.01 || (unitWord.length === 1 ? countOf(c.before[at - 1]) : inside) === undefined) return undefined
+  if (inside !== undefined) {
+    const amount = inside * unit + tail * (unit / 10)
+    return `${Math.round(tail * (unit / 10) * 100)} cents (¥${amount.toFixed(2)})`
+  }
+  const scale = zero || unit < 1 ? unit / (zero && unit === 1 ? 100 : 10) : unit / 10
+  let total = tail * scale
+  for (let k = at; k >= 1; k -= 2) {
+    const u = MONEY_UNIT[c.before[k]!.text]
+    const n = countOf(c.before[k - 1])
+    if (u === undefined || n === undefined) break
+    total += n * u
+    if (c.before[k - 2]?.text === '零') k--
+  }
+  const cents = Math.round(tail * scale * 100)
+  return `${cents} cents (¥${total.toFixed(2)})`
+}
+/** A time unit right after a count: 两年, 三天, 五个月, 两个小时. */
+const TIME_AFTER_COUNT = /^(年|天|月|周|日|夜|晚|小时|分钟|秒|秒钟|星期|礼拜|个月|个星期|个礼拜|个小时)$/
+const timeCounted = (c: Context): boolean => {
+  const unit = c.prev
+  if (unit === undefined || !c.attached) return false
+  // 半年前, 几天前, 一会儿后: a length of time said as one word.
+  if (/^(半|几|好几|一|两|多)(年|天|月|周|个月|星期|礼拜|小时|分钟|会儿|阵子)$/.test(unit.text)) return true
+  let at = c.before.length - 2
+  if (c.before[at]?.text === '个' || c.before[at]?.text === '多') at--
+  const count = c.before[at]
+  return TIME_AFTER_COUNT.test(unit.text) && count !== undefined && (count.kind === 'number' || NUMERALS.test(count.text) || /^(几|半|多|好几|两个|几个|一个|三个)$/.test(count.text) || /^(两|几|一|三|四|五|六|七|八|九|十)个$/.test(count.text))
+}
+/** What a bill or a fee is for: 网费, 水电费 are words (the build); any other thing + 费 says the fee for it. */
+const USES_UP = /^(电|水|油|钱|时间|力气|劲|脑子|口舌|事|功夫|心|神)$/
+/** Money, a bill or a payment app in the clause: 微信转你了, 我转你五十, 房租转给房东. */
+const MONEY_WORDS = /^(钱|块|元|毛|账|红包|微信|支付宝|房租|押金|工资|定金|零钱|现金|转账|话费|网费|电费|水费)$/
+const talksMoney = (c: Context): boolean => [...c.before, ...c.after].some((t2) => MONEY_WORDS.test(t2.text) || /费$/.test(t2.text) || t2.kind === 'number' || (t2 !== c.next && NUMERALS.test(t2.text) && t2.text.length > 1))
+/** Means of getting somewhere: 坐车来 is coming by car, not bringing a car. */
+const TRAVELS = /^(坐|骑|开|走|打|乘|搭)$/
+const VEHICLE = /^(车|飞机|地铁|公交|公交车|出租车|高铁|火车|自行车|电动车|船|的|滴滴)$/
+/**
+ * 来 or 去 ending a clause after something carried (拿杯水来, 端上菜来, 买瓶酱油去): which way it is brought, not "to
+ * come". Not after a person (叫他来 "tell him to come") or a vehicle (坐车来 "come by car").
+ */
+function broughtHither(c: Context): boolean {
+  if (!c.after.every((t2) => t2.particle) || c.prev === undefined || !c.attached || !c.prev.learnable || acts(c.prev) || PRONOUNS.has(c.prev.text) || VEHICLE.test(c.prev.text)) return false
+  const verbAt = c.before.findIndex((t2) => isVerb(t2) && MOTION.test(t2.text) && !TRAVELS.test(t2.text))
+  return verbAt >= 0 && verbAt < c.before.length - 1 && !c.before.slice(verbAt + 1).some((t2) => /^(来|去)$/.test(t2.text))
+}
+
 const RULES: Record<string, Rule> = {
   块: (c) => pieceOrMoney(c),
+  // Round 7: 划算 is a quality (the build leads with "worth it"); 挤 after a degree word is crowded (地铁里好挤).
+  挤: (c) => (c.prev !== undefined && c.attached && DEGREE_BEFORE.test(c.prev.text) && c.prev.text !== '多' ? 'crowded; packed' : undefined),
+  // 我转你五十, 微信转你了, 转钱: sending money; 往左转, 转一圈 stay "to turn".
+  转给: (c) => (talksMoney(c) || c.translation.has(/ (transfer|transferred|pay|paid|send|sent) /) ? 'to transfer (money) to' : undefined),
+  // 房租交了吗, 网费该交了, 交水电费: paying a bill (交作业 hands in homework).
+  交: (c) => ([...c.before, ...c.after].some((t2) => /(费|租|税|钱|押金|罚款|账单)$/.test(t2.text)) || c.translation.has(/ (pay|pays|paid|paying) /) ? 'to pay (a bill)' : undefined),
+  // 扫一下这个码, 扫码: scanning a code (CC-CEDICT leads with sweeping).
+  扫: (c) => (c.after.some((t2) => /码$/.test(t2.text)) || c.translation.has(/ (scan|scans|scanned|scanning) /) ? 'to scan' : undefined),
+  // 网费 and 水电费 are words; any other thing + 费 is the fee for it. 很费电, 费时间: uses a lot of.
+  费: (c) => {
+    if (c.token.numbered !== 'fei4') return undefined
+    if ((c.object !== undefined && USES_UP.test(c.object.text)) || (c.prev !== undefined && c.attached && DEGREE_BEFORE.test(c.prev.text))) return 'to use (a lot of); to cost'
+    return c.prev !== undefined && c.attached && c.prev.learnable && !acts(c.prev) && !PRONOUNS.has(c.prev.text) ? 'fee; bill' : undefined
+  },
+  // 两年前, 三天前: ago. 三天后, 两个月后: later.
+  前: (c) => (timeCounted(c) ? 'ago; before' : undefined),
+  内: (c) => (timeCounted(c) ? 'within' : undefined),
+  // The round-7 blind set, scored once, then fixed. 包水电, 包吃住: included (CC-CEDICT leads with "to cover").
+  包: (c) => ([...c.after].some((t2) => /^(水电|吃|住|吃住|饭|早餐|早饭|邮|税|物业|网|网费|水电费)$/.test(t2.text)) || c.translation.has(/ (include|includes|included|including) /) ? 'to include' : undefined),
+  // 衣服收了, 收被子: bringing laundry in (收快递 still receives).
+  收: (c) => ([...c.before, ...c.after].some((t2) => /^(衣服|被子|床单|被单|毛巾|袜子|裤子|晾的)$/.test(t2.text)) && !c.after.some((t2) => /^(快递|钱|到)$/.test(t2.text)) ? 'to bring in; to put away' : undefined),
+  // 没事, 没事的, 没事儿: it's OK (said on its own).
+  没事: (c) => (c.after.every((t2) => t2.particle || t2.text === '儿') && (c.clauseStart || c.before.every((t2) => /^(我|你|他|她|都|也|真|就|应该)$/.test(t2.text))) ? "it's OK; it's nothing" : undefined),
+  // 超好吃, 超便宜: super (CC-CEDICT leads with "to exceed").
+  超: (c) => (c.next !== undefined && c.next.start === c.token.end && (isQuality(c.dictionary, c.next) || /^好./.test(c.next.text) || /^(好|便宜|贵|大|小|快|慢|多|少|热|冷|累|忙|难|帅|美|可爱|喜欢|爱)$/.test(c.next.text)) ? 'super; very' : undefined),
+  // 好些了, 好些没有: a bit better (好些 "a good deal of" before a thing).
+  好些: (c) => (c.after.every((t2) => t2.particle || /^(没|没有)$/.test(t2.text)) && c.after.length > 0 ? 'a bit better' : undefined),
+  后: (c) => (timeCounted(c) ? 'later; after' : undefined),
+  // 我排在第二十位, 第三位: a place in a line or a ranking.
+  位: (c) => (c.prev !== undefined && c.attached && c.prev.text.startsWith('第') ? 'place (in a line or ranking)' : undefined),
   // 五块三毛, 几毛钱: a tenth of a yuan.
   毛: (c) => (c.token.numbered === 'mao2' && afterCount(c) ? 'ten cents (0.1 yuan)' : undefined),
   角: (c) => (c.token.numbered === 'jiao3' && afterCount(c) && !/^(形|度)/.test(c.next?.text ?? '') ? 'ten cents (0.1 yuan)' : undefined),
@@ -723,7 +887,8 @@ const RULES: Record<string, Rule> = {
   // 打完折, 打了八折: 打折 said in two parts. 折 alone after 打 is the discount.
   折: (c) => (c.before.some((t2, i) => t2.text === '打' && i >= c.before.length - 3) || /^[一二三四五六七八九几]$/.test(c.prev?.text ?? '') ? 'discount (打折)' : undefined),
   // 我给你转了五十块, 转钱, 转账: sending money.
-  转: (c) => (c.token.numbered === 'zhuan3' && (c.after.some((t2) => /^(钱|块|元|账)$/.test(t2.text)) || c.after.some((t2) => t2.text === '红包') || c.translation.has(/ (transfer|transferred|sent|send) /)) ? 'to transfer (money)' : undefined),
+  // Round 7: with WeChat or Alipay, an amount, or a person right after it (我转你五十, 微信转你了).
+  转: (c) => (c.token.numbered === 'zhuan3' && (talksMoney(c) || (c.next !== undefined && c.next.start === c.token.end && PRONOUN.test(c.next.text) && c.next.text !== '自己') || c.translation.has(/ (transfer|transferred|sent|send) /)) ? 'to transfer (money)' : undefined),
   // 这次我来, 三次, 每次: a time (the build's first sense; CC-CEDICT's measure sense reads "enumerated events: time").
   次: (c) => (afterMeasureLead(c) ? 'time; occasion' : undefined),
   // 我属狗, 你属什么？: the year one was born in (the build's first sense); before anything else, belonging.
@@ -789,11 +954,12 @@ const RULES: Record<string, Rule> = {
   // 我来洗碗, 我来吧: taking a job on, said right after 我. 我来了, 我马上就来, 我们下次再来, 他来洗碗 stay "to come".
   来: (c) => {
     const t = c.translation
+    if (broughtHither(c)) return DIRECTION['来']
     if (t.has(/ (come|comes|came|coming) /)) return 'to come'
     const subject = c.prev?.text
     if (subject === undefined || !/^(我|我们|咱|咱们)$/.test(subject)) return undefined
     const onItsOwn = c.after.every((t2) => t2.particle && !/^(了|过|着)$/.test(t2.text))
-    if (!onItsOwn && !(c.next !== undefined && acts(c.next) && !/^(来|去|到|回)/.test(c.next.text))) return undefined
+    if (!onItsOwn && !(c.next !== undefined && (acts(c.next) || c.next.text === '点') && !/^(来|去|到|回)/.test(c.next.text))) return undefined
     return subject === '我' || subject === '咱' ? "let me; I'll (do it)" : "let's; we'll (do it)"
   },
   // 饭 is the meal (饭好了, 做饭); rice only with rice in the line: a bowl of it (一碗饭, 两碗饭), or "rice" in the English.
@@ -892,7 +1058,19 @@ const RULES: Record<string, Rule> = {
     // 买点菜, 喝点水, 多穿点: after a verb it is "a little" (去点菜 "go and order": 去 takes a verb).
     if (c.attached && isVerb(c.prev) && !t.has(/ (order|orders|ordered|ordering) /)) return 'a little; some'
     if (t.has(/ (order|orders|ordered|ordering) /) || c.after.some((t2) => /^(菜|外卖|东西|饭|餐|单|一份)/.test(t2.text))) return 'to order'
+    // Round 7: 三点五米, 一点五倍: a decimal point between two numbers and before a unit.
+    if (c.prev !== undefined && c.attached && NUMERALS.test(c.prev.text) && c.next !== undefined && NUMERALS.test(c.next.text) && c.after[1] !== undefined && c.after[1].learnable && !/^(分|刻|半|钟|多)/.test(c.after[1].text)) return 'point (decimal)'
     if (c.prev !== undefined && NUMERALS.test(c.prev.text)) return "o'clock"
+    // Round 7: what is ordered (想点个宫保鸡丁, 点两杯奶茶, 你想点什么), or nothing after one who orders (随便点, 你们点了吗).
+    const thing = orderedThing(c)
+    // 点一下这个按钮, 你点一下: tapping (not food).
+    if (c.next !== undefined && /^(一下|下)$/.test(c.next.text) && !isFood(thing)) return 'to tap; to click'
+    if (isFood(thing) || (thing !== undefined && /^(什么|啥|哪个|哪些)$/.test(thing.text))) return 'to order'
+    if (thing === undefined && c.prev !== undefined && ORDERS_ALONE.test(c.prev.text) && !c.after.some((t2) => t2.text === '儿')) return 'to order'
+    // 好点了, 快点, 便宜点, 小声点: a bit (more so).
+    if (c.prev !== undefined && c.attached && (c.prev.text === '好' || DEGREE_BEFORE.test(c.prev.text) || isQuality(c.dictionary, c.prev) || /^(快|慢|早|晚|大|小|便宜|贵|轻|重|近|远|高|低|小声|大声|安静|干净|认真|仔细|小心|多|少)$/.test(c.prev.text))) return 'a bit'
+    // 想点办法, 再加点盐: some (of a thing).
+    if (thing !== undefined) return 'a little; some'
     if (t.has(/ (bit|little|some) /)) return 'a bit'
     return undefined
   },
@@ -938,7 +1116,12 @@ const RULES: Record<string, Rule> = {
       if (c.before.some((t2, i) => PRONOUNS.has(t2.text) || isAddressWord(t2.text) || nameParts(c.dictionary, c.tokens, c.index - c.before.length + i) !== undefined || /^(身体|最近|一切|家里|家人)$/.test(t2.text))) return 'well; fine'
       if (c.before.length >= 2) return 'OK?'
     }
-    if (c.attached && isVerb(c.prev)) return RESULT['好']!
+    // Round 7: 你好点了没, 我感冒好点了, 吃了药好多了: better. 很好找, 不好买: easy to.
+    if (better(c)) return 'better'
+    if (easyTo(c)) return 'easy to'
+    // 想好了吗, 我们说好了: decided, agreed (想 and 说 take a verb after them, so they are not counted as verbs).
+    if (c.prev !== undefined && c.attached && /^(想|说)$/.test(c.prev.text) && c.next?.text === '了') return '(settled; agreed)'
+    if (c.attached && isVerb(c.prev)) return goodAsResult(c, c.prev)
     // 饭好了, 衣服好了: what was being made or waited for is ready (the round-4 blind set's 好 "good"). Only with the
     // thing alone before it: 今天天气好了 stays "good".
     // 饭快好了, 饭马上就好了, 饭还没好: with "about to", "soon" or "not yet" between them it is still being made.
@@ -954,12 +1137,17 @@ const RULES: Record<string, Rule> = {
     if (c.next !== undefined && /^(多|少)$/.test(c.next.text)) return 'so (many; much)'
     if (isDegree(c)) return 'so; very'
     if (c.next !== undefined && c.next.learnable && t.has(/ (so|very|really|such|quite) /)) return 'so; very'
+    // 好漂亮的花！, 好大的雨: an exclamation about a thing.
+    if (c.clauseStart && c.after[1]?.text === '的' && c.next !== undefined && c.next.start === c.token.end && (c.next.text.length === 1 || isQuality(c.dictionary, c.next)) && !acts(c.next)) return 'so; very'
     // 好冷啊, 好累呀: an exclamation.
     if (c.next !== undefined && c.next.learnable && c.after.length === 2 && /^(啊|呀|哦|哇|了)$/.test(c.after[1]!.text)) return 'so; very'
     return 'good'
   },
   多: (c) => {
     const t = c.translation
+    // Round 7 (the round-7 blind set): 一个多小时, 十多个人, 两百多, 五十多岁, 一年多: more than (a count).
+    const prev = c.prev
+    if (prev !== undefined && c.attached && (prev.kind === 'number' || (NUMERALS.test(prev.text) && prev.text !== '半') || /^[一二两三四五六七八九十几]+个$/.test(prev.text) || (/^(年|天|月|岁|斤|块|米|公斤|公里|周|倍|分钟|小时|次)$/.test(prev.text) && c.before.length >= 2 && (c.before[c.before.length - 2]!.kind === 'number' || NUMERALS.test(c.before[c.before.length - 2]!.text))))) return 'more than; over'
     if (c.prev !== undefined && /^(很|太|好|这么|那么|特别|非常|挺|最)$/.test(c.prev.text)) return 'many; much'
     if (c.next !== undefined && c.next.learnable && t.has(/ (more|extra) /)) return 'more'
     // 多吃一点, 多穿点: do more of it.
@@ -1114,10 +1302,12 @@ const RULES: Record<string, Rule> = {
     // The round-6B blind set: 下了地铁 "got off the subway", 下菜, 下饺子 "put the dumplings in" (into the pot).
     const object = c.object?.text ?? ''
     if (/^(地铁|公交|公交车|车|飞机|火车|高铁|动车|船|出租车|大巴|电梯)$/.test(object)) return 'to get off'
-    if (/^(菜|饺子|面|面条|馄饨|汤圆|米|米饭|粉|肉|鱼|虾|丸子|青菜|锅)$/.test(object)) return 'to put in (to cook)'
+    // 下碗面, 下两包饺子: past a measure (the round-7 blind set).
+    const food = c.after.find((t2) => t2.learnable && !/^(碗|一碗|两碗|包|一包|袋|一袋|盘|一盘|锅|点|一点|些|一些|个|一个|了)$/.test(t2.text) && !NUMERALS.test(t2.text))?.text ?? ''
+    if (/^(菜|饺子|面|面条|馄饨|汤圆|米|米饭|粉|肉|鱼|虾|丸子|青菜|锅)$/.test(object) || /^(饺子|面|面条|馄饨|汤圆|粉|米线)$/.test(food)) return 'to put in (to cook)'
     // 水下不去, 放得下: a direction, can or cannot.
     if (c.next !== undefined && /^(不|得)$/.test(c.next.text) && /^(去|来)/.test(c.after[1]?.text ?? '')) return '(down)'
-    if (c.next !== undefined && /^(雨|雪)/.test(c.next.text)) return 'to fall (rain, snow)'
+    if (c.after.slice(0, 2).some((t2) => /^(雨|雪|大雨|小雨|大雪)$/.test(t2.text))) return 'to fall (rain, snow)'
     if (c.attached && isVerb(c.prev)) return RESULT['下']
     if (c.prev !== undefined && c.prev.learnable && !isVerb(c.prev)) return 'under; below'
     if (c.next !== undefined && /^(班|课|楼|车|床)/.test(c.next.text)) return 'to finish; to get off'
@@ -1195,6 +1385,7 @@ const RULES: Record<string, Rule> = {
     return 'to wait (for)'
   },
   不想: () => "don't want to",
+  去: (c) => (broughtHither(c) ? DIRECTION['去'] : undefined),
   // 疼得厉害, 雨下得好厉害: how badly; otherwise 你好厉害 "amazing" (the first sense).
   厉害: (c) => (c.before.some((t2) => t2.text === '得') || c.translation.has(/ (badly|severe|severely|terrible|terribly|a lot|so much|heavily|hard) /) ? 'badly; severely' : undefined),
   // At home 加油 is "come on!" (the first sense); with a car or fuel in the line it is filling up.
@@ -1314,9 +1505,8 @@ function fallback(list: readonly Alternative[], classifierOk: boolean): string |
 export function meaningInSentence(dictionary: Dictionary, tokens: readonly AnnotatedToken[], index: number, translation = ''): SentenceMeaning {
   const token = tokens[index]
   if (token === undefined || (token.kind !== 'word' && token.kind !== 'number')) return { meaning: '', source: 'dictionary' }
-  if (token.kind === 'number' || token.entryId < 0) {
-    return { meaning: token.gloss, source: 'dictionary' }
-  }
+  if (token.kind === 'number') return { meaning: numberMeaning(token), source: 'rule' }
+  if (token.entryId < 0) return { meaning: token.gloss, source: 'dictionary' }
   const name = nameAt(dictionary, tokens, index)
   if (name !== undefined) return { meaning: name, source: 'rule' }
   const title = titleMeaning(dictionary, tokens, index)
@@ -1333,9 +1523,14 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
   }
   // Right after a verb, a result or direction (吃完, 做好, 关上, 拿来) — unless the word has its own rule.
   if (context.attached && isVerb(context.prev) && token.text !== '到' && token.text !== '开' && !asksOk(context)) {
-    const result = RESULT[token.text] ?? (MOTION.test(context.prev.text) ? DIRECTION[token.text] : undefined)
+    // 坐车来, 开车去, 打车回来: how one comes or goes, not a direction after carrying (round 7, seen while attacking 拿杯水来).
+    const travels = /^(坐|骑|开|打|乘|搭)(车|飞机|地铁|公交|出租|的|船|高铁|火车)/.test(context.prev.text)
+    const result = token.text === '好' ? goodAsResult(context, context.prev) : (RESULT[token.text] ?? (MOTION.test(context.prev.text) && !travels ? DIRECTION[token.text] : undefined))
     if (result !== undefined) return { meaning: result, source: 'rule' }
   }
+  // 三块五, 十块零五: the next unit down after a money unit.
+  const tail = NUMERALS.test(token.text) ? moneyTail(context) : undefined
+  if (tail !== undefined) return { meaning: tail, source: 'rule' }
   const rule = RULES[token.text]
   if (rule !== undefined) {
     const meaning = rule(context)

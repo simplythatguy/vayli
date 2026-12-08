@@ -1503,12 +1503,13 @@ do {
   check(far.deliver(out("我们", "zh"), item: "fresh", receivedMs: 1, atMs: 1) == ["fresh"], "a two-character piece far from the end is delivered at once")
   var near = RotationRepeat<String>(switchedMs: 0, oldSaid: ["我们先吃饭，然后再打扫厨房，最后一起看电影。"])
   check(near.deliver(out("电影。", "zh"), item: "held", receivedMs: 1, atMs: 1).isEmpty, "near the end it may start a run")
-  // Council round 6 (Sol 3): matching words cannot tell a replay from new words that begin the same way; the replacement's
-  // own transcript can. A replay translates audio the replacement never heard; new words are heard (input) first.
+  // Council round 6 (Sol 3) and round 7 (A-1): matching words cannot tell a replay from new words that begin the same way
+  // or say the same thing in other words; the replacement's own transcript can. A replay translates audio the replacement
+  // never heard; new words are heard (input) first, at least 103 ms before their first translation piece.
   func heard(_ text: String, _ language: String = "zh") -> ServerEvent { .transcript(kind: .input, text: text, language: language) }
   // Sol's case: old "I will wash the dishes tonight." (it heard 我今晚洗碗。); after the switch the speaker says 我明天洗碗。.
   for pieces in [["I will wash the dishes", " tomorrow."], ["I", " will", " wash", " the", " dishes", " tomorrow."], ["I will wash the dishes tomorrow."]] {
-    var again = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."], oldHeard: ["我今晚", "洗碗。"])
+    var again = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."])
     let said: [(String, ServerEvent, Double)] = pieces.enumerated().flatMap { index, piece -> [(String, ServerEvent, Double)] in
       [(piece, out(piece), 2400 + Double(index) * 300), ("\(piece)~", voice(), 2450 + Double(index) * 300)]
     }
@@ -1516,32 +1517,50 @@ do {
     let kept = replay(&again, events)
     check(kept == events.map(\.0) && again.droppedPieces == 0, "new words said again are heard whole (\(pieces)): \(kept)")
   }
+  // The reviewer's paraphrase (round 7): old heard 今晚我来洗碗, fresh 碗明天再刷吧 (no two characters in common) translated as
+  // "I will wash the dishes" + " tomorrow.": heard whole.
+  var paraphrase = RotationRepeat<String>(switchedMs: 0, oldSaid: [" I will wash the dishes tonight."])
+  let paraphraseKept = replay(&paraphrase, [("in", heard("碗明天再刷吧"), 3000), ("out1", out(" I will wash the dishes"), 4500), ("out2", out(" tomorrow."), 5500)])
+  check(paraphraseKept == ["in", "out1", "out2"], "a paraphrase of what was said before the switch is heard whole (\(paraphraseKept))")
+  // Its translation 100 ms after the input (the measured minimum is 103 ms): heard; 50 ms after: taken as from before it.
+  var quick = RotationRepeat<String>(switchedMs: 0, oldSaid: [" I will wash the dishes tonight."])
+  check(replay(&quick, [("in", heard("碗明天再刷吧"), 3000), ("out1", out(" I will wash the dishes"), 3100), ("out2", out(" tomorrow."), 3600)]) == ["in", "out1", "out2"],
+        "output from the minimum lead after the first input is heard")
+  // The reviewer's late input (round 7): the first output piece 300 ms before the input that it translates. Output before
+  // its input was never recorded (0 of 60 lines, 221 of 221 translation starts), so the piece is taken as a replay and
+  // dropped; what comes after the input is heard. (This is what the rule does not survive.)
+  var lateInput = RotationRepeat<String>(switchedMs: 0, oldSaid: [" I will wash the dishes tonight."])
+  let lateKept = replay(&lateInput, [("out1", out(" I will wash the dishes"), 2500), ("in", heard("我明天会洗碗"), 2800), ("out2", out(" tomorrow."), 3500)])
+  check(lateKept == ["in", "out2"], "output before any new input is decided by the words (\(lateKept))")
   // The other direction: the Chinese session heard "I will wash the dishes tonight." and said 我今晚洗碗。
-  var againZh = RotationRepeat<String>(switchedMs: 0, oldSaid: ["我今晚洗碗。"], oldHeard: [" I will wash the", " dishes tonight."])
+  var againZh = RotationRepeat<String>(switchedMs: 0, oldSaid: ["我今晚洗碗。"])
   let againZhKept = replay(&againZh, [("i1", heard(" I will wash", "en"), 1000), ("t1", out("我今晚", "zh"), 2000), ("t2", out("洗碗。", "zh"), 2300)])
   check(againZhKept == ["i1", "t1", "t2"], "the same in Chinese (\(againZhKept))")
-  // A replay with nothing heard again is still dropped: the same pieces, the replacement hearing other words.
-  var replayed = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."], oldHeard: ["我今晚", "洗碗。"])
-  let replayedKept = replay(&replayed, [("i1", heard("我们一起"), 1000), ("t1", out("I will wash the dishes"), 2400), ("t2", out(" tonight."), 2700), ("t3", out(" Then we can go"), 3700)])
+  // A replay before the replacement has heard anything is dropped; what follows its first input is heard.
+  var replayed = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."])
+  let replayedKept = replay(&replayed, [("t1", out("I will wash the dishes"), 2400), ("t2", out(" tonight."), 2700), ("i1", heard("我们一起"), 3000), ("t3", out(" Then we can go"), 3700)])
   check(replayedKept == ["i1", "t3"] && replayed.droppedText == "I will wash the dishes tonight.", "a replay is still dropped (\(replayedKept))")
-  // A sentence that straddles the switch: begun before it (the old connection heard 这个周末我们一起去), finished after
-  // (超市买菜吧。). The replacement says the first part again, then the new part: the first is dropped, the second heard.
-  var straddle = RotationRepeat<String>(switchedMs: 0, oldSaid: ["This weekend, let's go"], oldHeard: ["这个周末", "我们一起去"])
-  let straddleKept = replay(&straddle, [("i1", heard("超市买菜吧。"), 1100), ("t1", out("This weekend, let's go"), 2200), ("t2", out(" to the supermarket to buy groceries."), 2600)])
+  // The same replay after the replacement has heard new words: heard (a repeat, the least harm).
+  var replayLate = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."])
+  let replayLateKept = replay(&replayLate, [("i1", heard("我们一起"), 1000), ("t1", out("I will wash the dishes"), 2400), ("t2", out(" tonight."), 2700)])
+  check(replayLateKept == ["i1", "t1", "t2"], "a replay after the first new input is heard (\(replayLateKept))")
+  // A sentence that straddles the switch: begun before it (the old connection said "This weekend, let's go"), finished after
+  // (超市买菜吧。). The part said again before the replacement's input is dropped; the new part heard.
+  var straddle = RotationRepeat<String>(switchedMs: 0, oldSaid: ["This weekend, let's go"])
+  let straddleKept = replay(&straddle, [("t1", out("This weekend, let's go"), 2200), ("i1", heard("超市买菜吧。"), 2300), ("t2", out(" to the supermarket to buy groceries."), 2600)])
   check(straddleKept == ["i1", "t2"], "a sentence across the switch: the said-again part dropped, the new part heard (\(straddleKept))")
-  // A new sentence with the same opening a few seconds later: heard again, delivered whole.
-  var sameOpening = RotationRepeat<String>(switchedMs: 0, oldSaid: [" I bought milk and eggs this morning."], oldHeard: ["我今天早上", "买了牛奶和鸡蛋。"])
+  // A new sentence with the same opening a few seconds later: delivered whole.
+  var sameOpening = RotationRepeat<String>(switchedMs: 0, oldSaid: [" I bought milk and eggs this morning."])
   let sameOpeningKept = replay(&sameOpening, [("i1", heard("我今天早上"), 3000), ("i2", heard("买了面包。"), 4000), ("t1", out("I bought"), 4400), ("t2", out(" bread this morning."), 5300)])
   check(sameOpeningKept == ["i1", "i2", "t1", "t2"], "the same opening said again is heard whole (\(sameOpeningKept))")
-  // What is held when the replacement hears words again is delivered at once, in order, and the filter ends.
-  var held = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."], oldHeard: ["我今晚洗碗。"])
-  check(held.deliver(out("I will"), item: "t1", receivedMs: 1000, atMs: 1000).isEmpty && held.deliver(heard("洗碗"), item: "i1", receivedMs: 1100, atMs: 1100) == ["t1", "i1"]
-        && held.state == .done && held.heardAgain, "held words are delivered when words are heard again")
-  // Two characters heard again by chance (的市) end the filter too: a replay after it is heard (a repeat, the least harm).
-  var chance = RotationRepeat<String>(switchedMs: 0, oldSaid: ["the kitchen and living room,"], oldHeard: ["站旁边的市场"])
-  check(replay(&chance, [("i1", heard("我们去的市"), 900), ("t1", out("the kitchen and"), 1000), ("t2", out(" living room,"), 1300)]) == ["i1", "t1", "t2"], "a chance two-character match lets a replay through")
-  check(RotationRepeatRule.sharesRun(RotationRepeatRule.units("我明天洗碗"), RotationRepeatRule.units("我今晚洗碗")) && !RotationRepeatRule.sharesRun(RotationRepeatRule.units("我明天刷碗"), RotationRepeatRule.units("我今晚洗碗")),
-        "a shared run is two units in a row")
+  // What is held when output comes after the replacement's first input is delivered at once, in order, and the filter ends.
+  var held = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."])
+  check(held.deliver(out("I will"), item: "t1", receivedMs: 1000, atMs: 1000).isEmpty && held.deliver(heard("洗碗"), item: "i1", receivedMs: 1100, atMs: 1100) == ["i1"]
+        && held.deliver(out(" wash"), item: "t2", receivedMs: 1300, atMs: 1300) == ["t1", "t2"] && held.state == .done && held.firstInputMs == 1100,
+        "held words are delivered with the first output after the replacement's input")
+  // An input piece with no words (punctuation, noise) is not new speech.
+  var empty = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."])
+  check(empty.deliver(heard("。"), item: "i0", receivedMs: 500, atMs: 500) == ["i0"] && empty.firstInputMs == nil, "an input with no words starts nothing")
 }
 
 // RotationPlan.owesOutput: what keeps a drain open.

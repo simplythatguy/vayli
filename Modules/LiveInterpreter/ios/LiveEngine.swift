@@ -79,6 +79,10 @@ final class LiveEngine {
   private var captureGate = CaptureGate(detector: nil)
   private var talkOverHeld: Set<String> = []
   private var talkOverCount = 0
+  private var talkOverReactions = 0
+  /// A talk-over stretch just ended under the loudspeaker: the voice detector hears the cleaned microphone until it
+  /// has closed the talker's utterance (otherwise it would stay open, frozen, until the phone stops).
+  private var talkClosing = false
   private var talkOverPausedMs = 0.0
   private var ticker: DispatchSourceTimer?
   private var startCompletion: (() -> Void)?
@@ -270,6 +274,8 @@ final class LiveEngine {
     captureGate = CaptureGate(detector: talkOver)
     talkOverHeld = []
     talkOverCount = 0
+    talkOverReactions = 0
+    talkClosing = false
     talkOverPausedMs = 0
     applyPlan(ports: activation.ports, restart: false)
     setState(.connecting, .none, "Opening both sessions")
@@ -1006,7 +1012,7 @@ final class LiveEngine {
       let message = LiveProtocol.audioMessage(chunk.samples)
       for session in sessions where gated.isImmediate(for: session.target) { session.send(message) }
       let step = captureGate.push(gated)
-      if let onset = step.onset { talkOverStarted(onset) }
+      for event in step.events { talkOver(event) }
       for decided in step.decided { deliver(decided) }
     }
     // The early calls, while the person is still talking.
@@ -1022,7 +1028,8 @@ final class LiveEngine {
   /// turn taking and utterances see it unless it is the phone's own voice.
   private func deliver(_ chunk: CaptureGate.Chunk) {
     let silence = LiveProtocol.audioMessage([Int16](repeating: 0, count: chunk.samples.count))
-    let real = LiveProtocol.audioMessage(chunk.samples)
+    // A talker over the loudspeaker is heard with the phone's echo subtracted (`CaptureGate.Chunk.heard`).
+    let real = LiveProtocol.audioMessage(chunk.heard)
     for session in sessions where !chunk.isImmediate(for: session.target) {
       session.send(chunk.isSilenced(for: session.target) ? silence : real)
     }
@@ -1041,7 +1048,10 @@ final class LiveEngine {
     // While the loudspeaker plays, the detector is frozen: the phone's own voice neither starts
     // nor ends an utterance (measured: feeding it silence split the owner's ongoing sentence,
     // feeding it the echo merged separate ones). Speech over the speaker (`talk`) is heard.
-    let events = isEcho ? [] : vad.process(chunk.samples, startSample: chunk.start)
+    // After a talker over the speaker it runs on the cleaned microphone until their utterance closes.
+    if chunk.decision == .talk { talkClosing = true } else if chunk.decision == .clear || !vad.isSpeaking { talkClosing = false }
+    let heard = isEcho ? (talkClosing ? chunk.cleaned : nil) : chunk.heard
+    let events = heard.map { vad.process($0, startSample: chunk.start) } ?? []
     // Connection rotation opens and switches at quiet moments (RotationPlan).
     let unvoicedMs = Double(vad.analysedEnd - vad.lastVoicedEnd) / Double(LiveProtocol.inputSampleRate) * 1000
     sessions.forEach { $0.speech(unvoicedMs: unvoicedMs) }
@@ -1079,25 +1089,34 @@ final class LiveEngine {
     echoSimulator?.add(startMs: atMs, samples: at16k)
   }
 
-  /// Someone is talking over the loudspeaker: its voice stops at once and keeps what it had not played; the
-  /// sessions already hear the talker from just before their first word (`CaptureGate`). The rest plays when
-  /// the talker has stopped (`resumeAfterTalkOver`).
-  private func talkOverStarted(_ onset: TalkOverDetector.Onset) {
+  /// Someone talking over the loudspeaker (`CaptureGate`). The sessions hear them, the phone's echo subtracted, from
+  /// just before their first word. The phone keeps speaking through a reaction (a stretch that ends within
+  /// `CaptureGate.reactionMaxMs`); a reply stops its voice, which keeps what it had not played, from the start of the
+  /// syllable it was saying (`TranslationVoice.pause`). The rest plays when the talker has stopped (`resumeAfterTalkOver`).
+  private func talkOver(_ event: CaptureGate.Event) {
     let nowMs = MonotonicClock.nowMs()
-    let stopMs = nowMs + (route?.outputLatencyMs ?? 0)
-    var paused: [String] = []
-    for (target, voice) in voices where isSpeakerVoice(target) && !talkOverHeld.contains(target) && !voice.isHeld {
-      let held = voice.pause()
-      echoGates[target]?.close(atMs: stopMs)
-      talkOverHeld.insert(target)
-      talkOverPausedMs += held
-      paused.append("\(target) (\(Int(held)) ms kept)")
+    switch event {
+    case .started(let onset):
+      log.info("talk-over: speech over the loudspeaker since \(Int(nowMs - onset.atMs)) ms ago, decided after \(Int(onset.decidedAtMs - onset.atMs)) ms by \(String(format: "%.1f", self.talkOver?.stats.lastOnsetExcessDb ?? 0)) dB; the phone keeps speaking")
+    case .reaction(_, let lengthMs):
+      talkOverReactions += 1
+      log.info("talk-over: a reaction (\(Int(lengthMs)) ms over the loudspeaker, \(self.talkOverReactions) so far); the phone spoke through it")
+    case .reply(let onset):
+      let stopMs = nowMs + (route?.outputLatencyMs ?? 0)
+      var paused: [String] = []
+      for (target, voice) in voices where isSpeakerVoice(target) && !talkOverHeld.contains(target) && !voice.isHeld {
+        let held = voice.pause()
+        echoGates[target]?.close(atMs: stopMs)
+        talkOverHeld.insert(target)
+        talkOverPausedMs += held
+        paused.append("\(target) (\(Int(held)) ms kept, \(Int(voice.lastResumeRepeatMs)) ms of it heard already)")
+      }
+      talkOver?.reference.cut(afterMs: stopMs)
+      echoSimulator?.cut(afterMs: stopMs)
+      talkOverCount += 1
+      let detector = talkOver?.stats
+      log.info("talk-over \(self.talkOverCount): a reply, \(Int(nowMs - onset.atMs)) ms over the loudspeaker; paused \(paused.joined(separator: ", "), privacy: .public); \(Self.describe(detector), privacy: .public)")
     }
-    talkOver?.reference.cut(afterMs: stopMs)
-    echoSimulator?.cut(afterMs: stopMs)
-    talkOverCount += 1
-    let detector = talkOver?.stats
-    log.info("talk-over \(self.talkOverCount): speech over the loudspeaker since \(Int(nowMs - onset.atMs)) ms ago, decided after \(Int(onset.decidedAtMs - onset.atMs)) ms by \(String(format: "%.1f", detector?.lastOnsetExcessDb ?? 0)) dB; paused \(paused.joined(separator: ", "), privacy: .public); \(Self.describe(detector), privacy: .public)")
   }
 
   /// The talker has stopped (no speech on the microphone for `TurnTaking.windowMs`): the paused voice plays

@@ -85,6 +85,49 @@ const echoPair = (k: number): Line[] => {
   const other = pair.asks === 'zh' ? 'en' : 'zh'
   return [asLine(pair.question, pair.asks), asLine(pair.answer, other)]
 }
+/** Reciprocal exchanges (council round 7, UX-1): one person says a line, the other answers in the same words in the other
+ * language, so the answer's translation is the whole of the first line. [English, Chinese]; either may come first. */
+const reciprocal: [string, string][] = [
+  ['Good night.', '晚安。'],
+  ['Thank you.', '谢谢。'],
+  ['Okay.', '好的。'],
+  ['See you tomorrow.', '明天见。'],
+  ['Good morning.', '早上好。'],
+  ['No problem.', '没问题。'],
+  ['Hello.', '你好。'],
+  ['Happy birthday!', '生日快乐！'],
+  ['Happy New Year!', '新年快乐！'],
+  ['How are you?', '你好吗？'],
+  ['Have a good weekend.', '周末愉快。'],
+  ['Thank you for dinner.', '谢谢你的晚饭。'],
+  ['Thanks for your hard work.', '辛苦了。'],
+]
+/** The exchange: the first line and the answer in the same words, `first` the language of the first line. */
+const reciprocalPair = (k: number, first: 'en' | 'zh'): Line[] => {
+  const [en, zh] = reciprocal[k % reciprocal.length]
+  const english = asLine([en, [zh]], 'en')
+  const chinese = asLine([zh, [` ${en}`]], 'zh')
+  return first === 'en' ? [english, chinese] : [chinese, english]
+}
+/** Ordinary lines after an exchange (three, or `count`): the answerer's language, the other, the answerer's again, … */
+const after = (answer: 'en' | 'zh', from: number, count = 3): Line[] => {
+  const a = (i: number) => (answer === 'zh' ? asLine(chinese[(from + i) % chinese.length], 'zh') : asLine(english[(from + i) % english.length], 'en'))
+  const b = (i: number) => (answer === 'zh' ? asLine(english[(from + i) % english.length], 'en') : asLine(chinese[(from + i) % chinese.length], 'zh'))
+  return Array.from({ length: count }, (_, i) => (i % 2 === 0 ? a(i / 2) : b((i - 1) / 2)))
+}
+/** Longer answers that begin with the first line's words and go on (晚安，明天见。 after "Good night."), in both directions:
+ * the first line and the answer, each with its translation in pieces. */
+const longerAnswers: [Line, Line][] = [
+  [asLine(['Good night.', ['晚安。']], 'en'), asLine(['晚安，明天见。', [' Good night,', ' see you tomorrow.']], 'zh')],
+  [asLine(['Thank you.', ['谢谢。']], 'en'), asLine(['谢谢，你太好了。', [' Thank you,', " you're so kind."]], 'zh')],
+  [asLine(['Okay.', ['好的。']], 'en'), asLine(['好的，我知道了。', [' Okay,', ' I got it.']], 'zh')],
+  [asLine(['Good morning.', ['早上好。']], 'en'), asLine(['早上好，睡得好吗？', [' Good morning,', ' did you sleep well?']], 'zh')],
+  [asLine(['晚安。', [' Good night.']], 'zh'), asLine(['Good night, see you tomorrow.', ['晚安，', '明天见。']], 'en')],
+  [asLine(['谢谢。', [' Thank you.']], 'zh'), asLine(["Thank you, you're so kind.", ['谢谢，', '你太好了。']], 'en')],
+  [asLine(['好的。', [' Okay.']], 'zh'), asLine(['Okay, I got it.', ['好的，', '我知道了。']], 'en')],
+  [asLine(['早上好。', [' Good morning.']], 'zh'), asLine(['Good morning, did you sleep well?', ['早上好，', '睡得好吗？']], 'en')],
+]
+
 /** Lines alternating between the two languages, from `from` on in each list. */
 const alternating = (n: number, from = 0): Line[] => Array.from({ length: n }, (_, i) => (i % 2 === 0 ? asLine(english[(from + i / 2) % english.length], 'en') : asLine(chinese[(from + (i - 1) / 2) % chinese.length], 'zh')))
 
@@ -231,6 +274,16 @@ const specs: Spec[] = [
   // caught, also while a line in the other language is owed and on time.
   { name: 'read-backs of short lines and questions while the other side is owed', lines: [asLine(chinese[0], 'zh'), asLine(['No.', ['不。']], 'en'), asLine(chinese[1], 'zh'), asLine(['How much?', ['多少钱？']], 'en'), asLine(chinese[2], 'zh'), asLine(['几点？', [' What time?']], 'zh'), asLine(['Really?', ['真的吗？']], 'en'), ...alternating(4, 3)], spacingMs: [3000, 1300, 3500, 1300, 3500, 1500, 4000, 4000, 4000, 4000, 4000], events: {}, touched: [], readBacks: { 1: [' No.'], 3: [' How much?'], 5: ['几点？'], 6: [' Really?'] } },
   { name: 'read-back of a long line in its own language, then the lines after', lines: [asLine(english[7], 'en'), asLine(chinese[3], 'zh'), ...alternating(6, 2)], spacingMs: [2000, 4000, 4000, 4000, 4000, 4000, 4000], events: {}, touched: [], readBacks: { 0: [' I bought milk', ' and eggs this morning.'] } },
+  // Council round 7 (UX-1): an answer in the same words as the line before it is that answer's translation, and the lines
+  // after keep theirs. The reviewer's probes (run/council/r7-probes/p2), then every exchange in both directions with the
+  // next three lines, the answer 1.6 s after the first line and the next line 3 s after the answer.
+  { name: 'reciprocal (probe p2 a): Good night / 晚安, then thanks, No problem / 没问题！, See you tomorrow / 明天见', lines: [...reciprocalPair(0, 'en'), asLine(['谢谢你帮我拿快递。', [' Thanks for picking up my package.']], 'zh'), asLine(['No problem.', ['没问题。']], 'en'), asLine(['没问题！', [' No problem!']], 'zh'), ...reciprocalPair(3, 'en')], spacingMs: [1600, 4400, 2200, 2600, 3200, 1800], lagMs: 1900, events: {}, touched: [] },
+  { name: 'reciprocal (probe p2 b): 谢谢 / Thank you, Okay / 好的, then a question and its answer', lines: [...reciprocalPair(1, 'zh'), ...reciprocalPair(2, 'en'), asLine(['Is the rent due on Monday?', ['房租是周一交吗？']], 'en'), asLine(['房租是周一交。', [' The rent is due on Monday.']], 'zh')], spacingMs: [1500, 3500, 1300, 3700, 2200], lagMs: 1900, events: {}, touched: [] },
+  ...reciprocal.flatMap((_, k) => (['en', 'zh'] as const).map((first): Spec => ({
+    name: `reciprocal ${k} (${first} first) and the next three lines`,
+    lines: [...reciprocalPair(k, first), ...after(first === 'en' ? 'zh' : 'en', k)],
+    spacingMs: [1600, 3000, 4000, 4000], events: {}, touched: [],
+  }))),
 ]
 
 /** `--random <n> <seed>`: n random conversations (spacing 3-8 s, lag 1.6-2.7 s with ±0.5 s per line, one event). */
@@ -355,11 +408,48 @@ function echoSpecs(): Spec[] {
   return specs
 }
 
+/** `--reciprocal`: every reciprocal exchange in both directions, the answer 1.3-3.5 s after the first line, the next line
+ * 1.5, 3 or 6 s after the answer, at lags of 1.6-4 s, the answer's translation as one piece and split after each unit, with
+ * and without the first line said back by its own session before the answer's translation (the same words twice); then
+ * the next five lines. Every line must end with exactly its own translation. `--reciprocal <file> --longer`: the same
+ * with answers that begin with the first line's words and go on (`longerAnswers`). */
+function reciprocalSpecs(): Spec[] {
+  const specs: Spec[] = []
+  const longer = process.argv.includes('--longer')
+  const pairs = longer ? longerAnswers : reciprocal.flatMap((_, k) => (['en', 'zh'] as const).map((first) => reciprocalPair(k, first)))
+  pairs.forEach(([a, b], n) => {
+    const k = Math.floor(n / 2)
+    {
+      const first = a.language
+      const units = b.translation.join('').match(/[\u4e00-\u9fff]|[^\u4e00-\u9fff\s]+\s*|\s+[^\u4e00-\u9fff\s]+\s*/g) ?? []
+      const splits = [b.translation, ...Array.from({ length: units.length - 1 }, (_, c) => [units.slice(0, c + 1).join(''), units.slice(c + 1).join('')])]
+      const readBack = [first === 'en' ? ` ${a.text}` : a.text]
+      for (const gap of [1300, 1800, 2500, 3500]) {
+        for (const nextGap of [1500, 3000, 6000]) {
+          for (const lagMs of [1600, 2400, 3000, 4000]) {
+            splits.forEach((pieces, s) => {
+              for (const said of [false, true]) {
+                specs.push({
+                  name: `reciprocal ${k} ${first} first gap ${gap} next ${nextGap} lag ${lagMs} split ${s}${said ? ' said back' : ''}`,
+                  lines: [a, { ...b, translation: pieces }, ...after(b.language, k, 5)],
+                  spacingMs: [gap, nextGap, 4000, 4000, 4000, 4000], lagMs, events: {}, touched: [], readBacks: said ? { 0: readBack } : undefined,
+                })
+              }
+            })
+          }
+        }
+      }
+    }
+  })
+  return specs
+}
+
+const reciprocalAt = process.argv.indexOf('--reciprocal')
 const echoesAt = process.argv.indexOf('--echoes')
 const randomAt = process.argv.indexOf('--random')
 const bothAt = process.argv.indexOf('--random-both')
-const random = randomAt > 0 || bothAt > 0 || echoesAt > 0
-const fixture = (echoesAt > 0 ? echoSpecs() : bothAt > 0 ? randomBothSpecs(Number(process.argv[bothAt + 1]), Number(process.argv[bothAt + 2])) : randomAt > 0 ? randomSpecs(Number(process.argv[randomAt + 1]), Number(process.argv[randomAt + 2])) : specs).map(build)
+const random = randomAt > 0 || bothAt > 0 || echoesAt > 0 || reciprocalAt > 0
+const fixture = (reciprocalAt > 0 ? reciprocalSpecs() : echoesAt > 0 ? echoSpecs() : bothAt > 0 ? randomBothSpecs(Number(process.argv[bothAt + 1]), Number(process.argv[bothAt + 2])) : randomAt > 0 ? randomSpecs(Number(process.argv[randomAt + 1]), Number(process.argv[randomAt + 2])) : specs).map(build)
 const rows: string[] = []
 for (const conversation of fixture) {
   rows.push(['conversation', conversation.name, conversation.touched.join(','), conversation.skipped.join(',')].join('\t'))
@@ -373,6 +463,6 @@ for (const conversation of fixture) {
     rows.push(['step', step.at, step.kind, session, language, connection, line, text].join('\t'))
   }
 }
-const path = echoesAt > 0 ? process.argv[echoesAt + 1] : random ? process.argv[(bothAt > 0 ? bothAt : randomAt) + 3] : join(import.meta.dir, 'fixtures', 'conversations.tsv')
+const path = reciprocalAt > 0 ? process.argv[reciprocalAt + 1] : echoesAt > 0 ? process.argv[echoesAt + 1] : random ? process.argv[(bothAt > 0 ? bothAt : randomAt) + 3] : join(import.meta.dir, 'fixtures', 'conversations.tsv')
 writeFileSync(path, `${rows.join('\n')}\n`)
 console.log(`${fixture.length} conversations, ${fixture.reduce((n, c) => n + c.lines.length, 0)} lines -> ${path}`)
