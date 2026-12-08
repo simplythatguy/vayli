@@ -82,7 +82,7 @@ function contextReading(char: string, { prev, next }: Context): string | undefin
       if (prev !== undefined && isHanWord(prev) && (next === undefined || next.kind === 'punct')) return 'huan2'
       return 'hai2'
     case '觉':
-      if (p !== undefined && ['睡', '一', '个', '午'].includes(p)) return 'jiao4'
+      if (p !== undefined && ['睡', '一', '个', '午', '着'].includes(p)) return 'jiao4'
       return 'jue2'
     case '只':
       return isCounting(prev) ? 'zhi1' : 'zhi3'
@@ -103,6 +103,9 @@ function contextReading(char: string, { prev, next }: Context): string | undefin
       return 'guo4'
     case '着':
       if (p !== undefined && ['睡', '找', '猜', '点', '打'].includes(p) && (n === '了' || n === '没')) return 'zhao2'
+      // A result after can / cannot: 睡不着 "can't fall asleep", 找不着, 用得着, 睡得着. The aspect particle zhe follows
+      // a verb, never 不 or 得.
+      if (p === '不' || p === '得') return 'zhao2'
       return 'zhe5'
     case '数':
       if (n !== undefined && ['一下', '了', '到'].includes(n)) return 'shu3'
@@ -272,6 +275,9 @@ function applyToneChanges(tokens: readonly Token[], syllables: MutableSyllable[]
       const nextToken = tokens[owner[i]! + 1]
       // A-不-A questions: 好不好, 去不去, 喜不喜欢.
       if (token.text === '不' && prevToken !== undefined && nextToken !== undefined && nextToken.text.startsWith(prevToken.text.charAt(0)) && isHanWord(prevToken)) {
+        syllable.tone = 5
+      } else if (token.text === '不' && isHanWord(prevToken) && nextToken?.text === '着' && syllables[i + 1]?.base === 'zhao') {
+        // Can / cannot between a verb and its result is unstressed: 睡不着 shuì bu zháo.
         syllable.tone = 5
       } else if (nextTone(i) === 4) syllable.tone = 2
     } else if (syllable.char === '一' && syllable.tone === 1) {

@@ -139,6 +139,30 @@ describe('default reading of a character on its own', () => {
     expect(notes).toEqual([])
   })
 
+  test('merged written forms: every form keeps its first sense, and an old form with no heard word does not lead (round 4)', () => {
+    const d = loadDictionary()
+    const senses = (word: string) => d.lookup(word)?.readings[0]?.senses ?? []
+    // 困 merges 困 "to trap" and 睏 "sleepy"; 药 merges 葯 "leaf of the iris" and 藥 "medicine".
+    expect(senses('困')[0]).toMatch(/^sleepy/)
+    expect(senses('困').join(' / ')).toMatch(/to trap/)
+    expect(senses('药')[0]).toMatch(/^medicine/)
+    expect(senses('考')[0]).not.toMatch(/to beat/)
+    expect(senses('证')[0]).not.toMatch(/admonish/)
+    expect(senses('喂')[0]).toMatch(/^hey/)
+    expect(senses('咸')[0]).toMatch(/salt/)
+  })
+
+  test('a long sense has a short head that ends where a phrase ends (round 4)', () => {
+    const d = loadDictionary()
+    // 外卖 led with "(of a restaurant) to provide a takeout or home delivery meal", cut to "to provide a takeout or…".
+    expect(d.lookup('外卖')?.readings[0]?.senses[0]).toMatch(/^takeout/)
+    expect(d.lookup('层')?.readings[0]?.senses[0]).toBe('to pile on top (of one another)')
+    expect(d.lookup('元宵节')?.readings[0]?.senses[0]).toMatch(/^Lantern Festival \(/)
+    // An override's parts are not listed again after it.
+    const tai = d.lookup('台')?.readings[0]?.senses ?? []
+    expect(tai.filter((sense) => sense === 'platform')).toEqual([])
+  })
+
   test('words keep their own reading of the character', () => {
     const d = loadDictionary()
     expect(d.lookup('下雨')?.readings[0]?.marked).toBe('xià yǔ')

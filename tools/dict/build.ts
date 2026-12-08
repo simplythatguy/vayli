@@ -13,6 +13,7 @@
 import { readFileSync, writeFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { packDictionary, type SourceEntry, type SourceReading } from '../../src/core/dict/pack'
+import { contentStems, MAX_MEANING_LENGTH, plainMeaning } from '../../src/core/sense'
 
 const sourcesDir = process.argv[2]
 if (sourcesDir === undefined) {
@@ -227,6 +228,48 @@ const SENSE_OVERRIDES: Record<string, string> = {
   '大概 da4 gai4': 'probably; roughly; about',
   '绝对 jue2 dui4': 'absolutely; absolute',
   '由 you2': 'by; from; because of',
+  // Round 4 (2026-12-08). Household meanings a reviewer found wrong with no translation: 修 led with "to decorate" (叫人来
+  // 修 is "to repair"), 刷 with "a brush" (锅还没刷 is "to scrub"), 一会儿 with "a moment" but its "now...now..." matched
+  // "just now" in a translation (the rule in sense.ts decides it; this is its short gloss).
+  '修 xiu1': 'to repair; to fix',
+  '刷 shua1': 'to scrub; to brush',
+  '一会儿 yi1 hui4 r5': 'a moment; in a moment; a while',
+  // A short gloss now shows a second sense only from the same sense (sense.ts, `fallback`). The 1,200 most heard words
+  // were compared before and after that change; these had shown their everyday meaning only as the second sense
+  // (走 "to walk; to go", 赢 "to beat; to win"), or never (接下来 "to accept", 男 "baron", 不然 "not so").
+  '湿 shi1': 'wet; damp; moist',
+  '走 zou3': 'to go; to leave; to walk',
+  '赢 ying2': 'to win; to beat',
+  '一般 yi1 ban1': 'ordinary; general; so-so',
+  '队 dui4': 'team; squad; group',
+  '晚饭 wan3 fan4': 'dinner; supper; evening meal',
+  '男 nan2': 'male; man',
+  '接下来 jie1 xia4 lai2': 'next; following',
+  '不然 bu4 ran2': 'otherwise; or else',
+  // The round-4 blind set's one dictionary error: 门铃响了 is the bell ringing, not an "echo".
+  '响 xiang3': 'to make a sound; to ring; loud',
+  // Merged written forms (see mergeTraditionalForms): every heard character whose reading merges several traditional
+  // forms was checked by hand for its sense said on its own (132 characters with a subtitle count, 2026-12-08). Moved:
+  // 困 睏 "sleepy" (很困 184, 好困 64 in the subtitles; 困 alone is never "to trap" at home), 面 麵 "noodles" (吃面),
+  // 表 錶 "watch", 周 週 "week", 丑 醜 "ugly", 闲 閒 "idle" (was "enclosure"), 台 臺 "platform" (was "(classical) you"),
+  // 冲 "to rinse", 布 "cloth", 克 "gram", 链 "chain" (was "cable length"), 赞 "to praise", 麻 "numb", 烟 "cigarette";
+  // 喂 keeps "hey", which the evidence rule would now give to 餵 "to feed". Each override names one meaning (its parts
+  // are synonyms: the short gloss shows them together); the word's other senses follow it.
+  '困 kun4': 'sleepy; tired',
+  '面 mian4': 'noodles',
+  '表 biao3': 'watch (timepiece)',
+  '周 zhou1': 'week',
+  '丑 chou3': 'ugly',
+  '闲 xian2': 'idle; not busy; leisure',
+  '台 tai2': 'platform; stage',
+  '冲 chong1': 'to rinse',
+  '布 bu4': 'cloth',
+  '克 ke4': 'gram',
+  '链 lian4': 'chain',
+  '赞 zan4': 'to praise',
+  '麻 ma2': 'numb; tingling; hemp',
+  '烟 yan1': 'cigarette; smoke; tobacco',
+  '喂 wei4': 'hey',
 }
 
 /** Spoken words CC-CEDICT lacks (each also one-clause-only, below). */
@@ -265,6 +308,8 @@ interface RawReading {
   order: number
   /** The traditional forms merged into this reading, each with its own senses (see `mergeTraditionalForms`). */
   forms?: { traditional: string; senses: string[] }[]
+  /** The first sense of every merged form that is not only a variant: kept through the sense limit (困 "sleepy"). */
+  leads?: string[]
 }
 
 const cedict = new Map<string, RawReading[]>()
@@ -339,11 +384,20 @@ for (const word of unbacked) subtitleCounts.delete(word)
  * A simplified reading merged from several traditional forms keeps CC-CEDICT's line order, which says nothing about
  * use, unless the heard words written with another form outweigh the first form's by FORM_EVIDENCE_RATIO: each form is
  * weighed by how often the longer words written with it are heard (鹹 in 鹹菜, 鹹魚… 297; 咸 62), so 咸 xián leads
- * with "salty", not "all; everyone". A first form in no heard word at all (喂, said on its own) has no evidence against
- * it and stays first. Forms that are only "variant of" go last. Measured 2026-12-07: at 4x the reorders are 咸 云 松 丰
- * 尸 筑 准 划 御 辟 (于 后 have overrides); below it they go wrong (游 "to walk" 3.4x, 奸 3.0x, 熏 1.8x).
+ * with "salty", not "all; everyone". Forms that are only "variant of" go last. Measured 2026-12-07: at 4x the reorders
+ * are 咸 云 松 丰 尸 筑 准 划 御 辟 (于 后 have overrides); below it they go wrong (游 "to walk" 3.4x, 奸 3.0x, 熏 1.8x).
+ *
+ * Round 4: a first form in no heard word at all is outweighed by another form heard in FORM_MIN_EVIDENCE or more
+ * (葯 "leaf of the iris" 0 against 藥 "medicine" 16,148; 攷 "to beat" against 考; 証 "to admonish" against 證; 彔 "to
+ * carve wood" against 錄). Before, such a form kept its place, which undid round 2's 药 "medicine". 喂 "hey" (0 against
+ * 餵 "to feed" 563) is the one first form said on its own; it keeps "hey" through SENSE_OVERRIDES. Every form's first
+ * sense is also kept through the sense limit (`leads`): 困 lost 睏 "sleepy" because 困's own five senses filled it.
+ * Compound evidence says how a form is used inside words, not how the character is used on its own (困难 outweighs
+ * 犯困, yet 困 said alone is "sleepy"), so the heard characters merged from several forms were reviewed by hand
+ * (SENSE_OVERRIDES, "Merged written forms").
  */
 const FORM_EVIDENCE_RATIO = 4
+const FORM_MIN_EVIDENCE = 20
 function mergeTraditionalForms(): void {
   const merged: RawReading[] = []
   const formLengths = new Set<number>()
@@ -373,9 +427,11 @@ function mergeTraditionalForms(): void {
   for (const reading of merged) {
     const forms = reading.forms!.map((form, index) => ({ form, index, variant: isVariantOnly(form.senses), heard: weight.get(form.traditional) ?? 0 }))
     const lead = forms.find((item) => !item.variant)
-    const outweighs = (item: (typeof forms)[number]) => lead !== undefined && lead.heard > 0 && item.heard >= FORM_EVIDENCE_RATIO * lead.heard
+    const outweighs = (item: (typeof forms)[number]) =>
+      lead !== undefined && item.heard >= (lead.heard > 0 ? FORM_EVIDENCE_RATIO * lead.heard : FORM_MIN_EVIDENCE)
     forms.sort((a, b) => Number(a.variant) - Number(b.variant) || Number(outweighs(b)) - Number(outweighs(a)) || (outweighs(a) ? b.heard - a.heard : 0) || a.index - b.index)
     reading.senses = forms.flatMap((item) => item.form.senses)
+    reading.leads = forms.filter((item) => !item.variant && item.form.senses.length > 0).map((item) => item.form.senses.find((sense) => !/^CL:/.test(sense)) ?? item.form.senses[0]!)
   }
 }
 mergeTraditionalForms()
@@ -408,10 +464,133 @@ function cleanSense(sense: string): string {
     .trim()
 }
 
+// ---------------------------------------------------------------- one-line senses
+/**
+ * A sense is shown under a word on one line of MAX_MEANING_LENGTH characters (src/core/sense.ts). A longer one used to
+ * be cut wherever the line ended: 外卖 "to provide a takeout or…", 层 "to pile on top of one…". The build gives such a
+ * sense a short head and puts the rest in brackets, which the line leaves out and the word sheet keeps: "to pile on top
+ * (of one another)". It cuts only where a phrase ends:
+ *   - before ", " when what follows is not the rest of a list and the head does not end on a describing word
+ *     ("Beijing municipality (capital of …)", but not "involved in sensitive, confidential work");
+ *   - before "who", "which", "where", "whose" ("the head of an institution (whose name ends in 院)");
+ *   - for an action, before a preposition other than "of" once the verb has its object ("to rent farmland (from a
+ *     landlord)", "to have a smile (on one's face)"), never right after the verb ("to jump to a conclusion" stays);
+ *   - for a thing, before "for" once two content words stand ("square bamboo container (for food or clothing)"), unless
+ *     the last is a describing word ("a place famous for its scenery" stays).
+ *   - a classifier sense, before its list of examples: "classifier for trees (cabbages, plants etc)".
+ * A leading article goes first ("(the) traditional Chinese calendar"). The latest such place that fits wins. A sense with no such place is left as it is; `promoteShort` may still put a
+ * shorter sense with the same meaning first (外卖 "takeout").
+ */
+const LINE = MAX_MEANING_LENGTH
+const HEAD_FUNCTION = new Set("to a an the of sb sth someone something one oneself one's someone's sb's sth's his her their its your my our and or be is in on at for with by from up out as that this it into onto over about between around through under who which when where whose so not no very more most etc esp e.g i.e such if than".split(' '))
+const PREPOSITION = /^(for|to|with|in|on|at|by|from|into|onto|over|about|between|around|through|under|without|after|before|during|against|towards|toward|as)$/
+const RELATIVE = /^(who|which|where|whose)$/
+/** Endings of describing words (famous, official, tired); not festival, student, restaurant. */
+const DESCRIBING = /(ous|ful|ive|able|ible|less|ish|ical|ial|onal|ual|[a-z]{3}ed)$/
+/** A head may end on the object placeholder: "to bring something (to someone)". */
+const OBJECT = new Set(['sb', 'sth', 'someone', 'something', 'oneself'])
+const endsBadly = (last: string) => HEAD_FUNCTION.has(last) && !OBJECT.has(last)
+const headWords = (text: string) => plainMeaning(text).toLowerCase().split(/[^a-z'.-]+/).filter((word) => word.length > 0)
+
+function shortPart(part: string): string {
+  if (plainMeaning(part).length <= LINE) return part
+  // A leading article is the cheapest cut: "(the) traditional Chinese calendar".
+  const article = /^(the|a|an) (?=[a-z])/i.exec(part)
+  if (article !== null && plainMeaning(part.slice(article[0].length)).length <= LINE) return `(${article[1]}) ${part.slice(article[0].length)}`
+  let best: string | undefined
+  for (const match of part.matchAll(/, | (?=[a-z]+ )/g)) {
+    const at = match.index!
+    const head = part.slice(0, at).trim()
+    const tail = part.slice(at + match[0].length).trim()
+    if (tail.length === 0 || /[()]/.test(tail) || head.split('(').length !== head.split(')').length) continue
+    if (plainMeaning(head).length > LINE) break
+    const words = headWords(head)
+    const last = words[words.length - 1] ?? ''
+    const content = words.filter((word) => !HEAD_FUNCTION.has(word))
+    if (words.length < 2 || content.length === 0 || endsBadly(last)) continue
+    const next = tail.split(' ')[0]!.toLowerCase()
+    const action = words[0] === 'to'
+    let ok = false
+    if (/^classifier for /i.test(head)) ok = match[0] === ', ' || /^(e\.g\.|such|including|esp\.)/.test(next)
+    else if (match[0] === ', ') ok = !/\b(and|or|etc)\b|,/.test(tail) && !/^(e\.g\.|i\.e\.|esp\.|usually|often)/.test(tail) && !DESCRIBING.test(last)
+    else if (RELATIVE.test(next)) ok = true
+    else if (PREPOSITION.test(next) && action) ok = words.length >= 3
+    else if (next === 'for' && !action) ok = content.length >= 2 && !DESCRIBING.test(last)
+    if (ok) best = `${head} (${tail})`
+  }
+  return best ?? part
+}
+
+/**
+ * The last resort, after `promoteShort`: the latest place before "of" or a preposition, or at a comma, where the head ends on a
+ * content word that is not a describing one, with at least two words (three for an action): "to pile on top (of one
+ * another)", "to act on behalf of someone (in a responsible position)", "chairman of the board (of directors)". It
+ * gives up on "wife of father's elder brother" (one word before "of") and "to go on an official or business trip".
+ */
+function phraseEnd(part: string): string {
+  if (plainMeaning(part).length <= LINE) return part
+  let best: string | undefined
+  for (const match of part.matchAll(/,? (?=[a-z]+ )/g)) {
+    const head = part.slice(0, match.index).trim()
+    const tail = part.slice(match.index! + match[0].length).trim()
+    if (tail.length === 0 || /[()]/.test(tail) || head.split('(').length !== head.split(')').length) continue
+    if (plainMeaning(head).length > LINE) break
+    const words = headWords(head)
+    const last = words[words.length - 1] ?? ''
+    const next = tail.split(' ')[0]!.toLowerCase()
+    // "or" and "and" join inside a phrase ("a takeout or home delivery meal"), so they are never the place.
+    if ((!HEAD_FUNCTION.has(next) || next === 'or' || next === 'and') && !match[0].startsWith(',')) continue
+    if (endsBadly(last) || DESCRIBING.test(last) || words.length < (words[0] === 'to' ? 3 : 2)) continue
+    best = `${head} (${tail})`
+  }
+  return best ?? part
+}
+
+/**
+ * Every ";" part of a sense, each given a one-line head where it has a clean one (`shortPart`). When the first part
+ * still does not fit, a part of the same sense that does goes first: CC-CEDICT's parts of one sense are synonyms
+ * ("wife of father's elder brother; aunt" → "aunt; wife of father's elder brother").
+ */
+function shortHead(sense: string): string {
+  const parts = sense.split('; ').map(shortPart)
+  const fits = (part: string) => plainMeaning(part).length <= LINE
+  const better = fits(parts[0]!) ? -1 : parts.findIndex(fits)
+  return (better > 0 ? [parts[better]!, ...parts.filter((_, index) => index !== better)] : parts).join('; ')
+}
+
+/**
+ * When a reading's first sense still does not fit one line, a later sense that fits and shares a content word with it
+ * goes first: 外卖 "(of a restaurant) to provide a takeout or home delivery meal" → "takeout (business)" first. Never for a
+ * name (开尔文 stays "Lord Kelvin…", not "Kelvin (temperature scale)").
+ */
+function promoteShort(senses: string[], proper: boolean): string[] {
+  const first = senses[0]
+  if (first === undefined || proper) return senses
+  const lead = first.split('; ')[0]!
+  if (plainMeaning(lead).length <= LINE) return senses
+  const stems = new Set(contentStems(lead))
+  const action = plainMeaning(lead).startsWith('to ')
+  // Only a sense that says part of what the first says (every content word of it is in the first: 松山 never becomes
+  // "Matsuyama, city in Japan"), never an action for a thing (丈 "measure of length" never becomes "to measure"; a thing
+  // may stand for an action, 外卖 "takeout"), and the shortest: 酱 "thick paste of fermented soybean" → "paste".
+  let better = -1
+  for (const [index, sense] of senses.entries()) {
+    // Not a sense that opens with a qualifier: "(fig.) to break off (a relationship)" is not what 掰 means first.
+    if (index === 0 || sense.startsWith('(')) continue
+    const head = plainMeaning(sense.split('; ')[0]!)
+    const own = contentStems(head)
+    if (head.length > LINE || (head.startsWith('to ') && !action) || own.length === 0 || !own.every((stem) => stems.has(stem))) continue
+    if (better < 0 || head.length < plainMeaning(senses[better]!.split('; ')[0]!).length) better = index
+  }
+  return better < 0 ? senses : [senses[better]!, ...senses.filter((_, index) => index !== better)]
+}
+
+const lastResort = (senses: string[]) => senses.map((sense) => sense.split('; ').map(phraseEnd).join('; '))
+
 const isMinorSense = (sense: string) => /^\((bound form|literary|archaic|old)\)/.test(sense)
 const isVariantSense = (sense: string) => /variant of /.test(sense)
 
-function cleanSenses(senses: readonly string[], maxSenses: number, maxChars: number): string[] {
+function cleanSenses(senses: readonly string[], maxSenses: number, maxChars: number, leads: readonly string[] = []): string[] {
   const cleaned = senses.filter((sense) => !/^CL:/.test(sense)).map(cleanSense).filter((sense) => sense.length > 0 && !isPronunciationNote(sense))
   const real = cleaned.filter((sense) => !isVariantSense(sense))
   const pool = real.length > 0 ? real : cleaned
@@ -425,7 +604,16 @@ function cleanSenses(senses: readonly string[], maxSenses: number, maxChars: num
     out.push(sense)
     total += sense.length
   }
-  return out
+  // Each merged written form keeps its first sense: it replaces the last sense that is not one.
+  const kept = leads.map(cleanSense).filter((sense) => pool.includes(sense) && !isMinorSense(sense))
+  for (const lead of kept) {
+    if (out.includes(lead)) continue
+    let at = out.length - 1
+    while (at > 0 && kept.includes(out[at]!)) at--
+    if (out.length >= maxSenses && at > 0) out.splice(at, 1)
+    out.push(lead)
+  }
+  return out.map(shortHead)
 }
 
 // ---------------------------------------------------------------- reading order
@@ -556,8 +744,10 @@ for (const word of words) {
   const rare = heard < RARE_COUNT
   const readings: SourceReading[] = raw.map((reading) => {
     const override = SENSE_OVERRIDES[word + ' ' + reading.pinyin]
-    const senses = cleanSenses(reading.senses, rare ? RARE_MAX_SENSES : MAX_SENSES, rare ? RARE_MAX_READING_CHARS : MAX_READING_CHARS)
-    return { pinyin: reading.pinyin, senses: override === undefined ? senses : [override, ...senses.filter((sense) => sense !== override)] }
+    const senses = lastResort(promoteShort(cleanSenses(reading.senses, rare ? RARE_MAX_SENSES : MAX_SENSES, rare ? RARE_MAX_READING_CHARS : MAX_READING_CHARS, reading.leads), isProper(reading.pinyin)))
+    // An override's parts are not listed again after it (台 "platform; stage; desk", not "… / desk; table / platform").
+    const parts = override?.split('; ') ?? []
+    return { pinyin: reading.pinyin, senses: override === undefined ? senses : [override, ...senses.filter((sense) => sense !== override && !parts.includes(sense))] }
   })
   const pos = jiebaPos.get(word)
   entries.push({

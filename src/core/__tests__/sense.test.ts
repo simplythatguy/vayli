@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { loadDictionary, MAX_MEANING_LENGTH, meaningInSentence } from '../index'
 import { Analyzer } from '../analyzer'
 import { decideSpotlight } from '../calm'
-import { BLIND, BLIND2, BLIND3, BLIND4, BLIND5, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
+import { BLIND, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
 import { report } from './helpers'
 
 const dictionary = loadDictionary()
@@ -42,7 +42,8 @@ describe('meaning in this sentence', () => {
       ['round-1 blind (written after the round-1 rules, untuned; measured 116/132 and 114/132 without, 2026-12-07)', BLIND2, 0.85],
       ['round-2 blind (70 household sentences written after the round-2 rules, untuned; measured 61/70 and 58/70 without, 2026-12-07; seven targets moved to the word the splitter keeps in round 3)', BLIND3, 0.85],
       ['round-3 blind (78 household sentences written after the round-3 rules, untuned; measured 66/78 and 66/78 without, 2026-12-07; eight targets moved to the word the splitter keeps in round 3B)', BLIND4, 0.75],
-      ['round-3B blind (80 household sentences written after the round-3B rules, untuned; measured 68/80 and 67/80 without, 2026-12-08)', BLIND5, 0.8],
+      ['round-3B blind (80 household sentences written after the round-3B rules, untuned; measured 68/80 and 67/80 without, 2026-12-08; ten targets moved to the word the splitter keeps in round 4)', BLIND5, 0.8],
+      ['round-4 blind (84 household sentences written after the round-4 rules, untuned)', BLIND6, 0.75],
     ] as const) {
       const offline = score(set, true)
       const bare = score(set, false)
@@ -182,6 +183,87 @@ describe('meaning in this sentence', () => {
     expect(at('小韩来了。', '小')).toMatch(/Xiao Han.*name/)
     expect(at('小韩来了。', '韩')).toMatch(/Xiao Han.*name/)
     expect(split('小时候我住在北京。')).toContain('小时候')
+  })
+
+  test('round 4: the reviewers\' household errors and the fifth blind set\'s, with no translation', () => {
+    const at = (zh: string, word: string, en = '', nth = 0) => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.flatMap((token, i) => (token.text === word ? [i] : []))[nth]
+      return index === undefined ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, en).meaning
+    }
+    const token = (zh: string, word: string) => analyzer.split(zh).find((t) => t.text === word)
+    // 着 after can / cannot is zháo, a result reached or not; 不 between is unstressed. The respelling follows.
+    expect(token('我睡不着。', '着')?.pinyin).toBe('zháo')
+    expect(token('我睡不着。', '着')?.respelling).toBe(analyzer.split('着急')[0]!.readings[0]!.respelling)
+    expect(token('我睡不着。', '不')?.pinyin).toBe('bu')
+    expect(at('空调太吵了，我睡不着。', '着')).toMatch(/manage|succeed/)
+    expect(token('他睡不着觉。', '觉')?.pinyin).toBe('jiào')
+    expect(token('我坐着。', '着')?.pinyin).toBe('zhe')
+    expect(token('他看着我。', '着')?.pinyin).toBe('zhe')
+    // 困 is "sleepy" (睏, a merged written form; the build keeps every form's first sense).
+    expect(at('我好困啊。', '困')).toMatch(/^sleepy/)
+    // 一会儿 is a moment, whatever the English says.
+    expect(at('我刚才睡了一会儿。', '一会儿', 'I took a short nap just now.')).toMatch(/moment/)
+    expect(at('我刚才睡了一会儿。', '一会儿')).toMatch(/moment/)
+    expect(at('一会儿见。', '一会儿')).toMatch(/moment/)
+    // 热 before 一下, after 把, or before food is warming it up; 今天好热 stays hot.
+    expect(at('我把菜热一下。', '热')).toMatch(/heat up|warm up/)
+    expect(at('我去热饭。', '热')).toMatch(/heat up|warm up/)
+    expect(at('今天好热。', '热')).toMatch(/^hot/)
+    expect(at('天热了。', '热')).toMatch(/^hot/)
+    // 修 repairs, 刷 scrubs, 轮到 is someone's turn, 外卖 is takeout.
+    expect(at('洗衣机坏了，得叫人来修。', '修')).toMatch(/^to repair/)
+    expect(at('锅还没刷呢。', '刷')).toMatch(/^to scrub/)
+    expect(at('今天轮到你打扫卫生间。', '轮到')).toBe("to be someone's turn")
+    expect(at('我饿了，点外卖吧。', '外卖')).toBe('takeout')
+    // A measure word after 那/这/一 or a number shows what one of it is.
+    expect(at('门口那双鞋是谁的？', '双')).toBe('pair')
+    expect(at('我买了一件衣服。', '件')).toBe('item')
+    expect(at('你拿两瓶啤酒。', '瓶')).toBe('bottle')
+    expect(at('这本书是你的吗？', '本')).toMatch(/measure: books/)
+    expect(at('我们双方都同意。', '双方')).not.toMatch(/pair/)
+    // 的 right after 谁 asks whose.
+    expect(at('门口那双鞋是谁的？', '的')).toMatch(/whose/)
+    expect(at('这是谁的手机？', '的')).toMatch(/whose/)
+    // 你要的东西我买到了: 要 is "want" and 了 a completed action (the 要 is inside "what you want").
+    expect(at('你要的东西我买到了。', '要')).toBe('to want')
+    expect(at('你要的东西我买到了。', '了')).toMatch(/complet/)
+    expect(at('明天要下雨了。', '了')).toMatch(/about to/)
+    // The short gloss carries no unrelated second sense.
+    expect(at('水开了，你帮我关一下火。', '火')).toBe('fire')
+    expect(at('多穿点，外面冷。', '外面')).toBe('outside')
+    expect(at('我很累。', '累')).toMatch(/^tired/)
+    // The round-4 blind set's two errors, fixed after it was scored: 饭好了 is ready, 门铃响了 is the bell ringing.
+    expect(at('饭好了，快来吃。', '好')).toMatch(/ready|done/)
+    expect(at('衣服好了。', '好')).toMatch(/ready|done/)
+    expect(at('今天天气好了。', '好')).toMatch(/^good/)
+    expect(at('这个好吃。', '好吃')).toMatch(/tasty|delicious|good/)
+    expect(at('门铃响了。', '响')).toMatch(/ring|sound/)
+  })
+
+  test("round 4: Opus's 30 household sentences (council r4 probe), no wrong meaning offline", () => {
+    // Each sentence of run/council/r4-probes/probe.test.ts, with the words the reviewer named and the ones that were right.
+    const at = (zh: string, word: string) => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.findIndex((t) => t.text === word)
+      return index < 0 ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, '').meaning
+    }
+    const expected: [string, string, RegExp][] = [
+      ['我来洗碗。', '来', /let me|I'll/], ['我刚回来。', '刚', /just/], ['我来晚了。', '晚', /late/], ['你喝水吗？', '水', /^water$/],
+      ['小林今天不在家。', '小林', /Xiao Lin/], ['倒垃圾了吗？', '倒', /pour|empty/], ['多穿点，外面冷。', '外面', /^outside$/],
+      ['书还了吗？', '还', /give back|return/], ['我去买点菜。', '菜', /grocer/], ['他把门锁上了。', '锁上', /lock/],
+      ['冰箱里的牛奶快过期了。', '快', /about to|almost/], ['你把空调关一下。', '关', /turn off|close/], ['我先去洗个澡。', '澡', /bath/],
+      ['今天轮到你打扫卫生间。', '轮到', /someone's turn/], ['水开了，你帮我关一下火。', '火', /^fire$/], ['我的快递到了吗？', '到', /arrive/],
+      ['这个菜有点咸。', '咸', /salty/], ['我们晚上一起包饺子吧。', '包饺子', /jiaozi|dumpling/], ['你别把湿毛巾放沙发上。', '湿', /wet/],
+      ['电费这个月该交了。', '交', /hand over|pay|deliver/], ['洗衣机坏了，得叫人来修。', '修', /repair/], ['我明天早上要早起。', '早起', /get up early/],
+      ['你小声一点，我室友在睡觉。', '在', /-ing/], ['锅还没刷呢。', '刷', /scrub|brush/], ['我把剩菜放冰箱了。', '剩菜', /leftover/],
+      ['你吃过了没？', '过', /before|experienc/], ['门口那双鞋是谁的？', '双', /^pair$/], ['门口那双鞋是谁的？', '的', /whose/],
+      ['灯别忘了关。', '忘', /forget/], ['我饿了，点外卖吧。', '外卖', /^takeout$/], ['垃圾袋用完了。', '用完', /used up/],
+    ]
+    const wrong = expected.filter(([zh, word, ok]) => !ok.test(at(zh, word))).map(([zh, word]) => `${zh} ${word} → ${at(zh, word)}`)
+    expect(wrong).toEqual([])
+    // No meaning in these sentences is cut off mid-phrase.
+    for (const [zh] of expected) for (const [i, t] of analyzer.split(zh).entries()) expect(meaningInSentence(dictionary, analyzer.split(zh), i, '').meaning).not.toMatch(/…$/)
   })
 
   // The same 163 cases through Gemini (`refineLines`) run in gemini-live.test.ts, with the real key.

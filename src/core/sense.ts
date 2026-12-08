@@ -139,14 +139,25 @@ interface Alternative {
 }
 
 function display(text: string): string {
-  let out = text.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim()
+  return shorten(plainMeaning(text))
+}
+
+/** A bracket inside a sense that holds only whose it is: "to be (sb's or sth's) turn" keeps "sb's", not "to be turn". */
+const POSSESSIVE_BRACKET = /(?<=\w)\s*\(((?:sb|sth|one|someone|something)'s)(?: (?:or|and) (?:sb|sth|one|someone|something)'s)?( own)?\)\s*(?=\w)/g
+
+/**
+ * One sense as it is shown under a word, before any cut: brackets left out (a bracket of only whose it is is kept
+ * unbracketed), "sb" and "sth" spelled out. The dictionary build uses it to keep every shown sense within one line
+ * (tools/dict/build.ts, `shortHead`).
+ */
+export function plainMeaning(text: string): string {
+  let out = text.replace(POSSESSIVE_BRACKET, ' $1$2 ').replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim()
   if (out.length === 0) {
     // The whole sense is a note in brackets: "(completed action marker)".
     const inner = text.replace(/^\s*\(|\)\s*$/g, '').trim()
     out = inner.length === 0 ? text.trim() : `(${inner})`
   }
-  out = out.replace(/\bsb's\b/g, "someone's").replace(/\bsb\b/g, 'someone').replace(/\bsth\b/g, 'something')
-  return shorten(out)
+  return out.replace(/\bsb's\b/g, "someone's").replace(/\bsb\b/g, 'someone').replace(/\bsth\b/g, 'something')
 }
 
 function shorten(text: string): string {
@@ -301,12 +312,21 @@ const PARTICLES: Record<string, Rule> = {
     if (c.next !== undefined && /^(吗|没|没有|么)$/.test(c.next.text)) return '(completed action)'
     const before = c.before.map((t) => t.text)
     if (before.includes('太')) return '(so…!)'
-    if (before.some((t) => /^(快|快要|就要|要)$/.test(t))) return '(about to happen)'
+    // 快过期了, 要下雨了: about to. Not 要 inside "what you want" (你要的东西我买到了: 要 + 的).
+    if (c.before.some((t, i) => /^(快|快要|就要|要)$/.test(t.text) && c.before[i + 1]?.text !== '的')) return '(about to happen)'
     if (c.prev !== undefined && c.attached && (/^(完|好|到|掉|光|走)$/.test(c.prev.text) || isVerbResult(c.dictionary, c.prev.text))) return '(completed action)'
     return '(change: now)'
   },
   // At a clause end after a pronoun it names whose (这是我的 "mine", 是你的吗 "yours"); after anything else it is emphasis.
-  的: (c) => (!c.clauseEnd ? "('s; of)" : c.prev !== undefined && c.attached && PRONOUN.test(c.prev.text) ? "('s: mine, yours…)" : '(emphasis)'),
+  // Right after 谁 it asks whose (是谁的？, 谁的手机).
+  的: (c) =>
+    c.prev?.text === '谁' && c.attached
+      ? "(whose: 's)"
+      : !c.clauseEnd
+        ? "('s; of)"
+        : c.prev !== undefined && c.attached && PRONOUN.test(c.prev.text)
+          ? "('s: mine, yours…)"
+          : '(emphasis)',
   吗: () => '(yes/no question)',
   呢: (c) => (c.clauseEnd && c.after.length === 0 && c.prev !== undefined && c.index <= 2 ? '(and…? what about…?)' : '(and…?; still)'),
   吧: () => "(suggestion: let's; OK?)",
@@ -433,7 +453,36 @@ function exaggeration(c: Context, list: readonly Alternative[]): string | undefi
   return list.find((alternative) => !/\b(death|die|dies|died|dead|kill|killed)\b/.test(alternative.text))?.text
 }
 
+/** Words that name a unit of something: the measure sense of a measure word (那双鞋 "pair", 一杯水 "cup"). */
+const UNIT = /^(a )?(pair|couple|cup|glass|bottle|bowl|plate|box|case|bag|pouch|sack|pack|packet|piece|slice|lump|chunk|sheet|strip|item|set|suit|kind|type|sort|layer|floor|story|row|portion|share|bunch|bundle|handful|mouthful|drop|head|meal|round|trip|page|copy|volume|section|stick|bar|loaf|pot|basket|bucket|spoonful|tablet|pill|grain)\b/
+/**
+ * A measure word after a number, 这/那/哪/每/几: what one of it is (那双鞋 "pair", 一件衣服 "item", 两瓶啤酒 "bottle"), or
+ * what it counts when the dictionary has only "classifier for …" (这本书 "(measure: books)").
+ */
+function measureMeaning(c: Context, list: readonly Alternative[]): string | undefined {
+  if (c.token.text.length !== 1 || c.prev === undefined || !c.attached) return undefined
+  if (!(c.prev.kind === 'number' || NUMERALS.test(c.prev.text) || /^[这那哪每几]$/.test(c.prev.text))) return undefined
+  const next = c.next
+  if (next !== undefined && !(next.learnable && !next.particle && !acts(next))) return undefined
+  const unit = list.find((alternative) => !alternative.marked && UNIT.test(alternative.text))
+  if (unit !== undefined) return unit.text
+  const counted = list.find((alternative) => alternative.classifier && /^classifier for /i.test(alternative.text))
+  return counted === undefined ? undefined : shorten(`(measure: ${counted.text.replace(/^classifier for /i, '')})`)
+}
+
 const RULES: Record<string, Rule> = {
+  // 睡不着, 找不着, 用得着, 睡着了: zháo, a result that is or is not reached.
+  着: (c) => (c.token.numbered === 'zhao2' ? '(manage to; succeed)' : undefined),
+  // A moment, or in a moment, whatever the English says ("just now" once matched its rare "now...now..." sense).
+  一会儿: () => 'a moment; in a moment',
+  一会: () => 'a moment; in a moment',
+  // 把菜热一下, 热热饭, 我去热饭: warming food up. 今天好热, 天热了 stay "hot".
+  热: (c) => {
+    const next = c.next
+    if (next !== undefined && (/^(一下|一热|热|好|了一下|一会儿)$/.test(next.text) || (next.learnable && !next.particle && /^(饭|菜|汤|奶|牛奶|水|一下)/.test(next.text)))) return 'to heat up; to warm up'
+    if (c.before.some((t2) => t2.text === '把') && !c.before.some((t2) => DEGREE_BEFORE.test(t2.text))) return 'to heat up; to warm up'
+    return c.translation.has(/ (heat|heats|heated|heating|warm up|warms up|warmed up|reheat|reheated|microwave) /) ? 'to heat up; to warm up' : undefined
+  },
   // 帮 is "to help" in 你帮我拿一下 even when the English says "for me".
   帮: () => 'to help',
   // 倒垃圾, 倒水, 倒杯茶: pouring or emptying something out. Before a verb, or before a word that starts as a degree
@@ -477,6 +526,8 @@ const RULES: Record<string, Rule> = {
   },
   要: (c) => {
     if (c.token.numbered !== 'yao4') return undefined
+    // 你要的东西, 我要的: what someone wants.
+    if (c.next?.text === '的') return 'to want'
     const t = c.translation
     if (t.has(/ (want|wants|wanted|would like|like) /)) return 'to want'
     if (t.has(/ (should|need|needs|must|have to|has to|got to|better) /)) return 'need to; should'
@@ -571,6 +622,9 @@ const RULES: Record<string, Rule> = {
     // …，好吗？ after a request: OK?
     if (c.next?.text === '吗' && c.before.length >= 2 && !(c.prev !== undefined && PRONOUNS.has(c.prev.text))) return 'OK?'
     if (c.attached && isVerb(c.prev)) return RESULT['好']!
+    // 饭好了, 衣服好了: what was being made or waited for is ready (the round-4 blind set's 好 "good"). Only with the
+    // thing alone before it: 今天天气好了 stays "good".
+    if (c.before.length === 1 && c.prev !== undefined && c.prev.learnable && !acts(c.prev) && !DEGREE_BEFORE.test(c.prev.text) && c.next?.text === '了' && c.after.every((t2) => t2.particle)) return 'ready; done'
     // 好多人, 好少: "so many", "so few".
     if (c.next !== undefined && /^(多|少)$/.test(c.next.text)) return 'so (many; much)'
     if (isDegree(c)) return 'so; very'
@@ -868,8 +922,6 @@ function bestByTranslation(list: readonly Alternative[], translation: Translatio
   return best
 }
 
-/** An action sense ("to swim") rather than a thing or a quality ("water", "small"). */
-const isAction = (text: string) => text.startsWith('to ')
 /** Two senses name one idea when content words share a root (one starts the other, or the first four letters match): "to move; movement", "to analyze; analysis". */
 const sharesRoot = (a: Alternative, b: Alternative) =>
   !a.weak && !b.weak && a.stems.some((x) => b.stems.some((y) => sameRoot(x, y)))
@@ -881,13 +933,12 @@ function fallback(list: readonly Alternative[], classifierOk: boolean): string |
   const pool = usable.length > 0 ? usable : list
   const first = pool[0]
   if (first === undefined) return undefined
-  // Two short synonyms read better than one when they fit: "to buy; to purchase" stays one line. The second is a
-  // synonym only when it comes from the same sense, shares a word root ("to analyze; analysis") or says the same kind of
-  // thing ("to borrow; to lend"): 水 is "water", never "water; to swim"; 云 is "cloud", never "cloud; to say".
+  // Two short synonyms read better than one when they fit: "to buy; to purchase" stays one line. The second is shown
+  // only when CC-CEDICT gives both as one sense or they share a word root ("to analyze; analysis"). A separate sense is
+  // too often another meaning (火 "fire; urgent", 外面 "outside; surface", 水 "water; to swim"), and no offline test
+  // told synonyms from other meanings well enough (round 4: docs/learning-core.md, "The short gloss").
   const second = pool.find((alternative) => alternative.text !== first.text)
-  const related =
-    second !== undefined &&
-    (second.sense === first.sense || sharesRoot(first, second) || (isAction(second.text) === isAction(first.text) && !second.marked))
+  const related = second !== undefined && (second.sense === first.sense || sharesRoot(first, second))
   if (second !== undefined && related && first.text.length + second.text.length + 2 <= MAX_MEANING_LENGTH && first.text.length <= 12 && second.text.length <= 12) {
     return `${first.text}; ${second.text}`
   }
@@ -930,6 +981,8 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
   const list = alternatives(senses.senses, senses.key)
   const exaggerated = exaggeration(context, list)
   if (exaggerated !== undefined) return { meaning: exaggerated, source: 'rule' }
+  const measure = measureMeaning(context, list)
+  if (measure !== undefined) return { meaning: measure, source: 'rule' }
   const classifierOk = context.prev !== undefined && (context.prev.kind === 'number' || NUMERALS.test(context.prev.text) || /^[这那哪每几]$/.test(context.prev.text))
   const matched = bestByTranslation(list, context.translation, classifierOk)
   if (matched !== undefined) return { meaning: matched.text, source: 'translation' }
