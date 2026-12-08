@@ -88,7 +88,8 @@ export declare class LiveInterpreter extends HybridObject {
 
   /**
    * The app's decision about a run the engine sent as `reaction` that it cannot finalise itself (its voice `held`
-   * while it waits): `reaction` drops its translated voice, `turn` plays it now. The first decision for a run stands.
+   * while it waits): `reaction` drops its translated voice, `turn` plays it now. The first decision stands, except that `turn` after `reaction` upgrades it (the line grew into a turn):
+   * the run's audio from then on plays; audio already dropped stays dropped. `reaction` after `turn` changes nothing.
    * With no decision the voice plays 1.2 s after it arrived. Any run id may be passed; one the engine is not holding
    * is remembered for its late voice.
    */

@@ -58,7 +58,7 @@ internal class TranslateSession(
   /** The active connection's recent output text, and the replacement's repeat filter. */
   private val recentOutput = ArrayDeque<Pair<Double, String>>()
   private var replacementHandleMs = Double.NEGATIVE_INFINITY
-  private var repeatFilter: RotationRepeat? = null
+  private var repeatFilter: RotationRepeat<Triple<ServerEvent, Double, Int>>? = null
   /** A replacement that is set up, waiting for the speaker's next pause. */
   private var waitingReplacement: WebSocket? = null
   private var waitingSinceMs = 0.0
@@ -185,17 +185,45 @@ internal class TranslateSession(
     }
   }
 
-  /** Delivers an event of the active connection, without the replacement's repeat of the old one's words. */
+  /**
+   * Delivers an event of the active connection, without the replacement's repeat of the old one's words. The filter may
+   * hold a possible repeat back and hand it back later, in order.
+   */
   private fun deliverFromActive(event: ServerEvent, receivedMs: Double, deliverAtMs: Double, connection: Int) {
-    repeatFilter?.let { filter ->
-      val keep = filter.deliver(event, receivedMs)
-      if (filter.state == RotationRepeat.State.DONE) repeatFilter = null
-      if (!keep) return
+    val filter = repeatFilter
+    if (filter == null) {
+      onEvent?.invoke(event, deliverAtMs, connection)
+      return
     }
-    onEvent?.invoke(event, deliverAtMs, connection)
+    val released = filter.deliver(event, Triple(event, receivedMs, connection), receivedMs, deliverAtMs)
+    keepFilter(filter)
+    deliver(released, deliverAtMs)
   }
 
+  private fun deliver(released: List<Triple<ServerEvent, Double, Int>>, atMs: Double) {
+    released.forEach { (event, receivedMs, connection) -> onEvent?.invoke(event, maxOf(receivedMs, atMs), connection) }
+  }
+
+  /** Ends the filter when it is done, and wakes it when what it holds must be decided. */
+  private fun keepFilter(filter: RotationRepeat<Triple<ServerEvent, Double, Int>>) {
+    if (filter.state == RotationRepeat.State.DONE) {
+      repeatFilter = null
+      return
+    }
+    if (!filter.isHolding) return
+    val waitMs = maxOf(0.0, filter.deadlineMs - MonotonicClock.nowMs())
+    handler.postDelayed({
+      val current = repeatFilter
+      if (!stopped && current === filter) {
+        val nowMs = MonotonicClock.nowMs()
+        deliver(current.flush(nowMs), nowMs)
+      }
+    }, kotlin.math.ceil(waitMs).toLong() + 1)
+  }
+
+  /** Anything a previous filter still holds is delivered first. */
   private fun startRepeatFilter(atMs: Double) {
+    repeatFilter?.let { deliver(it.flush(Double.POSITIVE_INFINITY), atMs) }
     repeatFilter = RotationRepeat(atMs, recentOutput.filter { it.first >= replacementHandleMs - RotationRepeat.BATCH_MS }.map { it.second })
     recentOutput.clear()
   }

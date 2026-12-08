@@ -91,7 +91,7 @@ type Session = {
   waiting: { socket: WebSocket; requestedAt: number; readyAt: number } | undefined
   rotation: { requestedAt: number; readyAt: number; switchedAt: number; oldClosedAt: number; oldLastEventAt: number; heldBackCount: number } | undefined
   /** The engine's RotationRepeat (rotationRepeat.ts): the old connection's words since the replacement's handle, and what was dropped. */
-  repeat: RotationRepeat | undefined
+  repeat: RotationRepeat<Received> | undefined
   /** The active connection's output text with arrival times, and when the replacement's handle arrived. */
   outputs: { at: number; text: string }[]
   replacementHandleAt: number
@@ -109,15 +109,15 @@ function owesOutput(event: ServerEvent, pcm: Int16Array | undefined, target: Tar
   return family !== (target === 'en' ? 'en' : 'zh')
 }
 
-/** RotationRepeat.deliver for one received item of the replacement. */
-function keepFromReplacement(session: Session, item: Received): boolean {
-  if (session.repeat === undefined) return true
+/** RotationRepeat.deliver for one received item of the replacement: the items to keep now, in order. */
+function keepFromReplacement(session: Session, item: Received): Received[] {
+  if (session.repeat === undefined) return [item]
   if (item.pcm !== undefined) {
     const span = voicedSpan(item.pcm, OUTPUT_SAMPLE_RATE)
-    return session.repeat.deliver({ kind: 'audio', voicedMs: span === undefined ? 0 : ((span[1] - span[0]) / OUTPUT_SAMPLE_RATE) * 1000 }, item.at)
+    return session.repeat.deliver({ kind: 'audio', voicedMs: span === undefined ? 0 : ((span[1] - span[0]) / OUTPUT_SAMPLE_RATE) * 1000 }, item, item.at)
   }
   const event = item.event
-  return session.repeat.deliver(event.type === 'transcript' && event.kind === 'output' ? { kind: 'output', text: event.text } : { kind: 'other' }, item.at)
+  return session.repeat.deliver(event.type === 'transcript' && event.kind === 'output' ? { kind: 'output', text: event.text } : { kind: 'other' }, item, item.at)
 }
 
 /** The engine's drain rule (TranslateSession.swift): quiet this long, or at most this long in all. */
@@ -231,9 +231,10 @@ function rotate(apiKey: string, session: Session, mode: Rotation) {
         continue
       }
       const item: Received = { at, event, pcm, connection: 1 }
-      if (!keepFromReplacement(session, item)) continue
-      if (session.heldBack !== undefined) session.heldBack.push(item)
-      else session.received.push(item)
+      for (const kept of keepFromReplacement(session, item)) {
+        if (session.heldBack !== undefined) session.heldBack.push(kept)
+        else session.received.push(kept)
+      }
     }
   })
 }
@@ -246,7 +247,7 @@ function switchOver(session: Session, replacement: WebSocket, mode: Rotation, re
   session.connection = 1
   session.waiting = undefined
   session.rotation = { requestedAt, readyAt, switchedAt: at, oldClosedAt: at, oldLastEventAt: at, heldBackCount: 0 }
-  session.repeat = new RotationRepeat(at, session.outputs.filter((output) => output.at >= session.replacementHandleAt - REPEAT_BATCH_MS).map((output) => output.text))
+  session.repeat = new RotationRepeat<Received>(at, session.outputs.filter((output) => output.at >= session.replacementHandleAt - REPEAT_BATCH_MS).map((output) => output.text))
   if (mode === 'cut') {
     old.close(1001)
     return
@@ -451,7 +452,11 @@ async function main() {
   }
   for (const session of sessions) session.socket.send(JSON.stringify(buildAudioStreamEndMessage()))
   await Bun.sleep(options.tailMs)
-  for (const session of sessions) session.socket.close()
+  for (const session of sessions) {
+    session.socket.close()
+    // A possible repeat still waiting for what follows is delivered.
+    for (const kept of session.repeat?.flush(Infinity) ?? []) (session.heldBack ?? session.received).push(kept)
+  }
 
   const report: string[] = []
   const log = (line: string) => {

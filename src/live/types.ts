@@ -39,7 +39,9 @@ export interface LiveEngine {
   /**
    * The app's decision about a short run the engine reported (`ReactionEvent`): `reaction` drops its translated voice,
    * `turn` plays it now. The engine holds the voice of a run it cannot decide itself until this, at most 1.2 s from
-   * the voice's arrival (docs/live-engine.md §4d). The first decision for a run stands. The native engine only.
+   * the voice's arrival (docs/live-engine.md §4d). The first decision stands, except that `turn` after
+   * `reaction` upgrades it (the line grew into a turn): the run's audio from then on plays; audio already dropped stays
+   * dropped. `reaction` after `turn` changes nothing. The native engine only.
    */
   resolveReaction?(reactionId: string, outcome: ReactionOutcome): void
   getLatencySummary(): LatencySummary

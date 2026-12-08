@@ -27,12 +27,22 @@ class VoiceGuard(settings: ReactionSettings = ReactionSettings(), var holdsReact
   private val resolutions = HashMap<String, Resolution>()
   private val resolutionOrder = ArrayDeque<String>()
 
-  /** The app's answer for a run; the first answer stands. */
+  /**
+   * The app's answer for a run. A turn after a reaction is an upgrade (the line grew into a turn): the run's audio from
+   * now on plays and a late-burst drop for it ends; audio already dropped stays dropped. A reaction after a turn changes
+   * nothing.
+   */
   fun resolve(reactionId: String, resolution: Resolution) {
-    if (resolutions.containsKey(reactionId)) return
-    resolutions[reactionId] = resolution
-    resolutionOrder.addLast(reactionId)
-    if (resolutionOrder.size > KEPT_RESOLUTIONS) resolutions.remove(resolutionOrder.removeFirst())
+    if (resolution == Resolution.TURN) lateBursts.entries.removeAll { it.value.first == reactionId }
+    when (resolutions[reactionId]) {
+      null -> {
+        resolutions[reactionId] = resolution
+        resolutionOrder.addLast(reactionId)
+        if (resolutionOrder.size > KEPT_RESOLUTIONS) resolutions.remove(resolutionOrder.removeFirst())
+      }
+      Resolution.REACTION -> if (resolution == Resolution.TURN) resolutions[reactionId] = Resolution.TURN
+      Resolution.TURN -> {}
+    }
   }
 
   private fun dropsVoice(entry: ReactionBook.Entry): Boolean =

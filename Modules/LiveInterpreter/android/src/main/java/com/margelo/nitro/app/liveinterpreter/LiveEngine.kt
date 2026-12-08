@@ -65,6 +65,14 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   private var captureOpen = false
   private var fileInput: FileAudioInput? = null
   private var tracker = UtteranceTracker("u")
+  /** Translations placed on no line, logged once each with the running count (council round 4, P3). */
+  private var loggedUnplaced = 0
+
+  private fun logUnplaced(session: String, connection: Int) {
+    if (tracker.unplacedTranslations <= loggedUnplaced) return
+    loggedUnplaced = tracker.unplacedTranslations
+    Log.i(TAG, "translation placed on no line ($loggedUnplaced this run) $session connection $connection: ${tracker.lastUnplaced ?: ""}")
+  }
   private var vad = VoiceActivity()
   private var chunker = PcmChunker(640)
   private var ring: MicRingBuffer? = null
@@ -150,6 +158,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     }
     val runId = UUID.randomUUID().toString().take(8)
     tracker = UtteranceTracker(runId)
+    loggedUnplaced = 0
     voiceGuard = makeGuard(config, runId)
     lastSpeechMs = Double.NEGATIVE_INFINITY
     speechKnownSinceMs = 0.0
@@ -507,6 +516,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
         voiceGuard.output(session.target, event.text, receivedMs)
         val updates = tracker.translation(event.text, event.language, session.target, receivedMs, connection)
         Log.i(TAG, "output ${session.target} connection $connection -> ${updates.joinToString(",") { it.utteranceId }}")
+        logUnplaced(session.target, connection)
         updates.forEach(::publish)
         voiceGuard.translation(session.target, tracker.lastTranslationUsable, receivedMs)
       }
@@ -731,6 +741,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
         voices.values.forEach { it.pump() }
         updateTurns()
         tracker.tick(nowMs).forEach(::publish)
+        logUnplaced("", 0)
         runGuard(nowMs)
         tickCount += 1
         // A permanent focus loss never gives focus back: resume once nothing else is playing.

@@ -352,12 +352,59 @@ do {
   check(!run1.placed.contains { $0.0 == u5 }, "nothing lands on the newer line \(u5) (\(run1.placed.filter { $0.0 == u5 }))")
   check(run1.tracker.utterance(id: u3)?.translation == "嘿，你买完菜了吗？我今天早上买了牛奶和鸡蛋。" && run1.tracker.utterance(id: u3)?.isTranslationFinal == true, "and it closes there (\(run1.tracker.utterance(id: u3)?.translation ?? "-"))")
   // The other order of events the model can produce: it never translated U3 (it skipped it), and U5's own translation
-  // came on time on a connection whose lag is known: then it is U5's, and U3 stays without one.
+  // came on time. Until round 4 the connection's known lag decided it was U5's; timing cannot tell this from a stall
+  // (case A below), and here neither length nor a question mark tells the two lines apart, so it goes on no line, never
+  // under U3 (its voice is heard).
   let onTime: [(Double, Step)] = [(69_200, "当然，"), (70_100, "我今晚可以做饭。")].map { ($0.0, .translation("zh-Hans", $0.1, 2)) }
   let known: [(Double, Step)] = [(53_000, .start("U2")), (53_800, .source("zh-Hans", "Okay.", 2)), (54_000, .end), (54_900, .translation("zh-Hans", "好的。", 2))]
   let skipped = replay(before + known + lines.filter { $0.0 < 73_000 } + onTime)
   let placedOnTime = skipped.placed.filter { $0.1.contains("当然") }
-  check(!placedOnTime.isEmpty && placedOnTime.allSatisfy { $0.0 == skipped.ids["U5"]! }, "an on-time translation on a connection with a known lag is the newer line's own (\(placedOnTime.map(\.0)))")
+  check(placedOnTime.allSatisfy { $0.0 == skipped.ids["U5"]! } && skipped.tracker.unplacedTranslations == 1, "a skipped line does not capture the newer line's translation; undecided, it goes on no line (\(placedOnTime.map(\.0)))")
+
+  // Council round 4 (Sol A1, Opus P2): timing alone cannot tell a stalled connection from a skipped line.
+  // Case A: a connection with a known lag (U2 translated 1.9 s after its speech) stalls; U3's translation comes 9.9 s
+  // after U3 began, 4 s after the next owed line U5 began. Before: U3 was "too late" for the known lag and U5 "on time",
+  // so U3's translation went under U5. Now: U3's own question mark decides (U5 has none), and nothing goes to U5.
+  let stalledLines: [(Double, Step)] = [
+    (55_100, .start("U3")), (56_700, .source("zh-Hans", "Hey, did you", 2)), (58_800, .source("zh-Hans", " finish the groceries? I bought milk", 2)),
+    (59_800, .source("zh-Hans", " and eggs this morning.", 2)), (60_000, .end),
+    (61_000, .start("U5")), (62_600, .source("zh-Hans", "Sure, I can", 2)), (63_800, .source("zh-Hans", " cook tonight.", 2)), (64_500, .end),
+  ]
+  let stalled: [(Double, Step)] = [(65_000, "嘿，你"), (66_000, "买完"), (67_000, "菜了吗？我"), (68_000, "今天"), (69_000, "早上买了牛奶"), (70_000, "和鸡蛋。")].map { ($0.0, .translation("zh-Hans", $0.1, 2)) }
+  let caseA = replay(before + known + stalledLines + stalled)
+  let caseAOnU5 = caseA.placed.filter { $0.0 == caseA.ids["U5"]! }
+  check(caseAOnU5.isEmpty, "case A: a stalled connection's late translation is not given to the newer line (\(caseAOnU5))")
+  check(caseA.tracker.utterance(id: caseA.ids["U3"]!)?.translation == "嘿，你买完菜了吗？我今天早上买了牛奶和鸡蛋。", "case A: its question mark places it on the line it translates (\(caseA.tracker.utterance(id: caseA.ids["U3"]!)?.translation ?? "-"))")
+  // The same stall when both lines ask something: the evidence does not decide, so the text goes on no line (its voice
+  // is still heard), never under U5.
+  let bothAsk = stalledLines.map { step -> (Double, Step) in
+    if case .source(let session, let text, let connection) = step.1, text == " cook tonight." { return (step.0, .source(session, " cook tonight? Noodles?", connection)) }
+    return step
+  }
+  let caseA2 = replay(before + known + bothAsk + stalled)
+  check(!caseA2.placed.contains { $0.0 == caseA2.ids["U5"]! && $0.1.contains("嘿") }, "case A, both lines ask: nothing of U3's translation goes under U5 (\(caseA2.placed))")
+  check(caseA2.tracker.unplacedTranslations >= 1, "and the undecided translation is counted (\(caseA2.tracker.unplacedTranslations))")
+  // Case B: the session's first connection has no known lag (session start) and the model skips U3; U5's own translation
+  // arrives on time for U5 and 8 s after U3 began. Before: order alone gave it to U3. Now: its question mark decides U5.
+  let skipLines: [(Double, Step)] = [
+    (300, .start("U3")), (1500, .source("zh-Hans", "Okay, so let me think about it.", 1)), (2500, .end),
+    (5000, .start("U5")), (6200, .source("zh-Hans", "Do you want", 1)), (7200, .source("zh-Hans", " noodles tonight?", 1)), (7600, .end),
+  ]
+  let skipTranslation: [(Double, Step)] = [(8300, "你今晚"), (9300, "想吃面条吗？")].map { ($0.0, .translation("zh-Hans", $0.1, 1)) }
+  let caseB = replay(skipLines + skipTranslation)
+  let caseBOnU3 = caseB.placed.filter { $0.0 == caseB.ids["U3"]! }
+  check(caseBOnU3.isEmpty, "case B: a skipped line does not capture the next line's translation (\(caseBOnU3))")
+  check(caseB.tracker.utterance(id: caseB.ids["U5"]!)?.translation == "你今晚想吃面条吗？", "case B: it goes to its own line (\(caseB.tracker.utterance(id: caseB.ids["U5"]!)?.translation ?? "-"))")
+  // Case B, a short skipped line followed at once by the next: the next line's first piece is longer than any translation
+  // of "Okay." could be, so it is not U3's.
+  let shortSkip: [(Double, Step)] = [
+    (300, .start("U3")), (1300, .source("zh-Hans", "Okay.", 1)), (1000, .end),
+    (1800, .start("U5")), (3000, .source("zh-Hans", "Sure, I can cook", 1)), (3900, .source("zh-Hans", " tonight.", 1)), (4200, .end),
+    (4400, .translation("zh-Hans", "当然，我今晚可以", 1)), (5400, .translation("zh-Hans", "做饭。", 1)),
+  ]
+  let caseB2 = replay(shortSkip)
+  check(caseB2.tracker.utterance(id: caseB2.ids["U5"]!)?.translation == "当然，我今晚可以做饭。" && caseB2.tracker.utterance(id: caseB2.ids["U3"]!)?.translation == "",
+        "case B, short skipped line: its length rules it out (\(caseB2.placed))")
 }
 
 // UtteranceTracker: with voice activity frozen (loudspeaker playing), caption silence ends the utterance.
@@ -1056,6 +1103,21 @@ do {
   lateDrop.resolve(reactionId: lateDrop.book.entries[0].id, .reaction)
   check(lateDrop.audio(target: "zh-Hans", pcm: voice, voiced: true, receivedMs: 3300) == .drop && lateDrop.book.entries[0].voice == .dropped,
         "a late voice of a run the app called a reaction is dropped")
+  // Reaction -> turn upgrade (council round 4, U1): "Yeah," called a reaction grows into "Yeah, but I think we should call
+  // him again." The app then says turn: audio of the run from then on plays, and the late-burst drop for it ends. Audio
+  // already dropped stays dropped. A reaction after a turn changes nothing.
+  let (grew, _) = scene("hundred percent", voiceAt: nil)
+  _ = released(grew, at: 3100)
+  grew.resolve(reactionId: grew.book.entries[0].id, .reaction)
+  check(grew.audio(target: "zh-Hans", pcm: voice, voiced: true, receivedMs: 3300) == .drop, "the reaction's late voice is dropped")
+  grew.resolve(reactionId: grew.book.entries[0].id, .turn)
+  check(grew.audio(target: "zh-Hans", pcm: voice, voiced: true, receivedMs: 3400) == .play, "after the upgrade to a turn, the run's voice plays (late-burst drop cleared)")
+  check((grew.reactionDroppedMs["zh-Hans"] ?? 0) == 250, "audio dropped before the upgrade stays dropped")
+  let (stays, _) = scene("her phone died", voiceAt: nil)
+  _ = released(stays, at: 3100)
+  stays.resolve(reactionId: stays.book.entries[0].id, .turn)
+  stays.resolve(reactionId: stays.book.entries[0].id, .reaction)
+  check(stays.audio(target: "zh-Hans", pcm: voice, voiced: true, receivedMs: 3300) == .play, "a reaction after a turn changes nothing")
   let (lateTurn, _) = scene("her phone died", voiceAt: nil)
   _ = released(lateTurn, at: 3100)
   lateTurn.resolve(reactionId: lateTurn.book.entries[0].id, .turn)
@@ -1177,74 +1239,71 @@ do {
   check(LiveProtocol.durationMs("50s") == 50_000 && LiveProtocol.durationMs("1.5s") == 1_500 && LiveProtocol.durationMs("") == nil, "goAway timeLeft parsed")
 }
 
-// RotationRepeat: the replacement's re-translation of what the old connection said is dropped, with its audio,
-// until the first new words. Pieces as recorded on two deadline rotations mid-paragraph.
-do {
-  let voiced = [Int16](repeating: 8000, count: 6000)
-  func out(_ text: String) -> ServerEvent { .transcript(kind: .output, text: text, language: "en") }
-  // Probe 2026-12-07T14-20-44 (zh-paragraph, rotation forced 0.5 s after the request): the old connection said
-  // these after the replacement's handle; the replacement then began "the kitchen and living room, because we can walk…".
-  var probe = RotationRepeat(switchedMs: 15_962, oldSaid: [" the kitchen and", " living room because"])
-  for piece in [" the floor is really", " dirty.", " After I finish", " cleaning,"] { probe.oldSaid(piece) }
-  var kept: [String] = []
-  var audioKept = 0
-  for (index, piece) in ["the kitchen and", " living room,", " because we can walk", " to the market", " next to the train"].enumerated() {
-    // As recorded: each text piece arrives just before its audio.
-    if probe.deliver(out(piece), atMs: 21_011 + Double(index)) { kept.append(piece) }
-    if probe.deliver(.audio(pcm: voiced), atMs: 21_011 + Double(index)) { audioKept += 1 }
-  }
-  check(kept == [" because we can walk", " to the market", " next to the train"], "probe: the repeated start is dropped, the new words kept (\(kept))")
-  check(audioKept == 3 && probe.droppedPieces == 2 && probe.state == .done, "audio after a repeated piece is dropped, after new words kept (\(audioKept))")
-  // Simulator run 2026-12-07T15-10-51 (long.wav, EN session): the old connection finished the paragraph; the replacement said its end again.
-  var sim = RotationRepeat(switchedMs: 45_400, oldSaid: [" In the afternoon, my colleague is coming over. So,", " please don't leave your shoes in the hallway.", " On Sunday,", " I'll probably sleep in, and then maybe we can watch a movie together in the evening."])
-  let replacement = ["colleague... on Sunday, I'll probably sleep in, and", " in the evening, maybe", " we can watch a", " movie together."]
-  // The replacement reworded and reordered the end of the paragraph ("colleague... on Sunday", "in the evening, maybe we can
-  // watch a movie"): not clearly the same words in the same order, so the owner hears it again rather than risk losing a sentence.
-  check(sim.deliver(out(replacement[0]), atMs: 51_435) && sim.state == .done, "simulator: a reworded repeat is delivered, and the filter stops")
-  check(replacement.dropFirst().allSatisfy { sim.deliver(out($0), atMs: 51_435) } && sim.deliver(out("Hello,"), atMs: 61_253), "everything after it passes")
-  // A rotation at a quiet moment: the old connection said nothing since the handle, so nothing is touched.
-  var quiet = RotationRepeat(switchedMs: 0, oldSaid: [])
-  check(quiet.deliver(.audio(pcm: voiced), atMs: 10) && quiet.deliver(out("After cleaning,"), atMs: 20) && quiet.state == .done, "quiet rotation: untouched")
-  // Words already said do not swallow a new line after the window.
-  var late = RotationRepeat(switchedMs: 0, oldSaid: ["we can watch a movie"])
-  check(late.deliver(out("we can watch a movie"), atMs: 10_001), "after the window everything passes")
-  // Chinese: by Han character.
-  var zh = RotationRepeat(switchedMs: 0, oldSaid: ["我今天早上买了牛奶和鸡蛋。"])
-  check(!zh.deliver(.transcript(kind: .output, text: "牛奶和鸡蛋。", language: "zh"), atMs: 1) && zh.deliver(.transcript(kind: .output, text: "你想吃什么？", language: "zh"), atMs: 2), "Chinese repeat dropped, new line kept")
-  check(RotationRepeat.units("I'll  sleep—in, 明天") == ["i'll", "sleep", "in", "明", "天"], "units: words and Han characters")
-}
-
-// RotationRepeat matches only the same words in the same order (council round 3): fresh translation made of words
-// or characters the old connection already said is delivered, with its audio.
+// RotationRepeat (council round 4): a piece that matches the old connection's words waits for what follows; it is
+// dropped when the next piece continues the same run or the run reaches the end of the old words, and delivered, in
+// order, otherwise. Audio is cut only between dropped pieces. The same cases as tools/live-probe/tests/rotationRepeat.test.ts.
 do {
   func out(_ text: String, _ language: String = "en") -> ServerEvent { .transcript(kind: .output, text: text, language: language) }
-  let chunk = [Int16](repeating: 8000, count: 6000) // 250 ms voiced
-  var swapped = RotationRepeat(switchedMs: 0, oldSaid: ["We can eat after we clean."])
-  check(swapped.deliver(out("We can clean after we eat."), atMs: 1) && swapped.deliver(.audio(pcm: chunk), atMs: 2), "same words, new order: delivered with its audio")
-  var split = RotationRepeat(switchedMs: 0, oldSaid: ["We can eat after we clean."])
-  check(split.deliver(out("We can"), atMs: 1) && split.deliver(out(" clean after we eat."), atMs: 2) && split.state == .done, "two short words then a new order: both delivered")
-  var zh = RotationRepeat(switchedMs: 0, oldSaid: ["我们先吃饭，然后再打扫厨房。"])
-  check(zh.deliver(out("然后我们再吃饭。", "zh"), atMs: 1) && zh.deliver(.audio(pcm: chunk), atMs: 2), "Chinese made only of characters already said, new order: delivered")
-  var yes = RotationRepeat(switchedMs: 0, oldSaid: ["Yes."])
-  check(yes.deliver(out("Yes."), atMs: 1) && yes.deliver(.audio(pcm: chunk), atMs: 2), "a one-word answer is not clearly a repeat: delivered")
-  // Audio that runs ahead of its text (13 of 277 voiced onsets in the recorded probe runs) is not cut by state:
-  // a matched piece owns at most the audio its words take at a fast pace.
-  var ahead = RotationRepeat(switchedMs: 0, oldSaid: [" the kitchen and", " living room because", " the floor is really dirty."])
-  check(!ahead.deliver(out("the kitchen and"), atMs: 1), "the repeated piece is dropped")
-  let afterRepeat = (0..<5).map { _ in ahead.deliver(.audio(pcm: chunk), atMs: 2) }
-  check(afterRepeat == [false, false, false, true, true], "its audio is dropped, the new words' audio after it is kept (\(afterRepeat))")
-  check(ahead.deliver(out(" because we can walk"), atMs: 3) && ahead.state == .done, "the new piece ends the filter")
-  var early = RotationRepeat(switchedMs: 0, oldSaid: [" the kitchen and", " living room because"])
-  check(early.deliver(.audio(pcm: chunk), atMs: 1) && early.deliver(.audio(pcm: chunk), atMs: 1), "audio before any text passes")
-  check(!early.deliver(out("the kitchen and"), atMs: 2), "its text is a repeat")
-  check(!early.deliver(.audio(pcm: chunk), atMs: 3) && early.deliver(.audio(pcm: chunk), atMs: 3), "audio already played for the piece counts against it: one chunk dropped, the next kept")
-  let silent = [Int16](repeating: 0, count: 6000)
-  var quietGap = RotationRepeat(switchedMs: 0, oldSaid: [" the kitchen and"])
-  check(!quietGap.deliver(out("the kitchen and"), atMs: 1) && quietGap.deliver(.audio(pcm: silent), atMs: 2), "silence is never dropped")
-  // A tail bounded in length: words said long before the handle are not matched.
-  let longTail = (0..<RotationRepeat.maxTailUnits).map { " w\($0)" }
-  var bounded = RotationRepeat(switchedMs: 0, oldSaid: [" we can eat after"] + longTail)
-  check(bounded.deliver(out("we can eat after"), atMs: 1), "words older than the bounded tail are not a repeat")
+  func voice(_ ms: Int = 250) -> ServerEvent { .audio(pcm: [Int16](repeating: 8000, count: ms * 24)) }
+  let silence = ServerEvent.audio(pcm: [Int16](repeating: 0, count: 6000))
+  /// Feeds (label, event, received at) and returns the labels delivered, in order, after a final flush.
+  func replay(_ filter: inout RotationRepeat<String>, _ events: [(String, ServerEvent, Double)]) -> [String] {
+    var kept: [String] = []
+    for (label, event, at) in events { kept += filter.deliver(event, item: label, receivedMs: at, atMs: at) }
+    return kept + filter.flush(atMs: .infinity)
+  }
+  // Sol P1: old "I will wash the dishes.", fresh "I will wash the" + " clothes." Before: "clothes." alone.
+  var fresh = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes."])
+  let freshKept = replay(&fresh, [("t1", out("I will wash the"), 1), ("a1", voice(), 2), ("t2", out(" clothes."), 3), ("a2", voice(), 4)])
+  check(freshKept == ["t1", "a1", "t2", "a2"] && fresh.droppedPieces == 0, "a fresh piece that matches the old words is delivered when what follows diverges (\(freshKept))")
+  // Probe 2026-12-07T14-20-44 (deadline rotation mid-paragraph), as recorded: every held-back event seen at 21,011 ms.
+  var probe = RotationRepeat<String>(switchedMs: 15_962, oldSaid: [" the kitchen and", " living room because"])
+  for piece in [" the floor is really", " dirty.", " After I finish", " cleaning,"] { probe.oldSaid(piece) }
+  let probeKept = replay(&probe, [
+    ("kitchen", out("the kitchen and"), 21_011), ("k1", voice(), 21_011), ("k2", voice(120), 21_011),
+    ("living", out(" living room,"), 21_011), ("l1", voice(), 21_011),
+    ("because", out(" because we can walk"), 21_011), ("b1", voice(), 21_011), ("market", out(" to the market"), 21_011),
+  ])
+  check(probeKept == ["living", "l1", "because", "b1", "market"] && probe.droppedText == "the kitchen and" && probe.state == .done,
+        "probe 14-20-44: a piece followed by the same run is dropped with its audio; the last one is not proof (\(probeKept))")
+  // Probe 2026-12-07T14-07-39 (drain): the replacement's first two pieces are the old connection's last words.
+  var drain = RotationRepeat<String>(switchedMs: 14_328, oldSaid: [" After I finish", " cleaning,"])
+  let drainKept = replay(&drain, [
+    ("after", out("After"), 19_356), ("a1", voice(240), 19_356), ("a2", voice(250), 19_356),
+    ("finish", out(" I finish cleaning,"), 19_356), ("f1", voice(250), 19_356), ("f2", voice(250), 19_356), ("f3", voice(250), 19_356), ("f4", voice(250), 19_356),
+    ("go", out(" I'll go to the market"), 19_356), ("g1", voice(), 19_356),
+  ])
+  check(drain.droppedText == "After I finish cleaning," && drainKept == ["f2", "f3", "f4", "go", "g1"],
+        "a run that ends the old words is dropped; its trailing voice is cut except the last 850 ms before the new piece (\(drainKept))")
+  // The hold is bounded.
+  var bounded = RotationRepeat<String>(switchedMs: 0, oldSaid: ["we can watch a movie together"])
+  check(bounded.deliver(out("we can watch"), item: "t", receivedMs: 100, atMs: 100).isEmpty && bounded.deliver(voice(), item: "a", receivedMs: 300, atMs: 300).isEmpty, "a possible repeat is held")
+  check(bounded.deadlineMs == 100 + RotationRepeatRule.holdMs && bounded.flush(atMs: 1599).isEmpty && bounded.flush(atMs: 1600) == ["t", "a"], "and delivered once it has waited the hold")
+  // Same words in a new order, Chinese made of characters already said, a one-word answer: delivered.
+  var swapped = RotationRepeat<String>(switchedMs: 0, oldSaid: ["We can eat after we clean."])
+  check(swapped.deliver(out("We can clean after we eat."), item: "t", receivedMs: 1, atMs: 1) == ["t"] && swapped.deliver(voice(), item: "a", receivedMs: 2, atMs: 2) == ["a"], "same words, new order: delivered at once")
+  var zhNew = RotationRepeat<String>(switchedMs: 0, oldSaid: ["我们先吃饭，然后再打扫厨房。"])
+  check(replay(&zhNew, [("t", out("然后我们再吃饭。", "zh"), 1)]) == ["t"], "Chinese made only of characters already said, new order: delivered")
+  var zh = RotationRepeat<String>(switchedMs: 0, oldSaid: ["我今天早上买了牛奶和鸡蛋。"])
+  check(replay(&zh, [("repeat", out("牛奶和鸡蛋。", "zh"), 1), ("new", out("你想吃什么？", "zh"), 2)]) == ["new"], "a Chinese repeat that ends the old words is dropped, the new line kept")
+  var yes = RotationRepeat<String>(switchedMs: 0, oldSaid: ["Yes."])
+  check(replay(&yes, [("t", out("Yes."), 1), ("a", voice(), 2)]) == ["t", "a"], "a one-word answer is not clearly a repeat")
+  // Voice before any text waits for its text and shares its fate; silence and input pass.
+  var ahead = RotationRepeat<String>(switchedMs: 0, oldSaid: [" the kitchen and", " living room because"])
+  check(ahead.deliver(silence, item: "silence", receivedMs: 1, atMs: 1) == ["silence"] && ahead.deliver(voice(), item: "early", receivedMs: 1, atMs: 1).isEmpty
+        && ahead.deliver(.transcript(kind: .input, text: "我們可以", language: "zh"), item: "input", receivedMs: 1, atMs: 1) == ["input"], "voice before text waits; silence and input pass")
+  check(replay(&ahead, [("new", out("Hello,"), 2)]) == ["early", "new"], "and plays before a new piece")
+  var repeated = RotationRepeat<String>(switchedMs: 0, oldSaid: [" the kitchen and", " living room because"])
+  check(replay(&repeated, [("early", voice(), 1), ("kitchen", out("the kitchen and"), 2), ("living", out(" living room"), 3), ("new", out(" so we can eat"), 4)]) == ["living", "new"], "or is dropped with a repeated piece")
+  // A quiet rotation, the bounded tail, the window.
+  var quiet = RotationRepeat<String>(switchedMs: 0, oldSaid: [])
+  check(quiet.deliver(voice(), item: "a", receivedMs: 10, atMs: 10) == ["a"] && quiet.deliver(out("After cleaning,"), item: "t", receivedMs: 20, atMs: 20) == ["t"] && quiet.state == .done, "quiet rotation: untouched")
+  let longTail = (0..<RotationRepeatRule.maxTailUnits).map { " w\($0)" }
+  var tailBounded = RotationRepeat<String>(switchedMs: 0, oldSaid: [" we can eat after"] + longTail)
+  check(tailBounded.deliver(out("we can eat after"), item: "t", receivedMs: 1, atMs: 1) == ["t"], "words older than the bounded tail are not a repeat")
+  var late = RotationRepeat<String>(switchedMs: 0, oldSaid: ["we can watch a movie"])
+  check(late.deliver(out("we can watch"), item: "held", receivedMs: 9_000, atMs: 9_000).isEmpty && late.deliver(out(" a movie"), item: "after", receivedMs: 10_001, atMs: 10_001) == ["held", "after"], "the window ends the filter and delivers what it held")
+  check(RotationRepeatRule.units("I'll  sleep—in, 明天") == ["i'll", "sleep", "in", "明", "天"], "units: words and Han characters")
 }
 
 // RotationPlan.owesOutput: what keeps a drain open.

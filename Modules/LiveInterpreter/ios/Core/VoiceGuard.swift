@@ -62,7 +62,7 @@ final class VoiceGuard {
   private var lastPlayedVoicedMs: [String: Double] = [:]
   private var lateBursts: [String: (id: String, startedMs: Double)] = [:]
   private var holderCache: String?
-  /// The app's answers by reaction id; the first answer for a run stands.
+  /// The app's answers by reaction id; the first stands, except that a turn upgrades a reaction.
   private var resolutions: [String: Resolution] = [:]
   private var resolutionOrder: [String] = []
   private(set) var repeatDroppedMs: [String: Double] = [:]
@@ -100,12 +100,21 @@ final class VoiceGuard {
     silencedUntil[target] = usable ? nil : atMs + Self.unusableHoldMs
   }
 
-  /// The app's answer for a run. The first answer stands: a voice is played or dropped once.
+  /// The app's answer for a run. A `turn` after a `reaction` is an upgrade (the line grew into a turn): the run's audio
+  /// that arrives from now on plays, and a late-burst drop for it ends; audio already dropped stays dropped. A
+  /// `reaction` after a `turn` changes nothing.
   func resolve(reactionId: String, _ resolution: Resolution) {
-    guard resolutions[reactionId] == nil else { return }
-    resolutions[reactionId] = resolution
-    resolutionOrder.append(reactionId)
-    if resolutionOrder.count > Self.keptResolutions { resolutions[resolutionOrder.removeFirst()] = nil }
+    if resolution == .turn { lateBursts = lateBursts.filter { $0.value.id != reactionId } }
+    switch resolutions[reactionId] {
+    case nil:
+      resolutions[reactionId] = resolution
+      resolutionOrder.append(reactionId)
+      if resolutionOrder.count > Self.keptResolutions { resolutions[resolutionOrder.removeFirst()] = nil }
+    case .reaction? where resolution == .turn:
+      resolutions[reactionId] = .turn
+    default:
+      break
+    }
   }
 
   /// Its voice is not heard: the app said reaction, or the engine is sure of it and the app has not said turn.

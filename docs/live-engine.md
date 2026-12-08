@@ -144,27 +144,55 @@ session"):
   English session that was hearing English, and owed nothing, held its drain open 3.1 s on input text
   alone, with 10 of the replacement's events waiting.
   The replacement's events wait meanwhile and follow the old one's, so the two never interleave.
-- **The replacement's repeat is dropped when it is clearly the same words in the same order**
-  (`RotationRepeat`, R2; rule rewritten in R3). A connection resumed from a handle translates again
-  whatever was in flight when the handle was taken, while the drained old connection says it too.
-  From the switch, a replacement output piece is dropped only when its words (English) or Han
-  characters (Chinese) continue, or start, one contiguous run inside the tail of what the old
-  connection said since the replacement's handle (and one text batch, 1 s, before it; at most the
-  last 120 units), and that run is at least 3 words or 4 characters long. Anything else is delivered
-  and ends the filter, as does 10 s after the switch: when in doubt the owner hears a repeat, never
-  loses words. Before R3 a piece was dropped when every word or character had been said anywhere in
-  that tail, in any order, so "We can clean after we eat." after "We can eat after we clean." was
-  dropped whole, and so was Chinese made only of characters already said (然后我们再吃饭。 after
-  我们先吃饭，然后再打扫厨房。); both are tests now (`tests/swift`, `tests/kotlin`, and the probe's copy
-  in `tools/live-probe/rotationRepeat.ts` with `tests/rotationRepeat.test.ts`).
-  Audio is cut only for matched pieces. Translated audio usually follows its text, but not always: in
-  the 46 recorded probe runs, 13 of 277 voiced onsets came before any text for them, with up to 830 ms
-  of voice (one 2.35 s burst never got text). So a matched piece owns at most the voice its units take
-  at a fast pace (250 ms a word, 150 ms a character; the voice measured at 276 ms a word at its
-  fastest over 41 sessions and 195 ms a character at the 10th percentile over 44), less any voice
-  already played since the previous text piece; anything past that plays, and silence always plays.
-  A rotation at a quiet moment is untouched (the old connection said nothing after the handle). Input
-  text and every other event pass.
+- **The replacement's repeat is dropped once what follows proves it is one** (`RotationRepeat`, R2; rule
+  rewritten in R3 and R4). A connection resumed from a handle translates again whatever was in flight when
+  the handle was taken, while the drained old connection says it too. From the switch, a replacement output
+  piece whose words (English) or Han characters continue, or start, one contiguous run inside the tail of
+  what the old connection said since the replacement's handle (and one text batch, 1 s, before it; at most
+  the last 120 units) is only a *possible* repeat: the speaker may say the same words again. It is held back,
+  with the audio after it, and:
+  - dropped when the next piece continues the same run, or when the run reaches the end of what the old
+    connection said (the run being at least 3 words or 4 characters);
+  - delivered, in order, when the next piece matches nothing, or when nothing follows within 1.5 s (output
+    pieces come 1.0 s apart at p50 and 1.33 s at p95 over 1,651 gaps in the probe runs). That is the longest
+    any text or voice waits, and only a piece that matches the old words waits at all.
+  The first piece that matches nothing ends the filter, as does 10 s after the switch (what is held then is
+  delivered). Input transcripts and other events pass at once.
+  So the last piece of a repeat is heard whenever new words follow it: it cannot be told from new words that
+  happen to say the same thing (Sol P1, round 4: old "I will wash the dishes.", new "I will wash the" then
+  " clothes." left only "clothes." before R4; now both pieces play). That case is a test in `tests/swift`,
+  `tests/kotlin/RotationCheck.kt` and `tools/live-probe/tests/rotationRepeat.test.ts`, and fails on the R3 rule
+  (checked by compiling the R3 `RotationRepeat.swift` against it: the owner heard " clothes." alone).
+  **Audio** belongs to the text piece before it (the model sends text first: 264 of 277 voiced onsets in the
+  probe runs). It is cut only where it is positively a repeat's: between two dropped pieces, and after a
+  dropped piece that ends the old connection's words up to the next piece, less the last 850 ms of voice
+  before that piece (a piece's voice began before its text by up to 830 ms, 13 of the 277 onsets). Voice
+  before the replacement's first text waits for that text and shares its fate. No duration estimate is used.
+  Before R4 a matched piece owned the voice its words take at 250 ms a word (faster than any measured
+  voice), the allowance was replaced rather than added on each piece, and audio still arriving when the
+  filter ended played in full (Opus P1, Sol P2).
+  **Measured on every recorded rotation** (`bun tools/live-probe/repeat-replay.ts`: the nine probe
+  rotations with their audio, and the two simulator rotation runs, which recorded text only and get
+  synthetic voice at the probe runs' median 301 ms a word). The repeat pieces of each run were read by
+  hand; "either" is the last 850 ms of voice before the first new piece, which may be that piece's voice:
+
+  | Run (policy) | R3 rule: repeat heard / new voice cut / either heard, cut (ms) | R4 rule | Repeat text heard, R3 → R4 |
+  |---|---|---|---|
+  | 14-06-32 en (cut) | 0 / 0 / 500, 0 | 0 / 0 / 500, 0 | "After cleaning," → same (reworded, never matched) |
+  | 14-07-39 en (drain) | 670 / 0 / 630, 0 | 0 / 0 / 630, 0 | "After" → none |
+  | 14-11-18 en (pause) | 250 / 0 / 320, 250 | 0 / 0 / 570, 0 | none → " After cleaning," |
+  | 14-13-31 en (pause) | 350 / 0 / 230, 370 | 0 / 0 / 600, 0 | "After" → " I finish cleaning," |
+  | 14-14-38 en (pause) | 630 / 0 / 500, 120 | 0 / 0 / 620, 0 | "After" → " I finish cleaning," |
+  | 14-20-44 en (idle, deadline) | 0 / 0 / 670, 0 | 490 / 0 / 670, 0 | none → " living room," |
+  | 15-10-51 en (simulator run 2) | 4,823 / 0 / 603, 0 | 3,316 / 0 / 603, 0 | reworded; R4 drops "on Sunday, I'll probably sleep" |
+  | 12-25, 18-06, 19-24 (probe), 15-07-45 (simulator run 1); every Chinese session | 0 / 0 / 0, 0 | 0 / 0 / 0, 0 | no repeat |
+  | **Total** | **6,723 / 0 / 3,453, 740** | **3,806 / 0 / 4,193, 0** | |
+
+  New voice cut is 0 ms on every recorded run under both rules; the R3 rule also cut 740 ms that may have
+  been new voice running ahead of its text, the R4 rule none. Repeated voice heard for certain fell from
+  6.7 s to 3.8 s in all; counting all of "either" as repeat, from 10.2 s to 8.0 s. The repeat's last text piece is
+  now heard in four probe runs where R3 dropped it: that is the price of never dropping new words.
+  A rotation at a quiet moment is untouched (the old connection said nothing after the handle).
 - Every event carries its connection's number (1, 2, … per session), and the engine logs each
   transcript as `input|output <target> connection <n> -> <utteranceId>` (category `engine`), and each
   rotation step with connection numbers (category `session`), so a late or misplaced line can be traced
@@ -205,9 +233,9 @@ for this round, so nothing below is a new live run; the Swift and Kotlin tests r
   replacement's first seconds repeated the old connection's last words: 2.25 s of voiced audio in the
   probe ("the kitchen and living room,"), a whole sentence on the simulator ("colleague… on Sunday,
   I'll probably sleep in, and in the evening, maybe we can watch a movie together."). That repeat is
-  now dropped when it is the same words in the same order (`RotationRepeat`), so the replacement's new
-  words follow the old connection's last ones directly. In the probe case the new words would start
-  2.25 s sooner (replayed in the tests). On the simulator the replacement reworded and reordered the
+  now dropped when what follows shows it is the same words in the same order (`RotationRepeat`, above):
+  in the probe case "the kitchen and" and its voice are dropped and " living room," is heard (R4 table
+  above). On the simulator the replacement reworded and reordered the
   sentence ("colleague… on Sunday", "in the evening, maybe we can watch a movie"), so since R3 it is
   heard again rather than risk dropping new words. Not yet measured end to end with a live key.
 - **The 25 s late line (run 1) is the replacement connection's own lag, not the client.** Run 1's
@@ -221,25 +249,56 @@ for this round, so nothing below is a new live run; the Swift and Kotlin tests r
   that newer English utterance, the one waiting for a translation when it came. Why the server lagged
   is unknown; it did not recur in run 2 or in the probe, and every handle in the probe runs was
   resumable. The connection and utterance logs above are there to confirm it on the next long run.
-- **R3: a late translation goes to the line it translates, or to none** (`UtteranceTracker`, Swift and
-  Kotlin). The evidence is order and connection, not a timing guess alone: a session translates what it
-  heard in order, and it owes a translation for every utterance it transcribed in a language it
-  translates. A translation piece goes to the oldest open utterance in another language, including one
-  closed after 8 s with no translation that this session owes (it waits for its late translation at
-  most 45 s after its speech). Such an utterance is passed over only when this session does not owe
-  it, or when this connection has already shown its lag and the piece is more than 4 s later than that
-  lag for it while on time for a newer utterance it owes (the model skipped it). A fresh connection
-  (run 1: the replacement had translated nothing yet) has no known lag, so order decides. "Ran long"
-  (passing over an utterance whose translation has no sentence end) now counts from when its
+- **R4: a late translation goes to the line the evidence shows it translates, or to none**
+  (`UtteranceTracker.translationTarget`, Swift and Kotlin). R3 decided between an overdue line and a
+  newer one by the connection's known lag, which fails both ways (council round 4): a connection that was
+  on time and then stalls gave its late translation of the older line to the newer one (Sol A1), and with
+  no known lag (session start, after a rotation) a line the model skipped captured the next line's
+  translation (Opus P2). What is known is used in this order:
+  1. A session translates what it heard in order: the oldest open utterance in another language comes
+     first, including one closed after 8 s with no translation that this session owes (it waits for a
+     late translation at most 45 s after its speech). A line older than one this session already
+     translates has been passed.
+  2. A session's translation of a line came after its own transcript of that line in all 221 translation
+     starts of the probe runs, so only lines the session has transcribed are candidates.
+  3. Length: a translation is at most 2.6 units (words, Han characters) per unit of its source, plus 1 (true
+     of all 360 line and sentence pairs in the probe runs except a source misheard as Japanese kana, which
+     has no units and is not judged). A finished line too short for the piece is passed over.
+  4. Timing, last: a line with no translation is on time while the piece is within 7 s of its speech start
+     (the latest first translation of 161 probe clips was 6.8 s, p95 2.7 s). If the oldest owed line is on
+     time, or is overdue while no newer owed line is on time (a stalled connection, run 1), order decides.
+     If the oldest is overdue and a newer owed line is on time, timing cannot tell a skip from a stall: the
+     piece is held off screen (its voice plays; no line shows it) until its first sentence ends or 4 s pass.
+     Then the one line its length fits, or the one line whose source asks a question when the translation's
+     first sentence does (question marks agreed in 213 of 213 sentence pairs of the probe runs), gets the
+     held text at once and older candidates are passed over. If no single line is left, the translation is
+     placed on no line: the owner heard it, the lines show no translation for it, and the engine logs it.
+  "Ran long" (passing over an utterance whose translation has no sentence end) counts from when its
   translation began, so a late translation is not cut off after its first piece. A piece that belongs to
-  no open utterance in another language is placed nowhere (not usable, its voice silenced as for any
-  unusable piece) instead of being given to the newest open line. Replayed on run 1's timeline in
-  `tests/swift` and `tests/kotlin` (`TrackerLateCheck.kt`): the seven late pieces of 嘿，你买完菜了吗？…
-  go to "Hey, did you finish the groceries?…", none to "Sure, I can cook tonight…"; and the opposite
-  case (the line skipped, the newer line's own translation on time on a connection whose lag is known)
-  still goes to the newer line. Not run live (no key this round). Residual: if the model skips a line
-  it transcribed on a connection that has not translated anything yet, the next line's translation is
-  shown under the skipped one; no recorded run shows a skip (27 simulator runs, 144 utterances in the
+  no open utterance in another language is placed nowhere with its voice silenced (as for any unusable
+  piece); since R4 the engine counts it and logs one line, "translation placed on no line (n this run)",
+  with the reason and whether the voice was heard, for this case and the undecided one (Opus P3).
+  Tested in `tests/swift` and `tests/kotlin/TrackerLateCheck.kt` (cases A and B failed on the R3 Swift tracker first):
+  - run 1's recorded timeline: the seven late pieces of 嘿，你买完菜了吗？… go to "Hey, did you finish the
+    groceries?…" (12.2 s after the newer line began: late for every line, so order), none to "Sure, I
+    can cook tonight…";
+  - case A, constructed: a connection with a known 1.9 s lag stalls and U3's translation arrives 9.9 s after
+    U3 and 4 s after U5. R3 put it under U5; now its question mark places it on U3, and when both lines ask
+    something it goes on no line, never under U5;
+  - case B, constructed: a session's first connection skips U3 and U5's translation arrives on time for U5,
+    8 s after U3. R3 put it under U3; now its question mark places it on U5. A short skipped line
+    ("Okay.") followed at once by the next is ruled out by length;
+  - R3's own opposite case (the line skipped on a connection with a known lag, both lines statements of
+    plausible length) now goes on no line instead of under the newer line: timing decided it before.
+  **On the recorded conversations** (`sh Modules/LiveInterpreter/tests/swift/tracker/run.sh` on the nine
+  probe runs with clip timings: mix-words, mix-overlap and the seven ack-* clips, 237 translation pieces),
+  compared with the R3 tracker: every line ends with the same translation except one piece R3 placed on
+  the wrong line (ack-en-para, "所以我不能在家等。" under "Then he texted…", where the lines were already
+  split one off), which is now on no line; in mix-words two lines' translations waited off screen for their
+  sentence end, 1.0 s ("我买了一些。") and 1.8 s ("我刚下班，太累了。"), each behind a fragment line the model
+  had folded into the previous translation. Not run live (no key this round).
+  Residual: a line the model skips that is followed within 7 s by the next, with a plausible length for
+  the next line's translation, still captures it; no recorded run shows a skip (27 simulator runs, 144 utterances in the
   other language: the only line left without a translation while a later one got one is run 1's late
   line).
 
@@ -1049,7 +1108,10 @@ meaning check, or a turn when there is none: rule S7 in `src/core/ack.ts`), and 
 decision** (R3B-VOICE): the app calls `resolveReaction(reactionId, 'reaction' | 'turn')`, the engine drops the voice
 for `reaction` and plays it at once for `turn`, and with no answer it plays the voice 1.2 s after the voice's first
 chunk arrived (`VoiceGuard.appCapMs`, the same 1.2 s the app holds the line's text; checked on the engine's 100 ms
-tick, so 1.2–1.3 s). A real sentence is never lost: only an answer of `reaction` drops it. Before R3 the engine made
+tick, so 1.2–1.3 s). Only an answer of `reaction` (or a reaction by form) drops it, and a line called a reaction
+that grows into a turn is upgraded: the app then sends `turn`, and the run's audio that arrives from then on plays
+and a late-burst drop for it ends; audio already dropped is gone (R4, `VoiceGuard.resolve`; tested in `tests/swift`
+and `VoiceGuardCheck.kt`, failing on R3 first). Before R3 the engine made
 every such line a reaction as soon as the speaker went on and dropped its translation, which the core with no
 meaning check keeps as a turn; in R3 the voice was released at once, so "hundred percent" or "definitely" said over
 the speaker was voiced even when the meaning check called it a reaction. On the core's fixture lines, 136 of the 291
@@ -1122,7 +1184,8 @@ goes on and turns when the speaker stops; "No way." is still a reaction; 明天�
   the holder's) is kept in memory instead of played, unless that voice was already speaking (the end of
   an earlier translation is never cut). `reaction` → the held audio is dropped. `turn` or `embedded` → it is
   played at once, through the same jitter buffer. A candidate → it stays held until the app's answer
-  (`resolveReaction`): `reaction` drops it, `turn` plays it at once; the first answer for a run stands, and an
+  (`resolveReaction`): `reaction` drops it, `turn` plays it at once; the first answer for a run stands, except that `turn` after
+  `reaction` upgrades it (the run's later audio plays, its late-burst drop ends), and an
   answer of `turn` also plays a voice the engine still holds as `pending` (the app placed the line as a turn at its
   text cap). A run that is no reaction by its own form (`LineForm` neither `reacts` nor `echo`) is never held more
   than 1.2 s after its first voice, pending or candidate; any other pending run at most 3.5 s. A run whose form
@@ -1628,7 +1691,7 @@ Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/
 | `requestHeadMotionAccess()` | asks for Motion access, used only to confirm a worn AirPod and its ear (iOS); `false` on Android |
 | `setOutputMode(mode)` | changes the output mode live; a manual choice overrides `auto` until earbuds connect or disconnect |
 | `deleteClip(utteranceId)` | deletes the clip `saveClip` wrote for the utterance (its logged line was removed, such as a line decided a reaction); runs on the engine's queue after any earlier `saveClip`, so a clip still being written is deleted after it is written; resolves when none is left (R3B-VOICE) |
-| `resolveReaction(reactionId, 'reaction' \| 'turn')` | the app's decision about a run the engine cannot finalise (a candidate, sent as `reaction` with voice `held`): drops or plays its held translated voice; applied at once on the engine's queue; the first answer for a run stands; with none the voice plays 1.2 s after it arrived (4d, R3B-VOICE) |
+| `resolveReaction(reactionId, 'reaction' \| 'turn')` | the app's decision about a run the engine cannot finalise (a candidate, sent as `reaction` with voice `held`): drops or plays its held translated voice; applied at once on the engine's queue; the first answer for a run stands, except that `turn` after `reaction` upgrades it (later audio of the run plays; audio already dropped stays dropped); with none the voice plays 1.2 s after it arrived (4d, R3B-VOICE) |
 | `saveClip(utteranceId)` | path to a 16 kHz mono WAV of the utterance's microphone audio (200 ms before to 300 ms after; last ~2 minutes buffered; needs `enableClipSaving`). Saved in storage the system never clears and that is not backed up: iOS `Application Support/TingRecordedClips/` (excluded from backup), Android `noBackupFilesDir/recorded-clips/` (R1-ENGINE; before, Caches / `cacheDir`, which iOS and Android may empty while saved phrases still point at the clip) |
 | `getLatencySummary()` | p50/p95 per stage (capture, model, playout, lag) over the last 50 utterances, plus `playback` health |
 | `getRoute()` | output kind and name, stereo, Mono Audio, output latency, warning, active mode, echo-cancelled input, `speakerTier`, `speakerTierDetail`, `routeSwitchMs`, `budsInEar`, `budsConfidence`, `requestedMode`, `isModeGuess`, `modeReason`, `budSide`, `isHeadMotionActive` |
@@ -1799,13 +1862,15 @@ slow, or any capture that delivered nothing.
 | `GEMINI_API_KEY=… bun tools/live-probe/probe.ts [--chunk-ms 40] clip.wav …` | two live sessions, real-time streaming. Prints per-clip lag, texts, gaps and the jitter buffer needed; writes `results/*.json`, `.txt` and the raw WAVs. Without a key it exits 2 with a message |
 | `bun tools/live-probe/replay-policy.ts` | playback policies over the recorded timelines (the table in §3) |
 | `bun tools/live-probe/analyse-wav.ts file.wav …` | holes, abrupt cuts, clicks and repeats per channel |
+| `bun tools/live-probe/repeat-replay.ts` | every recorded rotation through the rotation repeat filter, the R3 rule and the current one: repeated voice heard and new voice cut in ms, and the repeated text heard (§1 table) |
+| `sh Modules/LiveInterpreter/tests/swift/tracker/run.sh results/<run>.json clips/<clip>.json` (`TRACKER=<file>` builds it with another `UtteranceTracker.swift`) | a recorded run with its clip's speech times through the Swift `UtteranceTracker`: where every translation piece was placed and each line's final source and translation (§1, R4) |
 | `bun test tools/live-probe/tests` | PCM framing, resampling, levels, stereo routing and mixing, protocol shapes, playback policy, stats, the demo engine timeline (with segments), and the probe's copy of the rotation repeat filter |
 | `bun test Modules/LiveInterpreter/tests/run-decisions.test.ts` | `tests/fixtures/run-decisions.jsonl` is what the core's `lineForm` and `decideByBehaviour` decide (rewrite with `UPDATE_RUN_DECISIONS=1`) |
-| `sh Modules/LiveInterpreter/tests/kotlin/run.sh` (needs `JAVA_HOME`, openjdk 17) | the Android core's `LineForm` and run decisions against the core's fixtures, `HeldAudio`, the rotation rules, the floor tracker's voice boundary, the voice guard's candidates (`VoiceGuardCheck.kt`), and the utterance tracker on run 1's late translation, on the JVM |
+| `sh Modules/LiveInterpreter/tests/kotlin/run.sh` (needs `JAVA_HOME`, openjdk 17) | the Android core's `LineForm` and run decisions against the core's fixtures, `HeldAudio`, the rotation rules, the floor tracker's voice boundary, the voice guard's candidates and the reaction → turn upgrade (`VoiceGuardCheck.kt`), and the utterance tracker on run 1's late translation and the stall and skip cases, on the JVM |
 | `bun tools/live-probe/mixed-clips.ts` | makes the mixed-language and reaction clips (`mix-*`, `ack-*`, `platform-*`) and a `.json` beside each with where every part was placed |
 | `bun tools/live-probe/timeline.ts results/<run>.json clips/<clip>.json` | what each session returned over time for one probe run of one composed clip (probe with `--gap-ms 1000`) |
 | `sh Modules/LiveInterpreter/tests/swift/replay/run.sh results/<run>.json clips/<clip>.json [--chunks] [--no-hold] [--no-repeats] [--app silent\|nocheck\|check:<ms>]` | replays a recorded run through the Swift `VoiceGuard`: every reaction decision, held, dropped and released audio, with the reason for each dropped chunk; `--app` models the app's answer for candidates (4d) and prints each run's end state |
-| `sh Modules/LiveInterpreter/tests/swift/run.sh` | the Swift core compiled with `swiftc` on macOS: resampler (chunk-edge continuity, anti-aliasing), chunker, routing, jitter buffer, stats, backoff, ring buffer, WAV, VAD, protocol, utterance tracker, output plan, echo gate, script detection, the rotation repeat filter, the run decisions against the core's fixture, the voice guard's candidates, a late translation (run 1), the meter (band split, scaling, attack and release, floor adaptation, voice gate and hangover, muting, pacing, recorded clips) |
+| `sh Modules/LiveInterpreter/tests/swift/run.sh` | the Swift core compiled with `swiftc` on macOS: resampler (chunk-edge continuity, anti-aliasing), chunker, routing, jitter buffer, stats, backoff, ring buffer, WAV, VAD, protocol, utterance tracker, output plan, echo gate, script detection, the rotation repeat filter, the run decisions against the core's fixture, the voice guard's candidates and the reaction → turn upgrade, a late translation (run 1, a stall, a skip), the meter (band split, scaling, attack and release, floor adaptation, voice gate and hangover, muting, pacing, recorded clips) |
 | `sh Modules/LiveInterpreter/tests/swift/capture/run.sh [seconds]` | capture stress: many start/stop and route-change cycles, a slow engine queue and a slow reader; fails on a stale delivery or a waiting audio thread (§7, "Capture") |
 | `sh Modules/LiveInterpreter/tests/swift/voice/run.sh <24 kHz wav> [minutes]` | the real `TranslationVoice` held for minutes (macOS, offline rendering): memory while holding and playing out, and that every held chunk plays (§4.2, "Held audio") |
 | `GEMINI_API_KEY=… bun tools/live-probe/probe.ts --rotate-at-ms 14000 --rotation cut\|drain\|pause\|idle [--rotate-deadline-ms N] …` | forces a connection rotation mid-stream with each policy (§1, "Connection rotation") |
@@ -1853,8 +1918,10 @@ slow, or any capture that delivered nothing.
   drain rule were checked on recorded rotations only (no live key in R2). A long session on the
   phone is the first real test: look for "forcing a connection rotation" (debug) or a rise in
   `PlaybackStats.rotations`, the `session` log's "repeated … pieces" line, and listen for a repeated or
-  missing phrase around it. A late translation now goes to the line it translates (§1, R3), checked
-  on run 1's recorded timeline only.
+  missing phrase around it. The R4 repeat filter was replayed on the recorded rotations only (§1 table).
+  A late translation goes to the line the evidence shows (§1, R4), checked on run 1's recorded timeline,
+  two constructed timelines and nine recorded conversations; on a device, the log line "translation
+  placed on no line" shows how often the evidence did not decide.
 - Speaker identity (4i) is iOS only and was measured on real recorded voices through the simulator,
   not with a phone on a table: how often the owner's own Chinese still reaches their ear and how often
   a roommate's translation is wrongly muted must be counted on house recordings (speaker-id §10).

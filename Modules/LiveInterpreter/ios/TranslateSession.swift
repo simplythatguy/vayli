@@ -17,7 +17,7 @@ import os
 ///   not in the target language) or `drainMaxMs` passed. Meanwhile the replacement's events are held
 ///   back and delivered after the old one's.
 /// - The replacement's re-translation of what the old connection already said is dropped
-///   (`RotationRepeat`).
+///   (`RotationRepeat`); a piece that may be one waits for what follows, at most `RotationRepeatRule.holdMs`.
 /// Every event carries its connection's number (1, 2, … per session) so the engine can log it.
 /// All callbacks run on `queue`.
 final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
@@ -66,7 +66,9 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   private var recentOutput: [(ms: Double, text: String)] = []
   /// When the handle the replacement was opened from arrived, and the filter of its repeat.
   private var replacementHandleMs = -Double.infinity
-  private var repeatFilter: RotationRepeat?
+  private var repeatFilter: RotationRepeat<Delivery>?
+  /// An event of the active connection as the filter hands it back: when it arrived, and its connection.
+  private typealias Delivery = (event: ServerEvent, receivedMs: Double, connection: Int)
   private var readyTasks: Set<Int> = []
   private var pending: [String] = []
   private var resumptionHandle: String?
@@ -198,26 +200,49 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
     }
   }
 
-  /// Delivers an event of the active connection, without the replacement's repeat of the old one's words.
+  /// Delivers an event of the active connection, without the replacement's repeat of the old one's words. The filter
+  /// may hold a possible repeat back and hand it back later, in order.
   private func deliverFromActive(_ event: ServerEvent, receivedMs: Double, deliverAtMs: Double, connection: Int) {
-    if var filter = repeatFilter {
-      let keep = filter.deliver(event, atMs: receivedMs)
-      repeatFilter = filter
-      if filter.state == .done {
-        repeatFilter = nil
-        if filter.droppedPieces > 0 {
-          log.info("\(self.target, privacy: .public) rotation: connection \(connection) repeated \(filter.droppedPieces) pieces of the old one's words; dropped with their audio: \(filter.droppedText, privacy: .private)")
-        }
-      }
-      if !keep { return }
+    guard var filter = repeatFilter else {
+      onEvent?(event, deliverAtMs, connection)
+      return
     }
-    onEvent?(event, deliverAtMs, connection)
+    let released = filter.deliver(event, item: (event, receivedMs, connection), receivedMs: receivedMs, atMs: deliverAtMs)
+    keepFilter(filter, connection: connection)
+    deliver(released, atMs: deliverAtMs)
+  }
+
+  private func deliver(_ released: [Delivery], atMs: Double) {
+    for item in released { onEvent?(item.event, max(item.receivedMs, atMs), item.connection) }
+  }
+
+  /// Stores the filter, ends it when it is done, and wakes it when what it holds must be decided.
+  private func keepFilter(_ filter: RotationRepeat<Delivery>, connection: Int) {
+    repeatFilter = filter
+    if filter.state == .done {
+      repeatFilter = nil
+      if filter.droppedPieces > 0 {
+        log.info("\(self.target, privacy: .public) rotation: connection \(connection) repeated \(filter.droppedPieces) pieces of the old one's words; dropped with \(Int(filter.droppedVoicedMs)) ms of their voice: \(filter.droppedText, privacy: .private)")
+      }
+      return
+    }
+    guard filter.isHolding else { return }
+    let waitMs = max(0, filter.deadlineMs - MonotonicClock.nowMs())
+    queue.asyncAfter(deadline: .now() + .milliseconds(Int(waitMs.rounded(.up)) + 1)) { [weak self] in
+      guard let self, !self.stopped, var filter = self.repeatFilter else { return }
+      let nowMs = MonotonicClock.nowMs()
+      let released = filter.flush(atMs: nowMs)
+      self.repeatFilter = filter
+      self.deliver(released, atMs: nowMs)
+    }
   }
 
   /// From a switch, the replacement's repeat of what the old connection said since the replacement's handle is
   /// dropped. One text batch (about 1 s) before the handle is included: its words can belong to the part in flight.
+  /// Anything a previous filter still holds is delivered first.
   private func startRepeatFilter(atMs: Double) {
-    let said = recentOutput.filter { $0.ms >= replacementHandleMs - RotationRepeat.batchMs }.map(\.text)
+    if var previous = repeatFilter { deliver(previous.flush(atMs: .infinity), atMs: atMs) }
+    let said = recentOutput.filter { $0.ms >= replacementHandleMs - RotationRepeatRule.batchMs }.map(\.text)
     repeatFilter = RotationRepeat(switchedMs: atMs, oldSaid: said)
     recentOutput.removeAll()
   }

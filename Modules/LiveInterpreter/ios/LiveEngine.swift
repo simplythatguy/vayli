@@ -205,6 +205,7 @@ final class LiveEngine {
     }
     let runId = String(UUID().uuidString.prefix(8))
     tracker = UtteranceTracker(runId: runId)
+    loggedUnplaced = 0
     vad = VoiceActivity()
     meter = LevelMeter()
     meterPacer = MeterPacer()
@@ -611,6 +612,7 @@ final class LiveEngine {
         let updates = tracker.translation(text: text, language: language, sessionTarget: session.target, atMs: receivedMs, connection: connection)
         log.info("output \(session.target, privacy: .public) connection \(connection) -> \(updates.map(\.utteranceId).joined(separator: ","), privacy: .public): \(text, privacy: .private)")
         updates.forEach(publish)
+        logUnplaced(session: session.target, connection: connection)
         voiceGuard.translation(target: session.target, usable: tracker.lastTranslationUsable, atMs: receivedMs)
       } else if kind == .input {
         if echoGateEnabled, isCaptionEcho(text: text, language: language, atMs: receivedMs) {
@@ -628,6 +630,15 @@ final class LiveEngine {
     default:
       break
     }
+  }
+
+  /// A translation placed on no line (council round 4, P3): one log line each, with the running count, so a device
+  /// run shows whether it happens. The tracker says why and whether its voice was heard.
+  private var loggedUnplaced = 0
+  private func logUnplaced(session: String, connection: Int) {
+    guard tracker.unplacedTranslations > loggedUnplaced else { return }
+    loggedUnplaced = tracker.unplacedTranslations
+    log.info("translation placed on no line (\(self.loggedUnplaced) this run) \(session, privacy: .public) connection \(connection): \(self.tracker.lastUnplaced ?? "", privacy: .public)")
   }
 
   /// One chunk of translated audio the reaction guard lets through: E2 may hold or drop it
@@ -1202,6 +1213,7 @@ final class LiveEngine {
       self.updateSwitching()
       self.updateTurns()
       self.tracker.tick(nowMs: nowMs).forEach(self.publish)
+      self.logUnplaced(session: "", connection: 0)
       self.runGuard(nowMs: nowMs)
       self.scheduleReleases(self.speakerGate.update(nowMs: nowMs))
       self.tickCount += 1
