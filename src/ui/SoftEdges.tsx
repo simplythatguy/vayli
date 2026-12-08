@@ -23,7 +23,7 @@
 // scroll-view handle to a Nitro module). The bottom controls and the status bar are outside the area, so they are
 // never dimmed or blurred.
 
-import { memo, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { View, type ScrollEvent, type ViewProps, type ViewRef } from 'nitro-ui-renderer'
 import { softEdge } from '../theme/tokens'
 import { useColors, useScheme } from '../theme/scheme'
@@ -40,8 +40,7 @@ export interface SoftEdgesControl {
   readonly setBottom: (beyond: boolean) => void
   /** Content and viewport heights, for scrollers that can measure them (the bottom edge then follows the offset). */
   readonly setExtent: (content: number, viewport: number) => void
-  /** Stand both edges down (eased) while `on`: a held word's peek is never under a soft edge. */
-  /** A held word's peek is open: `true` lowers both edges; `{ top, bottom }` lowers only the edges over it. */
+  /** A held word's peek is open: `true` lowers both edges; `{ top, bottom }` lowers only the edges with no room left beside it. */
   readonly hold: (on: boolean | { readonly top: boolean; readonly bottom: boolean }) => void
   /** @internal The edge views. */
   readonly views: { top: MotionView | null; bottom: MotionView | null }
@@ -167,40 +166,53 @@ export interface SoftEdgesProps {
   readonly bottom?: number
 }
 
-/** Which soft edges a held word's peek reaches into (window points); only those give way while it is open. */
+/**
+ * How much of each soft edge stays while a held word's peek is open (window points): an edge the peek reaches into
+ * shrinks to the room between the area's edge and the peek, so the peek is never under it and what lies beyond the
+ * area still fades out before the cut (round 4: with the top edge simply gone, the comma of the line above, pushed up
+ * past the top by the band, showed as a lone stroke over the peek of the top line's 谢谢); an edge clear of the peek
+ * keeps its band.
+ */
 export function edgesUnderPeek(
   peek: PeekArea,
   area: { readonly y: number; readonly height: number },
   top: number,
   bottom: number,
-): { top: boolean; bottom: boolean } {
-  return { top: peek.top < area.y + top, bottom: peek.bottom > area.y + area.height - bottom }
+): { top: number; bottom: number } {
+  return {
+    top: Math.max(0, Math.min(top, peek.top - area.y)),
+    bottom: Math.max(0, Math.min(bottom, area.y + area.height - peek.bottom)),
+  }
 }
 
 /** The scrolling area with its two soft edges drawn over it. */
 export function SoftEdges({ edges, children, layout, top = softEdge.top, bottom = softEdge.bottom }: SoftEdgesProps) {
-  // A held word's peek is never under a soft edge (the top line's peek sits inside the top band). Only the edge it
-  // is under gives way: the other keeps fading what lies beyond it (round 1: the top edge vanished while a word in
-  // the middle was held, and the top line was cut hard).
+  // A held word's peek is never under a soft edge. Only the edge it reaches into gives way, and only as far as the
+  // peek: the rest of that band keeps fading what lies beyond (round 1: the top edge vanished while a word in the
+  // middle was held, and the top line was cut hard).
   const area = useRef<ViewRef | null>(null)
+  const [bands, setBands] = useState<{ top: number; bottom: number }>({ top, bottom })
   useEffect(
     () =>
       onPeekChange((open) => {
         const peek = open ? openPeekArea() : undefined
         const frame = peek === undefined ? undefined : area.current?.getFrameInWindow()
         if (!open || peek === undefined || frame === undefined) {
+          setBands({ top, bottom })
           edges.hold(open)
           return
         }
-        edges.hold(edgesUnderPeek(peek, frame, top, bottom))
+        const room = edgesUnderPeek(peek, frame, top, bottom)
+        setBands(room)
+        edges.hold({ top: room.top === 0, bottom: room.bottom === 0 })
       }),
     [edges, top, bottom],
   )
   return (
     <View ref={area} layout={layout}>
       {children}
-      <Edge edge="top" height={top} control={edges} />
-      <Edge edge="bottom" height={bottom} control={edges} />
+      <Edge edge="top" height={bands.top} control={edges} />
+      <Edge edge="bottom" height={bands.bottom} control={edges} />
     </View>
   )
 }

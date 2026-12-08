@@ -719,25 +719,21 @@ A turn is shown as short chunks (calm-transcript 10.3, 10.17). `Chunker` splits 
 
 **Closed means frozen.** A closed chunk never changes its range or re-breaks. Its id is `c<index>`, stable for the turn. Only the open chunk at the end changes. The one exception: if the engine deletes text that was already in a closed chunk, that chunk reopens (not seen: the engine's transcripts grow by appending).
 
-**Translations over the chunks.** `TranslationAligner` (target `'en'` or `'zh'`; `EnglishAligner` is the `'en'` one) places EN's English over the chunks said in Chinese and ZH's Chinese over the chunks said in English, each stream in order and only over its own chunks. When a chunk is closed and a later chunk exists, the translation up to the first acceptable break goes over it, and the rest goes on:
+**Translations over the chunks.** `TranslationAligner` (target `'en'` or `'zh'`; `EnglishAligner` is the `'en'` one) places EN's English over the chunks said in Chinese and ZH's Chinese over the chunks said in English, each stream in order and only over its own chunks. The rule (round 4) is calm transcript 10.4; in short:
 
-- **Breaks**: a sentence end (after a chunk that ended a sentence); after a clause chunk also a comma, semicolon or a conjunction/pronoun cue (因为 → "because", 我 → "I"; for Chinese the other way round: "because" → 因为); after a length, pause or switch chunk, a plain word break (a space, or a word end of ZH's Chinese) as a last resort.
-- **Acceptable**: the translation so far is 0.5–1.8 times the expected length: 4.0 English characters per Chinese character (the median over the 163 hand-checked lines), and the inverse for English → Chinese (English length with spaces ÷ 4).
-- **Time gate (10.4)**, when the updates carry `at`: a break is taken only once its arrival time minus the lag L is at or after the chunk's last word's arrival minus 150 ms; with no break, the translation moves on at the next word once it is 1.2 s past (`forceMs`). L is measured as text-to-text lag (a turn's first translation text minus its first said text, median over 20 s, starting at 1.0 s), not the audio lag: 10.4 compares text arrival times, and the audio lag (about 2 s) would hold every advance about a second late.
-- **Counts differ**: a translation running past 1.8× with no break joins the next chunk (`joined`); chunks left without translation at the end are joined to the one before.
-- **Never moves**: translation shown over a closed chunk is never taken back; translation that arrived ahead of its chunk waits (`snapshot.englishWaiting` for EN's).
+- **Breaks only where the translation's own clauses end:** after a sentence end, semicolon or clause mark, or before a conjunction or subject pronoun that translates the next chunk's first word (因为 → "because", 我 → "I"; for Chinese the other way round), never after "and", "the", "to". Never at a plain word.
+- **The best fitting place**, by length (4.0 English characters per Chinese character, the median over the 163 hand-checked lines, with a spread fitted on 213 hand-checked pairs), the kind of end on each side, and the marks inside each (`CHUNK_RULES.align`, with where each cost was measured).
+- **Groups:** a piece may cover two or three chunks when the translation has no mark between them; the later ones are `joined`. Whether the chunk after a piece is joined is decided by the text after it, while nothing of that chunk is settled.
+- **Never moves:** a word is settled only once no break could fall before it; the arriving tail (`partial`) stops at the first place a break could still fall. A choice that text still to come could change waits for it at most 900 ms (`align.waitMs`) from the first held word's arrival (the updates' `at`; without `at` the text alone decides). There is no time gate and no forced word break any more; the lag `L` is no longer read by the aligner.
 
-Hand-checked sets, streamed as the engine does:
+Hand-checked sets, streamed as the engine does (`chunks.test.ts`, `turns.test.ts`; on 21 timings in `tools/reveal-check/align.ts`, calm transcript 10.4 has the table):
 
 | Set | Right | Moved under a closed chunk | Re-broken |
 | --- | --- | --- | --- |
-| Roommate, 12 punctuated paragraphs (Chinese in 3-character batches, English lagging) | 40/42 chunk groups, 11/12 turns | 0 | 0 |
-| The same with the English leading | 40/42, 11/12 | 0 | 0 |
-| Roommate, 4 unpunctuated paragraphs, lagging / leading | 6/8, 3/4 each (was 7/9 at the 18-character cap) | 0 | 0 |
-| **Owner**, the punctuated paragraphs turned round: the English said in 6-character batches, ZH's Chinese about two batches behind (`turns.test.ts`) | 35/39 chunk groups with exactly their Chinese | 0 | 0 |
-| Lin's paragraph (section 12) in 1 s batches on the design's timing model, with times / without | 13/16 chunks with exactly their English, both | 0 | 0 |
-
-The paragraph's misses are one cascade: chunk 10 (如果你在的话，能不能帮我开一下门，) has no clause mark in its English ("…could you open the door for me and let him in…"), so it takes chunk 11's English, and 11 and 12 shift. The 10.4 time gate changed nothing on this paragraph in either direction: with transcripts in batches about once a second, an arrival time cannot tell which word of a batch translates which chunk.
+| Roommate, 12 punctuated paragraphs (Chinese in 3-character batches, English lagging / leading) | 43/43 chunk groups, 12/12 turns, each | 0 | 0 |
+| Roommate, 4 unpunctuated paragraphs, lagging / leading | 8/8, 4/4 each | 0 | 0 |
+| **Owner**, the punctuated paragraphs turned round (`turns.test.ts`) | 35/39 chunk groups with exactly their Chinese | 0 | 0 |
+| Lin's paragraph (section 12) in 1 s batches, with and without times | 14/16 chunks with exactly their English: 如果你在的话，能不能帮我开一下门， holds "…and let him in to take a look?" and 让他进去看看？ is joined (the English has no mark between them) | 0 | 0 |
 
 ### Lead line and secondary line (10.17)
 

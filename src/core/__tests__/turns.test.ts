@@ -262,7 +262,7 @@ describe('chunk rules with timing', () => {
       const { line, right } = streamParagraph(core, timed)
       const chunks = line.getSnapshot().chunks
       expect(chunks.map((chunk) => chunk.secondary.text)).toEqual(PARA_CHUNKS)
-      report(`paragraph streamed in 1 s batches${timed ? ' with times (10.4 gate on)' : ' without times'}: ${right}/16 chunks with exactly their English`)
+      report(`paragraph streamed in 1 s batches${timed ? ' with times' : ' without times'}: ${right}/16 chunks with exactly their English`)
       for (const [k, chunk] of chunks.entries()) if (leadOf(chunk) !== PARA_EN[k]) report(`  ${k + 1}: ${JSON.stringify(leadOf(chunk))}`)
       if (!timed) continue
       const model = designTimeline()
@@ -273,6 +273,12 @@ describe('chunk rules with timing', () => {
       report(`  per chunk (s):\n  ${rows.join('\n  ')}`)
       for (const [k, chunk] of chunks.entries()) {
         expect(chunk.timing.saidClosedAt).not.toBeNull()
+        // 让他进去看看？ shares the English of the chunk before it ("…and let him in to take a look?"): nothing of its own to read.
+        if (leadOf(chunk) === '') {
+          expect(PARA_CHUNKS[k]).toBe('让他进去看看？')
+          expect(chunk.timing.readBy).toBeNull()
+          continue
+        }
         expect(chunk.timing.readBy).not.toBeNull()
         // Within the 1 s batching of the design's own model.
         expect(Math.abs(chunk.timing.readBy! / 1000 - model[k]!.readBy)).toBeLessThan(2.1)

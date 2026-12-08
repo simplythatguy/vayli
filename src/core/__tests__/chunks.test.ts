@@ -4,6 +4,7 @@ import { Analyzer } from '../analyzer'
 import { PUNCTUATED, UNPUNCTUATED, type ChunkCase } from './fixtures/chunk-paragraphs'
 import { createTestCore, report } from './helpers'
 import { judgeChunks } from './chunk-judge'
+import { DESIGN, judge as judgeClauses, SETS, stream as streamTimed, variations, type Timing } from '../../../tools/reveal-check/alignment'
 
 const analyzer = new Analyzer(loadDictionary())
 const pieces = (text: string) => chunkFinal(text, analyzer.split(text)).map((range) => text.slice(range.start, range.end))
@@ -128,5 +129,49 @@ describe('English under chunks', () => {
       }
     }
     report(`English alignment:\n  ${lines.join('\n  ')}`)
+  })
+})
+
+describe('a translation breaks only where its own clauses end', () => {
+  const lin = SETS.paragraph![0]!
+  const run = (core: LearningCore, timing: Timing, id: string, base: number) => judgeClauses(lin, streamTimed(core, lin, timing, id, base)).chunks.map((c) => (c.joined ? '' : c.translation))
+
+  test("the paragraph's two recorded runs (frames 31–39 s of after6-voices-para light and dark) split the same, by clause", () => {
+    const { core } = createTestCore()
+    // The old rule, on the fixture's timing model with 60 ms of jitter, gave exactly the two recordings: light (seed 6)
+    // "…let him in to take" / "a look? Once it's fixed," / "just send me a message, and"; dark (seed 1) "…let him in
+    // to" / "take a look?" / "Once it's fixed, just send me a message,".
+    const expected = ['If you are, could you open the door for me and let him in to take a look?', '', 'Once it’s fixed, just send me a message,', 'and I’ll come back at noon and wash again.']
+    for (const [name, seed] of [['light', 6], ['dark', 1]] as const) {
+      expect(run(core, { ...DESIGN, label: name, seed, jitter: 0.06 }, `recorded-${name}`, seed * 600_000).slice(9, 13)).toEqual(expected)
+    }
+  })
+
+  test('every hand-checked set, on the design timing and 20 variations of it: each chunk starts and ends on a clause, nothing shown moves', () => {
+    const { core } = createTestCore()
+    const lines: string[] = []
+    let serial = 0
+    for (const [name, cases] of Object.entries(SETS)) {
+      let chunks = 0
+      let misaligned = 0
+      let groups = 0
+      let right = 0
+      let moved = 0
+      for (const timing of [DESIGN, ...variations(20, 1)]) {
+        for (const testCase of cases) {
+          const result = streamTimed(core, testCase, timing, `clauses-${serial}`, serial++ * 600_000)
+          const verdict = judgeClauses(testCase, result)
+          moved += result.moves.length
+          chunks += verdict.chunks.length
+          misaligned += verdict.chunks.filter((c) => !c.start || !c.end).length
+          groups += verdict.groups
+          right += verdict.groupsRight ?? 0
+        }
+      }
+      lines.push(`${name}: ${misaligned}/${chunks} chunks off a clause, ${moved} moved${cases[0]!.known ? `, ${right}/${groups} groups with exactly their pieces` : ''}`)
+      expect(misaligned).toBe(0)
+      expect(moved).toBe(0)
+    }
+    report(`Translation breaks (21 timings each):\n  ${lines.join('\n  ')}`)
   })
 })

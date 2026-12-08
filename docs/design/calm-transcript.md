@@ -352,25 +352,38 @@ At the end of the turn, close whatever is open, however short. A chunk never clo
 
 ### 10.4 Aligning the English chunk by chunk
 
-The translation arrives as its own text stream, a little behind the speech, with sentence breaks that need not match the Chinese ones. The rule is monotonic and time-gated: English always goes under the chunk it is translating at that moment, in order, and never jumps ahead of the Chinese it translates.
+The translation arrives as its own text stream, a little behind the speech, with sentence breaks that need not match the Chinese ones. It goes under the chunks it translates, in order, and it breaks between chunks **only where its own clauses end**.
 
-- Each chunk keeps its source span `[s0, s1]`: the arrival times of its first and last words.
-- `L` is the translation lag: the running median, over the last 20 s, of how far the translated audio runs behind the speaker (the latency log already measures it). It starts at 1.0 s.
-- English words are written to the **target chunk**, starting at the turn's first chunk.
-- **Advance** the target to the next chunk at an English boundary (. ? ! ; : , or a dash) when the target chunk is closed and the boundary's source time `a − L` (`a` = its arrival time) is at or after `s1 − 150 ms`.
-- **Force** an advance at the next space if the target chunk is closed and `a − L > s1 + 1.2 s` with no boundary, so a run-on English sentence never collects a second chunk's translation.
-- Advance one chunk at a time; never skip one.
+> **Replaced in round 4** (2026-12-08). The first rule broke the English by arrival time: at a mark once the mark's time minus the measured lag passed the chunk's last word, and otherwise at any word 1.2 s past it. On the built paragraph that put "a look? Once it's fixed," under 让他进去看看？ and "just send me a message, and" under 修好了你给我发个消息就行， in the light recording, and "…let him in to" / "take a look?" in the dark one (`built/motion/after6-voices-para-*`, 31–39 s): the same text, split differently because the pieces arrived a few tens of milliseconds apart (both splits come back exactly from the fixture's timing with 60 ms of jitter, `src/core/__tests__/chunks.test.ts`). The old text of this section is in git history.
 
-What it does with mismatched boundaries:
+- **Where it may break:** after a sentence end (. ? ! …), a semicolon or a clause mark (, : —), or before a conjunction or subject pronoun that opens the next chunk's clause and translates its first word (因为 → "because", 我 → "I"; never after "and", "the", "to"…). Never at a plain word, so a chunk's English never starts mid-phrase or ends on "and".
+- **Which one:** of the places that have arrived, the one that best fits the chunk: its length against about 4 English characters per Chinese character (with the spread measured on hand-checked pairs, wider for short chunks), the kind of its end against the chunk's end (a question ends with a question mark), and the marks inside each. `CHUNK_RULES.align` in `src/core/chunks.ts` has the costs and where they were measured.
+- **Two chunks, one English piece:** when the English has no mark where the Chinese has one, the piece covers both chunks; the later one shows its Chinese with no English of its own (`joined`; its English is the end of the line above). 如果你在的话，能不能帮我开一下门， / 让他进去看看？ is one English sentence, "If you are, could you open the door for me and let him in to take a look?": it sits under the first, and 让他进去看看？ follows with no English line. Whether the chunk after a piece is joined is decided by the text after it ("Once it's fixed, …" fits 修好了… and not 让他进去看看？), and only while nothing of that chunk has shown.
+- **Nothing shown moves:** a word shows only once no place to break could fall before it. When a better place could still arrive, the words after the best place so far wait for it, **at most 900 ms** from the first of them (`align.waitMs`, the same as the stager's longest wait for a word's voice); then the choice is made on what has arrived.
+- **Timing plays no part in the choice** except that bound: the same text splits the same way however its pieces arrive.
 
 | Case | Result |
 |---|---|
-| One Chinese chunk, two English sentences | The first English sentence ends before `s1`, so the gate holds; both sit under the chunk |
-| A long Chinese sentence split into two clause chunks, one English sentence | The English advances at its comma when the comma's source time passes the first clause; with no comma, at a space 1.2 s past it |
-| The English reorders clauses across two chunks | Each English piece sits under the chunk being translated when it arrived. The tap on the English opens the whole sentence in the sheet, so meaning is never lost |
-| A chunk gets no English at all by the time the translation ends (an interjection the translator dropped) | Its reserved line (10.5) is removed at the pause, a layout change the pause allows |
+| One Chinese chunk, two English sentences | Both under the chunk, when the chunk is long enough for both |
+| A long Chinese sentence in two clause chunks, one English sentence with a comma between | The English breaks at its comma |
+| The same with no mark in the English | One English line under the first chunk; the second chunk joined |
+| A Chinese comma clause rendered as an English sentence | The English breaks at its full stop |
+| A chunk with no English at all (an interjection the translator dropped) | Joined at the end of the turn |
 
 Owner turns use the same rule with the roles swapped: the Chinese Ting says for the owner aligns under the owner's English chunks.
+
+**Measured** (`bun tools/reveal-check/align.ts`, the hand-checked sets streamed through the learning core on the design's timing and on 20 variations of it: speech pace ×0.8–1.25, text lags 0.6–1.4 s and 1.2–2.8 s, deliveries every 0.1–1 s, per-word jitter up to 0.35 s). "Off a clause": a chunk whose English does not start where a clause starts or does not end where one ends (a mark, the end, or before a conjunction or subject pronoun).
+
+| | Old rule | New rule |
+|---|---|---|
+| Lin's paragraph, chunks off a clause (design timing; 20 variations) | 5/16; 134/320 | 0/16; 0/320 |
+| All sets: 276 chunks a timing (paragraph, 12 punctuated and 4 unpunctuated hand-checked paragraphs, the 12 turned round for the owner, 120 conversation turns) | 16 design; 550 of 5,520 over the variations | 0; 0 |
+| Hand-checked groups with exactly their pieces' English, 20 variations | 1,588/2,109 | 2,203/2,228 |
+| Chunks joined (no English of their own), 20 variations | 309 | 32 |
+| Shown words that moved | 0 | 0 |
+| Wait from a translation character's arrival to its being settled, all sets, 20 variations: p50 / p95 / max | 0 / 1,404 / 4,237 ms | 0 / 1,415 / 4,237 ms |
+
+The 25 groups still wrong are owner turns: an English chunk cut by the length cap mid-sentence ("…stay for a few days / next week."), whose Chinese cannot be cut there, and English number words ("three hundred twenty") that make a piece look twice as long as its Chinese (三百二). On Lin's paragraph in Live's own pipeline with the stager (`tools/reveal-check/simulate.ts`), a lead word behind its text went from p50 693 / p95 1,100 / max 1,390 ms to 750 / 1,310 / 1,800, and behind its voice from p95 500 / max 790 to 710 / 1,200 ms: the 900 ms bound is reached once, on the words after "…take a look?", and the chunks after it catch up through the queue.
 
 ### 10.5 While someone is speaking
 
@@ -545,7 +558,7 @@ The same five-turn exchange (`SCALE_TURNS` in `build.mjs`) in the 631 pt Live ar
 | `transcript.speakerTimeAfter` | none | 300 (s of quiet after which the speaker line carries the time again) |
 | `transcript.returnAfter` | none | 3 (s) |
 | `chunk` rule constants | none | `{ min: 4, clauseMin: 8, linesMax: 2, pauseMs: 450, particleGapMs: 250, finalAfterMs: 300 }` |
-| `align` | none | `{ gateMs: 150, forceMs: 1200, lagInitial: 1.0, lagWindow: 20 }` |
+| `align` | none | `{ gateMs: 150, forceMs: 1200, lagInitial: 1.0, lagWindow: 20 }` (round 4: the gate and the force are gone; the rule is in 10.4 and its costs in `CHUNK_RULES.align`) |
 
 **Learning core:**
 
@@ -569,7 +582,7 @@ The same five-turn exchange (`SCALE_TURNS` in `build.mjs`) in the 631 pt Live ar
 ### 10.14 What is not verified
 
 - Everything here is HTML mockups rendered in WebKit. The chunker, the aligner, the rest-line anchoring, the recession and `SoftEdges` have not been built or run.
-- The aligner's thresholds (150 ms gate, 1.2 s force) are reasoned from a translation lag of 0.6–1.2 s, not measured on Gemini's output stream. They need tuning against recorded sessions, which the latency log can replay.
+- The aligner's costs (10.4) are fitted on hand-written translations of household speech, not on Gemini's output stream; whether Gemini marks its clauses as often, and how often a chunk ends up joined on live speech, is not measured (there is no key this round).
 - The pause and particle fallbacks assume word arrival times from the input transcription. If Gemini delivers Chinese in bursts rather than word by word, the 450 ms pause has to come from the audio level instead.
 - The mockups' blur is a stack of six CSS backdrop blurs. On the device it will be four strips, or the private variable blur, and it has not been seen there. The fade-only fallback has not been rendered separately; it is the same mockup without the blur layers.
 - The focus transcript's ink steps were judged in still images. Whether they read as flicker in a fast exchange can only be judged in motion on the phone; 10.8 says what to switch to if they do.
@@ -1010,6 +1023,22 @@ At each chunk's opening, the column is placed **once**:
      - the newest chunk's top is within 4 pt of the rest line, except where the guard applies;
      - between openings, nothing moves except a lead line filling in above the said line;
      - no chunk ever re-breaks.
+
+### 12.11 The English under each clause, built (round 4)
+
+The owner asked for short chunks, each with its own translation directly under it. On the built paragraph the English used to slip by a clause (10.4: "a look? Once it's fixed," under 让他进去看看？). With the English broken only where its own clauses end (10.4), the paragraph reads, on the design's timing, on 20 variations of it, and in both recordings (`built/motion/after7-voices-para-{dark,light}.mp4`, Release, fixture `voices-para`, 31–39 s; strips `after7-voices-para-*-strip.jpg`):
+
+| Chinese | English over it |
+|---|---|
+| 你明天在家吗？ | Will you be home tomorrow? |
+| 如果你在的话，能不能帮我开一下门， | If you are, could you open the door for me and let him in to take a look? |
+| 让他进去看看？ | (none of its own: its English ends the line above) |
+| 修好了你给我发个消息就行， | Once it's fixed, just send me a message, |
+| 我中午回来再洗。 | and I'll come back at noon and wash again. |
+
+The 16 chunks: 0 with English off a clause in both recordings and in every timing tried; the 15 English lines hold exactly their chunks' English (the old rule, on the design's timing: 5 chunks off a clause, 9 of 16 right). The cost is one chunk with no English line of its own where the translator made one sentence of two Chinese clauses; the owner hears it in the voice and reads it in the line above.
+
+The recordings, measured as in `docs/MOTION.md` ("The whole paragraph with voices"), are in that section.
 
 ## 13. Holding and pressing at the one size
 
