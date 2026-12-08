@@ -1059,7 +1059,8 @@ const RULES: Record<string, Rule> = {
     if (c.attached && isVerb(c.prev) && !t.has(/ (order|orders|ordered|ordering) /)) return 'a little; some'
     if (t.has(/ (order|orders|ordered|ordering) /) || c.after.some((t2) => /^(菜|外卖|东西|饭|餐|单|一份)/.test(t2.text))) return 'to order'
     // Round 7: 三点五米, 一点五倍: a decimal point between two numbers and before a unit.
-    if (c.prev !== undefined && c.attached && NUMERALS.test(c.prev.text) && c.next !== undefined && NUMERALS.test(c.next.text) && c.after[1] !== undefined && c.after[1].learnable && !/^(分|刻|半|钟|多)/.test(c.after[1].text)) return 'point (decimal)'
+    // Only before a unit of measure: 七点半, 七点十五见 are times.
+    if (c.prev !== undefined && c.attached && NUMERALS.test(c.prev.text) && c.next !== undefined && /^[零一二两三四五六七八九]+$/.test(c.next.text) && /^(米|公斤|斤|公里|度|倍|万|亿|元|升|克|千克|厘米|毫米|公分|寸|尺|折|个百分点)$/.test(c.after[1]?.text ?? '')) return 'point (decimal)'
     if (c.prev !== undefined && NUMERALS.test(c.prev.text)) return "o'clock"
     // Round 7: what is ordered (想点个宫保鸡丁, 点两杯奶茶, 你想点什么), or nothing after one who orders (随便点, 你们点了吗).
     const thing = orderedThing(c)

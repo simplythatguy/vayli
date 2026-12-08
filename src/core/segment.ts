@@ -284,6 +284,11 @@ export class Segmenter {
     while (numerals > runStart && CHINESE_NUMERALS.includes(text.charAt(numerals - 1))) numerals--
     if (numerals < end) {
       if (numerals > runStart && /[第块元毛角]/.test(text.charAt(numerals - 1))) numerals--
+      // 三十七点五 + 度, 一点五 + 倍: a decimal still arriving (splitDecimal) holds the count and 点 before it.
+      else if (numerals > runStart + 1 && text.charAt(numerals - 1) === '点' && CHINESE_NUMERALS.includes(text.charAt(numerals - 2))) {
+        numerals--
+        while (numerals > runStart && CHINESE_NUMERALS.includes(text.charAt(numerals - 1))) numerals--
+      }
       const first = tokens.find((token) => token.end > numerals && token.start < end)
       if (first !== undefined) hold = Math.min(hold, first.start)
     }
@@ -348,6 +353,7 @@ export class Segmenter {
     mergeOrdinal(text, out, firstIndex, dictionary)
     splitCountedTime(text, out, firstIndex, dictionary)
     splitOClock(text, out, firstIndex, dictionary)
+    splitDecimal(text, out, firstIndex, dictionary)
     splitEasyTo(text, out, firstIndex, dictionary)
     splitSuperlative(text, out, firstIndex, dictionary)
     splitLittle(text, out, firstIndex, dictionary)
@@ -1127,6 +1133,33 @@ function splitOClock(text: string, list: Token[], from: number, dictionary: Dict
     const point = wordToken(text, word.start, word.start + 1, dictionary)
     const rest = wordToken(text, word.start + 1, word.end, dictionary)
     if (point !== undefined && rest !== undefined) list.splice(k, 1, point, rest)
+  }
+}
+
+/**
+ * A decimal said with 点 (round 7): 三十七点五度 split as 三十七 点 五度 "five degrees", 一点五倍 as 一点 "a bit" + 五 倍. A
+ * count, 点, then a digit and a unit is the number, the point, the digit and the unit: 一 点 五 倍, 三十七 点 五 度.
+ */
+const DECIMAL_UNIT = /^(米|公斤|斤|公里|度|倍|万|亿|元|升|克|千克|厘米|毫米|公分|寸|尺|折)$/
+function splitDecimal(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = from; k + 1 < list.length; k++) {
+    const word = list[k]!
+    const next = list[k + 1]!
+    if (next.start !== word.end) continue
+    // 一点 + 五倍 / 五 + 倍: 一 点.
+    if (word.text === '一点' && /^[零一二两三四五六七八九]/.test(next.text) && DECIMAL_UNIT.test(next.text.slice(1) || (list[k + 2]?.text ?? ''))) {
+      const one = wordToken(text, word.start, word.start + 1, dictionary)
+      const point = wordToken(text, word.start + 1, word.end, dictionary)
+      if (one !== undefined && point !== undefined) list.splice(k, 1, one, point)
+      continue
+    }
+    // 点 + 五度: 五 度.
+    const before = touching(list, k)
+    if (word.text === '点' && before !== undefined && isNumeralToken(before) && next.text.length === 2 && /^[零一二两三四五六七八九]$/.test(next.text.charAt(0)) && DECIMAL_UNIT.test(next.text.charAt(1))) {
+      const digit = wordToken(text, next.start, next.start + 1, dictionary)
+      const unit = wordToken(text, next.start + 1, next.end, dictionary)
+      if (digit !== undefined && unit !== undefined) list.splice(k + 1, 1, digit, unit)
+    }
   }
 }
 

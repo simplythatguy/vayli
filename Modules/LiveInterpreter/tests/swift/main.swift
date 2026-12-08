@@ -421,17 +421,30 @@ do {
   check(finals.contains { $0.utteranceId == english.id && $0.role == .translation && $0.isFinal && $0.text == "嘿，你买完菜了吗？" }, "en translation final after settle")
 }
 
-// UtteranceTracker: consecutive same-language utterances hand the translation over at a sentence end.
+// UtteranceTracker: consecutive same-language utterances hand the translation over at a sentence end, once the translating
+// session can have begun the newer line's translation: it began 850 ms before and the session has transcribed since its
+// first words could be heard (council round 7: the handover no longer waits 1.5 s after the newer line began).
 do {
   let tracker = UtteranceTracker(runId: "s")
   let a = tracker.speechStarted(atMs: 0, sentAtMs: 40, sample: 0)
   _ = tracker.source(text: "One.", language: "en", sessionTarget: "en", atMs: 1200)
+  _ = tracker.source(text: "One.", language: "en", sessionTarget: "zh-Hans", atMs: 1200)
   tracker.speechEnded(atMs: 1500, sample: 24000)
   let b = tracker.speechStarted(atMs: 2200, sentAtMs: 2240, sample: 35200)
   _ = tracker.translation(text: "一。", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 2600)
-  let handover = tracker.translation(text: "二", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 3900)
+  _ = tracker.source(text: "Two", language: "en", sessionTarget: "zh-Hans", atMs: 2900)
+  let handover = tracker.translation(text: "二", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 3100)
   check(handover.contains { $0.utteranceId == a.id && $0.isFinal && $0.text == "一。" }, "first translation closed")
-  check(handover.last?.utteranceId == b.id && handover.last?.text == "二", "second translation starts on b")
+  check(handover.last?.utteranceId == b.id && handover.last?.text == "二", "second translation starts on b 900 ms after it began")
+  // Without the session's transcript of b, a new sentence cannot be b's yet: it goes on with a.
+  let alone = UtteranceTracker(runId: "t")
+  let a2 = alone.speechStarted(atMs: 0, sentAtMs: 40, sample: 0)
+  _ = alone.source(text: "One.", language: "en", sessionTarget: "zh-Hans", atMs: 1200)
+  alone.speechEnded(atMs: 1500, sample: 24000)
+  _ = alone.speechStarted(atMs: 2200, sentAtMs: 2240, sample: 35200)
+  _ = alone.translation(text: "一。", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 2600)
+  _ = alone.translation(text: "再说一遍。", language: "zh-Hans", sessionTarget: "zh-Hans", atMs: 3900)
+  check(a2.translation == "一。再说一遍。", "no handover to a line the session has not transcribed (\(a2.translation))")
 }
 
 // UtteranceTracker: a late translation belongs to the utterance it translates, never a newer line (council round 3,
