@@ -4,7 +4,7 @@
 # TRACKER=<file> builds it with another UtteranceTracker.swift (to compare an earlier version).
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
-core="$here/../../../ios/Core"
+core="${CORE:-$here/../../../ios/Core}"
 out="${TMPDIR:-/tmp}/liveinterpreter-tracker-replay"
 if [ -n "${TRACKER:-}" ]; then
   sources="$(ls "$core"/*.swift | grep -v '/UtteranceTracker.swift$') $TRACKER"

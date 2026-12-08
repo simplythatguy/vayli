@@ -200,16 +200,29 @@ export class Segmenter {
     splitWeekday(text, out, firstIndex, dictionary)
     splitGot(text, out, firstIndex, dictionary)
     splitGrow(text, out, firstIndex, dictionary)
+    splitComparedCount(text, out, firstIndex, dictionary)
   }
 
-  /** The best path holds a one-clause word and some other word that is not a particle. */
+  /**
+   * The best path holds a one-clause word and some other word that is not a particle. A form of address before the
+   * greeting 你好 is not another word (round 6): 李姐你好, 阿姨你好, 王老师你好 say hello to someone, as 李姐，你好 does.
+   */
   private hasAloneWithOthers(n: number, joined: boolean): boolean {
     const dictionary = this.dictionary
+    const path: number[] = []
+    for (let k = n; k > 0; k = this.back[k]!) path.push(this.ids[k]!)
+    path.reverse()
+    let greetingAt = path.findIndex((id) => id >= 0 && dictionary.wordOf(id) === '你好')
+    // Words that say which one may come before the form of address (快递小哥你好, 保安叔叔你好), not a person or a deed.
+    const caller = path.slice(0, Math.max(0, greetingAt)).map((id) => (id < 0 ? '' : dictionary.wordOf(id)))
+    const calls = caller.length > 0 && isAddressWord(caller[caller.length - 1]!) && caller.every((word, i) => isAddressWord(word) || (word.length > 0 && !NOT_A_CALLER.test(word) && !dictionary.entry(path[i]!).gloss.startsWith('to ')))
+    if (!calls) greetingAt = -1
     let alone = false
     let other = joined
-    for (let k = n; k > 0; k = this.back[k]!) {
-      const id = this.ids[k]!
+    for (let i = 0; i < path.length; i++) {
+      const id = path[i]!
       if (id >= 0 && dictionary.isAlone(id)) alone = true
+      else if (i < greetingAt) continue
       // 了 after it says something changed or got done, which a set phrase cannot take: 你好了吗 is 你 好 了 吗 "are you
       // ready?", not "hello" + 了 吗.
       else if (id < 0 || !dictionary.isParticle(id) || dictionary.wordOf(id) === '了') other = true
@@ -371,6 +384,21 @@ export const AFTER_NAME = /^(不|没|也|都|就|还|又|才|刚|先|再|在|是
  * character means (谭 "to speak", 邱 "mound"). 总 is left out: 钱总不够 is "money is never enough".
  */
 export const TITLES: ReadonlySet<string> = new Set('先生 太太 小姐 女士 老师 师傅 阿姨 叔叔 同学 老板 医生 大夫 经理 大哥 大姐 哥 姐 奶奶 爷爷 大爷 大妈'.split(' '))
+/**
+ * Words said to call someone, before a greeting (round 6): 李姐你好, 阿姨你好, 王老师早, 大家好, 叔叔阿姨好. With the
+ * titles, a common surname and 小/老 (李, 小王, 老张). Shared by the splitter (你好 stays one word after them) and the
+ * meaning (早 "good morning", 好 "hello" after them).
+ */
+const ADDRESS: ReadonlySet<string> = new Set(
+  '大家 各位 你 您 你们 同学们 朋友们 大伙 大伙儿 小哥 小姐姐 小朋友 妈 妈妈 爸 爸爸 哥哥 姐姐 弟弟 妹妹 姥姥 姥爷 外婆 外公 舅舅 舅妈 伯伯 伯母 婶婶 姑姑 宝贝 亲爱的 老公 老婆 帅哥 美女 们'.split(' '),
+)
+/** Before a form of address, these say it is not someone being called (我老师你好 is not a greeting to "my teacher"). */
+const NOT_A_CALLER = /^(我|他|她|它|我们|他们|她们|的|是|在|了|说|也|都|就|还)$/
+export function isAddressWord(word: string): boolean {
+  if (ADDRESS.has(word) || TITLES.has(word) || word === '小' || word === '老') return true
+  if (word.length === 1) return COMMON_SURNAMES.has(word)
+  return word.length === 2 && /^[小老]$/.test(word.charAt(0)) && COMMON_SURNAMES.has(word.charAt(1))
+}
 /** Surnames that are also prepositions before a person (我向老师道歉 "apologise to the teacher"). */
 const PREPOSITION_SURNAMES = new Set(['向', '于'])
 /** Before these a 小/老 word the dictionary has is that word, not a name: 一点小钱, 他是个老赖, 我是小白, 我属小龙. */
@@ -576,6 +604,26 @@ function splitCountedPoints(text: string, list: Token[], from: number, dictionar
     const number = wordToken(text, word.start, word.end - 1, dictionary) ?? { text: count, start: word.start, end: word.end - 1, kind: 'number' as const, entryId: -1 }
     const unit = wordToken(text, word.end - 1, word.end, dictionary)
     if (unit !== undefined) list.splice(k, 1, number, unit)
+  }
+}
+
+/** Qualities said with a count after them: 大一岁 "a year older", 小一号 "a size smaller", 早两天 "two days earlier". */
+const COMPARED = /^[大小多少高矮早晚长短胖瘦重轻贵快慢]$/
+/** What such a count counts (not 点: 大一点 is 大 + 一点 "a bit bigger"). */
+const COUNTED_AFTER = /^(岁|号|倍|圈|次|天|年|个|块|斤|口|遍|趟|分钟|小时|公斤|米|截|级|届|周|个月|毛|分)$/
+/**
+ * A quality + a count is not the word they make (round 6, the round-6 blind set): 你比我大一岁 is 大 一 岁 "a year
+ * older", not 大一 "first year of university" + 岁; also 小一号, 早两天, 晚一个小时. Only before what the count counts.
+ */
+function splitComparedCount(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = from; k + 1 < list.length; k++) {
+    const word = list[k]!
+    const next = list[k + 1]!
+    if (word.text.length !== 2 || next.start !== word.end || !COMPARED.test(word.text.charAt(0)) || !/[一二两三四五六七八九十几]/.test(word.text.charAt(1))) continue
+    if (!COUNTED_AFTER.test(next.text) && !COUNTED_AFTER.test(next.text.charAt(0))) continue
+    const quality = wordToken(text, word.start, word.start + 1, dictionary)
+    const count = wordToken(text, word.start + 1, word.end, dictionary)
+    if (quality !== undefined && count !== undefined) list.splice(k, 1, quality, count)
   }
 }
 

@@ -24,7 +24,7 @@ import { useChange } from '../motion/hooks'
 import { MotionViewHost, type MotionView } from '../motion/native'
 import { entranceOf } from '../motion/timing'
 import { isReducedMotion } from '../settings'
-import { charCells, DOT_INSET, dotOffsets, glyphWidth, wordAppearance, type CharCell, type LineMetrics, type Underline } from './layout'
+import { charCells, DOT_INSET, dotOffsets, glyphWidth, wordAppearance, type CellJoin, type CharCell, type LineMetrics, type Underline } from './layout'
 import type { AidSyllable, LineVariant, LineWord } from './types'
 
 /** How long a finger rests on a word before its peek opens (13.7). */
@@ -67,6 +67,8 @@ export interface WordProps {
    * stable, so it is drawn in its final ink from the start and never cross-fades once shown.
    */
   readonly steady?: boolean
+  /** Boxes kept together with a neighbour on a wrap (layout.ts, "Keeping the line's end together"). */
+  readonly joins?: readonly CellJoin[]
 }
 
 const STATE_NAMES = { new: 'new word', heard: 'heard before', practising: 'practising', known: 'known' } as const
@@ -98,6 +100,13 @@ export function sameWord(a: LineWord, b: LineWord): boolean {
       a.meaning === b.meaning &&
       sameAid(a.aid, b.aid))
   )
+}
+
+function sameJoins(a: readonly CellJoin[] | undefined, b: readonly CellJoin[] | undefined): boolean {
+  if (a === b) return true
+  if (a === undefined || b === undefined || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i]!.index !== b[i]!.index || a[i]!.right !== b[i]!.right || a[i]!.left !== b[i]!.left) return false
+  return true
 }
 
 function sameLift(a: readonly number[] | undefined, b: readonly number[] | undefined): boolean {
@@ -150,6 +159,10 @@ interface CharBoxProps {
   readonly label: string | undefined
   /** The line reveals word by word (MotionReveal owns this box's visibility): no refocus of its own. */
   readonly steady: boolean
+  /** Kept together with the next box on a wrap: its width reserved as a right margin (layout.ts). */
+  readonly joinRight: number
+  /** Kept together with the box before: its own glyph width taken back as a negative left margin. */
+  readonly joinLeft: number
 }
 
 const CharBox = memo(function CharBox(props: CharBoxProps) {
@@ -220,7 +233,13 @@ const CharBox = memo(function CharBox(props: CharBoxProps) {
       ref={register}
       entrance={props.arrival}
       gestureRecognizers={recognizers}
-      layout={{ flexDirection: 'row', height: glyph.lineHeight, ...(lifted > 0 ? { marginTop: lifted } : {}) }}
+      layout={{
+        flexDirection: 'row',
+        height: glyph.lineHeight,
+        ...(lifted > 0 ? { marginTop: lifted } : {}),
+        ...(props.joinRight > 0 ? { marginRight: props.joinRight } : {}),
+        ...(props.joinLeft > 0 ? { marginLeft: -props.joinLeft } : {}),
+      }}
       {...a11yProps(props.label === undefined ? { hidden: true } : { label: props.label, role: 'button' })}
     >
       <Text fontSize={glyph.size} lineHeight={glyph.lineHeight} fontWeight={glyph.weight} color={c[ink]} numberOfLines={1} iosRenderer="core-text">
@@ -265,7 +284,7 @@ function semibold(type: TypeStyle): TypeStyle {
 }
 
 export const Word = memo(
-  function Word({ word, variant, metrics, events, highlighted, lift, band = 0, arrive = false, base, hang = false, plain = false, steady = false }: WordProps) {
+  function Word({ word, variant, metrics, events, highlighted, lift, band = 0, arrive = false, base, hang = false, plain = false, steady = false, joins }: WordProps) {
     const c = useColors()
     const latest = useRef(word)
     latest.current = word
@@ -300,6 +319,8 @@ export const Word = memo(
             arrival={arrival}
             label={i === 0 ? label : undefined}
             steady={steady}
+            joinRight={joins?.find((j) => j.index === i)?.right ?? 0}
+            joinLeft={joins?.find((j) => j.index === i)?.left ?? 0}
           />
         ))}
       </>
@@ -316,5 +337,6 @@ export const Word = memo(
     a.hang === b.hang &&
     a.plain === b.plain &&
     a.steady === b.steady &&
-    sameLift(a.lift, b.lift),
+    sameLift(a.lift, b.lift) &&
+    sameJoins(a.joins, b.joins),
 )

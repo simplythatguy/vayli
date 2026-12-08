@@ -1,8 +1,10 @@
 // Replays recorded Live Translate runs (tools/live-probe/results/*.json) with their clip's speech times through the
 // engine's UtteranceTracker, offline, and prints where every translation piece was placed and each line's final text.
 //   sh Modules/LiveInterpreter/tests/swift/tracker/run.sh results/<run>.json clips/<clip>.json [--gap-ms 1000]
-//     [--oracle tracker/oracle/<clip>.tsv] [--summary]
-// Speech starts and ends are the clip's parts (what voice activity would report); transcripts arrive as recorded.
+//     [--oracle tracker/oracle/<clip>.tsv] [--summary] [--parts]
+// Speech starts and ends come from the engine's own voice activity (`VoiceActivity`, 600 ms hangover) run over the clip's
+// audio (clips/<clip>.wav) in the engine's 40 ms chunks, as `LiveEngine` reports them; `--parts` uses the clip's parts
+// instead (round 5's replay). Transcripts arrive as recorded.
 // `--oracle` scores the result against hand labels, one row per translation piece: `<ms>\t<session>\t<label>`, where the
 // label lists the lines (parts, 1-based) the piece may go on. `a|b`: the lines are one sentence split by language (they
 // count as one unit); `a/b`: the piece straddles two lines' translations (either is right); `R`: the piece translates no
@@ -22,15 +24,37 @@ guard arguments.count >= 3 else {
 let gapMs = arguments.firstIndex(of: "--gap-ms").map { Double(arguments[$0 + 1]) ?? 1000 } ?? 1000
 let oraclePath = arguments.firstIndex(of: "--oracle").map { arguments[$0 + 1] }
 let summaryOnly = arguments.contains("--summary")
+let byParts = arguments.contains("--parts")
 let run = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: arguments[1]))) as! [String: Any]
 let clip = try JSONDecoder().decode(Clip.self, from: Data(contentsOf: URL(fileURLWithPath: arguments[2])))
 let chunkMs = run["chunkMs"] as? Double ?? 40
 
-enum Item { case start, end, input(String, String, String), output(String, String, String) }
+/// `start` and `end` carry the speech time the engine stamps them with (they are processed at the item's own time).
+enum Item { case start(Double), end(Double), input(String, String, String), output(String, String, String) }
 var items: [(at: Double, item: Item)] = []
-for part in clip.parts {
-  items.append((part.startMs, .start))
-  items.append((part.endMs, .end))
+if byParts {
+  for part in clip.parts {
+    items.append((part.startMs, .start(part.startMs)))
+    items.append((part.endMs, .end(part.endMs)))
+  }
+} else {
+  let wav = URL(fileURLWithPath: arguments[2]).deletingPathExtension().appendingPathExtension("wav")
+  let audio = try WavDecoder.decode(Data(contentsOf: wav))
+  let vad = VoiceActivity()
+  let rate = Double(audio.sampleRate)
+  var at = 0
+  while at < audio.samples.count {
+    let chunk = Array(audio.samples[at..<min(at + 640, audio.samples.count)])
+    for event in vad.process(chunk, startSample: Int64(at)) {
+      switch event {
+      // The engine learns of a start after `onsetFrames` voiced frames and of an end when the hangover has run; it stamps
+      // each with its sample's time (the first voiced frame, the end of the last).
+      case .onset(let sample): items.append((Double(sample) * 1000 / rate + Double(VoiceActivity.onsetFrames) * 10, .start(Double(sample) * 1000 / rate)))
+      case .offset(let sample): items.append((Double(sample) * 1000 / rate + Double(VoiceActivity.hangoverFrames) * 10, .end(Double(sample) * 1000 / rate)))
+      }
+    }
+    at += 640
+  }
 }
 for session in run["events"] as! [[String: Any]] {
   let target = session["target"] as! String
@@ -86,8 +110,8 @@ func index(_ id: String) -> String { order.firstIndex(of: id).map { "U\($0 + 1)"
 for (at, item) in items {
   tick(until: at)
   switch item {
-  case .start: order.append(tracker.speechStarted(atMs: at, sentAtMs: at + 40, sample: Int64(at * 16)).id)
-  case .end: tracker.speechEnded(atMs: at, sample: Int64(at * 16))
+  case .start(let ms): order.append(tracker.speechStarted(atMs: ms, sentAtMs: ms + 40, sample: Int64(ms * 16)).id)
+  case .end(let ms): tracker.speechEnded(atMs: ms, sample: Int64(ms * 16))
   case .input(let session, let text, let language): _ = tracker.source(text: text, language: language, sessionTarget: session, atMs: at)
   case .output(let session, let text, let language):
     let before = snapshot()
@@ -100,7 +124,7 @@ for (at, item) in items {
 }
 tick(until: clock + 60_000)
 for utterance in tracker.utterances {
-  say("\(index(utterance.id)) source: \(utterance.source.debugDescription)\n   translation: \(utterance.translation.debugDescription)")
+  say("\(index(utterance.id)) \(Int(utterance.speechStartMs))-\(utterance.speechEndMs.map { String(Int($0)) } ?? "?") source: \(utterance.source.debugDescription)\n   translation: \(utterance.translation.debugDescription)")
 }
 
 if let oraclePath {
@@ -119,30 +143,45 @@ if let oraclePath {
     }
     return found
   }
-  // Units: lines joined by `|` labels (one sentence said in two languages).
-  var unit = Array(0...order.count)
-  func root(_ line: Int) -> Int { unit[line] == line ? line : root(unit[line]) }
-  for found in labels.values where found.joined {
-    let lines = found.lines.sorted()
-    for line in lines.dropFirst() where line <= order.count && lines[0] <= order.count { unit[root(line)] = root(lines[0]) }
+  // The clip parts each line covers: its own part when lines are the parts; else the parts its speech overlaps (voice
+  // activity joins parts closer than its hangover), or the nearest part for a line made for text with no speech.
+  let utterances = order.compactMap { tracker.utterance(id: $0) }
+  var partsOf: [String: Set<Int>] = [:]
+  for (index, utterance) in utterances.enumerated() {
+    if byParts { partsOf[utterance.id] = [index + 1]; continue }
+    let end = utterance.speechEndMs ?? max(utterance.speechStartMs + 300, utterance.sourceLastMs - UtteranceTracker.sourceLagMs)
+    let overlapping = clip.parts.indices.filter { clip.parts[$0].startMs < end && clip.parts[$0].endMs > utterance.speechStartMs }
+    let nearest = clip.parts.indices.min { abs(clip.parts[$0].startMs - utterance.speechStartMs) < abs(clip.parts[$1].startMs - utterance.speechStartMs) }
+    partsOf[utterance.id] = Set((overlapping.isEmpty ? nearest.map { [$0] } ?? [] : overlapping).map { $0 + 1 })
   }
-  let line = { (id: String?) in id.flatMap { order.firstIndex(of: $0) }.map { $0 + 1 } }
+  // Units: parts said in one line, and parts joined by `|` labels (one sentence said in two languages).
+  let count = clip.parts.count
+  var unit = Array(0...count)
+  func root(_ part: Int) -> Int { unit[part] == part ? part : root(unit[part]) }
+  func join(_ parts: [Int]) {
+    let inRange = parts.filter { $0 >= 1 && $0 <= count }
+    for part in inRange.dropFirst() where root(part) != root(inRange[0]) { unit[root(part)] = root(inRange[0]) }
+  }
+  for parts in partsOf.values { join(parts.sorted()) }
+  for found in labels.values where found.joined { join(found.lines.sorted()) }
+  let partsOfPiece = { (id: String?) -> Set<Int> in id.flatMap { partsOf[$0] } ?? [] }
   var own = 0, partial = 0, none = 0, wrong = 0
   var late = 0.0
   var rows: [String] = []
-  for head in 1...order.count where root(head) == head {
-    let members = Set((1...order.count).filter { root($0) == head })
-    let mine = pieces.filter { line($0.placedOn).map(members.contains) ?? false }
-    let foreign = mine.filter { !label($0).lines.contains(line($0.placedOn)!) }
-    let owed = pieces.filter { let found = label($0); return !found.readBack && found.lines.isSubset(of: members) }
-    let placedOwed = owed.filter { line($0.placedOn).map(members.contains) ?? false }
+  for head in 1...count where root(head) == head {
+    let members = Set((1...count).filter { root($0) == head })
+    let lines = utterances.filter { !(partsOf[$0.id] ?? []).isDisjoint(with: members) }
+    let mine = pieces.filter { !partsOfPiece($0.placedOn).isDisjoint(with: members) }
+    let foreign = mine.filter { label($0).lines.isDisjoint(with: partsOfPiece($0.placedOn)) }
+    let owed = pieces.filter { let found = label($0); return !found.readBack && !found.lines.isEmpty && found.lines.isSubset(of: members) }
+    let placedOwed = owed.filter { !partsOfPiece($0.placedOn).isDisjoint(with: members) }
     let verdict: String
-    if !foreign.isEmpty { wrong += 1; verdict = "wrong" }
+    if !foreign.isEmpty { wrong += 1; verdict = "wrong (\(foreign.map { $0.text.debugDescription }.joined(separator: " ")))" }
     else if owed.isEmpty { verdict = mine.isEmpty ? "nothing owed" : "own (optional)" }
     else if placedOwed.count == owed.count { own += 1; verdict = "own" }
-    else if !mine.isEmpty { partial += 1; verdict = "partial" }
+    else if !mine.isEmpty { partial += 1; verdict = "partial (missing \(owed.filter { partsOfPiece($0.placedOn).isDisjoint(with: members) }.map { $0.text.debugDescription }.joined(separator: " ")))" }
     else { none += 1; verdict = "none" }
-    rows.append("  \(members.sorted().map { "U\($0)" }.joined(separator: "+")): \(verdict)")
+    rows.append("  parts \(members.sorted().map(String.init).joined(separator: "+")) on \(lines.map { index($0.id) }.joined(separator: ",")): \(verdict)")
   }
   for piece in pieces { if let placedAt = piece.placedAt { late = max(late, placedAt - piece.at) } }
   if !summaryOnly { rows.forEach { print($0) } }

@@ -63,23 +63,45 @@ type Context = {
   readonly head?: Token | undefined
   /** The token after `next`. */
   readonly following?: Token | undefined
+  /** Whether a word is a quality or a feeling (its everyday sense is "tired", "thirsty", "cold"): `isQuality`. */
+  readonly quality?: (token: Token | undefined) => boolean
+  /** Whether what starts at `next` is a reaction a manner 得 leads into: `isReaction`. */
+  readonly reaction?: boolean
+  /** Whether what starts at `next` is something done: `isDone`. */
+  readonly done?: boolean
 }
 
 /** Words that point at a thing, so the word after them, or they themselves, are a subject (这个得修). */
 const DEMONSTRATIVES = new Set(['这', '那', '这个', '那个', '这些', '那些', '这儿', '那儿', '这里', '那里'])
-/**
- * Things done to something, which cannot stand bare after the manner 得 (急得哭 "so anxious (s)he cried" is a reaction;
- * 碗得洗 has nothing that could be so anxious it washes): after a thing, 得 before one of them is děi "have to".
- */
-const DONE_TO_A_THING = new Set('洗 修 换 扔 交 买 卖 收 收拾 打扫 扫 拖 擦 刷 晒 晾 叠 锁 搬 付 还 补 剪 切 煮 热 充 充电 处理 解决 检查 写 寄 退 订 装 拆 清理 整理 倒 关 冲 泡 做 改 签 带 送 拿 放 准备 打印 吃 喝 交给 洗洗 收好 洗一下'.split(' '))
 /** States and feelings that take the manner 得 before a reaction (气得扔东西, 急得哭, 累得睡着): never "have to" after them. */
 const STATE_BEFORE_DE = new Set('气 急 吓 累 饿 困 忙 冷 热 疼 痛 乐 笑 哭 高兴 开心 难过 伤心 生气 着急 紧张 害怕 激动 感动 烦 慌 怕 渴 撑 晒 冻 胖 瘦'.split(' '))
+/**
+ * English words for a quality or a feeling. A Chinese word whose everyday sense is one of them is a state, which takes
+ * the manner 得 (渴得要命 "so thirsty", 冷得发抖, 尴尬得说不出话), never a thing that something has to be done to (round 6:
+ * the dictionary has no word classes, but its English does). Matched against each part of the first sense, brackets left
+ * out: 渴 "thirsty", 冷 "cold", 疼 "(it) hurts; sore".
+ */
+const QUALITY = new Set(
+  ('urgent pressing tired weary exhausted hungry thirsty full stuffed cold hot warm cool sore hurts happy glad sad unhappy upset nervous anxious tense ' +
+    'worried afraid scared frightened angry furious mad annoyed irritated sleepy busy smelly stinky dirty filthy bored depressed sour sweet salty salted ' +
+    'bitter spicy fat plump thin skinny excited wronged aggrieved indignant awkward embarrassed ashamed shy confused dizzy giddy beautiful pretty handsome ' +
+    'cute adorable ugly poor rich far near noisy loud quiet foolish stupid silly crazy gluttonous greedy bright dark clean comfortable uncomfortable proud ' +
+    'jealous lonely painful itchy numb drunk sick ill moved touched delighted pleased satisfied lazy heavy light wet dry crowded messy cheerful joyful ' +
+    'grieved remorseful regretful worn headache stomachache toothache pain fear dread fearful amazed astonished surprised shocked disappointed ' +
+    'gloomy jittery restless irritable irascible impatient pride sticky hard stiff soft beaten nausea nauseous happiness joy lively bustling ' +
+    'boring frustrated terrified panicked guilty grateful thankful relieved content bland greasy swollen bloated sweaty freezing icy chilly ' +
+    'damp humid moist slippery').split(' '),
+)
+/** English verbs for a reaction of the body or the feelings: after a state, the manner 得 leads into one (急得哭, 冷得发抖). */
+const REACTION_ENGLISH = /^(\([^)]*\) )?to (cry|weep|sob|laugh|smile|giggle|jump|leap|tremble|shiver|shake|shudder|sweat|perspire|faint|pass out|blush|flush|scream|shout|yell|howl|wail|sigh|gasp|pant|stamp|choke|vomit|throw up|collapse|shed tears|burst|break down|go crazy|lose one's temper)\b/
+/** Degrees a manner 得 leads into: 饿得要命, 累得不行, 疼得受不了. */
+const DEGREE_AFTER_DE = new Set('要命 要死 不行 受不了 不得了 够呛 厉害 慌 直 一直 发慌 难受 半死 没法'.split(' '))
 
 /** When something is to be done (碗得先洗, 碗得赶紧洗): never what a manner 得 leads into (好得多 is "much better"). */
 const SOON = new Set(['先', '马上', '赶紧', '赶快', '早点', '尽快', '今天', '明天'])
 
 /** Words that lead into what is to be done: 得先…, 得马上…, 得把…. */
-const LEADS_INTO_ACTION = new Set(['先', '马上', '赶紧', '赶快', '快', '早点', '好好', '再', '去', '来', '把', '给', '跟', '自己', '多', '少'])
+const LEADS_INTO_ACTION = new Set(['先', '马上', '赶紧', '赶快', '快', '早点', '好好', '再', '去', '来', '把', '给', '跟', '自己', '多', '少', '重新'])
 
 /** Verbs after which a clause-final 哪 asks where. */
 const WHERE_VERBS = new Set('去 在 到 住 放 回 跑 走 搬 藏 坐 站 躺 买 停 丢 上 下 进 出 来 寄 送 带 拿 扔 挂 装 收'.split(' '))
@@ -94,7 +116,7 @@ const isCounting = (token: Token | undefined) =>
  * Picks the reading of a one-character word from its neighbours. Returns
  * numbered pinyin, or undefined to use the dictionary default.
  */
-function contextReading(char: string, { prev, next, before, doing = () => false, thing = () => false, head, following }: Context): string | undefined {
+function contextReading(char: string, { prev, next, before, doing = () => false, thing = () => false, head, following, quality = () => false, reaction = false, done = false }: Context): string | undefined {
   const p = prev?.text
   const n = next?.text
   switch (char) {
@@ -107,10 +129,13 @@ function contextReading(char: string, { prev, next, before, doing = () => false,
       // "Have to" before what is to be done: opening its clause (得叫人来修) or after a subject that is plainly a thing
       // (这个得修, 这些碗得洗, 我的车得修). The manner 得 follows a verb or a quality (跑得快, 急得哭了), never these.
       if ((prev === undefined || prev.kind === 'punct' || DEMONSTRATIVES.has(p!) || before !== undefined && (isCounting(before) || DEMONSTRATIVES.has(before.text) || before.text === '的')) && doing(next)) return 'dei3'
-      // A bare thing as the subject (碗得洗, 衣服得洗了, 房租得交): told by what follows, something done to a thing, and by
-      // what comes before, neither an action nor a state that reacts (气得扔东西 stays de). A thing and a quality are not
-      // told apart otherwise (no word classes): 急得 + a reaction stays de, and so would a thing before one.
-      if (p !== undefined && n !== undefined && thing(prev) && !STATE_BEFORE_DE.has(p) && (DONE_TO_A_THING.has(n) || SOON.has(n))) return 'dei3'
+      // A bare thing as the subject (碗得洗, 碗得消毒, 车得开走, 衣服得洗了, 房租得交): a thing cannot be so anything that it
+      // does something, so after one 得 before anything done is děi (round 6; it was a hand list of chores). A state before
+      // it (a feeling or a quality: 气, 渴, 尴尬, by `STATE_BEFORE_DE` or its English) takes the manner 得, and so does
+      // whatever is plainly a reaction after it (`reaction`: 哭, 发抖, 睡不着, 扔了手机, 要命), whatever came before.
+      if (p !== undefined && n !== undefined && thing(prev) && !STATE_BEFORE_DE.has(p) && !quality(prev) && (SOON.has(n) || (done && !reaction))) return 'dei3'
+      // An amount after a thing, a person or nothing: 这得多少钱？, 做饭得两个小时, 得三天: "to need; to take".
+      if (amount(next) && (prev === undefined || prev.kind === 'punct' || PRONOUNS.has(p!) || DEMONSTRATIVES.has(p!) || (thing(prev) && !STATE_BEFORE_DE.has(p!) && !quality(prev)))) return 'dei3'
       return 'de5'
     case '长':
       if (n !== undefined && ['得', '大', '高', '胖', '出', '成'].includes(n)) return 'zhang3'
@@ -139,10 +164,15 @@ function contextReading(char: string, { prev, next, before, doing = () => false,
       // Not yet dry, said of a thing (碗还没干, 衣服没干呢); 我还没干 and 活还没干 are not done yet.
       if ((p === '没' || p === '不') && (next === undefined || next.kind === 'punct' || ['呢', '啊', '吧', '吗'].includes(n!)) && head !== undefined && head !== prev && thing(head) && !DEMONSTRATIVES.has(head.text)) return 'gan1'
       return 'gan4'
+    case '缝':
+      // A crack or a gap after a measure or before 了/儿 (开个缝, 门上有一条缝): fèng; 缝衣服, 缝扣子: féng "to sew".
+      if (p !== undefined && (['个', '条', '道', '一', '有', '没'].includes(p) || isCounting(prev))) return 'feng4'
+      if (next === undefined || next.kind === 'punct' || n === '儿') return p !== undefined && ['把', '要', '帮', '在', '去', '给'].includes(p) ? 'feng2' : 'feng4'
+      return 'feng2'
     case '地':
       // After 把 or 被 comes a thing (我刚把地拖了: the floor), never the adverb marker; nor does the marker open a clause
       // (地拖了吗？) or come before mopping or sweeping.
-      if ((n !== undefined && ['了', '上', '下', '里', '板', '拖', '扫', '擦'].includes(n)) || (p !== undefined && ['扫', '拖', '擦', '在', '到', '一', '过', '满', '把', '被'].includes(p)) || prev === undefined || prev.kind === 'punct' || next === undefined || next.kind === 'punct')
+      if ((n !== undefined && ['了', '上', '下', '里', '板', '拖', '扫', '擦'].includes(n)) || (p !== undefined && ['扫', '拖', '擦', '在', '到', '一', '过', '满', '把', '被', '块', '片'].includes(p)) || prev === undefined || prev.kind === 'punct' || next === undefined || next.kind === 'punct')
         return 'di4'
       return 'de5'
     case '过':
@@ -180,17 +210,75 @@ function contextReading(char: string, { prev, next, before, doing = () => false,
   }
 }
 
+/** An amount: a number, 多少, 几, 好几, 半 (这得多少钱, 得两个小时). */
+const amount = (token: Token | undefined): boolean =>
+  token !== undefined && (token.kind === 'number' || isNumeralText(token.text) || /^(多少|几|好几|半|一个|两个|几个|好久|很久|一会儿|一会)/.test(token.text))
+
+/** A quality or a feeling, by the English of its everyday sense (渴 "thirsty", 冷 "cold"): see `QUALITY`. */
+function isQuality(dictionary: Dictionary, token: Token | undefined): boolean {
+  if (token === undefined || token.kind !== 'word') return false
+  const first = dictionary.entry(token.entryId).readings[0]?.senses[0] ?? ''
+  return first.split(';').some((part) => {
+    // One word, or a word and its degree: "thirsty", "scalding hot", "very hot" (not "hot pot", "old man").
+    const words = part.replace(/\([^)]*\)/g, ' ').trim().toLowerCase().split(/\s+/)
+    return words.length <= 2 && QUALITY.has(words[words.length - 1]!)
+  })
+}
+
+/**
+ * Something done, starting at `tokens[at]`, after 得 with a thing before it (碗得消毒, 书得还, 菜得热一下, 车得加油): a
+ * word that is done (`doing`), a word that is a verb by its shape (热一下, 泡一泡: a verb + 一下, or said twice round 一),
+ * a word with a "to …" sense among its first two (检查 "inspection; to examine", 喂 "hey; to feed", 加油), or 还 ending
+ * its clause (huán, "to give back").
+ */
+function isDone(dictionary: Dictionary, tokens: readonly Token[], at: number): boolean {
+  const next = tokens[at]
+  if (doing(dictionary, next)) return true
+  if (next === undefined || next.kind !== 'word' || dictionary.entry(next.entryId).particle) return false
+  const following = tokens[at + 1]
+  if (following !== undefined && (following.text === '一下' || (following.text === '一' && tokens[at + 2]?.text === next.text))) return true
+  // 盖好, 盖上, 拆开: a result right after it makes it something done.
+  if (following !== undefined && following.start === next.end && /^(好|完|掉|上|下|开|住|走|干净|起来|回去|回来|出来|进去)$/.test(following.text)) return true
+  if (next.text === '还') return following === undefined || following.kind === 'punct' || following.text === '了'
+  return (dictionary.entry(next.entryId).readings[0]?.senses ?? []).slice(0, 2).some((sense) => /^to /.test(sense))
+}
+
+/**
+ * What starts at `tokens[at]` is a reaction the manner 得 leads into, not something to be done: a reaction of the body or
+ * the feelings (哭, 发抖, 跳起来: its English), a degree (要命, 不行), can or cannot (睡不着, 走不动, 说不出话), or a deed
+ * already done with more after it (扔了手机, 吃了三碗饭: 碗得洗了 is not one; 了 ends that clause).
+ */
+function isReaction(dictionary: Dictionary, tokens: readonly Token[], at: number): boolean {
+  const next = tokens[at]
+  if (next === undefined || next.kind !== 'word') return false
+  if (DEGREE_AFTER_DE.has(next.text)) return true
+  if (REACTION_ENGLISH.test(dictionary.entry(next.entryId).gloss)) return true
+  if (next.text.length >= 3 && /不/.test(next.text.slice(1, -1))) return true
+  const following = tokens[at + 1]
+  if (following !== undefined && (following.text === '不' || following.text === '得')) return true
+  if (following?.text === '了') {
+    const after = tokens[at + 2]
+    return after !== undefined && after.kind !== 'punct' && !['再', '才', '就', '以后', '之后', '吗', '吧', '呢', '啊', '没'].includes(after.text)
+  }
+  return false
+}
+
 /** Something done: a word whose everyday sense is "to …" (叫, 修, 走), or one that leads into it (先, 马上, 把). */
 function doing(dictionary: Dictionary, token: Token | undefined): boolean {
   if (token === undefined || token.kind !== 'word') return false
   if (LEADS_INTO_ACTION.has(token.text)) return true
   const entry = dictionary.entry(token.entryId)
-  return !entry.particle && entry.gloss.startsWith('to ')
+  if (!entry.particle && entry.gloss.startsWith('to ')) return true
+  // 多放 "add extra", 多穿, 少吃: more or less of something done.
+  if (token.text.length === 2 && /^[多少先再]/.test(token.text)) return dictionary.lookup(token.text.charAt(1))?.gloss.startsWith('to ') === true
+  return false
 }
 
 /** A word that names a thing or a quality: a learnable word whose everyday sense is not "to …", and not a pronoun. */
 function isThing(dictionary: Dictionary, token: Token | undefined): boolean {
   if (token === undefined || token.kind !== 'word' || PRONOUNS.has(token.text)) return false
+  // 地得拖了: the floor (the adverb marker 地 never comes before 得).
+  if (token.text === '地') return true
   const entry = dictionary.entry(token.entryId)
   return !entry.particle && !entry.gloss.startsWith('to ') && !LEADS_INTO_ACTION.has(token.text) && !['就', '还', '也', '都', '必须', '总', '可', '又', '不', '没', '很', '太', '真', '只', '才', '刚', '先'].includes(token.text)
 }
@@ -272,7 +360,7 @@ export function annotate(dictionary: Dictionary, tokens: readonly Token[]): Anno
     let isParticle = false
     if (token.kind === 'word') {
       const prev = tokens[t - 1]
-      const context: Context = { prev, next: tokens[t + 1], before: prev === undefined || prev.kind === 'punct' ? undefined : tokens[t - 2], doing: (other) => doing(dictionary, other), thing: (other) => isThing(dictionary, other), head: clauseHead === token ? undefined : clauseHead, following: tokens[t + 2] }
+      const context: Context = { prev, next: tokens[t + 1], before: prev === undefined || prev.kind === 'punct' ? undefined : tokens[t - 2], doing: (other) => doing(dictionary, other), thing: (other) => isThing(dictionary, other), head: clauseHead === token ? undefined : clauseHead, following: tokens[t + 2], quality: (other) => isQuality(dictionary, other), reaction: token.text === '得' && isReaction(dictionary, tokens, t + 1), done: token.text === '得' && isDone(dictionary, tokens, t + 1) }
       numbered = surnameReading(dictionary, tokens, t) ?? pickReading(dictionary, token, context)
       const entry = dictionary.entry(token.entryId)
       const reading = entry.readings.find((item) => item.numbered === numbered) ?? entry.readings[0]

@@ -3,7 +3,7 @@ import { loadDictionary, MAX_MEANING_LENGTH, meaningInSentence } from '../index'
 import { Analyzer } from '../analyzer'
 import { COMMON_SURNAMES } from '../segment'
 import { decideSpotlight } from '../calm'
-import { BLIND, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, BLIND7, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
+import { BLIND, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, BLIND7, BLIND8, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
 import { report } from './helpers'
 
 const dictionary = loadDictionary()
@@ -46,6 +46,7 @@ describe('meaning in this sentence', () => {
       ['round-3B blind (80 household sentences written after the round-3B rules, untuned; measured 68/80 and 67/80 without, 2026-12-08; ten targets moved to the word the splitter keeps in round 4)', BLIND5, 0.8],
       ['round-4 blind (84 household sentences written after the round-4 rules, untuned; measured 77/84 and 77/84 without, 2026-12-08)', BLIND6, 0.75],
       ['round-5 blind (86 household sentences written after the round-5 rules)', BLIND7, 0.75],
+      ['round-6 blind (85 household sentences, 100 cases, written after the round-6 rules; measured 91/100 and 90/100 without, 2026-12-08; five targets moved to the word the splitter gives)', BLIND8, 0.75],
     ] as const) {
       const offline = score(set, true)
       const bare = score(set, false)
@@ -480,6 +481,106 @@ describe('meaning in this sentence', () => {
     }
     expect(COMMON_SURNAMES.size).toBe(110)
     expect(wrong).toEqual([])
+  })
+
+  test("round 6: very common phrases (council round 6, A-1), with no translation", () => {
+    const at = (zh: string, word: string, nth = 0) => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.flatMap((token, i) => (token.text === word ? [i] : []))[nth]
+      return index === undefined ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, '').meaning
+    }
+    const token = (zh: string, word: string) => analyzer.split(zh).find((t) => t.text === word)
+    // 老公 is husband, lǎogōng; the eunuch reading never leads, even with the English saying so.
+    expect(at('你老公回来了吗？', '老公')).toBe('husband')
+    expect(token('你老公回来了吗？', '老公')?.pinyin).toBe('lǎogōng')
+    expect(dictionary.lookup('老公')?.readings[0]?.senses[0]).toMatch(/husband/)
+    const husband = analyzer.split('我老公在做饭。')
+    expect(meaningInSentence(dictionary, husband, 1, 'My eunuch is cooking.').meaning).toBe('husband')
+    // 早点 before what is done is "a bit earlier"; as a thing eaten or bought it is breakfast.
+    for (const zh of ['我妈让我早点回家。', '你早点睡吧。', '明天早点来。', '我们早点出发吧。']) expect(at(zh, '早点')).toMatch(/earlier/)
+    for (const zh of ['我去买早点。', '我给你买了早点。', '今天的早点是包子。', '早点在桌上。', '早点好了，快来吃。']) expect(at(zh, '早点')).toBe('breakfast')
+    expect(at('我晚点回来。', '晚点')).toMatch(/later/)
+    expect(at('火车晚点了。', '晚点')).toMatch(/late|delayed/)
+    // 保安 is the person.
+    expect(at('我们小区的保安很好。', '保安')).toBe('security guard')
+    expect(at('叫保安来。', '保安')).toBe('security guard')
+    // Money after a number; a piece before a thing; 次 a time; 道 counts questions and dishes.
+    expect(at('五块三毛二分。', '块')).toMatch(/yuan/)
+    expect(at('五块三毛二分。', '毛')).toMatch(/ten cents/)
+    for (const zh of ['这个三块钱。', '两块五。', '多少钱？三块。', '三块多。', '便宜两块吧。', '几块钱？']) expect(at(zh, '块')).toMatch(/yuan/)
+    for (const zh of ['我吃了两块蛋糕。', '把西瓜切成三块。', '这块地是我们的。', '那块布很好看。']) expect(at(zh, '块')).toBe('piece')
+    expect(at('一块五毛。', '一块')).toMatch(/one yuan/)
+    expect(at('一毛钱都没有。', '毛')).toMatch(/ten cents/)
+    for (const zh of ['这次我来。', '那次我没去。', '这次考试很难。', '我来过三次。']) expect(at(zh, '次')).toMatch(/^time/)
+    expect(at('这回我请客。', '回')).toMatch(/^time/)
+    expect(at('这道题很难。', '道')).toMatch(/questions/)
+    expect(at('两道题我都不会。', '道')).toMatch(/questions/)
+    expect(at('这道题很难。', '题')).toMatch(/question/)
+    expect(at('这道菜很好吃。', '道')).toMatch(/dishes/)
+    expect(at('一道菜就够了。', '一道')).toMatch(/dishes/)
+    expect(at('我们一道去吧。', '一道')).toBe('together')
+    // 属 before an animal year.
+    for (const zh of ['我属小龙。', '我属狗。', '你属什么？', '他属虎的。']) expect(at(zh, '属')).toMatch(/born in the year of/)
+    expect(token('你属什么？', '属')?.numbered).toBe('shu3')
+    expect(token('我属狗。', '属')?.pinyin).toBe('shú') // third tone before a third tone
+    expect(at('这房子属我。', '属')).toMatch(/belong/)
+    // A greeting after a form of address.
+    expect(analyzer.split('李姐你好。').map((t) => t.text)).toEqual(['李', '姐', '你好', '。'])
+    expect(at('李姐你好。', '你好')).toMatch(/hello/)
+    expect(at('阿姨你好！', '你好')).toMatch(/hello/)
+    expect(at('阿姨你好！', '阿姨')).toMatch(/polite address/)
+    expect(at('快递小哥你好。', '你好')).toMatch(/hello/)
+    expect(at('王老师早。', '早')).toBe('good morning')
+    for (const zh of ['大家早。', '阿姨早。', '早！', '你早。', '房东阿姨早。']) expect(at(zh, '早')).toBe('good morning')
+    for (const zh of ['张阿姨好。', '大家好。', '老师好！', '同学们好。', '叔叔好。', '王哥好。', '保安叔叔好。']) expect(at(zh, '好')).toMatch(/hello/)
+    // Not greetings: a split greeting stays split inside a longer clause; 早 "early", 好 "good" or "so" otherwise.
+    expect(analyzer.split('你好厉害。').map((t) => t.text)).toEqual(['你', '好', '厉害', '。'])
+    expect(analyzer.split('我老师你好。').map((t) => t.text)).not.toContain('你好')
+    expect(at('你来得真早。', '早')).toBe('early')
+    expect(at('太早了。', '早')).toBe('early')
+    expect(at('我早知道了。', '早')).toBe('early')
+    expect(at('老师好厉害。', '好')).toBe('so; very')
+    expect(at('老师很好。', '好')).toBe('good')
+    expect(at('你妈妈好吗？', '好')).toMatch(/well|fine/)
+    expect(at('我们明天去好吗？', '好')).toBe('OK?')
+    // 得 "have to" after a thing before anything done to it (no list of chores), de after a state before a reaction.
+    for (const zh of ['碗得消毒。', '车得开走。', '窗户得关上。', '这个得多放点盐。', '冰箱里的肉得冻上。', '垃圾桶得换个大的。', '猫得打疫苗了。', '地板得好好擦擦。', '电费得在网上交。', '狗得出去遛遛。', '宝宝得喂奶了。', '米饭得热一热。', '这件衣服得手洗。']) {
+      expect(`${zh} ${token(zh, '得')?.numbered}`).toBe(`${zh} dei3`)
+    }
+    expect(at('碗得消毒。', '得')).toMatch(/have to/)
+    for (const zh of ['这得多少钱？', '做这个菜得两个小时。']) expect(`${zh} ${token(zh, '得')?.numbered}`).toBe(`${zh} dei3`)
+    for (const zh of ['他气得扔了手机。', '他气得一句话也没说就走了。', '我饿得肚子咕咕叫。', '天冷得要命。', '他急得满头大汗。', '我渴得嗓子冒烟。', '她害羞得脸红了。', '我冻得直发抖。', '她高兴得跳了起来。', '我难受得想吐。', '他胖得穿不上裤子。', '你来得正好。', '跑得快。', '你说得对。']) {
+      expect(`${zh} ${token(zh, '得')?.numbered}`).toBe(`${zh} de5`)
+    }
+  })
+
+  test('round 6: the round-6 blind set, scored once, then fixed', () => {
+    const at = (zh: string, word: string, nth = 0) => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.flatMap((token, i) => (token.text === word ? [i] : []))[nth]
+      return index === undefined ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, '').meaning
+    }
+    const token = (zh: string, word: string) => analyzer.split(zh).find((t) => t.text === word)
+    // A quality + a count is not the word they make: 大一岁 is 大 一 岁, "a year older".
+    expect(analyzer.split('你比我大一岁。').map((t) => t.text)).toEqual(['你', '比', '我', '大', '一', '岁', '。'])
+    expect(at('你比我大一岁。', '大')).toBe('older')
+    expect(at('他比我小两岁。', '小')).toBe('younger')
+    expect(at('你比我大一岁。', '岁')).toBe('years old')
+    expect(analyzer.split('我大一的时候住宿舍。').map((t) => t.text)).toContain('大一')
+    expect(analyzer.split('你大一点声。').map((t) => t.text)).toContain('一点')
+    expect(at('这件小一号。', '一号')).toMatch(/size/)
+    expect(at('我老公今天出差了。', '出差')).toBe('to go on a business trip')
+    // 打折 said in two parts.
+    expect(at('这双鞋打完折才九十九块。', '打')).toMatch(/discount/)
+    expect(at('这双鞋打完折才九十九块。', '折')).toMatch(/discount/)
+    expect(at('我找了半天也没找到。', '半天')).toMatch(/long time/)
+    // 缝 a gap is fèng; sewing is féng.
+    expect(token('你把窗户开个缝。', '缝')?.pinyin).toBe('fèng')
+    expect(token('妈妈在缝衣服。', '缝')?.pinyin).toBe('féng')
+    expect(at('你吃完饭把桌子擦一下。', '擦')).toMatch(/^to wipe/)
+    expect(at('我给你转了五十块。', '转')).toMatch(/transfer/)
+    expect(at('往左转。', '左转')).toMatch(/turn left/)
+    expect(at('你要不要尝一口？', '一口')).toMatch(/mouthful|bite/)
   })
 
   // The same 163 cases through Gemini (`refineLines`) run in gemini-live.test.ts, with the real key.

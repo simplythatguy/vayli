@@ -80,6 +80,8 @@ const WORD_DEFAULTS: Record<string, string> = {
   妻子: 'qi1 zi5',
   // 告诉 gào su "to tell", not gào sù "to press charges".
   告诉: 'gao4 su5',
+  // Round 6: 老公 is "husband" (lǎogōng). CC-CEDICT's lǎogong "eunuch" led because it has more senses ("see also 老公").
+  老公: 'lao3 gong1',
 }
 
 // First sense to show for a reading when CC-CEDICT's order leads with a rare meaning.
@@ -283,6 +285,23 @@ const SENSE_OVERRIDES: Record<string, string> = {
   '臭 chou4': 'smelly; stinky',
   // Seen while scoring it: 这袋垃圾 showed the measure 袋 as "pouch".
   '袋 dai4': 'bag; sack; pouch',
+  // Round 6 (council round 6, A-1): 保安 at home is the person at the gate ("to ensure public security" led); 次 said on
+  // its own is the count of times (这次, 下次, 三次), CC-CEDICT's "classifier for enumerated events: time" came last
+  // and was cut; 属 before an animal is the year one was born in (我属狗); 早点 before a verb is "a bit earlier" (我妈让我
+  // 早点回家; CC-CEDICT has that sense only under 早点儿), and "breakfast" stays as its second sense (sense.ts decides).
+  '保安 bao3 an1': 'security guard',
+  '次 ci4': 'time; occasion',
+  '属 shu3': 'to be born in the year of (one of the 12 animals)',
+  '早点 zao3 dian3': 'a bit earlier; early',
+  // Seen with 这道题: 题 said on its own is a question to answer (CC-CEDICT leads with "topic").
+  '题 ti2': 'question; problem (to solve)',
+  // Seen with 同学们好: 同学 is the person (CC-CEDICT leads with "to study at the same school").
+  '同学 tong2 xue2': 'classmate; fellow student',
+  // The round-6 blind set, scored once, then fixed: 出差 was cut ("to go on an official or…"), 半天 is most often "a
+  // long time" in speech (找了半天), 擦 at home is wiping (把桌子擦一下; CC-CEDICT leads with "to rub").
+  '出差 chu1 chai1': 'to go on a business trip',
+  '半天 ban4 tian1': 'a long time; half of the day',
+  '擦 ca1': 'to wipe; to rub',
 }
 
 /** Spoken words CC-CEDICT lacks. 好的 is also one-clause-only (below). */
@@ -332,7 +351,7 @@ const ALONE = new Set('好的 知道了 对了 有了 那是 是的 你好'.spli
 // "broke"). Splitting them is the safer default.
 // 不想 "unexpectedly" is 不 想 "don't want to" in speech; the others swallow an ordinary pair (你等一下 is not
 // 你等 "you all", 我跟人说 not 跟人 "to marry", 把门关上 not 把门 "to keep goal").
-const PREFER_SPLIT = new Set('我去 家的 坏了 完了 水下 到家 个人 好多 放进 没了 到了 想睡 得很 穿着 不想 你我 了了 很是 走你 你等 我等 把门 跟人 给事 在教 到得 对地'.split(' '))
+const PREFER_SPLIT = new Set('我去 家的 坏了 完了 水下 到家 个人 好多 放进 没了 到了 想睡 得很 穿着 不想 你我 了了 很是 走你 你等 我等 把门 跟人 给事 在教 到得 对地 来得 得直 三次 四次'.split(' '))
 const PREFER_SPLIT_PENALTY = 3
 
 // Function words that are never coloured or counted.
@@ -807,6 +826,18 @@ function pointerOf(raw: string): Pointer | undefined {
   return { word: match[1]!, pinyin: match[2], gloss: gloss === undefined ? undefined : cleanSense(gloss) || undefined, rest: match[3] }
 }
 
+/**
+ * A heard character's measure-word sense, kept through the sense limit like a merged form's first sense (round 6): it
+ * is what the character means after a number or 这/那, and CC-CEDICT lists it last, so the limit dropped it (道 kept
+ * "road; path" … and lost "classifier for … questions …, courses in a meal"; 毛 lost "classifier for Chinese fractional
+ * monetary unit"). The first classifier sense only.
+ */
+function measureSense(word: string, senses: readonly string[]): string[] {
+  if (word.length !== 1) return []
+  const sense = senses.find((item) => /^(\(coll\.\) )?classifier for /.test(item))
+  return sense === undefined ? [] : [sense]
+}
+
 // ---------------------------------------------------------------- pack
 interface BuiltReading extends SourceReading {
   readonly raw: RawReading
@@ -821,7 +852,8 @@ for (const word of words) {
     word,
     orderReadings(word, cedict.get(word)!).map((reading) => {
       const override = SENSE_OVERRIDES[word + ' ' + reading.pinyin]
-      const senses = lastResort(promoteShort(cleanSenses(reading.senses, rare ? RARE_MAX_SENSES : MAX_SENSES, rare ? RARE_MAX_READING_CHARS : MAX_READING_CHARS, reading.leads), isProper(reading.pinyin)))
+      const keep = rare ? reading.leads : [...(reading.leads ?? []), ...measureSense(word, reading.senses)]
+      const senses = lastResort(promoteShort(cleanSenses(reading.senses, rare ? RARE_MAX_SENSES : MAX_SENSES, rare ? RARE_MAX_READING_CHARS : MAX_READING_CHARS, keep), isProper(reading.pinyin)))
       // An override's parts are not listed again after it (台 "platform; stage; desk", not "… / desk; table / platform").
       const parts = override?.split('; ') ?? []
       return { pinyin: reading.pinyin, raw: reading, limit: rare ? RARE_MAX_SENSES : MAX_SENSES, maxChars: rare ? RARE_MAX_READING_CHARS : MAX_READING_CHARS, senses: override === undefined ? senses : [override, ...senses.filter((sense) => sense !== override && !parts.includes(sense))] }

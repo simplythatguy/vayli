@@ -49,6 +49,32 @@ const chinese: [string, string[]][] = [
 
 const asLine = ([text, translation]: [string, string[]], language: 'en' | 'zh'): Line => ({ language, text, translation })
 
+/** A question and an answer that reuses its words, in the other language (council round 6, UX-1 and Sol 2): the
+ * answer's translation shares words with the question, so it looks like the question said back. */
+const echoes: { question: [string, string[]]; answer: [string, string[]]; asks: 'zh' | 'en' }[] = [
+  { asks: 'zh', question: ['你吃饭了吗？', [' Have you eaten?']], answer: ['I ate.', ['我吃了。']] },
+  { asks: 'zh', question: ['你明天在家吗？', [' Are you home', ' tomorrow?']], answer: ["I'm home tomorrow.", ['我明天在家。']] },
+  { asks: 'zh', question: ['你买牛奶了吗？', [' Did you buy milk?']], answer: ['Yes, I bought milk.', ['对，我买了牛奶。']] },
+  { asks: 'zh', question: ['房租是三千块吗？', [' Is the rent', ' three thousand?']], answer: ['Yes, three thousand.', ['对，三千。']] },
+  { asks: 'zh', question: ['这个周末你回家吗？', [' Are you going home', ' this weekend?']], answer: ['I am going home this weekend.', ['我这个周末', '回家。']] },
+  { asks: 'zh', question: ['你几点下班？', [' What time do you', ' get off work?']], answer: ['I get off work at six.', ['我六点下班。']] },
+  { asks: 'zh', question: ['你去超市了吗？', [' Did you go', ' to the supermarket?']], answer: ['I went to the supermarket.', ['我去了超市。']] },
+  { asks: 'en', question: ['Are you going to the store?', ['你要去商店吗？']], answer: ['对，去商店。', [' Yes, going to the store.']] },
+  { asks: 'en', question: ['I bought milk.', ['我买了牛奶。']], answer: ['我买了鸡蛋。', [' I bought eggs.']] },
+  { asks: 'en', question: ['Did you clean the kitchen?', ['你打扫', '厨房了吗？']], answer: ['我打扫了厨房。', [' I cleaned the kitchen.']] },
+  { asks: 'en', question: ['Is the rent three thousand?', ['房租是', '三千吗？']], answer: ['是三千。', [' Yes, it is three thousand.']] },
+  { asks: 'en', question: ['Do you want some tea?', ['你要喝点茶吗？']], answer: ['我要喝茶。', [' I want some tea.']] },
+  { asks: 'en', question: ['Can you open the door for him in the morning?', ['你早上能', '帮他开门吗？']], answer: ['可以，我早上帮他开门。', [' Yes, I can open the door', ' for him in the morning.']] },
+  { asks: 'en', question: ['Did you buy twenty eggs?', ['你买了', '二十个鸡蛋吗？']], answer: ['买了二十个。', [' I bought twenty.']] },
+]
+const echoPair = (k: number): Line[] => {
+  const pair = echoes[k % echoes.length]
+  const other = pair.asks === 'zh' ? 'en' : 'zh'
+  return [asLine(pair.question, pair.asks), asLine(pair.answer, other)]
+}
+/** Lines alternating between the two languages, from `from` on in each list. */
+const alternating = (n: number, from = 0): Line[] => Array.from({ length: n }, (_, i) => (i % 2 === 0 ? asLine(english[(from + i / 2) % english.length], 'en') : asLine(chinese[(from + (i - 1) / 2) % chinese.length], 'zh')))
+
 type Event = { kind: 'skip' } | { kind: 'stall'; atMs: number } | { kind: 'lag'; lagMs: number } | { kind: 'rotate'; stallMs?: number; skip?: boolean }
 
 type Spec = {
@@ -64,6 +90,9 @@ type Spec = {
   note?: string
   /** Per-line change to the lag (ms), for a connection whose lag varies line to line. */
   jitterMs?: number[]
+  /** Lines (0-based) the session in the line's own language says back, in these pieces, in order with its output (the
+   * probe runs show read-backs of short lines and questions: "No." after "No.", 几点？ after 几点？). They belong to no line. */
+  readBacks?: Record<number, string[]>
 }
 
 type Step =
@@ -102,6 +131,13 @@ function build(spec: Spec) {
       for (const session of ['en', 'zh-Hans']) steps.push({ at: time, kind: 'source', session, text: piece, language: line.language === 'en' ? 'en' : 'zh-Hans', connection: lane[session].connection })
     })
     steps.push({ at: start + duration, kind: 'end' })
+    const readBack = spec.readBacks?.[i]
+    if (readBack) {
+      const own = lane[line.language === 'en' ? 'en' : 'zh-Hans']
+      const first = Math.max(start + Math.max(1600, own.lag + (spec.jitterMs?.[i] ?? 0)), own.freeAt)
+      readBack.forEach((piece, k) => steps.push({ at: first + k * 1000, kind: 'translation', session: line.language === 'en' ? 'en' : 'zh-Hans', text: piece, connection: own.connection }))
+      own.freeAt = first + readBack.length * 1000
+    }
     const target = line.language === 'en' ? 'zh-Hans' : 'en'
     const output = lane[target]
     const event = spec.events[i]
@@ -163,6 +199,23 @@ const specs: Spec[] = [
   { name: 'short lines: a long line skipped before a short reply', lines: [...en(3), asLine(short[3], 'en'), ...en(6, 3)], spacingMs: [5000, 5000, 4000, 2500, 5000], events: { 2: { kind: 'skip' } }, touched: [2, 3] },
   { name: 'two languages: a Chinese line skipped while English lines go on', lines: [asLine(chinese[0], 'zh'), ...en(2), asLine(chinese[1], 'zh'), ...en(2, 2), asLine(chinese[2], 'zh'), asLine(chinese[3], 'zh'), ...en(2, 4), asLine(chinese[4], 'zh'), asLine(chinese[5], 'zh')], spacingMs: 5000, events: { 3: { kind: 'skip' } }, touched: [3, 6] },
   { name: 'two languages: an English line stalled 8.5 s', lines: [asLine(chinese[0], 'zh'), ...en(2), asLine(chinese[1], 'zh'), ...en(3, 2), asLine(chinese[2], 'zh'), ...en(2, 5), asLine(chinese[3], 'zh')], spacingMs: 5000, events: { 4: { kind: 'stall', atMs: 8500 } }, touched: [4, 5] },
+  // Council round 6 (Sol 1): one session's recovery must not retire a line the other session owes. Alternating lines,
+  // an event on each side at once, and the lines after.
+  { name: 'both sides: an English line skipped, the Chinese line before the next English line 16 s late (Sol 1)', lines: alternating(14), spacingMs: 4000, events: { 2: { kind: 'skip' }, 3: { kind: 'stall', atMs: 16000 } }, touched: [2, 4, 3, 5] },
+  { name: 'both sides: a Chinese line skipped, the English line before the next Chinese line 9 s late', lines: alternating(14), spacingMs: 4000, events: { 1: { kind: 'skip' }, 2: { kind: 'stall', atMs: 9000 } }, touched: [1, 3, 2, 4] },
+  { name: 'both sides: lines 5 s apart, an English line skipped after a Chinese line 20 s late', lines: alternating(14), spacingMs: 5000, events: { 4: { kind: 'skip' }, 3: { kind: 'stall', atMs: 20000 } }, touched: [4, 6, 3, 5, 7] },
+  { name: 'both sides: a skip at a rotation, the Chinese line before the next English line 16 s late', lines: alternating(14), spacingMs: 4000, events: { 2: { kind: 'rotate', skip: true }, 3: { kind: 'stall', atMs: 16000 } }, touched: [2, 4, 3, 5] },
+  { name: 'both sides skip at once', lines: alternating(14), spacingMs: 4000, events: { 4: { kind: 'skip' }, 5: { kind: 'skip' } }, touched: [4, 6, 5, 7] },
+  { name: 'both sides stall at once', lines: alternating(14), spacingMs: 4000, events: { 4: { kind: 'stall', atMs: 8000 }, 5: { kind: 'stall', atMs: 7000 } }, touched: [4, 6, 5, 7] },
+  // Council round 6 (UX-1, Sol 2): an answer whose translation reuses the question's words is not a read-back. Each pair
+  // is said 2.5 s apart, the next pair 4 s later; then ordinary lines in both languages.
+  { name: 'echoing answers: roommate asks, owner answers', lines: [...[0, 1, 2, 3, 4, 5, 6].flatMap(echoPair), ...alternating(4)], spacingMs: [2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 4000, 4000, 4000, 4000], events: {}, touched: [] },
+  { name: 'echoing answers: owner asks, roommate answers', lines: [...[7, 8, 9, 10, 11, 12, 13].flatMap(echoPair), ...alternating(4, 2)], spacingMs: [2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 4000, 4000, 4000, 4000], events: {}, touched: [] },
+  { name: 'echoing answers said 1.8 s after the question', lines: [...[0, 7, 1, 8, 2, 9, 3, 10].flatMap(echoPair), ...alternating(4, 1)], spacingMs: [1800, 4000, 1800, 4000, 1800, 4000, 1800, 4000, 1800, 4000, 1800, 4000, 1800, 4000, 1800, 4000], events: {}, touched: [] },
+  // The recorded read-backs (probe runs: a session saying back a short line or a question in its own language) are still
+  // caught, also while a line in the other language is owed and on time.
+  { name: 'read-backs of short lines and questions while the other side is owed', lines: [asLine(chinese[0], 'zh'), asLine(['No.', ['不。']], 'en'), asLine(chinese[1], 'zh'), asLine(['How much?', ['多少钱？']], 'en'), asLine(chinese[2], 'zh'), asLine(['几点？', [' What time?']], 'zh'), asLine(['Really?', ['真的吗？']], 'en'), ...alternating(4, 3)], spacingMs: [3000, 1300, 3500, 1300, 3500, 1500, 4000, 4000, 4000, 4000, 4000], events: {}, touched: [], readBacks: { 1: [' No.'], 3: [' How much?'], 5: ['几点？'], 6: [' Really?'] } },
+  { name: 'read-back of a long line in its own language, then the lines after', lines: [asLine(english[7], 'en'), asLine(chinese[3], 'zh'), ...alternating(6, 2)], spacingMs: [2000, 4000, 4000, 4000, 4000, 4000, 4000], events: {}, touched: [], readBacks: { 0: [' I bought milk', ' and eggs this morning.'] } },
 ]
 
 /** `--random <n> <seed>`: n random conversations (spacing 3-8 s, lag 1.6-2.7 s with ±0.5 s per line, one event). */
@@ -197,9 +250,66 @@ function randomSpecs(count: number, seed: number): Spec[] {
   })
 }
 
+/** `--random-both <n> <seed>`: n random conversations in both languages (each line Chinese or English at even odds, 2.5-7 s
+ * apart), with an event on each side at once: one on an English line and one on the nearest Chinese line, each a skip, a
+ * stall of 6-20 s, a stall of 5-11 s at a rotation or a skip at a rotation; and, at random, echoing question-and-answer
+ * pairs and read-backs of short lines (council round 6, Sol 1 and UX-1). */
+function randomBothSpecs(count: number, seed: number): Spec[] {
+  let state = seed >>> 0
+  const next = () => {
+    state ^= state << 13; state >>>= 0
+    state ^= state >>> 17
+    state ^= state << 5; state >>>= 0
+    return state / 4294967296
+  }
+  const pick = <T,>(items: T[]) => items[Math.floor(next() * items.length)]
+  return Array.from({ length: count }, (_, n) => {
+    const lines: Line[] = []
+    const readBacks: Record<number, string[]> = {}
+    const size = 12 + Math.floor(next() * 8)
+    while (lines.length < size) {
+      const roll = next()
+      if (roll < 0.15) lines.push(...echoPair(Math.floor(next() * echoes.length)))
+      else if (roll < 0.25) {
+        const [text, translation] = pick(short)
+        if (next() < 0.5) readBacks[lines.length] = [` ${text}`]
+        lines.push(asLine([text, translation], 'en'))
+      } else lines.push(next() < 0.5 ? asLine(pick(chinese), 'zh') : asLine(pick(english), 'en'))
+    }
+    const spacingMs = lines.map(() => 2500 + Math.round(next() * 4500))
+    const lane = (i: number) => lines[i].language
+    const after = (i: number) => { for (let k = i + 1; k < lines.length; k++) if (lane(k) === lane(i)) return k; return i }
+    const events: Record<number, Event> = {}
+    const touched: number[] = []
+    const event = (at: number) => {
+      const kind = pick(['skip', 'stall', 'rotate-stall', 'rotate-skip'])
+      touched.push(at, after(at))
+      if (kind === 'skip') events[at] = { kind: 'skip' }
+      if (kind === 'rotate-skip') events[at] = { kind: 'rotate', skip: true }
+      if (kind === 'rotate-stall') events[at] = { kind: 'rotate', stallMs: 5000 + Math.round(next() * 6000) }
+      if (kind === 'stall') {
+        const atMs = 6000 + Math.round(next() * 14000)
+        events[at] = { kind: 'stall', atMs }
+        for (let k = at; k < lines.length && spacingMs.slice(at, k).reduce((a, b) => a + b, 0) < atMs; k++) if (lane(k) === lane(at)) touched.push(k)
+      }
+    }
+    const first = 2 + Math.floor(next() * (lines.length - 8))
+    event(first)
+    let other = -1
+    for (let d = 1; d < lines.length && other < 0; d++) {
+      for (const k of [first + d, first - d]) if (other < 0 && k >= 1 && k < lines.length - 2 && lane(k) !== lane(first)) other = k
+    }
+    if (other >= 0) event(other)
+    // A line read back is never the line an event is on (the event's session is the other one, but keep them apart).
+    for (const k of Object.keys(events)) delete readBacks[Number(k)]
+    return { name: `random both ${n}: ${Object.entries(events).map(([k, e]) => `${e.kind}${'atMs' in e ? ` ${e.atMs}` : ''}${'stallMs' in e && e.stallMs !== undefined ? ` ${e.stallMs}` : ''}${'skip' in e && e.skip ? ' skip' : ''} at line ${Number(k) + 1}`).join(', ')}`, lines, spacingMs, lagMs: 1600 + Math.round(next() * 1100), jitterMs: lines.map(() => Math.round((next() - 0.5) * 1000)), events, touched: [...new Set(touched)], readBacks }
+  })
+}
+
 const randomAt = process.argv.indexOf('--random')
-const random = randomAt > 0
-const fixture = (random ? randomSpecs(Number(process.argv[randomAt + 1]), Number(process.argv[randomAt + 2])) : specs).map(build)
+const bothAt = process.argv.indexOf('--random-both')
+const random = randomAt > 0 || bothAt > 0
+const fixture = (bothAt > 0 ? randomBothSpecs(Number(process.argv[bothAt + 1]), Number(process.argv[bothAt + 2])) : randomAt > 0 ? randomSpecs(Number(process.argv[randomAt + 1]), Number(process.argv[randomAt + 2])) : specs).map(build)
 const rows: string[] = []
 for (const conversation of fixture) {
   rows.push(['conversation', conversation.name, conversation.touched.join(','), conversation.skipped.join(',')].join('\t'))
@@ -213,6 +323,6 @@ for (const conversation of fixture) {
     rows.push(['step', step.at, step.kind, session, language, connection, line, text].join('\t'))
   }
 }
-const path = random ? process.argv[randomAt + 3] : join(import.meta.dir, 'fixtures', 'conversations.tsv')
+const path = random ? process.argv[(bothAt > 0 ? bothAt : randomAt) + 3] : join(import.meta.dir, 'fixtures', 'conversations.tsv')
 writeFileSync(path, `${rows.join('\n')}\n`)
 console.log(`${fixture.length} conversations, ${fixture.reduce((n, c) => n + c.lines.length, 0)} lines -> ${path}`)

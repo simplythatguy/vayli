@@ -22,7 +22,7 @@ import { MotionRevealHost, MotionViewHost, type MotionView } from '../motion/nat
 import { useWordReveal } from '../motion/flow'
 import { entranceOf } from '../motion/timing'
 import { isReducedMotion } from '../settings'
-import { aidContent, charCells, lineMetrics, metricsFor } from './layout'
+import { aidContent, charCells, lineJoins, lineMetrics, metricsFor, type PairCell } from './layout'
 import { claimPeek, closePeek, releasePeek } from './peek'
 import { PeekContent } from './ReadingAid'
 import type { LineVariant, LineWord } from './types'
@@ -98,6 +98,9 @@ interface Peek {
 }
 
 const BAND = readingAid.peekBand
+const NO_KEYS: ReadonlySet<string> = new Set()
+/** A word starting to resolve within this long of the render counts as shown (the commit lands within two frames). */
+const SHOWN_SLACK_MS = 34
 const NO_LIFT: ReadonlyMap<string, readonly number[]> = new Map()
 
 /**
@@ -242,6 +245,21 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
     return words.map((word) => (end += charCells(word).length))
   }, [words])
   const front = useWordReveal(reveal, boxEnds, props.revealMs)
+  // The line's end stays together on a wrap (layout.ts, "Keeping the line's end together"), decided before anything of
+  // the pair shows: a flowing line's character is on screen from its word's time; any other line's once it was drawn.
+  const drawn = useRef<ReadonlySet<string>>(NO_KEYS)
+  const now = performance.now()
+  const shown = (cell: PairCell): boolean => {
+    if (reveal === undefined) return drawn.current.has(cell.key)
+    const at = reveal[cell.wordIndex]
+    return at !== undefined && at <= now + SHOWN_SLACK_MS
+  }
+  const joins = lineJoins(words, metrics.glyph.size, shown)
+  useLayoutEffect(() => {
+    const keys = new Set<string>()
+    for (const word of words) charCells(word).forEach((cell, i) => keys.add(`${word.id}:${i}:${cell.glyph}`))
+    drawn.current = keys
+  })
   return (
     <View ref={container}>
       <MotionRevealHost ref={front as never} layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' }}>
@@ -259,6 +277,7 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
           lift={lift.get(word.id)}
           band={BAND}
           steady={flowing}
+          joins={joins.get(i)}
         />
       ))}
       </MotionRevealHost>

@@ -8,7 +8,7 @@
  */
 import type { AnnotatedToken } from './annotate'
 import type { Dictionary } from './dict/dictionary'
-import { COMMON_SURNAMES, nameParts } from './segment'
+import { COMMON_SURNAMES, isAddressWord, nameParts } from './segment'
 
 /** Where a meaning came from: Gemini's refinement, a context rule, the translation, or the dictionary's first sense. */
 export type MeaningSource = 'gemini' | 'rule' | 'translation' | 'dictionary'
@@ -415,7 +415,7 @@ function isVerbResult(dictionary: Dictionary, text: string): boolean {
 }
 
 function togetherOrPiece(c: Context): string | undefined {
-  if (c.next?.text === '钱') return 'one yuan; a dollar'
+  if (c.next !== undefined && (c.next.text === '钱' || /^(毛|角|多|半)$/.test(c.next.text) || c.next.kind === 'number' || /^[零〇一二三四五六七八九两\d]/.test(c.next.text))) return 'one yuan; a dollar'
   if (acts(c.next) || (c.clauseEnd && c.prev !== undefined)) return 'together'
   return undefined
 }
@@ -519,10 +519,130 @@ function measureMeaning(c: Context, list: readonly Alternative[]): string | unde
   return counted === undefined ? undefined : shorten(`(measure: ${counted.text.replace(/^classifier for /i, '')})`)
 }
 
+// ---------------------------------------------------------------------------
+// Round 6: money, counts and greetings.
+
+/** Right after a number, 几, 多少 or 好几: 三块, 几毛, 多少次. */
+const afterCount = (c: Context): boolean =>
+  c.prev !== undefined && c.attached && (c.prev.kind === 'number' || NUMERALS.test(c.prev.text) || /^(多少|好几|第[一二三四五六七八九十几]+)$/.test(c.prev.text))
+/** After a count or 这/那/哪/每: a measure word's place (这道题, 那块蛋糕). */
+const afterMeasureLead = (c: Context): boolean => afterCount(c) || (c.prev !== undefined && c.attached && /^[这那哪每]$/.test(c.prev.text))
+/** Money in the English: "five yuan", "three bucks", "how much". */
+const MONEY_ENGLISH = / (yuan|kuai|rmb|buck|bucks|dollar|dollars|cent|cents|jiao|mao|price|cost|costs|pay|paid|change|cheap|expensive|how much) /
+/** Words that make 块 a piece, not money, in the clause before it: 切成三块, 分成两块, 掰了一块. */
+const INTO_PIECES = /^(切|切成|分|分成|掰|碎|摔|成|吃了|拿了)$/
+
+/**
+ * 块 after a count is money (三块钱, 五块三毛, 两块五, 三块多, 多少钱？三块。) or a piece of something (三块蛋糕, 切成三块).
+ * Money when 钱, a number, a smaller unit, 多/半 or nothing follows; a piece when a thing follows or the clause cuts or
+ * breaks something. After 这/那 it is a piece (这块表), unless 钱 follows.
+ */
+function pieceOrMoney(c: Context): string | undefined {
+  if (!afterMeasureLead(c)) return undefined
+  const next = c.next
+  const t = c.translation
+  if (next?.text === '钱' || (afterCount(c) && t.has(MONEY_ENGLISH))) return 'yuan; kuai (money)'
+  if (t.has(/ (piece|pieces|slice|slices|chunk|chunks|lump|lumps|bar|bars|cube|cubes|block|blocks) /)) return 'piece'
+  // 这块蛋糕, 那块地, 这块: a piece (of land, cloth, cake).
+  if (!afterCount(c)) return next === undefined || next.particle || !acts(next) ? 'piece' : undefined
+  if (c.before.some((t2) => INTO_PIECES.test(t2.text))) return 'piece'
+  if (next === undefined || next.particle || /^(毛|角|分|多|半|左右|一个|一斤|一份|一位)$/.test(next.text) || next.kind === 'number' || NUMERALS.test(next.text)) return 'yuan; kuai (money)'
+  return next.learnable && !acts(next) ? 'piece' : 'yuan; kuai (money)'
+}
+
+/** What 道 counts, by the thing after it: 这道题 "questions", 一道菜 "dishes", 一道门 "doors". 一道 is a word too. */
+function dishOrQuestion(c: Context): string | undefined {
+  if (c.token.text === '道' && !afterMeasureLead(c)) return undefined
+  const thing = c.next !== undefined && c.next.learnable && !c.next.particle && !acts(c.next) ? c.next : undefined
+  // 一道 before what is done is "together" (我们一道去); before a thing it counts it.
+  if (c.token.text === '一道' && thing === undefined) return undefined
+  const text = thing?.text ?? ''
+  const gloss = thing?.gloss ?? ''
+  if (/题/.test(text) || /\b(question|problem|exercise)\b/.test(gloss)) return '(measure: questions)'
+  if (/(菜|汤|甜点|点心|饭)/.test(text) || /\b(dish|soup|dessert|course)\b/.test(gloss)) return '(measure: dishes; courses)'
+  if (/(门|墙|关|坎|栏)/.test(text)) return '(measure: doors; walls)'
+  if (/(光|闪电|彩虹|伤|疤|口子|缝|痕)/.test(text)) return '(measure: streaks; cuts)'
+  if (/(命令|手续|工序|程序)/.test(text)) return '(measure: orders; steps)'
+  return thing === undefined ? '(measure: questions, dishes…)' : undefined
+}
+
+/** The twelve animals of the years: 我属狗, 他属小龙 (the snake), 你属什么？ */
+const ZODIAC = /^(鼠|老鼠|牛|虎|老虎|兔|兔子|龙|小龙|大龙|蛇|马|羊|猴|猴子|鸡|狗|猪|什么|啥)$/
+
+/**
+ * 早点 before what is to be done is "a bit earlier" (早点回来, 你早点睡吧: the build's first sense); as a thing it is the
+ * meal: after a verb (买早点, 我给你买了早点), a thing-marker (今天的早点) or before what is said of it, not an action
+ * (早点在桌上, 早点好了, 早点是包子). 晚点 before what is to be done is "a bit later"; otherwise the dictionary's "late;
+ * delayed" (火车晚点了).
+ */
+function earlierOrLater(c: Context, early: boolean): string | undefined {
+  if (early) {
+    const content = c.before.filter((t2) => !t2.particle)
+    const last = content[content.length - 1]
+    const eaten = last !== undefined && (/^(的|个|份|这|那|这个|那个|些|顿)$/.test(last.text) || isVerb(last))
+    const said = c.next !== undefined && !c.next.particle && (!acts(c.next) || /^(是|在|有)$/.test(c.next.text))
+    return c.translation.has(/ breakfast /) || eaten || said ? 'breakfast' : undefined
+  }
+  // 火车晚点了: the dictionary's "late; delayed". 我晚点回来, 晚点再说: a bit later.
+  if (acts(c.next) || (c.next !== undefined && /^(再|就|去|来|回|到|走|睡|吃)/.test(c.next.text))) return 'a bit later; later'
+  return undefined
+}
+
+/**
+ * Everything before this word in its clause calls someone (王老师, 大家, 叔叔阿姨, 你), or ends with a word that does
+ * after words that only say which one (保安叔叔, 房东阿姨, 快递小哥: no pronoun, no 的, nothing done), and something is
+ * before it.
+ */
+function addressed(c: Context): boolean {
+  return callsSomeone(c, c.before, c.index - c.before.length)
+}
+function callsSomeone(c: Context, words: readonly AnnotatedToken[], from: number): boolean {
+  if (words.length === 0) return false
+  const calls = (t2: AnnotatedToken, i: number) => isAddressWord(t2.text) || nameParts(c.dictionary, c.tokens, from + i) !== undefined
+  if (words.every(calls)) return true
+  return calls(words[words.length - 1]!, words.length - 1) && words.every((t2) => t2.learnable && !PRONOUNS.has(t2.text) && t2.text !== '的' && !acts(t2) && t2.kind !== 'number' && !NUMERALS.test(t2.text))
+}
+/** The rest of the clause is forms of address and then a greeting: 阿姨 in 阿姨你好, 叔叔阿姨好, 姐早. */
+function greetedAfter(c: Context): boolean {
+  const at = c.after.findIndex((t2) => /^(你好|您好|好|早)$/.test(t2.text))
+  if (at < 0 || !c.after.slice(at + 1).every((t2) => /^(啊|呀|哈|哇|喔|哦)$/.test(t2.text))) return false
+  const caller = [...c.before, c.token, ...c.after.slice(0, at)]
+  return callsSomeone(c, caller, c.index - c.before.length) || caller.slice(c.before.length).every((t2) => isAddressWord(t2.text)) && callsSomeone(c, [...c.before, c.token], c.index - c.before.length)
+}
+/** Nothing but a softener after it: 早！, 大家好啊, 老师早呀. Not a question or a change (你好吗, 都好了). */
+const greetingEnd = (c: Context): boolean => c.after.every((t2) => /^(啊|呀|哈|哇|喔|哦)$/.test(t2.text))
+
 /** Illnesses one catches: 得了感冒 "caught a cold". */
 const ILLNESS = /\b(cold|flu|influenza|fever|disease|illness|sickness|ill|sick|cancer|infection|pneumonia|cough|covid|allergy|allergies)\b/
 
 const RULES: Record<string, Rule> = {
+  块: (c) => pieceOrMoney(c),
+  // 五块三毛, 几毛钱: a tenth of a yuan.
+  毛: (c) => (c.token.numbered === 'mao2' && afterCount(c) ? 'ten cents (0.1 yuan)' : undefined),
+  角: (c) => (c.token.numbered === 'jiao3' && afterCount(c) && !/^(形|度)/.test(c.next?.text ?? '') ? 'ten cents (0.1 yuan)' : undefined),
+  道: (c) => dishOrQuestion(c),
+  一道: (c) => dishOrQuestion(c),
+  // The round-6 blind set, scored once, then fixed. 一岁, 三岁: years old.
+  岁: (c) => (afterCount(c) ? 'years old' : undefined),
+  // 小一号, 大一号: a size (not "first day of the month").
+  一号: (c) => (c.prev !== undefined && c.attached && /^(大|小|加)$/.test(c.prev.text) ? '(one) size' : undefined),
+  // 你比我大一岁, 他比我小两岁: older, younger.
+  大: (c) => (c.before.some((t2) => t2.text === '比') && c.after.some((t2) => t2.text === '岁') ? 'older' : undefined),
+  小: (c) => (c.before.some((t2) => t2.text === '比') && c.after.some((t2) => t2.text === '岁') ? 'younger' : undefined),
+  // 尝一口, 喝一口, 咬一口: a mouthful, a bite (CC-CEDICT leads with "readily").
+  一口: (c) => (c.prev !== undefined && isVerb(c.prev) && /^(吃|喝|尝|咬|抽|吸|喂|来)/.test(c.prev.text) ? 'a mouthful; a bite' : undefined),
+  // 打完折, 打了八折: 打折 said in two parts. 折 alone after 打 is the discount.
+  折: (c) => (c.before.some((t2, i) => t2.text === '打' && i >= c.before.length - 3) || /^[一二三四五六七八九几]$/.test(c.prev?.text ?? '') ? 'discount (打折)' : undefined),
+  // 我给你转了五十块, 转钱, 转账: sending money.
+  转: (c) => (c.token.numbered === 'zhuan3' && (c.after.some((t2) => /^(钱|块|元|账)$/.test(t2.text)) || c.after.some((t2) => t2.text === '红包') || c.translation.has(/ (transfer|transferred|sent|send) /)) ? 'to transfer (money)' : undefined),
+  // 这次我来, 三次, 每次: a time (the build's first sense; CC-CEDICT's measure sense reads "enumerated events: time").
+  次: (c) => (afterMeasureLead(c) ? 'time; occasion' : undefined),
+  // 我属狗, 你属什么？: the year one was born in (the build's first sense); before anything else, belonging.
+  属: (c) => (c.token.numbered === 'shu3' && c.object !== undefined && !ZODIAC.test(c.object.text) ? 'to belong to; to be' : undefined),
+  早点: (c) => earlierOrLater(c, true),
+  晚点: (c) => earlierOrLater(c, false),
+  // 王老师早, 大家早, 早！, 你早: good morning.
+  早: (c) => ((c.clauseStart || addressed(c)) && greetingEnd(c) ? 'good morning' : undefined),
   // 你得了多少分, 他得了第一名: dé "to get" (the reading is chosen in annotate.ts); an illness is caught (他得了感冒).
   得: (c) => {
     if (c.token.numbered !== 'de2') return undefined
@@ -690,6 +810,8 @@ const RULES: Record<string, Rule> = {
   打: (c) => {
     const t = c.translation
     const object = c.object?.text ?? ''
+    // 打完折, 打了八折: a discount said in two parts.
+    if (c.after.slice(0, 3).some((t2) => t2.text === '折')) return 'to give (a discount)'
     if (object.startsWith('电话') || t.has(/ (call|calls|called|calling|phone|ring) /)) return 'to make (a call)'
     if (PLAY_OBJECTS.test(object) || t.has(/ (play|plays|played|playing) /)) return 'to play'
     if (/^(车|的|出租车)/.test(object)) return 'to take (a taxi)'
@@ -717,8 +839,15 @@ const RULES: Record<string, Rule> = {
     if (c.token.numbered !== 'hao3') return undefined
     const t = c.translation
     if (c.clauseStart && c.clauseEnd) return 'OK; good'
+    // 阿姨好, 大家好, 李姐好, 老师们好: hello (not 你好吗, 都好了).
+    if (addressed(c) && greetingEnd(c)) return 'hello (greeting)'
     // …，好吗？ after a request: OK?
-    if (c.next?.text === '吗' && c.before.length >= 2 && !(c.prev !== undefined && PRONOUNS.has(c.prev.text))) return 'OK?'
+    // 你妈妈好吗, 你身体好吗, 最近好吗: asks how someone is; only after something asked for (我们明天去好吗) is it "OK?".
+    if (c.next?.text === '吗' && c.after.length === 1 && c.before.length > 0) {
+      if (c.before.some((t2) => acts(t2))) return 'OK?'
+      if (c.before.some((t2, i) => PRONOUNS.has(t2.text) || isAddressWord(t2.text) || nameParts(c.dictionary, c.tokens, c.index - c.before.length + i) !== undefined || /^(身体|最近|一切|家里|家人)$/.test(t2.text))) return 'well; fine'
+      if (c.before.length >= 2) return 'OK?'
+    }
     if (c.attached && isVerb(c.prev)) return RESULT['好']!
     // 饭好了, 衣服好了: what was being made or waited for is ready (the round-4 blind set's 好 "good"). Only with the
     // thing alone before it: 今天天气好了 stays "good".
@@ -850,6 +979,8 @@ const RULES: Record<string, Rule> = {
     return 'dish (of food)'
   },
   回: (c) => {
+    // 这回我请客, 下回, 三回: a time, as 次 is (这次, 下次).
+    if (afterMeasureLead(c) || (c.prev !== undefined && c.attached && /^(上|下)$/.test(c.prev.text))) return 'time; occasion'
     const t = c.translation
     if (t.has(/ (reply|replied|replies|answer|answered|respond|responded|text back|write back|wrote back) /) || c.after.some((t2) => /^(消息|信|微信|短信|邮件|电话)/.test(t2.text))) return 'to reply'
     return undefined
@@ -1074,6 +1205,8 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
   const title = titleMeaning(dictionary, tokens, index)
   if (title !== undefined) return { meaning: title, source: 'rule' }
   const context = contextOf(dictionary, tokens, index, translationOf(translation))
+  // 阿姨你好, 叔叔好, 姐早: a title said to someone before a greeting is how they are called.
+  if (TITLE_MEANING[token.text] !== undefined && greetedAfter(context)) return { meaning: TITLE_MEANING[token.text]!, source: 'rule' }
   if (token.particle) {
     const particle = PARTICLES[token.text]
     if (particle !== undefined) {

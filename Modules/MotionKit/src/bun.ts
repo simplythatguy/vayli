@@ -36,3 +36,10 @@ export class MotionKit {
   setAnimationSpeed(): void {}
   crossfadeWindow(): void {}
 }
+
+// Screen-reader props: under Bun there is no native view to tell, so the setters are never registered.
+export type { AccessibilityHostProps, AccessibilityState } from './accessibility'
+export type { AccessibilityLive, AccessibilityProps, AccessibilityRole } from './Accessibility.nitro'
+export function installAccessibility(): void {}
+export function focusModal(): void {}
+export function restoreFocus(): void {}

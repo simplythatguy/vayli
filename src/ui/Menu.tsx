@@ -7,7 +7,7 @@
 // going out of focus.
 
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
-import { TapGestureRecognizer, Text, View, type LayoutLength } from 'nitro-ui-renderer'
+import { TapGestureRecognizer, Text, View, type LayoutLength, type ViewRef } from 'nitro-ui-renderer'
 import { choreo, en, radius, size } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
@@ -18,6 +18,7 @@ import { Depth } from './motion/Depth'
 import { usePresence } from './motion/hooks'
 import { MotionViewHost, type MotionView } from './motion/native'
 import { Reveal } from './motion/Reveal'
+import { useScreenReaderFocus } from './Sheet'
 import { forcedPressStyle, usePress } from './press'
 
 export interface MenuItem {
@@ -109,8 +110,11 @@ const LEAVE_MS = Math.round(choreo.menuLeave.duration * 1000)
 export function Menu({ visible, items, onChoose, onClose, right, bottom, top }: MenuProps) {
   const mounted = usePresence(visible, LEAVE_MS)
   const panel = useRef<MotionView | null>(null)
+  const layer = useRef<ViewRef | null>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  // The screen reader: focus moves into the menu and goes back to its trigger when it closes; only the menu is reachable.
+  useScreenReaderFocus(layer, visible && mounted)
 
   // The panel comes into focus where it rests, its rows with it (no grow, no corner origin, no cascade), and
   // goes out of focus to leave.
@@ -128,7 +132,11 @@ export function Menu({ visible, items, onChoose, onClose, right, bottom, top }: 
 
   if (!mounted) return null
   return (
-    <View layout={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}>
+    <View
+      ref={layer}
+      layout={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
+      {...a11yProps(visible ? { modal: true, label: 'Menu' } : { hidden: true })}
+    >
       <Depth deep={visible} step="menuDepth" leaveStep="menuLeave" gestureRecognizers={[outside]} />
       <MotionViewHost ref={panel} layout={{ position: 'absolute', right, bottom }}>
         <MenuSurface

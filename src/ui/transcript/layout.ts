@@ -301,3 +301,122 @@ export function dotOffsets(width: number, dot: number = dottedUnderline.dot, pit
   for (let i = 0; i < count; i++) offsets[i] = start + i * pitch
   return offsets
 }
+
+// ---------------------------------------------------------------------------------------------
+// Keeping the line's end together (round 6): a wrapped Chinese line never ends with one character alone on its last
+// row ("门，"). The last two Han characters and the closing mark are kept together on a wrap, by flexbox itself: the
+// first reserves the second's width as a right margin, and the second takes it back as a negative left margin, so the
+// pair fits on a row together or moves to the next one together. Nothing else in the row changes, and the boxes stay
+// the same views in the same order (the word reveal counts them).
+//
+// Nothing shown ever moves: keeping a pair can only move its first character down a row, so a pair is kept only if
+// that character is not on screen yet when the closing mark arrives, and the decision is made once per pair and kept
+// for the life of the app (a row re-created later lays out the same way; a kept pair stays kept when the line grows).
+
+/** Reserved and taken-back widths of one character box. */
+export interface CellJoin {
+  readonly index: number
+  /** Right margin: the next box's glyph width, reserved. */
+  readonly right: number
+  /** Left margin: minus this box's glyph width, taken back. */
+  readonly left: number
+}
+
+/** One character box of a line, as the keep rule sees it. */
+export interface PairCell {
+  readonly wordIndex: number
+  readonly cellIndex: number
+  /** Stable while the character is the same: `${word id}:${cell index}:${glyph}`. */
+  readonly key: string
+}
+
+export interface EndPair {
+  readonly first: PairCell
+  readonly second: PairCell
+  readonly key: string
+}
+
+/** Closing marks: CJK and full-width punctuation, curly quotes, the ellipsis. */
+const CLOSING = /^[\u3000-\u303f\uff00-\uffef\u2018-\u201f\u2026]+$/u
+
+function isHan(glyph: string): boolean {
+  const chars = [...glyph]
+  if (chars.length !== 1) return false
+  const code = chars[0]!.codePointAt(0)!
+  return (code >= 0x3400 && code <= 0x4dbf) || (code >= 0x4e00 && code <= 0x9fff) || (code >= 0xf900 && code <= 0xfaff) || code >= 0x20000
+}
+
+function cellsOf(words: readonly Pick<LineWord, 'id' | 'text' | 'trailing' | 'isPartial'>[]): (PairCell & { readonly cell: CharCell; readonly partial: boolean })[] {
+  const out: (PairCell & { cell: CharCell; partial: boolean })[] = []
+  words.forEach((word, wordIndex) => {
+    charCells(word).forEach((cell, cellIndex) => {
+      out.push({ wordIndex, cellIndex, key: `${word.id}:${cellIndex}:${cell.glyph}`, cell, partial: word.isPartial })
+    })
+  })
+  return out
+}
+
+/**
+ * The pair the rule keeps together: the line's last two characters, both Han and final, when the last carries a
+ * closing mark (the end of a clause or sentence is known). Undefined while the line can still grow inside its clause.
+ */
+export function endPair(words: readonly Pick<LineWord, 'id' | 'text' | 'trailing' | 'isPartial'>[]): EndPair | undefined {
+  const cells = cellsOf(words)
+  if (cells.length < 2) return undefined
+  const second = cells[cells.length - 1]!
+  const first = cells[cells.length - 2]!
+  const mark = second.cell.text.slice(second.cell.glyph.length)
+  if (mark.length === 0 || !CLOSING.test(mark)) return undefined
+  if (first.partial || second.partial || !isHan(first.cell.glyph) || !isHan(second.cell.glyph)) return undefined
+  return { first, second, key: `${first.key}|${second.key}` }
+}
+
+/** Every pair decision so far, by pair key: kept or not. Shared by every line, so a re-created row decides the same. */
+const decisions = new Map<string, boolean>()
+const MAX_DECISIONS = 4000
+
+/** Development and tests: forget every decision. */
+export function resetKeepDecisions(): void {
+  decisions.clear()
+}
+
+/**
+ * The joins of a line, by word index. `shown(cell)` says whether a character is on screen now (a decision is made the
+ * first time its pair is the line's end, and is final). Pairs kept earlier keep their join wherever they now sit.
+ */
+export function lineJoins(
+  words: readonly Pick<LineWord, 'id' | 'text' | 'trailing' | 'isPartial'>[],
+  fontSize: number,
+  shown: (cell: PairCell) => boolean,
+): ReadonlyMap<number, readonly CellJoin[]> {
+  const end = endPair(words)
+  if (end !== undefined && !decisions.has(end.key)) {
+    if (decisions.size >= MAX_DECISIONS) {
+      let drop = MAX_DECISIONS / 4
+      for (const key of decisions.keys()) {
+        decisions.delete(key)
+        if (--drop <= 0) break
+      }
+    }
+    decisions.set(end.key, !shown(end.first))
+  }
+  const out = new Map<number, CellJoin[]>()
+  if (decisions.size === 0) return out
+  const cells = cellsOf(words)
+  const joins = new Map<number, { right: number; left: number }>()
+  for (let i = 0; i + 1 < cells.length; i++) {
+    if (decisions.get(`${cells[i]!.key}|${cells[i + 1]!.key}`) !== true) continue
+    const width = glyphWidth(cells[i + 1]!.cell.glyph, fontSize)
+    const a = joins.get(i) ?? { right: 0, left: 0 }
+    joins.set(i, { ...a, right: width })
+    const b = joins.get(i + 1) ?? { right: 0, left: 0 }
+    joins.set(i + 1, { ...b, left: width })
+  }
+  for (const [i, join] of joins) {
+    const cell = cells[i]!
+    const list = out.get(cell.wordIndex) ?? []
+    list.push({ index: cell.cellIndex, right: join.right, left: join.left })
+    out.set(cell.wordIndex, list)
+  }
+  return out
+}

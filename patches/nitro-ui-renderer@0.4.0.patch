@@ -1,3 +1,86 @@
+diff --git a/src/NitroRendererHostConfig.ts b/src/NitroRendererHostConfig.ts
+index 9f864a2bf30eaece14dff3b2b4406f7addc85f7a..08411338003e8bcc07a4fd8198fd5bec32eaf331 100644
+--- a/src/NitroRendererHostConfig.ts
++++ b/src/NitroRendererHostConfig.ts
+@@ -12,6 +12,7 @@ import type {
+ import { DefaultEventPriority } from "react-reconciler/constants";
+ import type { View } from "./specs/View.nitro";
+ import { viewRegistry } from "./ViewRegistry";
++import { viewPropsExtensionSetters } from "./ViewPropSetters";
+ import { getViewLayoutNode } from "./getViewLayoutNode";
+ import { arePropArraysEqual } from "./utils/arePropArraysEqual";
+ import { createTextRendererHint } from "./createTextRendererHint";
+@@ -378,6 +379,9 @@ function insertBefore(parent: View, child: View, beforeChild: View): void {
+   nitroLayout.NLInsertBefore(parentNode, childNode, beforeNode);
+ }
+ 
++// Props every component takes (`ViewPropsExtension`), for a prop with no setter of the component's own.
++const extensionSetters = viewPropsExtensionSetters as Record<string, ((view: View, value: unknown, previousValue?: unknown) => void) | undefined>
++
+ const updatePropsOnView = ((
+   view: View,
+   type: ReconcilerElementType,
+@@ -397,7 +401,7 @@ const updatePropsOnView = ((
+         continue
+       }
+       // Prop was reset / removed:
+-      const propSetter = propSetters?.[key]
++      const propSetter = propSetters?.[key] ?? extensionSetters[key]
+       if (propSetter != null) {
+         propSetter(view, undefined, prevProps[key])
+         needsAfterUpdate = true
+@@ -408,7 +412,7 @@ const updatePropsOnView = ((
+   // A performance benchmark showed that Hermes favored scanning present keys
+   // over Object.keys() allocations or checking every supported prop.
+   for (const key in props) {
+-    const propSetter = propSetters?.[key]
++    const propSetter = propSetters?.[key] ?? extensionSetters[key]
+     if (propSetter == null) {
+       continue
+     }
+diff --git a/src/ViewPropSetters.ts b/src/ViewPropSetters.ts
+index 1559456fe3b692b628f844a0e2f2064ff443f685..afe4ed38de00b58625912d32e33b1a1e7df68457 100644
+--- a/src/ViewPropSetters.ts
++++ b/src/ViewPropSetters.ts
+@@ -9,6 +9,25 @@ import type { ColorValue } from "./ColorValue";
+ // Props other packages add to every component through declaration merging. Declare them optional.
+ export interface ViewPropsExtension {}
+ 
++type ViewPropsExtensionSetters = {
++  [propName in keyof ViewPropsExtension]?: (
++    view: View,
++    value: ViewPropsExtension[propName],
++    previousValue?: ViewPropsExtension[propName],
++  ) => void
++}
++
++/**
++ * The setters of `ViewPropsExtension` props. Every host view falls back to these for a prop its own component has no
++ * setter for, so a package can add a prop to every component, including those registered before it.
++ */
++export const viewPropsExtensionSetters: ViewPropsExtensionSetters = {}
++
++/** Adds setters for `ViewPropsExtension` props. A component's own setter for the same name takes precedence. */
++export function registerViewPropsExtension(setters: ViewPropsExtensionSetters): void {
++  Object.assign(viewPropsExtensionSetters, setters)
++}
++
+ export type ViewProps<Background = ColorValue> = ViewPropsExtension & {
+   layout?: LayoutStyleProps;
+   style?: SharedStyleProps<Background>;
+diff --git a/src/index.ts b/src/index.ts
+index 8c03c253145b681d71139b56c0038e79f08b8434..acbcdd7c75949c32777052ed3a87653761d75126 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -39,7 +39,7 @@ export { Appearance, type ColorSchemeName, type ColorSchemeOverride } from './Ap
+ export { useRootContext } from './hooks/useRootContext'
+ export { RootContext as ViewControllerContext } from './contexts/RootContext'
+ export { registerView } from './ViewRegistry'
+-export { viewPropsSetters, type ViewPropsExtension } from './ViewPropSetters'
++export { registerViewPropsExtension, viewPropsSetters, type ViewPropsExtension } from './ViewPropSetters'
+ export type { ViewDefinitionMap } from './types/ViewPropsUpdater'
+ export type { ListenerSubscription } from './specs/ListenerSubscription'
+ export type { EdgeInsets } from './specs/EdgeInsets'
 diff --git a/src/registerApp.ts b/src/registerApp.ts
 index 84166ac4eb123464634989d9a265a718f9912fd8..fd054ce3c7aba7015bbbc476b2395a5351012b01 100644
 --- a/src/registerApp.ts

@@ -15,6 +15,7 @@ import {
   TapGestureRecognizer,
   View,
   useSafeAreaInsets,
+  type ViewRef,
 } from 'nitro-ui-renderer'
 import { choreo, radius, size, space } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
@@ -23,7 +24,7 @@ import { GlassSurface } from './Glass'
 import { stepIn, stepOut } from './motion/animate'
 import { Depth } from './motion/Depth'
 import { usePresence } from './motion/hooks'
-import { MotionViewHost, type MotionView } from './motion/native'
+import { focusModal, MotionViewHost, restoreFocus, type MotionView } from './motion/native'
 
 const DISMISS_FRACTION = 0.25
 const DISMISS_VELOCITY = 800
@@ -74,11 +75,24 @@ export interface SheetProps {
 
 const LEAVE_MS = Math.round(choreo.sheetLeave.duration * 1000)
 
+/**
+ * Screen-reader focus for a modal layer: while `open`, focus is inside `layer`; when it closes (or unmounts open), focus
+ * returns to what had it before.
+ */
+export function useScreenReaderFocus(layer: { readonly current: ViewRef | null }, open: boolean): void {
+  useLayoutEffect(() => {
+    if (!open || layer.current === null) return
+    focusModal(layer.current)
+    return restoreFocus
+  }, [open, layer])
+}
+
 /** A modal sheet over the screen. Render it last inside a full-screen container. */
 export function Sheet({ visible, onClose, children, label }: SheetProps) {
   const mounted = usePresence(visible, LEAVE_MS)
   const insets = useSafeAreaInsets()
   const panel = useRef<MotionView | null>(null)
+  const layer = useRef<ViewRef | null>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
 
@@ -89,6 +103,10 @@ export function Sheet({ visible, onClose, children, label }: SheetProps) {
     if (visible) stepIn(panel.current, 'sheet')
     else stepOut(panel.current, 'sheetLeave')
   }, [visible, mounted])
+
+  // The screen reader (section 12): focus moves into the sheet as it opens and goes back to what opened it (the
+  // tapped word) as it starts to leave. Only the sheet can be reached while it is open.
+  useScreenReaderFocus(layer, visible && mounted)
 
   const behindTap = useMemo(() => {
     const tap = new TapGestureRecognizer()
@@ -116,13 +134,13 @@ export function Sheet({ visible, onClose, children, label }: SheetProps) {
 
   if (!mounted) return null
   return (
-    <View layout={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'flex-end' }}>
+    <View
+      ref={layer}
+      layout={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'flex-end' }}
+      {...a11yProps(visible ? { modal: true, ...(label === undefined ? {} : { label }) } : { hidden: true })}
+    >
       <Depth deep={visible} step="depth" leaveStep="sheetLeave" gestureRecognizers={[behindTap]} />
-      <View
-        gestureRecognizers={[drag]}
-        layout={{ maxHeight: `${size.sheetMaxHeightRatio * 100}%` }}
-        {...a11yProps({ modal: true, label })}
-      >
+      <View gestureRecognizers={[drag]} layout={{ maxHeight: `${size.sheetMaxHeightRatio * 100}%` }}>
         <MotionViewHost ref={panel} layout={{ flexShrink: 1 }}>
           <SheetSurface onHandlePress={onClose} bottomInset={insets.bottom}>
             <MotionViewHost layout={{ flexShrink: 1 }}>

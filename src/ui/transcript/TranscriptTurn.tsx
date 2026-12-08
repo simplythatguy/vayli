@@ -18,7 +18,7 @@ import { memo, useMemo, useRef, type ReactNode } from 'react'
 import { TapGestureRecognizer, Text, View } from 'nitro-ui-renderer'
 import { ack as ackStyle, chunkLine, gloss, size, soundLine, space, speakerLine, transcript, type ChunkRole, type ReadingAid } from '../../theme/tokens'
 import { useColors, type ColorRole } from '../../theme/scheme'
-import { a11yProps } from '../a11y'
+import { a11yProps, type A11y } from '../a11y'
 import { press } from '../../theme/tokens'
 import { Reveal } from '../motion/Reveal'
 import { Swap } from '../motion/Swap'
@@ -238,6 +238,18 @@ const AckLine = memo(function AckLine({ acks, onPress, at }: { readonly acks: re
   )
 })
 
+/**
+ * The screen reader's view of a chunk (section 12): once it has closed and shown its said line, one element that reads
+ * the lead line, then the said line, then the gloss; while it is still arriving, nothing, so nothing is read word by
+ * word as it streams. The words inside are reached by their sheet from History or a tap, not one by one.
+ */
+function chunkA11y(chunk: TranscriptChunk, lead: 'zh' | 'en', said: 'zh' | 'en' | undefined, due: { readonly word: LineWord; readonly meaning: string } | undefined, stage: TranscriptChunk['stage']): A11y {
+  if (!chunk.closed || (stage !== undefined && stage.said === undefined)) return { hidden: true }
+  const text = (language: 'zh' | 'en') => (language === 'zh' ? chunk.words.map((w) => w.text + (w.trailing ?? '')).join('') : joinEnglish(chunk.english, chunk.englishPartial))
+  const parts = [text(lead), ...(said === undefined ? [] : [text(said)]), ...(due === undefined ? [] : [`${due.word.text}, ${due.meaning}`])]
+  return { label: parts.filter((p) => p.length > 0).join(', ') }
+}
+
 /** A piece of a staged turn resolving at `at` (performance.now() ms): blur and opacity in place, the said line's look. */
 function arrivalAt(at: number) {
   const reduced = isReducedMotion()
@@ -408,7 +420,7 @@ const Chunk = memo(
     return (
       <>
         {/* A continuation's said line follows the said line above as its next line would (line boxes touch). */}
-        <View layout={continues ? { marginTop: -size.chunk.between } : undefined}>
+        <View layout={continues ? { marginTop: -size.chunk.between } : undefined} {...a11yProps(chunkA11y(chunk, lead, view.said ? secondary : undefined, due, stage))}>
           {first}
           {first !== null && second !== null ? <View layout={{ height: size.chunk.inner }} /> : null}
           {second}

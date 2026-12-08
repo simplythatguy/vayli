@@ -8,6 +8,7 @@
 
 import { memo } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
+import { a11yProps } from '../a11y'
 import { en, peek, readingAid, type TypeStyle } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import { MotionViewHost, type MotionView } from '../motion/native'
@@ -62,7 +63,8 @@ export const RespelledSyllables = memo(function RespelledSyllables({
   const gap = pitchLine[size].gap
   const reduced = isReducedMotion()
   return (
-    <View layout={{ flexDirection: 'row', alignItems: 'flex-end' }}>
+    // Read as one word ("hoong-shao-roh"), not syllable by syllable with the joiners between.
+    <View layout={{ flexDirection: 'row', alignItems: 'flex-end' }} {...a11yProps({ label: syllables.map((s) => s.text).join(readingAid.joiner) })}>
       {syllables.map((s, i) => (
         <View key={i} layout={{ flexDirection: 'row', alignItems: 'flex-end' }}>
           {i > 0 ? <Line text={readingAid.joiner} style={style} ink={ink} /> : null}

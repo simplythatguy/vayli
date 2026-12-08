@@ -1,22 +1,11 @@
-// Screen-reader props. NitroUI 0.4.0 has no accessibility API (DESIGN-SYSTEM.md section 3), so the kit
-// declares the props through NitroUI's own extension point, `ViewPropsExtension` (declaration merging,
-// "Props other packages add to every component"), and passes them to every host view it draws.
-// The renderer ignores a prop that has no setter, so these cost nothing until a native step adds the
-// setters. docs/ui-kit.md, "Accessibility", says exactly what that step must add.
+// Screen-reader props. NitroUI 0.4.0 has no accessibility API (DESIGN-SYSTEM.md section 3). The kit describes each
+// control with an `A11y` and passes `a11yProps(a11y)` to the host view it draws; MotionKit declares those props on
+// every host view (`ViewPropsExtension`) and applies them natively (`Modules/MotionKit/src/accessibility.ts`,
+// docs/ui-kit.md "Accessibility").
 
-export type A11yRole =
-  | 'button'
-  | 'toggle'
-  | 'header'
-  | 'text'
-  | 'image'
-  | 'link'
-  | 'adjustable'
-  | 'progress'
-  | 'switch'
-  | 'search'
-  | 'tab'
-  | 'none'
+import type { AccessibilityHostProps, AccessibilityRole } from 'app-motionkit'
+
+export type A11yRole = AccessibilityRole
 
 export interface A11yState {
   readonly selected?: boolean
@@ -43,44 +32,20 @@ export interface A11y {
   readonly live?: 'polite' | 'off'
 }
 
-declare module 'nitro-ui-renderer' {
-  interface ViewPropsExtension {
-    /** Treat this view as one screen-reader element. */
-    accessible?: boolean
-    accessibilityLabel?: string
-    accessibilityRole?: A11yRole
-    accessibilityState?: A11yState
-    accessibilityValue?: string
-    accessibilityHint?: string
-    accessibilityElementsHidden?: boolean
-    accessibilityViewIsModal?: boolean
-    accessibilityLiveRegion?: 'polite' | 'off'
-  }
-}
-
-export interface A11yHostProps {
-  accessible?: boolean
-  accessibilityLabel?: string
-  accessibilityRole?: A11yRole
-  accessibilityState?: A11yState
-  accessibilityValue?: string
-  accessibilityHint?: string
-  accessibilityElementsHidden?: boolean
-  accessibilityViewIsModal?: boolean
-  accessibilityLiveRegion?: 'polite' | 'off'
-}
+export type A11yHostProps = AccessibilityHostProps
 
 const NONE: A11yHostProps = {}
 
 /**
- * Host-view props for `a11y`. The one place the kit maps its accessibility model onto view props, so
- * the native step wires exactly these names. Returns a shared empty object when there is nothing to set.
+ * Host-view props for `a11y`: the one place the kit maps its accessibility model onto view props. Returns a shared
+ * empty object when there is nothing to set.
  */
 export function a11yProps(a11y: A11y | undefined): A11yHostProps {
   if (a11y === undefined) return NONE
   if (a11y.hidden === true) return { accessibilityElementsHidden: true }
   return {
-    accessible: a11y.label !== undefined || a11y.role !== undefined ? true : undefined,
+    // A modal container is never one element: its controls must stay reachable inside it. Its label names the group.
+    accessible: a11y.modal !== true && (a11y.label !== undefined || a11y.role !== undefined) ? true : undefined,
     accessibilityLabel: a11y.label,
     accessibilityRole: a11y.role,
     accessibilityState: a11y.state,

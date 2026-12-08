@@ -106,6 +106,10 @@ mock.module('app-motionkit', () => ({
     }
     setReduceMotionListener() {}
   },
+  // Screen-reader props (Modules/MotionKit/src/accessibility.ts): no native view to tell.
+  installAccessibility() {},
+  focusModal() {},
+  restoreFocus() {},
 }))
 mock.module('app-liveinterpreter', () => ({
   // The app's services build the demo engine until a key is set; the native engine is never started here.

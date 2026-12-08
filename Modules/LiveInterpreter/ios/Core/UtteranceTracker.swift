@@ -236,10 +236,10 @@ final class UtteranceTracker {
         // one), which only a stalled connection catching up does.
         if !skipFits, next.translation.isEmpty, !next.isTranslationFinal || awaiting.contains(next.id),
            sinceLastMs <= Self.backlogGapMs, atMs - next.speechStartMs < backlog.lateLagMs - 1000, fits(next, translation: text) {
-          return pass(before: next, atMs: atMs) + place(text, on: next, sessionTarget: sessionTarget, firstMs: atMs, atMs: atMs, ends: ends)
+          return pass(before: next, session: sessionTarget, atMs: atMs) + place(text, on: next, sessionTarget: sessionTarget, firstMs: atMs, atMs: atMs, ends: ends)
         }
         // Otherwise the model skipped the late line and the held sentence was `through`'s.
-        updates += pass(through: through, atMs: atMs)
+        updates += pass(through: through, session: sessionTarget, atMs: atMs)
       }
     }
     switch translationTarget(text: text, sessionTarget: sessionTarget, atMs: atMs, closing: &updates) {
@@ -293,17 +293,19 @@ final class UtteranceTracker {
 
   private func late(_ backlog: Backlog) -> Utterance? { utterance(id: backlog.late) }
 
-  /// Lines the session no longer owes: every owed line older than `line` (`before`), or up to and including it
-  /// (`through`). Closed, and no longer awaited.
-  private func pass(before line: Utterance, atMs: Double) -> [TranscriptUpdate] {
-    pass(atMs: atMs) { $0.speechStartMs < line.speechStartMs && $0 !== line }
+  /// Lines the session no longer owes: every line it translates (in a language other than its target) older than `line`
+  /// (`before`), or up to and including it (`through`). Closed, and no longer awaited. A line in the session's own target
+  /// language is the other session's to translate, and only that session's output can retire it (council round 6, Sol 1).
+  private func pass(before line: Utterance, session: String, atMs: Double) -> [TranscriptUpdate] {
+    pass(session: session, atMs: atMs) { $0.speechStartMs < line.speechStartMs && $0 !== line }
   }
-  private func pass(through line: Utterance, atMs: Double) -> [TranscriptUpdate] {
-    pass(atMs: atMs) { $0.speechStartMs <= line.speechStartMs }
+  private func pass(through line: Utterance, session: String, atMs: Double) -> [TranscriptUpdate] {
+    pass(session: session, atMs: atMs) { $0.speechStartMs <= line.speechStartMs }
   }
-  private func pass(atMs: Double, _ older: (Utterance) -> Bool) -> [TranscriptUpdate] {
+  private func pass(session: String, atMs: Double, _ older: (Utterance) -> Bool) -> [TranscriptUpdate] {
     var updates: [TranscriptUpdate] = []
-    for utterance in utterances where older(utterance) && utterance.translation.isEmpty && (!utterance.isTranslationFinal || awaiting.contains(utterance.id)) {
+    for utterance in utterances where older(utterance) && translates(utterance, session: session) && utterance.translation.isEmpty
+      && (!utterance.isTranslationFinal || awaiting.contains(utterance.id)) {
       awaiting.remove(utterance.id)
       if !utterance.isTranslationFinal { updates += closeTranslation(utterance, atMs: atMs) }
     }
@@ -324,14 +326,14 @@ final class UtteranceTracker {
     let agreeing = fitting.filter { Self.agreesOnQuestion($0.source, held.text) != false }
     if agreeing.count == 1 { fitting = agreeing }
     if fitting.count == 1, let target = fitting.first {
-      return pass(before: target, atMs: atMs) + place(held.text, on: target, sessionTarget: sessionTarget, firstMs: held.firstMs, atMs: atMs, ends: true)
+      return pass(before: target, session: sessionTarget, atMs: atMs) + place(held.text, on: target, sessionTarget: sessionTarget, firstMs: held.firstMs, atMs: atMs, ends: true)
     }
     unplacedTranslations += 1
     lastUnplaced = "\(candidates.count) lines fit equally (a skipped line or a stalled connection); placed on none, voice heard"
     if !ends { lanes[sessionTarget]?.nowhere = (true, held.lastMs) }
     var updates: [TranscriptUpdate] = []
     if let late = utterance(id: held.late) {
-      updates += pass(through: late, atMs: atMs)
+      updates += pass(through: late, session: sessionTarget, atMs: atMs)
       if let next = utterance(id: held.next), let through = held.onTime.first.flatMap(utterance(id:)) {
         lanes[sessionTarget]?.backlog = Backlog(late: late.id, lateLagMs: held.firstMs - late.speechStartMs, next: next.id,
                                                 through: through.id, throughLagMs: held.firstMs - through.speechStartMs)
@@ -371,9 +373,18 @@ final class UtteranceTracker {
 
   /// The line a piece says back: the piece is in the session's own target language, and its words are a run of the words
   /// of a line spoken in that language that the session has not passed (it translates in order) and that the piece is on
-  /// time for, as a translation would be (`horizon`). A new read-back starts a sentence of the session's output and needs
-  /// the whole line, or a run of two words or three Han characters, or all but one of three or more units in order (a
-  /// contraction); a read-back in progress continues with any run of the same line.
+  /// time for, as a translation would be (`horizon`). A read-back in progress continues with any run of the same line. A
+  /// new read-back starts a sentence of the session's output, and what it needs depends on ownership first:
+  /// - When a line in the other language is owed by this session, on time and fits the piece (`owedOnTime`), the piece is
+  ///   that line's translation unless it is the whole of a line said before that owed line (and asks if the line asked,
+  ///   states if it stated), or a contiguous run of at least four words or four Han characters of one with nothing else
+  ///   (council round 6, UX-1 and Sol 2: an answer reuses its question's words, "I ate." after 你吃饭了吗？). In the probe
+  ///   runs every read-back that came while such a line was owed was a whole short line (" Yeah,", " No way.",
+  ///   " Definitely.", 没错。, " How much?", " When?", each said before the owed line); read-backs of long lines began with a
+  ///   run of 4 words or 4-5 Han characters and nothing else (" My cousin is coming", 我刚下班，, 他说明天, 你明天上午). An answer's
+  ///   translation adds what the question did not say (" Yes,", "I", 我, 对).
+  /// - Otherwise: the whole line, or a run of two words or three Han characters, or all but one of three or more units in
+  ///   order (a contraction).
   private func readBack(_ text: String, sessionTarget: String, atMs: Double, startsSentence: Bool) -> Utterance? {
     let family = LanguageFamily.of(sessionTarget)
     let piece = RotationRepeatRule.units(text)
@@ -388,12 +399,29 @@ final class UtteranceTracker {
       return line
     }
     guard startsSentence else { return nil }
+    if let owed = owedOnTime(text, sessionTarget: sessionTarget, atMs: atMs) {
+      return lines.last { line in
+        let words = RotationRepeatRule.units(line.source)
+        guard line.speechStartMs < owed.speechStartMs else { return false }
+        if piece == words { return Self.agreesOnQuestion(line.source, text) != false }
+        return RotationRepeatRule.atLeast(piece, words: 4, han: 4) && Self.contains(words, piece)
+      }
+    }
     let shortest = family == "zh" ? 3 : 2
     return lines.last { line in
       let words = RotationRepeatRule.units(line.source)
       if piece == words { return true }
       if piece.count >= shortest, Self.contains(words, piece) { return true }
       return piece.count >= 3 && Self.inOrder(piece, within: words) >= piece.count - 1
+    }
+  }
+
+  /// The oldest line in another language that this session owes and has no translation for yet, that a piece at `atMs` is
+  /// on time for and fits by length: a line the piece can be the translation of.
+  private func owedOnTime(_ text: String, sessionTarget: String, atMs: Double) -> Utterance? {
+    utterances.first {
+      translates($0, session: sessionTarget) && owes($0, session: sessionTarget) && $0.translation.isEmpty
+        && (!$0.isTranslationFinal || awaiting.contains($0.id)) && isOnTime($0, sessionTarget, atMs) && fits($0, translation: text)
     }
   }
 
@@ -474,6 +502,12 @@ final class UtteranceTracker {
     return updates
   }
 
+  /// The line is in a language the session translates (not its target's), so it is the session's candidate: the same
+  /// test `translationTarget` uses.
+  private func translates(_ utterance: Utterance, session: String) -> Bool {
+    (utterance.language.map(LanguageFamily.of) ?? "") != LanguageFamily.of(session)
+  }
+
   /// The session transcribed the utterance in a language it translates (not its target's): it heard it and owes its
   /// translation. Live Translate translates what a connection heard in order.
   private func owes(_ utterance: Utterance, session: String) -> Bool {
@@ -503,10 +537,7 @@ final class UtteranceTracker {
   /// The oldest is passed over when it has its translation (a sentence end, or it ran long) and a newer one has had time
   /// to start its own; when it has none and this session does not owe it; or when the piece cannot fit it by length.
   private func translationTarget(text: String, sessionTarget: String, atMs: Double, closing updates: inout [TranscriptUpdate]) -> Placement {
-    let targetFamily = LanguageFamily.of(sessionTarget)
-    var candidates = utterances.filter {
-      (!$0.isTranslationFinal || awaiting.contains($0.id)) && ($0.language.map(LanguageFamily.of) ?? "") != targetFamily
-    }
+    var candidates = utterances.filter { (!$0.isTranslationFinal || awaiting.contains($0.id)) && translates($0, session: sessionTarget) }
     while candidates.count > 1 {
       let oldest = candidates[0]
       let next = candidates[1]
