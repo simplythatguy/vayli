@@ -6,6 +6,11 @@ final class HybridMotionKit: HybridMotionKitSpec {
   private var reduceTransparencyObserver: NSObjectProtocol?
   private let meter = FrameMeter()
 
+  override init() throws {
+    try super.init()
+    TouchSelfTest.scheduleIfAsked()
+  }
+
   var blurSupported: Bool { LayerBlur.supported }
   var backdropBlurSupported: Bool { LayerBlur.backdropSupported }
 

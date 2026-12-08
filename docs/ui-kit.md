@@ -163,6 +163,8 @@ All take an optional `a11y` unless noted. Sizes are pt.
 | `disabled` | `boolean` | No fill, `track` edge, `inkDisabled` label, no press |
 | `width` | `LayoutLength` | Default: fills the row (`flex: 1`) |
 
+A filled pill's border is clear, so its pressed fill reaches the edge (a border in the resting fill stayed as a white ring around the pressed grey; round 3). The listen control likewise draws a border only when paused.
+
 ```tsx
 <Pill label={saved ? 'Saved' : 'Save'} toggled={saved} onPress={toggleSave} />
 <Pill label="Checking" icon="paste" loading />
@@ -258,7 +260,7 @@ Content taller than the sheet: wrap it in a `ScrollView` and keep the actions ro
 
 ### SoftEdges, useSoftEdges
 
-Soft scroll edges (owner, 2026-12-07): where a scrolling area has content beyond its top or bottom, that content fades into the page colour (`color.page`) over a band (`softEdge.top`/`bottom`) and, on iOS, goes progressively out of focus (three backdrop strips). Only an edge with content beyond it shows. `const edges = useSoftEdges()`, wrap the scroller in `<SoftEdges edges={edges}>`, pass `edges.onScroll` to its `onScroll` (top edge from the offset), and either `edges.setBottom(beyond)` (a List that knows, like the following transcript) or `edges.setExtent(content, viewport)` (a ScrollView that measured itself). No React render per scroll frame: an edge animates its opacity natively only when it changes. Never wrap the bottom bar or the status bar area. While a held word's peek is open (`claimPeek(owner, close, area)` with the band's window position), only an edge the peek reaches into gives way (`edgesUnderPeek`); the other edge keeps fading what lies beyond it. A peek that does not say where it is lowers both, as before. On an appearance change the fade is recoloured to the new page colour, the edge keeps its strength (its native view is attached through a stable ref), and the blur strips are replaced (keyed by appearance: strips that live through a trait change draw their edges as hairlines).
+Soft scroll edges (owner, 2026-12-07): where a scrolling area has content beyond its top or bottom, that content fades into the page colour (`color.page`) over a band (`softEdge.top`/`bottom`) and, on iOS, goes progressively out of focus (one backdrop with a continuous variable blur, `softEdge.blur` 8 pt at the edge falling as (1 − t)² to none; `MotionBackdrop.setEdgeBlur`). Only an edge with content beyond it shows. `const edges = useSoftEdges()`, wrap the scroller in `<SoftEdges edges={edges}>`, pass `edges.onScroll` to its `onScroll` (top edge from the offset), and either `edges.setBottom(beyond)` (a List that knows, like the following transcript) or `edges.setExtent(content, viewport)` (a ScrollView that measured itself). No React render per scroll frame: an edge animates its opacity natively only when it changes. Never wrap the bottom bar or the status bar area. While a held word's peek is open (`claimPeek(owner, close, area)` with the band's window position), only an edge the peek reaches into gives way (`edgesUnderPeek`); the other edge keeps fading what lies beyond it. A peek that does not say where it is lowers both, as before. On an appearance change the fade is recoloured to the new page colour, the edge keeps its strength (its native view is attached through a stable ref), and the blur backdrop is replaced (keyed by appearance: backdrop layers that lived through a trait change drew their edges as hairlines).
 
 ### Swap, Reveal (motion)
 

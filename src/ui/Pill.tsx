@@ -44,7 +44,9 @@ export const Pill = memo(function Pill(props: PillProps) {
 
   const filled = !toggled && !disabled
   const fill = !filled ? transparent : destructive ? c.error : c.primary
-  const border = disabled ? c.track : toggled ? c.outline : fill
+  // A filled pill has no border colour: its fill reaches the edge. A border in the resting fill stayed behind as a
+  // white ring when the press layer greyed the fill (round 3, seen with the touch self-test).
+  const border = disabled ? c.track : toggled ? c.outline : transparent
   const ink = disabled ? c.inkDisabled : filled ? c.onPrimary : c.ink
   const cornerRadius = toggled ? radius.large : size.pill / 2
 

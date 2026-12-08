@@ -170,7 +170,8 @@ export const ListenControl = memo(function ListenControl(props: ListenControlPro
       }}
       style={{
         background: forced?.background ?? fill,
-        borderColor: paused ? c.outline : primary,
+        // Only the paused outline is a border: a border in the resting fill stayed white around the pressed fill.
+        borderColor: paused ? c.outline : transparent,
         cornerRadius,
         cornerCurve: 'continuous',
         scale: forced?.scale,

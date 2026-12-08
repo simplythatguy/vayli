@@ -59,6 +59,9 @@ private constructor(
     group.setDim(dim.coerceIn(0.0, 1.0).toFloat(), timing)
   }
 
+  /** No backdrop blur on Android: the soft edge is its fade alone. */
+  override fun setEdgeBlur(blur: Double, fromTop: Boolean) = Unit
+
   companion object : HybridMotionBackdropSpec.Companion {
     override fun constructor(): HybridMotionBackdrop {
       val group = BackdropGroup(AndroidHost.context)

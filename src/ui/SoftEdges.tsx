@@ -10,9 +10,10 @@
 //   edges.setBottom(!following)                  // a List that knows when content is below
 //   edges.setExtent(contentHeight, viewportHeight) // a ScrollView that measured itself
 //
-// Spec: calm transcript 10.9. Opacity follows smoothstep (3t² − 2t³) over the band; the blur is 8·(1−t)² drawn as
-// four backdrop strips (8, 4.5, 2, 0.5 from the edge in; iOS only); an edge's strength is min(1, overflow / band), so
-// it grows in as content slides under it and never pops.
+// Spec: calm transcript 10.9. Opacity follows smoothstep (3t² − 2t³) over the band; the blur is 8·(1−t)², one
+// continuous variable blur masked by that ramp (`MotionBackdrop.setEdgeBlur`; iOS only), so no step in it can draw a
+// line across large type (round 3: four stacked strips cut "Sure, I'd love some." in half); an edge's strength is
+// min(1, overflow / band), so it grows in as content slides under it and never pops.
 //
 // Cost: the scroll callback computes two numbers and sets the edges' opacity natively (`setLook`), no React render
 // per frame and nothing on the caption path. Two deviations from the spec's build note, both measured choices:
@@ -22,12 +23,12 @@
 // scroll-view handle to a Nitro module). The bottom controls and the status bar are outside the area, so they are
 // never dimmed or blurred.
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { View, type ScrollEvent, type ViewProps, type ViewRef } from 'nitro-ui-renderer'
 import { softEdge } from '../theme/tokens'
 import { useColors, useScheme } from '../theme/scheme'
 import { withAlpha } from './color'
-import { setDepth, setLook, stepTo } from './motion/animate'
+import { setLook, stepTo } from './motion/animate'
 import { MotionBackdropHost, MotionViewHost, motionKit, type MotionBackdrop, type MotionView } from './motion/native'
 import { isReducedMotion } from './settings'
 import { onPeekChange, openPeekArea, type PeekArea } from './transcript/peek'
@@ -104,32 +105,18 @@ export function useSoftEdges(): SoftEdgesControl {
 const RAMP = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1]
 const smoothstep = (t: number) => 3 * t * t - 2 * t * t * t
 
-/** Progressive blur strips over a band, strongest at the edge (iOS backdrop blur; skipped elsewhere). */
-const BlurStrips = memo(function BlurStrips({ edge, height }: { readonly edge: 'top' | 'bottom'; readonly height: number }) {
-  const strips = useRef<(MotionBackdrop | null)[]>([])
-  const radii = softEdge.blur
-  useLayoutEffect(() => {
-    radii.forEach((blur, i) => setDepth(strips.current[i] ?? null, blur, 0))
-  }, [radii])
-  // Four equal strips, strongest at the edge (calm transcript 10.9).
-  const strip = height / radii.length
-  return (
-    <>
-      {radii.map((_, i) => (
-        <MotionBackdropHost
-          key={i}
-          ref={(view: MotionBackdrop | null) => {
-            strips.current[i] = view
-          }}
-          isUserInteractionEnabled={false}
-          layout={{ position: 'absolute', left: 0, right: 0, height: strip, ...(edge === 'top' ? { top: i * strip } : { bottom: i * strip }) }}
-        />
-      ))}
-    </>
+/** The band's blur: one backdrop whose radius falls continuously from `softEdge.blur` at the edge to none (iOS). */
+const EdgeBlur = memo(function EdgeBlur({ edge }: { readonly edge: 'top' | 'bottom' }) {
+  const attach = useCallback(
+    (view: MotionBackdrop | null) => {
+      if (view != null && typeof view.setEdgeBlur === 'function') view.setEdgeBlur(softEdge.blur, edge === 'top')
+    },
+    [edge],
   )
+  return <MotionBackdropHost ref={attach} isUserInteractionEnabled={false} layout={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} />
 })
 
-/** One edge: blur strips under a fade from the page colour to clear. Starts hidden. */
+/** One edge: the variable blur under a fade from the page colour to clear. Starts hidden. */
 const Edge = memo(function Edge({ edge, height, control }: { readonly edge: 'top' | 'bottom'; readonly height: number; readonly control: SoftEdgesControl }) {
   const c = useColors()
   const scheme = useScheme()
@@ -150,9 +137,9 @@ const Edge = memo(function Edge({ edge, height, control }: { readonly edge: 'top
       isUserInteractionEnabled={false}
       layout={{ position: 'absolute', left: 0, right: 0, height, ...(edge === 'top' ? { top: 0 } : { bottom: 0 }) }}
     >
-      {/* New strips per appearance: backdrop strips that live through an appearance change come back with their
-          edges drawn as hairlines across the band (seen on the simulator, both directions). */}
-      {blur ? <BlurStrips key={scheme} edge={edge} height={height} /> : null}
+      {/* A new backdrop per appearance: backdrop layers that lived through an appearance change came back with
+          their edges drawn as hairlines across the band (seen on the simulator with the earlier strips). */}
+      {blur ? <EdgeBlur key={scheme} edge={edge} /> : null}
       <View
         layout={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
         style={{

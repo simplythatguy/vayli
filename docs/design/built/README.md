@@ -2,6 +2,18 @@
 
 Every mockup state that a fixture can force, on the current build, in both appearances. Simulator "Ting Motion" (iPhone, iOS 27.2), Debug build with the dev server; the appearance set with `xcrun simctl ui <udid> appearance dark|light`; each state forced with `DEV_LAUNCH` (`src/app/devLaunch.ts`) and a fresh launch, then `xcrun simctl io screenshot`. 77 states × 2 appearances.
 
+## Round 3 re-shoot (R3-VISUAL, 2026-12-08): Release, no warnings pill
+
+Every Live, History and Learn state below was shot again on a **Release** build, both appearances, so the Debug "N Warnings" pill no longer covers the controls: 35 Live states (`live-*`, `route-*`, `sheet-*`, `voices-*`), `history-01` to `04`, `learn-01` to `06` and `learn-08` (the `learn-07` states are R3-APP's). Their `-pair.png` files were rebuilt from the new captures. How: `RECORD_LAUNCH` in `src/app/devLaunch.ts` names the route and its fixture (a Release build ignores `DEV_LAUNCH`; Live, Learn, the review session and History's dev states read their fixture parameter in Release only while `RECORD_LAUNCH` is set), a Release JS bundle (`bun run nitro-ui bundle --release --platform ios`) replaces `main.hbc` in a copy of the Release app (`bun run nitro-ui ios --build-only --release`), and each state is a fresh `simctl launch` and `simctl io screenshot` about 6 s later. `history-02-conversation` opens `Conversation` with `conversationId: '<today>/fx12'` and `devState: 'populated'`.
+
+What the Debug pill counted (not re-run in Debug this round; both found in the code that prints them):
+- `[platform] secure store … Secure storage is unavailable in this build; keeping secrets in the interim store` (`src/platform/secureStore.ts`, once per launch): the unsigned simulator build has no Keychain entitlement. Ours; it is a property of the unsigned simulator build, and the key falls back to the interim store, as designed. Not fixed here (R3-APP's path; it needs a signed build or a simulator entitlement).
+- `[List] Binding row type "<type>" at index <n> took <ms> ms on the UI thread` (NitroUI's `List`, Debug only, once per row type over 8.3 ms): Live's and History's rows. The row render is ours. Not profiled in Release this round; the Release paragraph runs 0–2 hitches over 48 s (`docs/MOTION.md`).
+
+The soft edges in these captures are the round 3 continuous blur (`docs/MOTION.md`, "Soft edges, measured"): before and after crops at 3x are `motion/soft-edge-r3-*.png`.
+
+**Press and hold** (`touch-01` to `touch-10`, `touch/` and `light/touch-*`, with pairs against the mockups; `touch-listen-pressed` has no mockup): shot with the MotionKit touch self-test (`TING_TOUCH_SELFTEST`, `docs/MOTION.md` "Press"), because `simctl` cannot hold a finger down. The self-test starts the real gesture recognizers under the point; it does not prove a finger reaches them. Holds (01–05) on `live-03-speaking` and `live-18-back-and-forth`; presses: 06 a word (touch-down underline), 07 the English line (a tap row: its 90 ms layer as the tap lands, the frame taken from `motion/touch-07-tap-english-dark.mp4`; in light the same frame shows the sentence sheet starting to arrive), 08 the slow sound in the word sheet, 09 the menu's Phrases row, 10 Hard on the grade bar. The listen control and filled pills used to show a white ring around the pressed fill (their border kept the resting white); fixed in `src/ui/Pill.tsx` and `src/ui/ListenControl.tsx`, and `touch-listen-pressed` is after the fix.
+
 ## Layout
 
 | Files | What |
@@ -14,7 +26,7 @@ Every mockup state that a fixture can force, on the current build, in both appea
 
 ## Read this first
 
-- **The yellow "N Warnings" pill** at the bottom of every capture is the Debug overlay, not the app. It sits over the primary pill's label (Review 20, Paste key, Save). What warns: `[platform] secure store … unavailable in this build` (an unsigned simulator build has no Keychain; `src/platform/secureStore.ts`, once per launch) and NitroUI's Debug-only `[List] Binding row type "turn" … took 9–50 ms on the UI thread` (Live and History rows; worth profiling in Release).
+- **The yellow "N Warnings" pill** at the bottom of the Debug captures (every state not listed in the round 3 re-shoot above) is the Debug overlay, not the app. It sits over the primary pill's label (Review 20, Paste key, Save). What warns: `[platform] secure store … unavailable in this build` (an unsigned simulator build has no Keychain; `src/platform/secureStore.ts`, once per launch) and NitroUI's Debug-only `[List] Binding row type "turn" … took 9–50 ms on the UI thread` (Live and History rows; worth profiling in Release).
 - **Fixed during this re-shoot:** every English line that is simply there (a static fixture, History's conversations, any turn the stager passes through) was drawn empty since af42c6d. `HybridMotionText.schedule()` skipped words with no start time, and a line that never flowed has none. Fixed in `Modules/MotionKit/ios/HybridMotionText.swift`; the captures here are after the fix.
 
 ## States that still differ from their mockup, and why
@@ -28,7 +40,6 @@ Every mockup state that a fixture can force, on the current build, in both appea
 | settings-05, settings-08 | Longer boundary sentence | Round 1, APP 3: it now says what reaches Google |
 | live-21 to 27, 30, 31 (mixed-language cases) | Not captured as stills | No static fixture for them; the speaker-recognition cases are covered by `voices-*` below |
 | live-para-01 to 17 | Not captured as stills | Timed frames of the streamed paragraph; see the recordings in `motion/` |
-| touch-01 to 10 | Not captured | Press and hold states need a finger; the simulator's tap session belonged to another thread during this pass |
 | history-05-view-toggles | Not captured | The conversation's ⋯ menu has no development switch to open it |
 
 ## Without a mockup

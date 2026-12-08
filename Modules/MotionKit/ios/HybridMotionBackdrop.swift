@@ -66,6 +66,23 @@ final class BackdropView: UIView {
     CATransaction.commit()
   }
 
+  /// The soft scroll edge: one variable blur, `blur` at one edge falling to none across the view (`LayerBlur.edgeRamp`).
+  func setEdgeBlur(blur: Double, fromTop: Bool) {
+    guard canBlur else { return }
+    generation += 1
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    layer.removeAnimation(forKey: "motion.blur")
+    if blur > 0, let mask = LayerBlur.edgeRamp(fromTop: fromTop),
+       let filter = LayerBlur.makeVariable(radius: blur, mask: mask) {
+      layer.filters = [filter]
+    } else {
+      layer.filters = nil
+    }
+    blurRadius = 0
+    CATransaction.commit()
+  }
+
   private func animation(_ keyPath: String, _ from: Any, _ to: Any, _ timing: MotionTiming) -> CABasicAnimation {
     let animation = CABasicAnimation(keyPath: keyPath)
     animation.fromValue = from
@@ -94,5 +111,9 @@ final class HybridMotionBackdrop: HybridMotionBackdropSpec {
 
   func setDepth(blur: Double, dim: Double, timing: MotionTiming?) throws {
     view.setDepth(blur: blur, dim: dim, timing: timing)
+  }
+
+  func setEdgeBlur(blur: Double, fromTop: Bool) throws {
+    view.setEdgeBlur(blur: blur, fromTop: fromTop)
   }
 }

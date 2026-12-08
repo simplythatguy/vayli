@@ -322,7 +322,8 @@ export const gloss = {
 export const softEdge = {
   top: 72,
   bottom: 48,
-  blur: [8, 4.5, 2, 0.5] as readonly number[],
+  /** Blur radius at the edge itself (points); it falls as (1 − t)² to none at the band's inner end, continuously. */
+  blur: 8,
   opacity: 'smoothstep',
   /** A strength change when content appears or goes at once. */
   fade: 0.2,

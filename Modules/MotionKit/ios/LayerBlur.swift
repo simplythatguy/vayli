@@ -41,6 +41,47 @@ enum LayerBlur {
     return true
   }
 
+  /// A blur whose radius varies across the layer by a mask image's alpha (1 = `radius`, 0 = sharp): Core Animation's
+  /// `variableBlur`, the filter UIKit's progressive blurs use. One continuous ramp, so there is no strip boundary to
+  /// show as a line. Nil where the filter is missing.
+  static func makeVariable(radius: Double, mask: CGImage) -> NSObject? {
+    guard let type = filterClass, variableSupported else { return nil }
+    let selector = NSSelectorFromString("filterWithType:")
+    guard let filter = type.perform(selector, with: "variableBlur")?.takeUnretainedValue() as? NSObject else { return nil }
+    filter.setValue("variableBlur", forKey: "name")
+    filter.setValue(radius, forKey: "inputRadius")
+    filter.setValue(mask, forKey: "inputMaskImage")
+    filter.setValue(true, forKey: "inputNormalizeEdges")
+    return filter
+  }
+
+  /// `CAFilter` lists the types it knows; an unknown type would still construct, and draw nothing.
+  static var variableSupported: Bool {
+    guard let type = filterClass else { return false }
+    let selector = NSSelectorFromString("filterTypes")
+    guard type.responds(to: selector), let types = type.perform(selector)?.takeUnretainedValue() as? [String] else {
+      return false
+    }
+    return types.contains("variableBlur")
+  }
+
+  /// A 1-pixel-wide mask, `rows` tall, whose alpha is (1 − t)² with t = 0 at the blurred edge and 1 at the far side:
+  /// the radius falls to zero with zero slope, so where the blur ends is not visible either. Row 0 is the layer's top.
+  static func edgeRamp(fromTop: Bool, rows: Int = 256) -> CGImage? {
+    var bytes = [UInt8](repeating: 0, count: rows * 4)
+    for row in 0..<rows {
+      let t = Double(fromTop ? row : rows - 1 - row) / Double(rows - 1)
+      let alpha = (1 - t) * (1 - t)
+      bytes[row * 4 + 3] = UInt8((alpha * 255).rounded())
+    }
+    guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+    return CGImage(
+      width: 1, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 4,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+      provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+  }
+
   static func remove(from layer: CALayer) {
     guard hasBlur(layer) else { return }
     layer.removeAnimation(forKey: "motion.blur")

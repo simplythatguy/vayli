@@ -21,4 +21,11 @@ export declare class MotionBackdrop extends View {
    * Animated when `timing` is given.
    */
   setDepth(blur: number, dim: number, timing?: MotionTiming): void
+  /**
+   * One continuous blur across the view for a soft scroll edge: `blur` points at the top edge (`fromTop`) or the
+   * bottom edge, falling smoothly to none at the other side ((1 − t)², t from that edge), with no steps. Replaces any
+   * `setDepth` blur and leaves the dim alone. iOS only (a gradient-masked variable blur); ignored where the backdrop
+   * cannot blur.
+   */
+  setEdgeBlur(blur: number, fromTop: boolean): void
 }

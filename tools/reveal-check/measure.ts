@@ -18,6 +18,8 @@
 // Partly revealed words: for each frame, the frame 0.7 s later (no step in between) is the word's settled look. Words
 // are blobs of ink split by blank columns. A word that is partly there must be partly there everywhere (a blur and
 // opacity resolve); a word whose left part is in and right part is not (a front sweeping through letters) counts.
+// Chinese has no blank columns between words: a blob whose in/out boundary falls in the gap between two characters,
+// with nothing right of it started, is two words (one resolving, the next not yet) and is counted apart.
 //
 // Word cadence: between steps, the frame where each word first shows (15% of its settled ink) is its start; starts
 // within 0.1 s of each other are one event (a whole line resolving, or a Chinese word's characters). The spread of
@@ -237,6 +239,46 @@ function blobsOf(ink: Uint8Array, band: { y0: number; y1: number }, t: number, m
     x = end
   }
   return out
+}
+
+/**
+ * Whether a blob arriving unevenly is whole characters at different stages (Chinese words resolving one by one) rather
+ * than a front sweeping through a glyph. The blob is split at its character gaps (columns where the settled ink falls
+ * to a fifth of the blob's median column); each character must be evenly in across its width (its left and right
+ * halves within 0.25 of each other) and no further in than the character before it.
+ */
+function wordByWord(cf: Float64Array, ct: Float64Array): boolean {
+  const sorted = Array.from(cf).sort((a, b) => a - b)
+  const floor = sorted[Math.floor(sorted.length / 2)]! / 5
+  const glyphs: [number, number][] = []
+  let start = -1
+  for (let k = 0; k <= cf.length; k++) {
+    const ink = k < cf.length && cf[k]! > floor
+    if (ink && start < 0) start = k
+    if (!ink && start >= 0) {
+      if (k - start >= 3) glyphs.push([start, k])
+      start = -1
+    }
+  }
+  if (glyphs.length < 2) return false
+  const share = (a: number, b: number) => {
+    let f = 0
+    let t = 0
+    for (let k = a; k < b; k++) {
+      f += cf[k]!
+      t += Math.min(ct[k]!, cf[k]! * 1.5)
+    }
+    return f > 0 ? t / f : 0
+  }
+  let before = Infinity
+  for (const [a, b] of glyphs) {
+    const mid = Math.floor((a + b) / 2)
+    if (Math.abs(share(a, mid) - share(mid, b)) > 0.25) return false
+    const whole = share(a, b)
+    if (whole > before + 0.1) return false
+    before = whole
+  }
+  return true
 }
 
 function columnInk(ink: Uint8Array, band: { y0: number; y1: number }, x0: number, x1: number): Float64Array {
@@ -560,6 +602,7 @@ async function main() {
   // Partly revealed words and word starts, per segment.
   const look = Math.round(0.7 * args.fps)
   let checkedWordFrames = 0
+  let adjacentWords = 0
   const partial: Event[] = []
   const partialSeen = new Set<string>()
   const starts: number[][] = []
@@ -597,7 +640,13 @@ async function main() {
             if (lf <= 0 || rf <= 0) continue
             worst = Math.max(worst, lt / lf - rt / rf)
           }
-          if (worst > 0.55) {
+          // Chinese has no blank column between words, so adjacent words at different stages of their resolve are
+          // one blob here. That is not a partial word when, split at the gaps between its characters, every character
+          // is evenly in across its own width, and each is no further in than the one before it (`wordByWord`). A
+          // front sweeping through letters leaves the character it is crossing in on the left and out on the right.
+          if (worst > 0.55 && wordByWord(cf, ct)) {
+            adjacentWords++
+          } else if (worst > 0.55) {
             const key = `${seg.a}:${band.y0}:${blob.x0}`
             if (!partialSeen.has(key)) {
               partialSeen.add(key)
@@ -669,7 +718,7 @@ async function main() {
     steps: { count: steps.length, jumps: jumps.length, list: steps.map((s) => `${s.t0.toFixed(2)}–${s.t1.toFixed(2)} s: ${s.travel > 0 ? 'down' : 'up'} ${Math.abs(s.travel)} pt over ${s.moving} frame(s)${s.defocused > 0 ? `, ${s.defocused} defocused` : ''}`) },
     layoutShiftsOutsideSteps: { count: shifts.length, events: shifts.map((e) => `${e.t.toFixed(2)} s: ${e.detail}`) },
     revealedTextChanges: { count: changes.length, events: changes.map((e) => `${e.t.toFixed(2)} s: ${e.detail}`) },
-    partlyRevealedWords: { count: partial.length, wordFramesChecked: checkedWordFrames, events: partial.map((e) => `${e.t.toFixed(2)} s: ${e.detail}`) },
+    partlyRevealedWords: { count: partial.length, wordFramesChecked: checkedWordFrames, wholeCharacterFrames: adjacentWords, events: partial.map((e) => `${e.t.toFixed(2)} s: ${e.detail}`) },
     wordStartIntervalsMs: quantiles(intervals),
     /** Within a run of words (gaps under 0.6 s): the cadence itself, without chunk boundaries. */
     wordStartIntervalsInRunMs: quantiles(intervals.filter((d) => d < 600)),
@@ -683,7 +732,7 @@ async function main() {
   for (const e of shortList(report.layoutShiftsOutsideSteps.events)) console.log(`  ${e}`)
   console.log(`revealed-text changes: ${changes.length}`)
   for (const e of shortList(report.revealedTextChanges.events)) console.log(`  ${e}`)
-  console.log(`partly revealed words: ${partial.length} (of ${checkedWordFrames} word-frames caught mid-arrival)`)
+  console.log(`partly revealed words: ${partial.length} (of ${checkedWordFrames} word-frames caught mid-arrival; ${adjacentWords} were whole characters at different stages, as Chinese words resolving one by one)`)
   for (const e of shortList(report.partlyRevealedWords.events)) console.log(`  ${e}`)
   console.log(`row brightness steps (faster than ${(args.rowRate * 100).toFixed(0)}%/s): ${lum.rowSteps.length} (with the column step: ${lum.rowStepsAtColumnStep})`)
   for (const e of shortList(report.luminance.rowSteps.events)) console.log(`  ${e}`)

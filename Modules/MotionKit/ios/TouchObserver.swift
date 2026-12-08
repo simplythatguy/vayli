@@ -33,6 +33,13 @@ final class TouchObserver: UIGestureRecognizer, UIGestureRecognizerDelegate {
     }
   }
 
+  /// The touch self-test (`TouchSelfTest`): a finger that has come to rest here, without a real touch.
+  func restFinger() {
+    guard !reported else { return }
+    reported = true
+    onChange(true)
+  }
+
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
     state = .failed
   }
