@@ -304,6 +304,62 @@ do {
   check(handover.last?.utteranceId == b.id && handover.last?.text == "二", "second translation starts on b")
 }
 
+// UtteranceTracker: a late translation belongs to the utterance it translates, never a newer line (council round 3,
+// Sol 9). Replay of results/simulator-2026-12-07T15-07-45-552Z.json (run 1): after a rotation, the Chinese session's
+// new connection (2) translated "Hey, did you finish the groceries?…" (said at 55.1 s) 24 s late, piece by piece,
+// while the next English line "Sure, I can cook tonight…" (67.1 s) was waiting; the app showed it under that line.
+do {
+  enum Step { case start(String), end, source(String, String, Int), translation(String, String, Int) }
+  func replay(_ steps: [(Double, Step)]) -> (tracker: UtteranceTracker, ids: [String: String], placed: [(String, String)]) {
+    let tracker = UtteranceTracker(runId: "late")
+    var ids: [String: String] = [:]
+    var placed: [(String, String)] = []
+    var clock = steps.first?.0 ?? 0
+    for (at, step) in steps.sorted(by: { $0.0 < $1.0 }) {
+      while clock + 100 < at { clock += 100; placed += tracker.tick(nowMs: clock).filter { $0.role == .translation }.map { ($0.utteranceId, $0.text) } }
+      switch step {
+      case .start(let name): ids[name] = tracker.speechStarted(atMs: at, sentAtMs: at + 40, sample: Int64(at * 16)).id
+      case .end: tracker.speechEnded(atMs: at, sample: Int64(at * 16))
+      case .source(let session, let text, let connection): _ = tracker.source(text: text, language: session == "en" ? "en" : "zh-Hans", sessionTarget: session, atMs: at, connection: connection)
+      case .translation(let session, let text, let connection):
+        placed += tracker.translation(text: text, language: session, sessionTarget: session, atMs: at, connection: connection).filter { $0.role == .translation }.map { ($0.utteranceId, $0.text) }
+      }
+    }
+    for _ in 0..<120 { clock += 100; placed += tracker.tick(nowMs: clock).filter { $0.role == .translation }.map { ($0.utteranceId, $0.text) } }
+    return (tracker, ids, placed)
+  }
+  // The paragraph (U1) translated on connection 1 at its usual lag; the rotation switched both sessions to connection 2.
+  let before: [(Double, Step)] = [
+    (300, .start("U1")), (1500, .source("en", "So, here is the plan.", 1)), (1600, .source("zh-Hans", "So, here is the plan.", 1)), (2000, .end),
+    (2500, .translation("zh-Hans", "那么，这就是计划。", 1)),
+  ]
+  let lines: [(Double, Step)] = [
+    (55_100, .start("U3")), (56_300, .source("en", "Hey,", 2)), (56_700, .source("zh-Hans", "Hey, did you", 2)), (57_300, .source("en", " did you finish the", 2)),
+    (58_300, .source("en", " groceries? I bought", 2)), (58_800, .source("zh-Hans", " finish the groceries? I bought milk", 2)),
+    (59_300, .source("en", " milk and eggs this morning.", 2)), (59_800, .source("zh-Hans", " and eggs this morning.", 2)), (60_500, .end),
+    (60_800, .start("U4")), (62_000, .source("zh-Hans", "你好,今天晚上", 2)), (62_100, .source("en", "你好,今天晚上我們", 2)), (64_000, .source("zh-Hans", "我们一起做饭吧,你想吃什么?", 2)), (66_000, .end),
+    (67_100, .start("U5")), (68_300, .source("en", "Sure,", 2)), (68_700, .source("zh-Hans", "Sure, I can", 2)), (69_300, .source("en", " I can cook", 2)),
+    (69_800, .source("zh-Hans", " cook tonight.", 2)), (70_300, .source("en", " tonight. How about noodles", 2)), (70_300, .translation("en", "Hello, tonight we're going to cook dinner together, what do you want to eat?", 2)),
+    (70_800, .source("zh-Hans", " How about", 2)), (72_300, .source("en", " with some vegetables?", 2)), (73_000, .end),
+    (73_500, .start("U6")), (75_000, .source("zh-Hans", "好啊,我下班以后去超市买菜。", 2)), (77_000, .source("zh-Hans", "大概七点到家。", 2)), (79_000, .end),
+    (83_400, .translation("en", "Honey, I'll go to the supermarket after work to buy groceries and will be home around 7 o'clock.", 2)),
+  ]
+  let late: [(Double, Step)] = [(79_300, "嘿，你"), (80_800, "买完"), (82_100, "菜了吗？我"), (82_900, "今天"), (84_300, "早上买了牛奶"), (85_500, "和鸡蛋。")].map { ($0.0, .translation("zh-Hans", $0.1, 2)) }
+  let run1 = replay(before + lines + late)
+  let u3 = run1.ids["U3"]!, u5 = run1.ids["U5"]!
+  let chinese = run1.placed.filter { $0.1.contains("嘿") }
+  check(!chinese.isEmpty && chinese.allSatisfy { $0.0 == u3 }, "the late translation is placed on the line it translates (\(chinese.map(\.0)))")
+  check(!run1.placed.contains { $0.0 == u5 }, "nothing lands on the newer line \(u5) (\(run1.placed.filter { $0.0 == u5 }))")
+  check(run1.tracker.utterance(id: u3)?.translation == "嘿，你买完菜了吗？我今天早上买了牛奶和鸡蛋。" && run1.tracker.utterance(id: u3)?.isTranslationFinal == true, "and it closes there (\(run1.tracker.utterance(id: u3)?.translation ?? "-"))")
+  // The other order of events the model can produce: it never translated U3 (it skipped it), and U5's own translation
+  // came on time on a connection whose lag is known: then it is U5's, and U3 stays without one.
+  let onTime: [(Double, Step)] = [(69_200, "当然，"), (70_100, "我今晚可以做饭。")].map { ($0.0, .translation("zh-Hans", $0.1, 2)) }
+  let known: [(Double, Step)] = [(53_000, .start("U2")), (53_800, .source("zh-Hans", "Okay.", 2)), (54_000, .end), (54_900, .translation("zh-Hans", "好的。", 2))]
+  let skipped = replay(before + known + lines.filter { $0.0 < 73_000 } + onTime)
+  let placedOnTime = skipped.placed.filter { $0.1.contains("当然") }
+  check(!placedOnTime.isEmpty && placedOnTime.allSatisfy { $0.0 == skipped.ids["U5"]! }, "an on-time translation on a connection with a known lag is the newer line's own (\(placedOnTime.map(\.0)))")
+}
+
 // UtteranceTracker: with voice activity frozen (loudspeaker playing), caption silence ends the utterance.
 do {
   let tracker = UtteranceTracker(runId: "c")
@@ -544,8 +600,9 @@ do {
     return tracker
   }
   let sure = englishCase(lin: "s-lin").signals(nowMs: 5000, lastSpeechMs: 4950, speechKnownSinceMs: 0)
-  check(sure.count == 1 && sure[0].text == "Hundred percent." && sure[0].decision == .reaction && sure[0].holderFamily == "en" && sure[0].family == "en",
-        "a roommate's English reaction inside the owner's English is a reaction (\(sure.map { "\($0.text) \($0.decision)" }))")
+  // "Hundred percent." is no reaction by its form: a candidate, which the app's core decides (meaning check, or a turn).
+  check(sure.count == 1 && sure[0].text == "Hundred percent." && sure[0].decision == .candidate && sure[0].holderFamily == "en" && sure[0].family == "en",
+        "a roommate's English reaction inside the owner's English is a candidate for the core (\(sure.map { "\($0.text) \($0.decision)" }))")
   let unsure = englishCase(lin: nil)
   check(unsure.signals(nowMs: 5000, lastSpeechMs: 4950, speechKnownSinceMs: 0).isEmpty && unsure.runsBySession["zh-Hans"]?.count == 1,
         "an unsure voice adds no boundary: its words stay in the turn they arrived in")
@@ -595,6 +652,44 @@ do {
   }
 }
 
+// Run decisions: on every line of the core's fixture, said short inside the holder's speech, the engine finalises a
+// reaction only where the core does with no meaning check; where only a meaning check could make it one ("her phone
+// died", 外卖到了) it is a candidate for the core to decide, its voice played; otherwise a turn
+// (Modules/LiveInterpreter/tests/fixtures/run-decisions.jsonl, written from the core by run-decisions.test.ts).
+do {
+  let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
+  let file = root.appendingPathComponent("Modules/LiveInterpreter/tests/fixtures/run-decisions.jsonl")
+  struct Row: Decodable { let text: String; let language: String; let reacts: Bool; let echo: Bool; let turn: Bool; let resumed: Bool; let offline: String; let checked: String }
+  let rows = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONDecoder().decode(Row.self, from: Data($0.utf8)) }
+  var differ: [String] = []
+  var unseen = 0
+  for row in rows {
+    let expected = row.offline == "ack" ? "reaction" : row.checked == "ack" ? "candidate" : "turn"
+    let form = LineForm(row.text, family: row.language)
+    if form.reacts != row.reacts { differ.append("\(row.text): reacts core \(row.reacts) engine \(form.reacts)") }
+    let floor = FloorTracker()
+    let holder = row.language == "zh" ? ("We're going to the market tomorrow,", " and then we cook.") : ("我们明天去超市，", "然后做饭。")
+    floor.source(session: "en", text: holder.0, atMs: 1000, utteranceId: "u1")
+    floor.source(session: "en", text: row.text, atMs: 2000, utteranceId: "u1")
+    if row.resumed { floor.source(session: "en", text: holder.1, atMs: 3000, utteranceId: "u1") }
+    let signals = floor.signals(nowMs: row.resumed ? 3100 : 3600, lastSpeechMs: 0, speechKnownSinceMs: 0).filter { $0.family == row.language }
+    guard signals.count == 1 else { unseen += 1; continue }
+    let got: String
+    switch signals[0].decision {
+    case .reaction: got = "reaction"
+    case .candidate: got = "candidate"
+    case .turn: got = "turn"
+    case .pending: got = "pending"
+    case .embedded: got = "embedded"
+    }
+    if got != expected { differ.append("\(row.text) (\(row.resumed ? "went on" : "stopped")): core \(expected), engine \(got)") }
+  }
+  check(rows.count > 1000 && differ.isEmpty, "run decisions agree with the core on \(rows.count - unseen - differ.count) of \(rows.count - unseen) rows\(differ.isEmpty ? "" : ": " + differ.prefix(10).joined(separator: "; "))")
+  print("Run decisions: \(rows.count - unseen - differ.count) of \(rows.count - unseen) rows as the core decides them (\(unseen) not one run of their script: \(unseen == 0 ? "none" : "see the fixture"))")
+  check(unseen <= 20, "at most a few rows are not one run of their own script (\(unseen))")
+}
+
 // ReactionBook: both sessions' views of one reaction merge; the first final decision sticks.
 do {
   let book = ReactionBook(prefix: "t")
@@ -609,6 +704,10 @@ do {
   check(book.entries.count == 1 && book.entries[0].decision == .reaction && book.entries[0].signals.units == 3, "merged across sessions, decided")
   book.update([signal("en", start: 15900, decision: .turn)], nowMs: 20000)
   check(book.entries[0].decision == .reaction, "first decision sticks")
+  // A candidate from either session is never finalised as a reaction: the more careful reading wins.
+  let careful = ReactionBook(prefix: "c")
+  careful.update([signal("zh-Hans", start: 15477, decision: .reaction, units: 1), signal("en", start: 15900, decision: .candidate, units: 3)], nowMs: 16500)
+  check(careful.entries.count == 1 && careful.entries[0].decision == .candidate, "reaction and candidate merge to a candidate (\(careful.entries.map(\.decision)))")
   check(book.takeChanged().count == 1 && book.takeChanged().isEmpty, "changes reported once")
 }
 
@@ -886,6 +985,26 @@ do {
   check(guardian.audio(target: "en", pcm: voice, voiced: true, receivedMs: 3200) == .play, "a usable piece ends it")
 }
 
+// VoiceGuard with candidates (council round 3, Sol 2): the held translation of a short line with content of its own is
+// played once the speaker goes on, never dropped; a reaction by its form is still dropped.
+do {
+  func run(_ line: String) -> (held: VoiceGuard.Action, released: Int, voice: ReactionBook.Voice?, decision: ReactionSignals.Decision?) {
+    let guardian = VoiceGuard(prefix: "v")
+    let voice = [Int16](repeating: 3000, count: 6000)
+    guardian.input(session: "en", text: "我们明天去超市，", atMs: 1000, utteranceId: "u1")
+    guardian.input(session: "en", text: " \(line)", atMs: 2000, utteranceId: "u1")
+    _ = guardian.update(nowMs: 2100, lastSpeechMs: 2050, speechKnownSinceMs: 0)
+    let held = guardian.audio(target: "zh-Hans", pcm: voice, voiced: true, receivedMs: 2200)
+    guardian.input(session: "en", text: "然后做饭。", atMs: 3000, utteranceId: "u1")
+    let released = guardian.update(nowMs: 3100, lastSpeechMs: 3050, speechKnownSinceMs: 0).reduce(0) { $0 + $1.chunks.count }
+    return (held, released, guardian.book.entries.first?.voice, guardian.book.entries.first?.decision)
+  }
+  let died = run("her phone died")
+  check(died.held == .hold && died.decision == .candidate && died.released == 1 && died.voice == .released, "her phone died: a candidate, its Chinese voice released (\(died))")
+  let yeah = run("yeah")
+  check(yeah.held == .hold && yeah.decision == .reaction && yeah.released == 0 && yeah.voice == .dropped, "yeah: a reaction by form, its voice dropped (\(yeah))")
+}
+
 // HeldAudio: bounded memory, spill to a file, order kept across memory, file and re-queued front.
 do {
   let directory = FileManager.default.temporaryDirectory.appendingPathComponent("held-test-\(UUID().uuidString)")
@@ -1014,8 +1133,10 @@ do {
   // Simulator run 2026-12-07T15-10-51 (long.wav, EN session): the old connection finished the paragraph; the replacement said its end again.
   var sim = RotationRepeat(switchedMs: 45_400, oldSaid: [" In the afternoon, my colleague is coming over. So,", " please don't leave your shoes in the hallway.", " On Sunday,", " I'll probably sleep in, and then maybe we can watch a movie together in the evening."])
   let replacement = ["colleague... on Sunday, I'll probably sleep in, and", " in the evening, maybe", " we can watch a", " movie together."]
-  check(replacement.allSatisfy { !sim.deliver(out($0), atMs: 51_435) }, "simulator: the whole repeated sentence is dropped")
-  check(sim.deliver(out("Hello,"), atMs: 61_253) && sim.state == .done, "the next line is new: delivered, and the filter stops")
+  // The replacement reworded and reordered the end of the paragraph ("colleague... on Sunday", "in the evening, maybe we can
+  // watch a movie"): not clearly the same words in the same order, so the owner hears it again rather than risk losing a sentence.
+  check(sim.deliver(out(replacement[0]), atMs: 51_435) && sim.state == .done, "simulator: a reworded repeat is delivered, and the filter stops")
+  check(replacement.dropFirst().allSatisfy { sim.deliver(out($0), atMs: 51_435) } && sim.deliver(out("Hello,"), atMs: 61_253), "everything after it passes")
   // A rotation at a quiet moment: the old connection said nothing since the handle, so nothing is touched.
   var quiet = RotationRepeat(switchedMs: 0, oldSaid: [])
   check(quiet.deliver(.audio(pcm: voiced), atMs: 10) && quiet.deliver(out("After cleaning,"), atMs: 20) && quiet.state == .done, "quiet rotation: untouched")
@@ -1026,6 +1147,39 @@ do {
   var zh = RotationRepeat(switchedMs: 0, oldSaid: ["我今天早上买了牛奶和鸡蛋。"])
   check(!zh.deliver(.transcript(kind: .output, text: "牛奶和鸡蛋。", language: "zh"), atMs: 1) && zh.deliver(.transcript(kind: .output, text: "你想吃什么？", language: "zh"), atMs: 2), "Chinese repeat dropped, new line kept")
   check(RotationRepeat.units("I'll  sleep—in, 明天") == ["i'll", "sleep", "in", "明", "天"], "units: words and Han characters")
+}
+
+// RotationRepeat matches only the same words in the same order (council round 3): fresh translation made of words
+// or characters the old connection already said is delivered, with its audio.
+do {
+  func out(_ text: String, _ language: String = "en") -> ServerEvent { .transcript(kind: .output, text: text, language: language) }
+  let chunk = [Int16](repeating: 8000, count: 6000) // 250 ms voiced
+  var swapped = RotationRepeat(switchedMs: 0, oldSaid: ["We can eat after we clean."])
+  check(swapped.deliver(out("We can clean after we eat."), atMs: 1) && swapped.deliver(.audio(pcm: chunk), atMs: 2), "same words, new order: delivered with its audio")
+  var split = RotationRepeat(switchedMs: 0, oldSaid: ["We can eat after we clean."])
+  check(split.deliver(out("We can"), atMs: 1) && split.deliver(out(" clean after we eat."), atMs: 2) && split.state == .done, "two short words then a new order: both delivered")
+  var zh = RotationRepeat(switchedMs: 0, oldSaid: ["我们先吃饭，然后再打扫厨房。"])
+  check(zh.deliver(out("然后我们再吃饭。", "zh"), atMs: 1) && zh.deliver(.audio(pcm: chunk), atMs: 2), "Chinese made only of characters already said, new order: delivered")
+  var yes = RotationRepeat(switchedMs: 0, oldSaid: ["Yes."])
+  check(yes.deliver(out("Yes."), atMs: 1) && yes.deliver(.audio(pcm: chunk), atMs: 2), "a one-word answer is not clearly a repeat: delivered")
+  // Audio that runs ahead of its text (13 of 277 voiced onsets in the recorded probe runs) is not cut by state:
+  // a matched piece owns at most the audio its words take at a fast pace.
+  var ahead = RotationRepeat(switchedMs: 0, oldSaid: [" the kitchen and", " living room because", " the floor is really dirty."])
+  check(!ahead.deliver(out("the kitchen and"), atMs: 1), "the repeated piece is dropped")
+  let afterRepeat = (0..<5).map { _ in ahead.deliver(.audio(pcm: chunk), atMs: 2) }
+  check(afterRepeat == [false, false, false, true, true], "its audio is dropped, the new words' audio after it is kept (\(afterRepeat))")
+  check(ahead.deliver(out(" because we can walk"), atMs: 3) && ahead.state == .done, "the new piece ends the filter")
+  var early = RotationRepeat(switchedMs: 0, oldSaid: [" the kitchen and", " living room because"])
+  check(early.deliver(.audio(pcm: chunk), atMs: 1) && early.deliver(.audio(pcm: chunk), atMs: 1), "audio before any text passes")
+  check(!early.deliver(out("the kitchen and"), atMs: 2), "its text is a repeat")
+  check(!early.deliver(.audio(pcm: chunk), atMs: 3) && early.deliver(.audio(pcm: chunk), atMs: 3), "audio already played for the piece counts against it: one chunk dropped, the next kept")
+  let silent = [Int16](repeating: 0, count: 6000)
+  var quietGap = RotationRepeat(switchedMs: 0, oldSaid: [" the kitchen and"])
+  check(!quietGap.deliver(out("the kitchen and"), atMs: 1) && quietGap.deliver(.audio(pcm: silent), atMs: 2), "silence is never dropped")
+  // A tail bounded in length: words said long before the handle are not matched.
+  let longTail = (0..<RotationRepeat.maxTailUnits).map { " w\($0)" }
+  var bounded = RotationRepeat(switchedMs: 0, oldSaid: [" we can eat after"] + longTail)
+  check(bounded.deliver(out("we can eat after"), atMs: 1), "words older than the bounded tail are not a repeat")
 }
 
 // RotationPlan.owesOutput: what keeps a drain open.

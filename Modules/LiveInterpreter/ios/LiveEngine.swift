@@ -608,7 +608,7 @@ final class LiveEngine {
       if kind == .output {
         if isSpeakerVoice(session.target) { echoText.played(text, atMs: receivedMs) }
         voiceGuard.output(target: session.target, text: text, atMs: receivedMs)
-        let updates = tracker.translation(text: text, language: language, sessionTarget: session.target, atMs: receivedMs)
+        let updates = tracker.translation(text: text, language: language, sessionTarget: session.target, atMs: receivedMs, connection: connection)
         log.info("output \(session.target, privacy: .public) connection \(connection) -> \(updates.map(\.utteranceId).joined(separator: ","), privacy: .public): \(text, privacy: .private)")
         updates.forEach(publish)
         voiceGuard.translation(target: session.target, usable: tracker.lastTranslationUsable, atMs: receivedMs)
@@ -616,7 +616,7 @@ final class LiveEngine {
         if echoGateEnabled, isCaptionEcho(text: text, language: language, atMs: receivedMs) {
           return // our own loudspeaker playback, heard by the microphone
         }
-        let update = tracker.source(text: text, language: language, sessionTarget: session.target, atMs: receivedMs)
+        let update = tracker.source(text: text, language: language, sessionTarget: session.target, atMs: receivedMs, connection: connection)
         log.info("input \(session.target, privacy: .public) connection \(connection) -> \(update?.utteranceId ?? "-", privacy: .public): \(text, privacy: .private)")
         let cleaned = TranscriptCleaner.clean(text)
         if !cleaned.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -701,7 +701,9 @@ final class LiveEngine {
   static func decision(_ decision: ReactionSignals.Decision) -> ReactionDecision {
     switch decision {
     case .pending: return .pending
-    case .reaction: return .reaction
+    // A candidate goes to the app's core as a reaction by behaviour; the core decides it (its form, the meaning
+    // check, or rule S7: a turn when there is no check). Its voice was played, never dropped.
+    case .reaction, .candidate: return .reaction
     case .turn: return .turn
     case .embedded: return .embedded
     }
@@ -735,7 +737,7 @@ final class LiveEngine {
     // the other side, or one person switching language) and not `embedded` (the speaker's own words):
     // measured, counting turns flagged most utterances of bilingual speakers and left them unknown.
     let overlap = voiceGuard.book.entries.contains {
-      $0.signals.utteranceId == utterance.id && ($0.decision == .reaction || $0.decision == .pending)
+      $0.signals.utteranceId == utterance.id && ($0.decision == .reaction || $0.decision == .candidate || $0.decision == .pending)
     }
     let buds = (route?.budsInEar == .one || route?.budsInEar == .two) && (route?.budsConfidence ?? 0) >= 0.8
     var info: [AnyHashable: Any] = [

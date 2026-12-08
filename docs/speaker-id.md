@@ -370,7 +370,10 @@ The steps below are iOS. Android needs the same steps once speaker identity exis
    script; an unsure voice adds no boundary (nothing is swallowed). It only catches a reaction said
    as its own utterance of at least 0.6 s; one said over the speaker is inside the speaker's
    utterance and decided `unknown/overlap`. A same-language reaction is decided for the screen only:
-   the voice that would translate it is also translating the turn-holder (live-engine §4i).
+   the voice that would translate it is also translating the turn-holder, in one stream, so its
+   translation cannot be muted separately and is heard (live-engine §4i). The engine finalises a
+   reaction only when the line's own form makes it one; any other short line is a candidate the app's
+   core decides (live-engine §4d).
 8. **Optional:** add `speakerId?` to `TranscriptEvent` and `ReactionEvent`, from the latest decision
    for the utterance. The app can do the same join itself (§8), so this is not required.
 

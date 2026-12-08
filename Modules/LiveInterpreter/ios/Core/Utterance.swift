@@ -23,6 +23,8 @@ final class Utterance {
   var translationSession = ""
   var translationLanguage = ""
   var translationLastMs = 0.0
+  /// When its first translation piece arrived.
+  var translationFirstMs: Double?
   var isTranslationFinal = false
   var translationReceivedMs: Double?
 

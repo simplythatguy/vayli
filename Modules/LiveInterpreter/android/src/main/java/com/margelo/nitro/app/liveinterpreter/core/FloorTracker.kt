@@ -32,7 +32,11 @@ data class ReactionSignals(
   /** The run itself asks something (ends in ?/？ or a question particle): a turn, never a reaction. */
   val asksQuestion: Boolean = false,
 ) {
-  enum class Decision { PENDING, REACTION, TURN, EMBEDDED }
+  /**
+   * CANDIDATE: behaviour says reaction, but the line is no reaction by its own form ("her phone died",
+   * 外卖到了): never finalised here; its voice plays and the app's core decides it (FloorTracker.swift).
+   */
+  enum class Decision { PENDING, REACTION, CANDIDATE, TURN, EMBEDDED }
 }
 
 /**
@@ -129,7 +133,12 @@ class FloorTracker(var settings: ReactionSettings = ReactionSettings()) {
         !sameScript && !endsClause(current.text) -> ReactionSignals.Decision.EMBEDDED
         // 多少钱 / "What time?" / "the blue one": someone asks for or gives something; an echo question waits for behaviour.
         form.turn -> ReactionSignals.Decision.TURN
-        next != null -> if (resumed) ReactionSignals.Decision.REACTION else ReactionSignals.Decision.TURN
+        // Sure only when its form makes it a reaction, as the core decides with no meaning check (S7).
+        next != null -> when {
+          !resumed -> ReactionSignals.Decision.TURN
+          form.reacts || form.echo -> ReactionSignals.Decision.REACTION
+          else -> ReactionSignals.Decision.CANDIDATE
+        }
         nowMs - run.endMs > settings.resumeMs -> ReactionSignals.Decision.TURN
         else -> {
           val saidEnd = run.endMs - settings.sourceLagMs
@@ -141,7 +150,7 @@ class FloorTracker(var settings: ReactionSettings = ReactionSettings()) {
       val final = finals[key]
       if (final != null) {
         decision = final
-      } else if (decision == ReactionSignals.Decision.REACTION || decision == ReactionSignals.Decision.TURN) {
+      } else if (decision == ReactionSignals.Decision.REACTION || decision == ReactionSignals.Decision.CANDIDATE || decision == ReactionSignals.Decision.TURN) {
         finals[key] = decision
       }
       signals.add(ReactionSignals(session, run.utteranceId, run.family, run.text.trim(), current.family, run.startMs, run.endMs,
@@ -196,7 +205,9 @@ class ReactionBook(private val prefix: String) {
       }
       val merged = merge(entry.signals, signal)
       if (merged != entry.signals) { entry.signals = merged; entry.changed = true }
-      val open = entry.decision == ReactionSignals.Decision.PENDING || entry.decision == ReactionSignals.Decision.EMBEDDED
+      // A reaction that another session's reading makes a candidate is one (its voice, if not dropped yet, then plays).
+      val open = entry.decision == ReactionSignals.Decision.PENDING || entry.decision == ReactionSignals.Decision.EMBEDDED ||
+        (entry.decision == ReactionSignals.Decision.REACTION && merged.decision == ReactionSignals.Decision.CANDIDATE)
       if (open && merged.decision != entry.decision && merged.decision != ReactionSignals.Decision.PENDING) {
         entry.decision = merged.decision
         entry.changed = true
@@ -209,6 +220,7 @@ class ReactionBook(private val prefix: String) {
     val decisions = setOf(a.decision, b.decision)
     val decision = when {
       ReactionSignals.Decision.TURN in decisions -> ReactionSignals.Decision.TURN
+      ReactionSignals.Decision.CANDIDATE in decisions -> ReactionSignals.Decision.CANDIDATE
       ReactionSignals.Decision.REACTION in decisions -> ReactionSignals.Decision.REACTION
       ReactionSignals.Decision.EMBEDDED in decisions -> ReactionSignals.Decision.EMBEDDED
       else -> ReactionSignals.Decision.PENDING

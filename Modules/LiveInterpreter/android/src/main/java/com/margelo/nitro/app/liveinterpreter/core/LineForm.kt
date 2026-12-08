@@ -6,12 +6,16 @@ package com.margelo.nitro.app.liveinterpreter.core
  * a unit, time words, places, demonstratives and possessives are closed grammatical classes; there is no
  * list of reactions. `asks`: a question word, a choice, or a yes/no question with content of its own.
  * `tells`: it names something. `echo`: a yes/no question with no content of its own (really? 是吗？),
- * decided by behaviour, not by form.
+ * decided by behaviour, not by form. `reacts`: a reaction by form alone, with no meaning check needed
+ * (interjections and response words, a repetition, a short line led by an interjection); never with
+ * `turn`. A short line that is neither ("her phone died", 外卖到了) is for a meaning check; with none it
+ * is a turn (the core's rule S7).
  */
 class LineForm(text: String, family: String) {
   val asks: Boolean
   val tells: Boolean
   val echo: Boolean
+  val reacts: Boolean
   val turn: Boolean get() = asks || tells
 
   init {
@@ -31,6 +35,8 @@ class LineForm(text: String, family: String) {
       asks = wh || choice || (yesNo && !echoNow)
       tells = tellsNow
       echo = echoNow
+      reacts = !(asks || tells) && han.isNotEmpty() &&
+        (ZH_INTERJECTION.matches(han) || ZH_RESPONSE.matches(han) || ZH_REPETITION.matches(han) || (ZH_LEAD_ONE.containsMatchIn(han) && han.length <= 4))
     } else {
       val lower = " ${trimmed.lowercase().replace('’', '\'').replace('‘', '\'')} "
       val words = lower.split(Regex("[^a-z0-9']+")).filter { it.isNotEmpty() }
@@ -44,6 +50,8 @@ class LineForm(text: String, family: String) {
       asks = wh || choice || (question && !echoNow)
       tells = tellsNow
       echo = echoNow
+      reacts = !(asks || tells) && words.isNotEmpty() &&
+        (words.all { EN_INTERJECTION.matches(it) } || (words.size >= 2 && words.all { it == words[0] }) || (EN_INTERJECTION.matches(words[0]) && words.size <= 3))
     }
   }
 
@@ -53,6 +61,10 @@ class LineForm(text: String, family: String) {
     val ZH_MARKS = Regex("[\\s，,。.！!？?、…~～]+")
     val ZH_FINAL = Regex("[吗呢么吧啊呀嘛哦啦]+$")
     val ZH_LEAD = Regex("^[嗯啊哦噢喔哇哎唉诶欸哟呦]+")
+    val ZH_LEAD_ONE = Regex("^[嗯啊哦噢喔哇哎唉诶欸哟呦]")
+    val ZH_INTERJECTION = Regex("[嗯啊哦噢喔哇哈呀吧呢嘛啦哎唉诶欸哼嘿哟呦呐咯嘞呃喂]+")
+    val ZH_RESPONSE = Regex("(对|好|行|成|是|嗯)[的啊呀吧哦嘛]?")
+    val ZH_REPETITION = Regex("(.{1,2})\\1+")
     val ZH_TRUTH = Regex("(?:(?:不|没)?(?:真的?|假的?|是的?|对的?|可能|会))+")
     val ZH_PARTICLE_END = Regex("[吗呢么吧啊呀嘛哦啦]$")
     val ZH_TAG_SHAPE = Regex("真的?假|([\\u4e00-\\u9fff])[不没]\\1")

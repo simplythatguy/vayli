@@ -505,14 +505,14 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
       ServerEvent.TranscriptKind.OUTPUT -> {
         if (isSpeakerVoice(session.target)) echoText.played(event.text, receivedMs)
         voiceGuard.output(session.target, event.text, receivedMs)
-        val updates = tracker.translation(event.text, event.language, session.target, receivedMs)
+        val updates = tracker.translation(event.text, event.language, session.target, receivedMs, connection)
         Log.i(TAG, "output ${session.target} connection $connection -> ${updates.joinToString(",") { it.utteranceId }}")
         updates.forEach(::publish)
         voiceGuard.translation(session.target, tracker.lastTranslationUsable, receivedMs)
       }
       ServerEvent.TranscriptKind.INPUT -> {
         if (!isCaptionEcho(event.text, event.language, receivedMs)) {
-          val update = tracker.source(event.text, event.language, session.target, receivedMs)
+          val update = tracker.source(event.text, event.language, session.target, receivedMs, connection)
           Log.i(TAG, "input ${session.target} connection $connection -> ${update?.utteranceId ?: "-"}")
           val cleaned = TranscriptCleaner.clean(event.text)
           if (cleaned.isNotBlank()) voiceGuard.input(session.target, cleaned, receivedMs, tracker.lastSourceUtteranceId)
@@ -556,7 +556,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
 
   private fun decision(decision: ReactionSignals.Decision): ReactionDecision = when (decision) {
     ReactionSignals.Decision.PENDING -> ReactionDecision.PENDING
-    ReactionSignals.Decision.REACTION -> ReactionDecision.REACTION
+    // A candidate goes to the core as a reaction by behaviour; the core decides it. Its voice was played.
+    ReactionSignals.Decision.REACTION, ReactionSignals.Decision.CANDIDATE -> ReactionDecision.REACTION
     ReactionSignals.Decision.TURN -> ReactionDecision.TURN
     ReactionSignals.Decision.EMBEDDED -> ReactionDecision.EMBEDDED
   }

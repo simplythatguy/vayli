@@ -1,7 +1,9 @@
 import Foundation
 
-/// Tells a short reaction ("yeah", 对对对, "no way") from a real turn, by behaviour only, never from
-/// a list of words (docs/design/calm-transcript.md 11.11, signals S1–S5).
+/// Tells a short reaction ("yeah", 对对对, "no way") from a real turn, by behaviour and the line's own
+/// form, never from a list of reactions (docs/design/calm-transcript.md 11.11, signals S1–S7). The engine
+/// finalises a reaction only where the learning core would with no meaning check (a reaction by its form,
+/// or an echo question); a short line with content of its own is a `candidate` the core decides.
 ///
 /// The engine has one microphone, so a reaction said over someone else's speech is part of the same
 /// voice-activity utterance. What separates the two people is the script of the input transcript:
@@ -49,7 +51,11 @@ struct ReactionSettings: Equatable {
 struct ReactionSignals: Equatable {
   /// `embedded`: a word or name inside the speaker's own sentence ("明天去Costco", "pass the 酱油"):
   /// it came mid-clause, with no punctuation before it, so it is theirs, not the listener's.
-  enum Decision: Equatable { case pending, reaction, turn, embedded }
+  /// `candidate`: behaviour says reaction (short, inside the speaker's speech, and they went on), but the line is no
+  /// reaction by its own form (`LineForm.reacts`, `echo`): "her phone died", 外卖到了. The engine cannot be sure, so it
+  /// never finalises it: its voice plays as a turn's would, and the app's core decides it (a meaning check, or a turn
+  /// when there is none: rule S7 in src/core/ack.ts). Sent to JS as `reaction`.
+  enum Decision: Equatable { case pending, reaction, candidate, turn, embedded }
 
   let session: String
   let utteranceId: String
@@ -215,7 +221,8 @@ final class FloorTracker {
         decision = .turn
       } else if index + 1 < runs.count {
         resumed = runs[index + 1].startMs - run.endMs <= settings.resumeMs
-        decision = resumed ? .reaction : .turn
+        // Sure only when its form makes it a reaction, as the core decides with no meaning check (S7).
+        decision = !resumed ? .turn : form.reacts || form.echo ? .reaction : .candidate
       } else if nowMs - run.endMs > settings.resumeMs {
         decision = .turn
       } else {
@@ -228,7 +235,7 @@ final class FloorTracker {
       if index + 1 < runs.count { resumed = runs[index + 1].startMs - run.endMs <= settings.resumeMs }
       if let final = finals[key] {
         decision = final
-      } else if decision == .reaction || decision == .turn {
+      } else if decision == .reaction || decision == .candidate || decision == .turn {
         finals[key] = decision
       }
       signals.append(ReactionSignals(
@@ -285,15 +292,17 @@ final class ReactionBook {
     self.prefix = prefix
   }
 
-  /// Folds new signals in. A run counts as a turn if any session says so; else a reaction; else embedded.
+  /// Folds new signals in. A run counts as a turn if any session says so; else a candidate; else a reaction; else embedded.
   func update(_ signals: [ReactionSignals], nowMs: Double) {
     for signal in signals {
       if let index = entries.firstIndex(where: { $0.signals.family == signal.family && abs($0.signals.startMs - signal.startMs) <= Self.matchMs }) {
         var entry = entries[index]
         let merged = Self.merge(entry.signals, signal)
         if merged != entry.signals { entry.signals = merged; entry.changed = true }
-        // Reaction and turn are final; an embedded word can still grow into a turn.
-        if entry.decision == .pending || entry.decision == .embedded, merged.decision != entry.decision, merged.decision != .pending {
+        // Reaction and turn are final; an embedded word can still grow into a turn, and a reaction that another
+        // session's reading makes a candidate is one (its voice, if not dropped yet, then plays).
+        let open = entry.decision == .pending || entry.decision == .embedded || (entry.decision == .reaction && merged.decision == .candidate)
+        if open, merged.decision != entry.decision, merged.decision != .pending {
           entry.decision = merged.decision
           entry.changed = true
         }
@@ -308,6 +317,7 @@ final class ReactionBook {
 
   private static func merge(_ a: ReactionSignals, _ b: ReactionSignals) -> ReactionSignals {
     let decision: ReactionSignals.Decision = a.decision == .turn || b.decision == .turn ? .turn
+      : a.decision == .candidate || b.decision == .candidate ? .candidate
       : a.decision == .reaction || b.decision == .reaction ? .reaction
       : a.decision == .embedded || b.decision == .embedded ? .embedded : .pending
     let richer = b.units > a.units || (b.units == a.units && b.endMs > a.endMs) ? b : a

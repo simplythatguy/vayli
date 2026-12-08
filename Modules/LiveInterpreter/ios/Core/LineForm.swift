@@ -9,12 +9,17 @@ import Foundation
 /// - `tells`: a number with a unit, a time, a place, a thing pointed at or owned, an aspect, a request, someone.
 /// - `echo`: a yes/no question with no content of its own (really? is it? 是吗？ 对不对？ 不会吧？): it only echoes or
 ///   weighs what was said. Not a turn by form; behaviour decides it.
+/// - `reacts`: a reaction by form alone, with no meaning check needed: only interjections and response words (oh, wow,
+///   yeah, okay, 嗯, 哦, 哈哈), a repetition (对对对, right, right, 可以可以), or a short line led by an interjection (oh no,
+///   哦，这样). Never true when `turn` is. A short line that is neither a turn nor a reaction by its form ("her phone
+///   died", 外卖到了) is for a meaning check to judge; with none it is a turn (the core's rule S7).
 ///
 /// Both test suites read `src/core/__tests__/fixtures/line-form.json`, so the engine and the core agree line for line.
 struct LineForm: Equatable {
   let asks: Bool
   let tells: Bool
   let echo: Bool
+  let reacts: Bool
   var turn: Bool { asks || tells }
 
   /// `family`: "zh" for Chinese, anything else is read as English.
@@ -35,6 +40,10 @@ struct LineForm: Equatable {
       self.asks = wh || choice || (yesNo && !echo)
       self.tells = tells
       self.echo = echo
+      // Lengths in UTF-16 units, as the core counts them.
+      let length = (han as NSString).length
+      self.reacts = !(asks || tells) && length > 0
+        && (Self.zhInterjection.test(han) || Self.zhResponse.test(han) || Self.zhRepetition.test(han) || (Self.zhLeadOne.test(han) && length <= 4))
       return
     }
     let lower = " \(trimmed.lowercased().replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "‘", with: "'")) "
@@ -49,6 +58,9 @@ struct LineForm: Equatable {
     self.asks = wh || choice || (question && !echo)
     self.tells = tells
     self.echo = echo
+    self.reacts = !(asks || tells) && !words.isEmpty
+      && (words.allSatisfy { Self.enInterjection.test($0) } || (words.count >= 2 && words.allSatisfy { $0 == words[0] })
+        || (Self.enInterjection.test(words[0]) && words.count <= 3))
   }
 
   private static func re(_ pattern: String) -> NSRegularExpression {
@@ -61,6 +73,10 @@ struct LineForm: Equatable {
   private static let zhMarks = re("[\\s，,。.！!？?、…~～]+")
   private static let zhFinal = re("[吗呢么吧啊呀嘛哦啦]+$")
   private static let zhLead = re("^[嗯啊哦噢喔哇哎唉诶欸哟呦]+")
+  private static let zhLeadOne = re("^[嗯啊哦噢喔哇哎唉诶欸哟呦]")
+  private static let zhInterjection = re("^[嗯啊哦噢喔哇哈呀吧呢嘛啦哎唉诶欸哼嘿哟呦呐咯嘞呃喂]+$")
+  private static let zhResponse = re("^(对|好|行|成|是|嗯)[的啊呀吧哦嘛]?$")
+  private static let zhRepetition = re("^(.{1,2})\\1+$")
   private static let zhTruth = re("^(?:(?:不|没)?(?:真的?|假的?|是的?|对的?|可能|会))+$")
   private static let zhParticleEnd = re("[吗呢么吧啊呀嘛哦啦]$")
   private static let zhTagShape = re("真的?假|([\\u4e00-\\u9fff])[不没]\\1")

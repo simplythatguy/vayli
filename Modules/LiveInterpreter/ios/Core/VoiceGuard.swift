@@ -154,7 +154,8 @@ final class VoiceGuard {
         reactionDroppedMs[target, default: 0] += ms
         book.setVoice(id: stash.reactionId, .dropped, heldMs: heldMs)
         stashes[target] = nil
-      case .turn, .embedded:
+      case .turn, .embedded, .candidate:
+        // A candidate is for the app's core to decide; its voice is never dropped here.
         lastPlayedVoicedMs[target] = nowMs
         releases.append(Release(target: target, reactionId: stash.reactionId, chunks: stash.chunks))
         book.setVoice(id: stash.reactionId, .released, heldMs: heldMs)

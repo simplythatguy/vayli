@@ -16,7 +16,8 @@ fun main() {
     voice("u1", "s-owner"); voice("u2", lin); voice("u3", "s-owner")
   }
   val sure = englishCase("s-lin").signals(5000.0, 4950.0, 0.0)
-  check(sure.size == 1 && sure[0].text == "Hundred percent." && sure[0].decision == ReactionSignals.Decision.REACTION && sure[0].holderFamily == "en", "roommate's English reaction in the owner's English ($sure)")
+  // No reaction by its own form: a candidate the app's core decides (FloorTracker.swift).
+  check(sure.size == 1 && sure[0].text == "Hundred percent." && sure[0].decision == ReactionSignals.Decision.CANDIDATE && sure[0].holderFamily == "en", "roommate's English reaction in the owner's English is a candidate ($sure)")
   val unsure = englishCase(null)
   check(unsure.signals(5000.0, 4950.0, 0.0).isEmpty() && unsure.runsBySession["zh-Hans"]?.size == 1, "unsure voice: no boundary")
   val late = FloorTracker()

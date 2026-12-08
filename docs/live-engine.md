@@ -144,13 +144,27 @@ session"):
   English session that was hearing English, and owed nothing, held its drain open 3.1 s on input text
   alone, with 10 of the replacement's events waiting.
   The replacement's events wait meanwhile and follow the old one's, so the two never interleave.
-- **The replacement's repeat is dropped** (`RotationRepeat`, R2). A connection resumed from a handle
-  translates again whatever was in flight when the handle was taken, while the drained old connection
-  says it too. From the switch, the replacement's output pieces whose every word (English) or Han
-  character (Chinese) the old connection said since the replacement's handle (and one text batch,
-  1 s, before it) are dropped with the audio after them, until its first piece with a new word, or
-  10 s after the switch. A rotation at a quiet moment is untouched (the old connection said nothing
-  after the handle). Input text and every other event pass.
+- **The replacement's repeat is dropped when it is clearly the same words in the same order**
+  (`RotationRepeat`, R2; rule rewritten in R3). A connection resumed from a handle translates again
+  whatever was in flight when the handle was taken, while the drained old connection says it too.
+  From the switch, a replacement output piece is dropped only when its words (English) or Han
+  characters (Chinese) continue, or start, one contiguous run inside the tail of what the old
+  connection said since the replacement's handle (and one text batch, 1 s, before it; at most the
+  last 120 units), and that run is at least 3 words or 4 characters long. Anything else is delivered
+  and ends the filter, as does 10 s after the switch: when in doubt the owner hears a repeat, never
+  loses words. Before R3 a piece was dropped when every word or character had been said anywhere in
+  that tail, in any order, so "We can clean after we eat." after "We can eat after we clean." was
+  dropped whole, and so was Chinese made only of characters already said (然后我们再吃饭。 after
+  我们先吃饭，然后再打扫厨房。); both are tests now (`tests/swift`, `tests/kotlin`, and the probe's copy
+  in `tools/live-probe/rotationRepeat.ts` with `tests/rotationRepeat.test.ts`).
+  Audio is cut only for matched pieces. Translated audio usually follows its text, but not always: in
+  the 46 recorded probe runs, 13 of 277 voiced onsets came before any text for them, with up to 830 ms
+  of voice (one 2.35 s burst never got text). So a matched piece owns at most the voice its units take
+  at a fast pace (250 ms a word, 150 ms a character; the voice measured at 276 ms a word at its
+  fastest over 41 sessions and 195 ms a character at the 10th percentile over 44), less any voice
+  already played since the previous text piece; anything past that plays, and silence always plays.
+  A rotation at a quiet moment is untouched (the old connection said nothing after the handle). Input
+  text and every other event pass.
 - Every event carries its connection's number (1, 2, … per session), and the engine logs each
   transcript as `input|output <target> connection <n> -> <utteranceId>` (category `engine`), and each
   rotation step with connection numbers (category `session`), so a late or misplaced line can be traced
@@ -191,9 +205,11 @@ for this round, so nothing below is a new live run; the Swift and Kotlin tests r
   replacement's first seconds repeated the old connection's last words: 2.25 s of voiced audio in the
   probe ("the kitchen and living room,"), a whole sentence on the simulator ("colleague… on Sunday,
   I'll probably sleep in, and in the evening, maybe we can watch a movie together."). That repeat is
-  now dropped (`RotationRepeat`), so the replacement's new words follow the old connection's last ones
-  directly. In the probe case the new words would start 2.25 s sooner; on the simulator the whole
-  repeated sentence is gone. Not yet measured end to end with a live key.
+  now dropped when it is the same words in the same order (`RotationRepeat`), so the replacement's new
+  words follow the old connection's last ones directly. In the probe case the new words would start
+  2.25 s sooner (replayed in the tests). On the simulator the replacement reworded and reordered the
+  sentence ("colleague… on Sunday", "in the evening, maybe we can watch a movie"), so since R3 it is
+  heard again rather than risk dropping new words. Not yet measured end to end with a live key.
 - **The 25 s late line (run 1) is the replacement connection's own lag, not the client.** Run 1's
   record (`results/simulator-2026-12-07T15-07-45-552Z.json`): the rotation was forced 14 s in, so the
   deadline fell inside the Chinese paragraph (44 s), where the Chinese session is silent. Its
@@ -202,10 +218,30 @@ for this round, so nothing below is a new live run; the Swift and Kotlin tests r
   not in one burst as held-back events are released, so the client did not hold it. The line after
   ("Sure, I can cook tonight…", said at 65 s) would then be due around 90 s, after the clip stopped
   (88.8 s), which is why "the next translation was missing". The app attached the late translation to
-  that newer English utterance, the one waiting for a translation when it came: a translation more
-  than about 20 s late is shown under the wrong line. Why the server lagged is unknown; it did not
-  recur in run 2 or in the probe, and every handle in the probe runs was resumable. The connection and
-  utterance logs above are there to confirm it on the next long run.
+  that newer English utterance, the one waiting for a translation when it came. Why the server lagged
+  is unknown; it did not recur in run 2 or in the probe, and every handle in the probe runs was
+  resumable. The connection and utterance logs above are there to confirm it on the next long run.
+- **R3: a late translation goes to the line it translates, or to none** (`UtteranceTracker`, Swift and
+  Kotlin). The evidence is order and connection, not a timing guess alone: a session translates what it
+  heard in order, and it owes a translation for every utterance it transcribed in a language it
+  translates. A translation piece goes to the oldest open utterance in another language, including one
+  closed after 8 s with no translation that this session owes (it waits for its late translation at
+  most 45 s after its speech). Such an utterance is passed over only when this session does not owe
+  it, or when this connection has already shown its lag and the piece is more than 4 s later than that
+  lag for it while on time for a newer utterance it owes (the model skipped it). A fresh connection
+  (run 1: the replacement had translated nothing yet) has no known lag, so order decides. "Ran long"
+  (passing over an utterance whose translation has no sentence end) now counts from when its
+  translation began, so a late translation is not cut off after its first piece. A piece that belongs to
+  no open utterance in another language is placed nowhere (not usable, its voice silenced as for any
+  unusable piece) instead of being given to the newest open line. Replayed on run 1's timeline in
+  `tests/swift` and `tests/kotlin` (`TrackerLateCheck.kt`): the seven late pieces of 嘿，你买完菜了吗？…
+  go to "Hey, did you finish the groceries?…", none to "Sure, I can cook tonight…"; and the opposite
+  case (the line skipped, the newer line's own translation on time on a connection whose lag is known)
+  still goes to the newer line. Not run live (no key this round). Residual: if the model skips a line
+  it transcribed on a connection that has not translated anything yet, the next line's translation is
+  shown under the skipped one; no recorded run shows a skip (27 simulator runs, 144 utterances in the
+  other language: the only line left without a translation while a later one got one is run 1's late
+  line).
 
 **Not measured:** the real `goAway`. A probe connection held for 11.3 minutes (`idle-probe.ts`,
 680 s) received no `goAway`, so its `timeLeft` and the real lifetime are still unknown. The deadline
@@ -998,9 +1034,23 @@ the turn-holder's is classified; every time is when the text **arrived** (about 
 | silence | the microphone has been silent `silenceMs` since the run's words ended (arrival − 900 ms), and voice activity was not frozen by the speaker | 700 ms |
 
 Decision: not short, not inside, or after a question → `turn`; mid-clause → `embedded`; **the run asks for
-or gives something → `turn`** (`LineForm`, below; an echo question such as "Really?" is left to behaviour); holder went on → `reaction`; holder did not go on (next words
-late, `resumeMs` passed, or silence) → `turn`; else `pending`. `reaction` and `turn` are final;
-`embedded` can still become a turn if the run grows.
+or gives something → `turn`** (`LineForm`, below; an echo question such as "Really?" is left to behaviour); holder went on → `reaction`
+when the line is a reaction by its own form (`LineForm.reacts` or `echo`), otherwise a **candidate**; holder did not go on (next words
+late, `resumeMs` passed, or silence) → `turn`; else `pending`. `reaction`, candidate and `turn` are final;
+`embedded` can still become a turn if the run grows, and a `reaction` becomes a candidate if the other
+session's reading of the same run is one.
+
+**Candidates (R3).** The engine has no meaning check, so it finalises a reaction only where the learning
+core would with none: a line that is a reaction by its form (interjections and response words, a repetition,
+a short line led by an interjection; `reacts` in `lineForm`, closed grammatical classes) or an echo question.
+A short line with content of its own that is neither ("her phone died", 外卖到了, "hundred percent",
+"definitely") is a candidate: it is sent to JS as `reaction` with its signals, the app's core decides it (its
+meaning check, or a turn when there is none: rule S7 in `src/core/ack.ts`), and its held voice is **played**,
+never dropped. Before R3 the engine made every such line a reaction as soon as the speaker went on and dropped
+its translation, which the core with no meaning check keeps as a turn. Cost: such a reaction's translation is
+now heard by the other side when it was dropped before; on the core's fixture lines, 136 of the 291 lines that
+behaviour calls a reaction are candidates and 155 are reactions by form (`tests/fixtures/run-decisions.jsonl`).
+Holding the voice until the core decides would need a call from JS back to the engine, which does not exist.
 
 #### A short line's own form (R1-ENGINE, R2-PREP)
 
@@ -1025,10 +1075,17 @@ Decision order in `FloorTracker.classify`: not short, not inside, or after a que
 → `reaction` (an echo question's voice is dropped like any reaction's); the speaker stopped (silence, or `resumeMs`
 passed) → `turn` (they may be waiting for an answer). `ReactionEvent.asksQuestion` is `LineForm.asks`.
 
-**The engine and the core agree line for line.** Both read `src/core/__tests__/fixtures/line-form.json` (423 lines:
+**The engine and the core agree line for line.** Both read `src/core/__tests__/fixtures/line-form.json` (505 lines:
 every acknowledgement test line and the run texts used here), written by the core's `line-form.test.ts`:
-`sh tests/swift/run.sh` checks the Swift port (423 of 423) and `sh tests/kotlin/run.sh` the Kotlin port (423 of 423,
-compiled with the Kotlin compiler from the Gradle cache).
+`sh tests/swift/run.sh` checks the Swift port (505 of 505) and `sh tests/kotlin/run.sh` the Kotlin port (505 of 505,
+compiled with the Kotlin compiler from the Gradle cache). **Behaviour decisions too (R3):**
+`Modules/LiveInterpreter/tests/fixtures/run-decisions.jsonl` holds, for each of those lines said short inside
+the holder's speech (once the holder went on, once they stopped), the core's `reacts`, `echo`, `turn` and its
+`decideByBehaviour` result with no meaning check and with one coming; `run-decisions.test.ts` (bun) checks the file
+is what the core decides, and the Swift and Kotlin checks feed each row to `FloorTracker` and require a
+`reaction` exactly where the core says `ack` with no check, a candidate where only a check could make it one, and
+a `turn` otherwise: 1008 of 1008 rows in both (2 of 1010 rows are not one run of their own script for the engine,
+such as 666, and are skipped).
 
 Before R2-PREP every short line ending in a question mark was a turn, so "Really?" and 真的吗？ were voiced over the
 speaker, and the engine did not read the *tells* classes or question words without a mark (the core did), so such a
@@ -1060,8 +1117,10 @@ goes on and turns when the speaker stops; "No way." is still a reaction; 明天�
 
 - **Hold:** voiced translated audio of the voice that would translate a `pending` run (target language =
   the holder's) is kept in memory instead of played, unless that voice was already speaking (the end of
-  an earlier translation is never cut). `reaction` → the held audio is dropped. `turn` or `embedded` →
-  it is played at once, through the same jitter buffer. Never held longer than 3.5 s.
+  an earlier translation is never cut). `reaction` → the held audio is dropped. `turn`, `embedded` or a
+  candidate → it is played at once, through the same jitter buffer. Never held longer than 3.5 s.
+  Tested (`tests/swift`, "VoiceGuard with candidates"): "her phone died" inside Chinese is held, then
+  released when the speaker goes on; "yeah" is held, then dropped.
 - **Late reaction:** a reaction can be decided before its translation arrives (the speaker went on
   quickly). The next burst (≤ 1.5 s) from that voice within 4 s, while the holder's language still holds
   the turn, is that translation and is dropped.
@@ -1377,7 +1436,7 @@ Each decision is handled on the engine queue and:
    | `confidence` | the match's confidence, 0…1 |
    | `ownerProbability`, `ownerConfidence` | how likely this voice is the owner; how sure the module is of `ownerId` |
    | `speechSeconds` | seconds of speech the decision rests on |
-   | `isOwner` | the owner said it (module rule: owner confidence ≥ 0.8 and match ≥ 0.7) |
+   | `isOwner` | the owner said it (module rule: owner confidence ≥ 0.8 and a match to the owner's confirmed voice; R2 removed the earlier 0.7 match bar, and how sure the match is stays in `confidence`; speaker-id §3) |
    | `isFinal`, `revisesEarlier` | the early (`false`) or final decision; a final that changed the early one |
    | `startMs`, `endMs` | the segment's monotonic range |
    | `mutedVoice?` | `en` or `zh-Hans`: the translated voice the engine is **not** playing for this utterance (below). If the spoken language became known only after the decision, the event is sent once more with `mutedVoice` set when the voice is first dropped |
@@ -1493,7 +1552,8 @@ known per utterance and only from 0.6 s of speech, so this catches a reaction sa
 own; one said over the speaker is inside the speaker's utterance (flagged `overlap`, decided
 `unknown`), and "yeah" alone is under 0.6 s (`tooShort`). A same-language reaction is decided for the
 screen (`ReactionEvent`) only: the voice that would translate it is the one translating the
-turn-holder, in the same stream, so it is never held or dropped for it. Tested in `tests/swift`
+turn-holder, in the same stream, so it is never held or dropped for it. **A same-language reaction's
+translation cannot be muted separately: it is heard, in the holder's translation stream.** Tested in `tests/swift`
 ("FloorTracker by voice") and the Kotlin check; not yet seen with real voices.
 
 **How often the owner's own Chinese is still voiced back (R2, `tools/speaker-probe`, `run.sh simulate
@@ -1540,7 +1600,7 @@ Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/
 | `addOnMeterListener` | about 30 Hz while listening: `MeterEvent {bands[5], level, isVoice, isPhoneSpeaking, timestampMs}` for the listen control (4g); a still reading is sent once |
 | `addOnTimingListener` | per translated utterance: speech start, first chunk sent, first translation received, first translation heard, `lagMs` |
 | `addOnRouteListener` | `AudioRouteInfo` on start, on route changes and on fallbacks |
-| `addOnReactionListener` | `ReactionEvent` per short run said by the side not holding the turn: S1–S5 signals, decision (`pending`, `reaction`, `turn`, `embedded`), voice (`none`, `held`, `dropped`, `released`), `heldMs` (4d) |
+| `addOnReactionListener` | `ReactionEvent` per short run said by the side not holding the turn: S1–S5 signals, decision (`pending`, `reaction`, `turn`, `embedded`; a `reaction` whose voice was `released` or `none` is a candidate for the core, 4d), voice (`none`, `held`, `dropped`, `released`), `heldMs` (4d) |
 | `addOnSpeakerListener` | `SpeakerEvent` per speaker decision (early and final) with `mutedVoice` (4i); iOS only |
 
 `LiveConfig`: `apiKey`, `ownerEar` (used by `splitEars`), `ownerLanguage` (`en`), `otherLanguage` (`zh-Hans`), `ownerGain`,
@@ -1697,11 +1757,13 @@ slow, or any capture that delivered nothing.
 | `GEMINI_API_KEY=… bun tools/live-probe/probe.ts [--chunk-ms 40] clip.wav …` | two live sessions, real-time streaming. Prints per-clip lag, texts, gaps and the jitter buffer needed; writes `results/*.json`, `.txt` and the raw WAVs. Without a key it exits 2 with a message |
 | `bun tools/live-probe/replay-policy.ts` | playback policies over the recorded timelines (the table in §3) |
 | `bun tools/live-probe/analyse-wav.ts file.wav …` | holes, abrupt cuts, clicks and repeats per channel |
-| `bun test tools/live-probe/tests` | PCM framing, resampling, levels, stereo routing and mixing, protocol shapes, playback policy, stats, and the demo engine timeline (with segments) |
+| `bun test tools/live-probe/tests` | PCM framing, resampling, levels, stereo routing and mixing, protocol shapes, playback policy, stats, the demo engine timeline (with segments), and the probe's copy of the rotation repeat filter |
+| `bun test Modules/LiveInterpreter/tests/run-decisions.test.ts` | `tests/fixtures/run-decisions.jsonl` is what the core's `lineForm` and `decideByBehaviour` decide (rewrite with `UPDATE_RUN_DECISIONS=1`) |
+| `sh Modules/LiveInterpreter/tests/kotlin/run.sh` (needs `JAVA_HOME`, openjdk 17) | the Android core's `LineForm` and run decisions against the core's fixtures, `HeldAudio`, the rotation rules, the floor tracker's voice boundary, and the utterance tracker on run 1's late translation, on the JVM |
 | `bun tools/live-probe/mixed-clips.ts` | makes the mixed-language and reaction clips (`mix-*`, `ack-*`, `platform-*`) and a `.json` beside each with where every part was placed |
 | `bun tools/live-probe/timeline.ts results/<run>.json clips/<clip>.json` | what each session returned over time for one probe run of one composed clip (probe with `--gap-ms 1000`) |
 | `sh Modules/LiveInterpreter/tests/swift/replay/run.sh results/<run>.json clips/<clip>.json [--chunks] [--no-hold] [--no-repeats]` | replays a recorded run through the Swift `VoiceGuard`: every reaction decision, held, dropped and released audio, with the reason for each dropped chunk |
-| `sh Modules/LiveInterpreter/tests/swift/run.sh` | the Swift core compiled with `swiftc` on macOS: resampler (chunk-edge continuity, anti-aliasing), chunker, routing, jitter buffer, stats, backoff, ring buffer, WAV, VAD, protocol, utterance tracker, output plan, echo gate, script detection, the meter (band split, scaling, attack and release, floor adaptation, voice gate and hangover, muting, pacing, recorded clips) |
+| `sh Modules/LiveInterpreter/tests/swift/run.sh` | the Swift core compiled with `swiftc` on macOS: resampler (chunk-edge continuity, anti-aliasing), chunker, routing, jitter buffer, stats, backoff, ring buffer, WAV, VAD, protocol, utterance tracker, output plan, echo gate, script detection, the rotation repeat filter, the run decisions against the core's fixture, the voice guard's candidates, a late translation (run 1), the meter (band split, scaling, attack and release, floor adaptation, voice gate and hangover, muting, pacing, recorded clips) |
 | `sh Modules/LiveInterpreter/tests/swift/capture/run.sh [seconds]` | capture stress: many start/stop and route-change cycles, a slow engine queue and a slow reader; fails on a stale delivery or a waiting audio thread (§7, "Capture") |
 | `sh Modules/LiveInterpreter/tests/swift/voice/run.sh <24 kHz wav> [minutes]` | the real `TranslationVoice` held for minutes (macOS, offline rendering): memory while holding and playing out, and that every held chunk plays (§4.2, "Held audio") |
 | `GEMINI_API_KEY=… bun tools/live-probe/probe.ts --rotate-at-ms 14000 --rotation cut\|drain\|pause\|idle [--rotate-deadline-ms N] …` | forces a connection rotation mid-stream with each policy (§1, "Connection rotation") |
@@ -1727,8 +1789,8 @@ slow, or any capture that delivered nothing.
 - `earsAndSpeaker` on a real phone (tier chosen, switch time, speaker loudness, echo with a real
   room), the left/right split, AirPods latency and screen-locked listening are untested on a device.
   The simulator cannot show them; §4 has the procedure.
-- The Android engine compiles (`bun run android --build-only`: BUILD SUCCESSFUL) but has not been
-  run; there was no emulator or device session.
+- The Android engine compiles (`bun run android --build-only`: BUILD SUCCESSFUL, last run in R3 with
+  the R2 and R3 engine changes) but has not been run; there was no emulator or device session.
 - Bud count: no public API on iOS or Android. `auto` guesses one bud when earbuds are connected and
   says so (`isModeGuess`).
 - `speakerTurns` needs people to let the phone finish (§4).
@@ -1749,88 +1811,23 @@ slow, or any capture that delivered nothing.
   drain rule were checked on recorded rotations only (no live key in R2). A long session on the
   phone is the first real test: look for "forcing a connection rotation" (debug) or a rise in
   `PlaybackStats.rotations`, the `session` log's "repeated … pieces" line, and listen for a repeated or
-  missing phrase around it. A translation more than about 20 s late is shown under the newer line
-  waiting for one (run 1).
+  missing phrase around it. A late translation now goes to the line it translates (§1, R3), checked
+  on run 1's recorded timeline only.
 - Speaker identity (4i) is iOS only and was measured on real recorded voices through the simulator,
   not with a phone on a table: how often the owner's own Chinese still reaches their ear and how often
   a roommate's translation is wrongly muted must be counted on house recordings (speaker-id §10).
 - Android's versions of the R1-ENGINE changes (capture generations, held audio with a file and a pump,
   rotation, questions, clip folder) have never run on a device or emulator. The pure parts (`LineForm`,
-  `HeldAudio`, `RotationRepeat`, `RotationPlan.owesOutput`, the floor tracker's voice boundary) are
-  compiled and checked on the JVM by `tests/kotlin/run.sh`; the rest is not tested.
+  `HeldAudio`, `RotationRepeat`, `RotationPlan.owesOutput`, the floor tracker's voice boundary and run
+  decisions, the utterance tracker's late translation) are compiled and checked on the JVM by
+  `tests/kotlin/run.sh`; the rest is not tested.
 - The owner's own words passed through inside a running translation ("Oh no," in English inside the
   Chinese→English stream) are still heard; they cannot be cut without cutting the translation.
 
-## 10. Plan: speaker identity without enrollment (E2; not built)
+## 10. History: the speaker identity plan
 
-E2 (do not voice a translation back to the person who said it) and the "who said it" line both need
-to know the speaker. The owner cannot ask roommates to record samples, so identity is learned
-passively. This is the plan for the coordinator to schedule; nothing of it is built.
-
-**Where it runs.** Natively, inside `Modules/LiveInterpreter`, on its own low-priority serial queue.
-The engine already keeps the last 2 minutes of 16 kHz microphone audio (`MicRingBuffer`) and knows
-each utterance's sample range, so the identity worker reads from there and never touches the audio
-thread or the sockets. JavaScript only receives the result.
-
-**Model and runtime.** A CAM++-class speaker embedding (3D-Speaker CAM++, about 7.2M parameters,
-192-dimensional embedding, 16 kHz input). The earlier research (reports/Realtime English Chinese
-translation app.md) cites FluidAudio's port at 0.48% EER on Mandarin AISHELL-1 trials, with mean
-cosine similarity 0.805 for the same speaker and 0.256 for different speakers (third-party port).
-Two runtimes fit an iPhone 14:
-- **FluidAudio** (Swift, Core ML, Apache-2.0): the iOS-native option named in that report; Core ML
-  can use the Neural Engine and keeps the CPU free for the sockets.
-- **sherpa-onnx** (ONNX Runtime, C API with Swift and Kotlin wrappers): one implementation for both
-  iOS and Android, CPU only. From memory, not re-checked: it ships 3D-Speaker CAM++ ONNX files of
-  roughly 28 MB.
-Pick by a measurement on the phone (below); Android needs sherpa-onnx or ONNX Runtime either way.
-
-**How it works (online clustering, no enrollment).**
-1. For each utterance, and for every 1.5 s window with 0.75 s hop inside a long one, compute an
-   embedding from voiced audio only (skip windows the echo gates or the own-playback gate covered,
-   and windows with two voices: the reaction runs of 4d mark where a second person spoke).
-2. Compare with the known speakers' centroids by cosine similarity. Accept the best match when it
-   clears a threshold and beats the runner-up by a margin (start at 0.55 and 0.10; tune on house
-   recordings). Otherwise start a provisional speaker; it becomes "Speaker N" after about 6 s of
-   speech. Merge two speakers whose centroids come within 0.7. Update a centroid only from confident
-   matches (running mean).
-3. Utterances under about 1.5 s carry the previous speaker forward unless the embedding clearly
-   disagrees: short-utterance EER rises steeply (about 20% at 1 s and 8.9% at 2 s for one baseline,
-   cited in the same report).
-4. Keep centroids per language as well as overall: the report found no measurement of one person
-   switching languages, and same-language different-speaker pairs score more alike.
-5. Persist the centroids on the device (app files, never synced) so the roommates are the same
-   "Speaker 1/2" tomorrow and keep the names the owner gave them.
-
-**Who is the owner, passively.** Seed the owner from the speech the app is surest is theirs: long
-English runs (the roommates do not speak English), confirmed over the first minutes; a roommate
-speaking English later is then told apart by voice. If the dual-route tier delivers the AirPod's
-microphone as a second input (4b, unverified), the AirPod's near-field signal is a much stronger
-owner signal and should seed and confirm the owner's centroid.
-
-**How it attaches.** Each utterance, run (4d) and transcript turn gets `speakerId` and
-`speakerConfidence`. The decision for an utterance is needed before its translation is heard
-(1.5–2.5 s after it starts): an embedding of the first 1.5 s is ready about 1.5 s in, plus compute.
-- Engine additions: `SpeakerEvent { utteranceId, startMs, endMs, speakerId, isOwner, confidence }`
-  (and later corrections), optional `speakerId` on `TranscriptEvent` and `ReactionEvent`,
-  `getSpeakers()` (id, seconds heard, owner or not) and `forgetSpeakers()`.
-- E2 uses the existing `VoiceGuard` hold: an utterance said by the owner in Chinese holds the EN
-  voice until the speaker is known, then drops it (the owner already knows what they said; the
-  English stays on screen); a roommate's English drops the ZH voice. Reactions' S1 becomes "a
-  different speaker", which also catches a roommate's English "yeah" inside another roommate's
-  Chinese.
-- Turns on screen switch side by speaker instead of language (calm-transcript 11.5, 11.6).
-
-**Cost next to the live sessions (estimates, to measure).** Memory: the model plus runtime, about
-30–60 MB. Compute: one embedding of 1.5 s every 0.75 s while someone speaks. No A15 figure is
-published for CAM++ (the report says so for its whole stack); for a 7M-parameter network on 1.5 s of
-audio, expect milliseconds to tens of milliseconds per embedding on the CPU, which is a few percent
-of one core, less on the Neural Engine. The live path today is two WebSockets, the audio engine and
-the resampler; its own CPU on a device is also unmeasured.
-
-**Steps.** (1) On the iPhone 14: time and profile FluidAudio CAM++ and sherpa-onnx CAM++ on 1.5 s
-windows, CPU and memory, while live translation runs. (2) Record 20–30 minutes of real house talk
-(the owner and each roommate, both languages, the phone on the table) and label who spoke; measure
-identification accuracy by utterance length, for the same-gender pair, and for a person switching
-language; tune threshold and margin. (3) Build the worker, `SpeakerEvent` and the E2 hold. (4) Measure
-E2 on the recordings: how often the owner's own Chinese is still voiced to them, and how often a
-roommate's translation is wrongly dropped (this one must be near zero).
+Before R1 this section held the plan for speaker identity without enrollment, written when nothing of it
+was built. It is built: the module is `Modules/SpeakerId` (docs/speaker-id.md: model, measurements, the
+owner inferred passively, corrections), and the engine's side is §4i (segments out, decisions in, not
+voicing a translation back to its speaker, reactions told apart by voice). The plan's text is in the git
+history of this file.

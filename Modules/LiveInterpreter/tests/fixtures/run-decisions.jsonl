@@ -1,0 +1,1010 @@
+{"text":"yeah","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"yeah","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"yep","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"yep","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"yes","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"yes","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"mm-hm","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"mm-hm","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"uh-huh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"uh-huh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"right","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"right","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"right, right","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"right, right","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"totally","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"totally","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"definitely","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"definitely","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"hundred percent","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"hundred percent","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"agreed","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"agreed","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"exactly","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"exactly","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"true","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"true","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"for sure","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"for sure","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"wow","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"wow","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh wow","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh wow","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"really?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"really?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"no way","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"no way","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"seriously?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"seriously?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"that's crazy","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"that's crazy","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh no","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh no","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh my god","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh my god","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"damn","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"damn","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"nice","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"nice","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"cool","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"cool","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"okay","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"okay","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"got it","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"got it","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"I see","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"I see","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"makes sense","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"makes sense","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"fair enough","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"fair enough","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"haha","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"haha","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"no kidding","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"no kidding","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"are you kidding","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"are you kidding","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"sure","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"sure","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"of course","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"of course","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"same","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"same","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"me too","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"me too","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"ugh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"ugh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"interesting","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"interesting","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"that sucks","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"that sucks","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"good for you","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"good for you","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh nice","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh nice","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"wait, really?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"wait, really?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"嗯","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"嗯","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"嗯嗯","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"嗯嗯","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"对","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"对","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"对对对","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"对对对","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"是的","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"是的","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"是啊","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"是啊","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"好","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好的","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"好的","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"行","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"行","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"没错","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"没错","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"真的吗","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"真的吗","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"真的假的","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"真的假的","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"不会吧","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"不会吧","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我去","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"我去","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哇","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哇","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"天哪","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"天哪","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"啊","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"啊","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哦","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哦","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哦哦","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哦哦","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"原来如此","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"原来如此","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"这样啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"这样啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"是吗","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"是吗","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"对啊","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"对啊","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"可不是","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"可不是","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"就是","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"就是","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"确实","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"确实","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"有道理","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"有道理","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"太好了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"太好了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"厉害","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"厉害","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"牛","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"牛","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哈哈","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哈哈","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"不是吧","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"不是吧","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好吧","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"好吧","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"明白","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"明白","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"懂了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"懂了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"了解","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"了解","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"当然","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"当然","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"肯定","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"肯定","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"一样","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"一样","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我也是","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"我也是","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"天啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"天啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"太惨了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"太惨了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"服了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"服了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"绝了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"绝了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"no.","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"no.","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"at six","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"at six","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"Tuesday","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"Tuesday","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"two hundred?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"two hundred?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"yeah, but I think we should call him","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"yeah, but I think we should call him","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"wait, what did he say?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"wait, what did he say?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"no, the other one","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"no, the other one","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"the blue one","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"the blue one","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"I already paid","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"I already paid","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"不在","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"不在","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"六点","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"六点","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"在","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"在","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"两百块？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"两百块？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"对，但是我觉得应该再打一次","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"对，但是我觉得应该再打一次","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"等一下，他说什么？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"等一下，他说什么？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"不是这个","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"不是这个","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我已经付了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"我已经付了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好啊","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"好啊","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh really","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh really","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"huh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"huh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"gotcha","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"gotcha","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"no shot","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"no shot","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"bet","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"bet","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh man","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh man","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"yikes","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"yikes","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"aw","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"aw","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"ha, nice","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"ha, nice","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"right on","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"right on","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh, okay","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh, okay","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"ooh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"ooh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh dear","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh dear","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"that's wild","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"that's wild","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"love that","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"love that","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"mhm","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"mhm","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"say less","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"say less","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"fr","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"fr","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"lol","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"lol","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"that's fair","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"that's fair","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"嗯哼","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"嗯哼","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"是嘛","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"是嘛","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好家伙","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"好家伙","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"可以可以","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"可以可以","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"那肯定","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"那肯定","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"对呀","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"对呀","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哎呀","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哎呀","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"真不错","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"真不错","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"还行","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"还行","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我知道","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"我知道","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"这么惨","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"这么惨","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"真的啊","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"真的啊","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哈哈哈","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哈哈哈","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好好好","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"好好好","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"行行行","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"行行行","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"那倒是","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"那倒是","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"是这样","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"是这样","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"天呐","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"天呐","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"666","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"666","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"有意思","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"有意思","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"how much?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"how much?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"who?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"who?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"which one?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"which one?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"tomorrow?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"tomorrow?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"I can't tomorrow","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"I can't tomorrow","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"call him now","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"call him now","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"it's in my room","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"it's in my room","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"use mine","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"use mine","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"多少钱？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"多少钱？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"谁啊？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"谁啊？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"在我房间","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"在我房间","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"用我的吧","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"用我的吧","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我明天不在","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"我明天不在","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"几点来？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"几点来？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我来付","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"我来付","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"别买了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"别买了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"how much was it?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"how much was it?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"who's coming?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"who's coming?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"what time?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"what time?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"where is it?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"where is it?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"which day?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"which day?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"when?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"when?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"why?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"why?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"how long?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"how long?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"is it far?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"is it far?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"can I come?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"can I come?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"you coming?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"you coming?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"did you pay?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"did you pay?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"is he home?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"is he home?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"wait, which one?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"wait, which one?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"tonight?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"tonight?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"how many?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"how many?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"what for?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"what for?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"at the new place?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"at the new place?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"should I call?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"should I call?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"do we need milk?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"do we need milk?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"at seven","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"at seven","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"on Friday","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"on Friday","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"I'll pay","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"I'll pay","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"it's mine","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"it's mine","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"not me","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"not me","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"next week","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"next week","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"in the fridge","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"in the fridge","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"fifty bucks","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"fifty bucks","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"my mom called","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"my mom called","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"the red one","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"the red one","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"I'm out tonight","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"I'm out tonight","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"don't buy it","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"don't buy it","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"什么时候？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"什么时候？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"在哪儿？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"在哪儿？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"谁说的？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"谁说的？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"几个人？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"几个人？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"为什么？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"为什么？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"怎么了？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"怎么了？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"要多久？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"要多久？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"远不远？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"远不远？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"你去吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"你去吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"他在家吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"他在家吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"今天吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"今天吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哪个？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"哪个？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"你付了吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"你付了吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"要我帮你吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"要我帮你吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"几号？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"几号？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"贵不贵？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"贵不贵？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"跟谁？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"跟谁？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"去哪儿吃？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"去哪儿吃？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"那你呢？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"那你呢？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好不好？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"好不好？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"七点","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"七点","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"星期五","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"星期五","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我来买","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"我来买","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"在冰箱里","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"在冰箱里","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"下个星期","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"下个星期","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"五十块","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"五十块","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我妈打电话了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"我妈打电话了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"红色那个","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"红色那个","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我今晚不在","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"我今晚不在","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"别吃了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"别吃了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我已经买了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"我已经买了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"放桌子上","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"放桌子上","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh boy","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh boy","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"geez","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"geez","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"whoa","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"whoa","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh snap","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh snap","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"amazing","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"amazing","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"aw man","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"aw man","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"ha","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"ha","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh totally","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh totally","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"uh oh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"uh oh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"wild","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"wild","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"mm, okay","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"mm, okay","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"sure thing","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"sure thing","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh dang","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh dang","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh my gosh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh my gosh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"you serious?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"you serious?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"good lord","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"good lord","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哇塞","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哇塞","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"真的呀","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"真的呀","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"这样子啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"这样子啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"太棒了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"太棒了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好厉害","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"好厉害","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我的天","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"我的天","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"可以啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"可以啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好吧好吧","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"好吧好吧","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"没毛病","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"没毛病","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"对对","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"对对","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"嗯嗯嗯","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"嗯嗯嗯","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"不会吧？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"不会吧？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哦，是吗","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哦，是吗","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好惨","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"好惨","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"笑死","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"笑死","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"绝绝子","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"绝绝子","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"who said that?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"who said that?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"for how long?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"for how long?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"the big one?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"the big one?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"is that today?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"is that today?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"you want some?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"you want some?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"can you grab it?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"can you grab it?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"my bad, it's yours","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"my bad, it's yours","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"around nine","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"around nine","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"three of them","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"three of them","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"upstairs","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"upstairs","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"just once","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"just once","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"his brother","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"his brother","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"with Lin","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"with Lin","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"no, Thursday","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"no, Thursday","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"I paid already","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"I paid already","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"Lin's coming too","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"Lin's coming too","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"after dinner","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"after dinner","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"ask her","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"ask her","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"on the counter","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"on the counter","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"ten minutes","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"ten minutes","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"which store?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"which store?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"since when?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"since when?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"how come?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"how come?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"both","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"both","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"谁的？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"谁的？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"多大？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"多大？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哪家？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"哪家？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"你也去？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"你也去？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"明早吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"明早吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"九点左右","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"九点左右","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"三个","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"三个","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"楼上","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"楼上","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"就一次","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"就一次","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"他哥哥","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"他哥哥","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"跟小林","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"跟小林","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"不是，星期四","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"不是，星期四","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我付过了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"我付过了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"小林也来","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"小林也来","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"吃完饭以后","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"吃完饭以后","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"问她","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"问她","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"在桌上","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"在桌上","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"十分钟","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"十分钟","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"坏了吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"坏了吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"要钱吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"要钱吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"能退吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"能退吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"怎么办？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"怎么办？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"谁买的？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"谁买的？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"用这个","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"用这个","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"aha","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"aha","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"ooh, nice","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"ooh, nice","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh gosh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh gosh","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"no!","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"no!","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"good","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"good","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"perfect","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"perfect","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"lovely","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"lovely","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"awesome","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"awesome","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"classic","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"classic","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh, yikes","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh, yikes","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"yeah yeah","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"yeah yeah","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"for real","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"for real","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"right?","language":"en","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"right?","language":"en","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh nice one","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh nice one","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"mm hmm","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"mm hmm","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"great","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"great","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"ew","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"ew","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh my","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh my","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"dang","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"dang","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"word","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"word","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哇哦","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哇哦","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"妈呀","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"妈呀","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"啧啧","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"啧啧","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好好","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"好好","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"厉害了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"厉害了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"完了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"完了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"可以的","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"可以的","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"牛啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"牛啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我晕","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"我晕","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哎哟","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哎哟","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"唉","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"唉","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哦豁","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哦豁","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"确实确实","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"确实确实","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"太好了吧","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"太好了吧","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"没想到","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"没想到","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"那可不","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"那可不","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"也是","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"也是","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"对哦","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"对哦","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好家伙啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"好家伙啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"真的是","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"真的是","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"is it?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"is it?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"did he?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"did he?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"you did?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"you did?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh really?","language":"en","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh really?","language":"en","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"no way?","language":"en","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"no way?","language":"en","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"is it really?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"is it really?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"honestly?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"honestly?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh yeah?","language":"en","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh yeah?","language":"en","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"can't be?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"can't be?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"no kidding?","language":"en","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"no kidding?","language":"en","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"did she really?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"did she really?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"wait, seriously?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"wait, seriously?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"are you sure?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"are you sure?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"是吗？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"是吗？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"真的吗？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"真的吗？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"真的假的？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"真的假的？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"对吗？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"对吗？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"是不是？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"是不是？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哦，是吗？","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哦，是吗？","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"真的？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"真的？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"不是吧？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"不是吧？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"啊？","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"啊？","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"对不对？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"对不对？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"不可能吧？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"不可能吧？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"是真的吗？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"是真的吗？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"真的啊？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"真的啊？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"会吗？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"会吗？","language":"zh","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"是吧？","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"是吧？","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"how much","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"how much","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"what time","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"what time","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"where","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"where","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"you hungry?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"you hungry?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"tea or coffee?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"tea or coffee?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"today or tomorrow?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"today or tomorrow?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"are you coming?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"are you coming?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"the red one?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"the red one?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"is it broken?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"is it broken?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"do we have rice?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"do we have rice?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"Costco?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"Costco?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"want some?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"want some?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"broken?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"broken?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"which","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"which","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"多少钱","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"多少钱","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"几点","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"几点","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"谁啊","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"谁啊","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"怎么了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"怎么了","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"你吃了吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"你吃了吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"好吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"行不行？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"行不行？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"要不要？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"要不要？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"还是明天？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"还是明天？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"冰箱里？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"冰箱里？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"明早？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"明早？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"他呢？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"他呢？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"是你的吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"是你的吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"去不去？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"去不去？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"有米吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"有米吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"can I?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"can I?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"are you okay?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"are you okay?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"for real?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"for real?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"okay?","language":"en","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"okay?","language":"en","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"能吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"能吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"你确定吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"你确定吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好吧？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"好吧？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"可以吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"可以吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"有吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"有吗？","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"by the door","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"by the door","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"Mike did","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"Mike did","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"tell Sam","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"tell Sam","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"not yet","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"not yet","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"my turn","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"my turn","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"the landlord","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"the landlord","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"take the bus","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"take the bus","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"next door","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"next door","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"a few","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"a few","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"twenty","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"twenty","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"in an hour","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"in an hour","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"her phone died","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"her phone died","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"only two","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"only two","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"we're out of soap","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"we're out of soap","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"try the other key","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"try the other key","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"Sarah has it","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"Sarah has it","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"downstairs","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"downstairs","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"without sugar","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"without sugar","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"call the plumber","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"call the plumber","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"nobody told me","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"nobody told me","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"same time?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"same time?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"the cheap one","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"the cheap one","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"on Sunday","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"on Sunday","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"he left early","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"he left early","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我没钱了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"我没钱了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"房东来过","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"房东来过","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"他不在家","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"他不在家","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"下周吧","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"下周吧","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"放门口","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"放门口","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"用我的卡","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"用我的卡","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"打给他","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"打给他","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"小王知道","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"小王知道","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我男朋友","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"我男朋友","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"两个人","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"两个人","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"坐地铁","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"坐地铁","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"走路去","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"走路去","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"外卖到了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"外卖到了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我买了牛奶","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"我买了牛奶","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"水不热","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"水不热","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"你室友呢","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"你室友呢","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"在楼下","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"在楼下","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"叫他来","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"叫他来","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"明天再说","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"明天再说","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"没电了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"没电了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我妈也说过","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"我妈也说过","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"他们搬走了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"他们搬走了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"别告诉她","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"别告诉她","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"要排队","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"要排队","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"no way!","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"no way!","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"huh, okay","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"huh, okay","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"ugh, seriously","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"ugh, seriously","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"that's awful","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"that's awful","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"so cool","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"so cool","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"nice!","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"nice!","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"sweet","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"sweet","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh no way","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh no way","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"hah","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"hah","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"mm yeah","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"mm yeah","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh god","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh god","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"how nice","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"how nice","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"brutal","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"brutal","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oof","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"oof","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"too funny","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"too funny","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"neat","language":"en","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"neat","language":"en","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"oh shoot","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"oh shoot","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"真的","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"真的","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"好棒","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"好棒","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"不错啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"不错啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"可怜","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"可怜","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"惨了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"惨了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哈哈哈哈","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哈哈哈哈","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"我靠","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"我靠","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"离谱","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"离谱","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"太扯了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"太扯了","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"是哦","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"是哦","language":"zh","reacts":true,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"这么厉害","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"这么厉害","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"哎呀呀","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"哎呀呀","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"对的对的","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"对的对的","language":"zh","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"有意思啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"有意思啊","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"真行","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"真行","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"服气","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"服气","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"吓人","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"吓人","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"What time?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"What time?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"Really?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"Really?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"How much?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"How much?","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"No way.","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"No way.","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"Yeah,","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"Yeah,","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"Okay, sure.","language":"en","reacts":true,"echo":false,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"Okay, sure.","language":"en","reacts":true,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"how much is it","language":"en","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"how much is it","language":"en","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"Seriously?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"Seriously?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"Is it?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":true,"offline":"ack","checked":"ack"}
+{"text":"Is it?","language":"en","reacts":false,"echo":true,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"没错。","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":true,"offline":"turn","checked":"ack"}
+{"text":"没错。","language":"zh","reacts":false,"echo":false,"turn":false,"resumed":false,"offline":"turn","checked":"turn"}
+{"text":"这个","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":true,"offline":"turn","checked":"turn"}
+{"text":"这个","language":"zh","reacts":false,"echo":false,"turn":true,"resumed":false,"offline":"turn","checked":"turn"}

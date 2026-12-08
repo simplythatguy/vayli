@@ -34,6 +34,7 @@ import {
 } from '../../src/live/protocol'
 import { chunkSamples, frameChunks, level } from '../../src/live/pcm'
 import { readWav } from './wav'
+import { REPEAT_BATCH_MS, RotationRepeat } from './rotationRepeat'
 
 type Rotation = 'cut' | 'drain' | 'pause' | 'idle'
 type Options = {
@@ -89,8 +90,8 @@ type Session = {
   /** `pause` mode: the replacement is set up and waits for the speaker's next pause. */
   waiting: { socket: WebSocket; requestedAt: number; readyAt: number } | undefined
   rotation: { requestedAt: number; readyAt: number; switchedAt: number; oldClosedAt: number; oldLastEventAt: number; heldBackCount: number } | undefined
-  /** The engine's RotationRepeat: what the old connection said since the replacement's handle, and what was dropped. */
-  repeat: { said: Set<string>; state: 'undecided' | 'repeating' | 'done'; switchedAt: number; dropped: string[] } | undefined
+  /** The engine's RotationRepeat (rotationRepeat.ts): the old connection's words since the replacement's handle, and what was dropped. */
+  repeat: RotationRepeat | undefined
   /** The active connection's output text with arrival times, and when the replacement's handle arrived. */
   outputs: { at: number; text: string }[]
   replacementHandleAt: number
@@ -108,27 +109,15 @@ function owesOutput(event: ServerEvent, pcm: Int16Array | undefined, target: Tar
   return family !== (target === 'en' ? 'en' : 'zh')
 }
 
-/** RotationRepeat.units: lower-cased words and single Han characters. */
-function repeatUnits(text: string): string[] {
-  return text.toLowerCase().replace(/’/g, "'").match(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]|[\p{L}\p{N}']+/gu) ?? []
-}
-
-/** RotationRepeat.deliver: drops the replacement's output pieces that only repeat the old connection's words, and the audio after them. */
+/** RotationRepeat.deliver for one received item of the replacement. */
 function keepFromReplacement(session: Session, item: Received): boolean {
-  const filter = session.repeat
-  if (filter === undefined || filter.state === 'done') return true
-  if (item.at - filter.switchedAt > REPEAT_WINDOW_MS) { filter.state = 'done'; return true }
-  if (item.pcm !== undefined) return filter.state !== 'repeating'
-  if (item.event.type !== 'transcript' || item.event.kind !== 'output') return true
-  const units = repeatUnits(item.event.text)
-  if (units.length === 0) return filter.state !== 'repeating'
-  if (units.every((unit) => filter.said.has(unit))) {
-    filter.state = 'repeating'
-    filter.dropped.push(item.event.text)
-    return false
+  if (session.repeat === undefined) return true
+  if (item.pcm !== undefined) {
+    const span = voicedSpan(item.pcm, OUTPUT_SAMPLE_RATE)
+    return session.repeat.deliver({ kind: 'audio', voicedMs: span === undefined ? 0 : ((span[1] - span[0]) / OUTPUT_SAMPLE_RATE) * 1000 }, item.at)
   }
-  filter.state = 'done'
-  return true
+  const event = item.event
+  return session.repeat.deliver(event.type === 'transcript' && event.kind === 'output' ? { kind: 'output', text: event.text } : { kind: 'other' }, item.at)
 }
 
 /** The engine's drain rule (TranslateSession.swift): quiet this long, or at most this long in all. */
@@ -137,9 +126,6 @@ const DRAIN_MAX_MS = 6000
 /** The engine's pause rule: this long without a voiced 10 ms frame, or at most this long a wait. */
 const PAUSE_MS = 150
 const SWITCH_MAX_WAIT_MS = 4000
-/** RotationRepeat: the window after the switch, and the text batch before the handle that counts as after it. */
-const REPEAT_WINDOW_MS = 10_000
-const REPEAT_BATCH_MS = 1000
 /** `idle`: the speaker silent this long (the voice detector's end of an utterance)… */
 const IDLE_SPEECH_MS = 600
 /** …and the connection quiet this long, then a handle that arrived after both. */
@@ -210,7 +196,7 @@ function openSession(apiKey: string, target: TargetLanguage): Promise<Session> {
         const meaningful = event.type === 'transcript' || (pcm !== undefined && voicedSpan(pcm, OUTPUT_SAMPLE_RATE) !== undefined)
         if (meaningful && session.connection === 0) session.lastMeaningfulAt = at
         if (session.rotation !== undefined && owesOutput(event, pcm, target)) session.rotation.oldLastEventAt = at
-        if (session.repeat !== undefined && event.type === 'transcript' && event.kind === 'output') for (const unit of repeatUnits(event.text)) session.repeat.said.add(unit)
+        if (session.repeat !== undefined && event.type === 'transcript' && event.kind === 'output') session.repeat.oldSaid(event.text)
         if (event.type === 'setupComplete') {
           session.setupAt = at - startedAt
           resolve(session)
@@ -260,8 +246,7 @@ function switchOver(session: Session, replacement: WebSocket, mode: Rotation, re
   session.connection = 1
   session.waiting = undefined
   session.rotation = { requestedAt, readyAt, switchedAt: at, oldClosedAt: at, oldLastEventAt: at, heldBackCount: 0 }
-  const said = new Set(session.outputs.filter((output) => output.at >= session.replacementHandleAt - REPEAT_BATCH_MS).flatMap((output) => repeatUnits(output.text)))
-  session.repeat = { said, state: 'undecided', switchedAt: at, dropped: [] }
+  session.repeat = new RotationRepeat(at, session.outputs.filter((output) => output.at >= session.replacementHandleAt - REPEAT_BATCH_MS).map((output) => output.text))
   if (mode === 'cut') {
     old.close(1001)
     return

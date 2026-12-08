@@ -7,6 +7,10 @@ package com.margelo.nitro.app.liveinterpreter.core
 class UtteranceTracker(private val runId: String) {
   private var counter = 0
   val utterances = ArrayList<Utterance>()
+  /** Closed after waiting with no translation, still owed by a session that transcribed them (UtteranceTracker.swift). */
+  private val awaiting = HashSet<String>()
+  /** Per session: the connection whose lag is known, and that lag. */
+  private val knownLag = HashMap<String, Pair<Int, Double>>()
 
   fun utterance(id: String): Utterance? = utterances.firstOrNull { it.id == id }
 
@@ -28,7 +32,7 @@ class UtteranceTracker(private val runId: String) {
   var lastSourceUtteranceId = ""
     private set
 
-  fun source(raw: String, language: String, sessionTarget: String, atMs: Double): TranscriptUpdate? {
+  fun source(raw: String, language: String, sessionTarget: String, atMs: Double, connection: Int = 0): TranscriptUpdate? {
     val text = TranscriptCleaner.clean(raw)
     if (text.isBlank()) return null
     val open = utterances.filter { !it.isSourceFinal }
@@ -62,16 +66,26 @@ class UtteranceTracker(private val runId: String) {
     return Pair(utterance.id, utterance.translation.trim().length)
   }
 
-  fun translation(raw: String, language: String, sessionTarget: String, atMs: Double): List<TranscriptUpdate> {
+  /** A piece that belongs to no open utterance is placed nowhere: not usable, its voice not heard (UtteranceTracker.swift). */
+  fun translation(raw: String, language: String, sessionTarget: String, atMs: Double, connection: Int = 0): List<TranscriptUpdate> {
     val text = SpokenLanguage.cleanTranslation(raw)
     if (text.isEmpty()) return emptyList()
     val updates = ArrayList<TranscriptUpdate>()
-    val target = translationTarget(sessionTarget, atMs, updates)
+    val target = translationTarget(sessionTarget, connection, atMs, updates)
+    if (target == null) {
+      lastTranslationUsable = false
+      return updates
+    }
     val readBack = target.spokenFamily == LanguageFamily.of(sessionTarget)
     val otherStream = target.translationSession.isNotEmpty() && target.translationSession != sessionTarget
     if (readBack || otherStream) {
       lastTranslationUsable = false
       return updates
+    }
+    if (target.translation.isEmpty()) {
+      if (target.isTranslationFinal && awaiting.remove(target.id)) target.isTranslationFinal = false
+      knownLag[sessionTarget] = Pair(connection, atMs - target.speechStartMs)
+      target.translationFirstMs = atMs
     }
     target.translation += text
     target.translationSession = sessionTarget
@@ -118,28 +132,48 @@ class UtteranceTracker(private val runId: String) {
           updates.addAll(closeTranslation(utterance, nowMs))
         } else if (utterance.translation.isEmpty() && nowMs - quietSince >= 8000) {
           utterance.isTranslationFinal = true
+          if (utterance.piecesBySession.keys.any { owes(utterance, it) }) awaiting.add(utterance.id)
         }
       }
     }
     utterances.removeAll { it.id in discarded }
+    awaiting.retainAll { id -> utterance(id)?.let { nowMs - (it.speechEndMs ?: it.sourceLastMs) < LATE_TRANSLATION_MS } ?: false }
     return updates
   }
 
-  private fun translationTarget(sessionTarget: String, atMs: Double, updates: MutableList<TranscriptUpdate>): Utterance {
+  /** The session transcribed it in a language it translates: it heard it and owes its translation, in order. */
+  private fun owes(utterance: Utterance, session: String): Boolean {
+    val heard = SpokenLanguage.family(utterance.sourceBySession[session] ?: "") ?: return false
+    return heard != LanguageFamily.of(session) && utterance.spokenFamily != LanguageFamily.of(session)
+  }
+
+  /** By order and connection, as translationTarget in UtteranceTracker.swift. Null: it belongs to no open utterance. */
+  private fun translationTarget(sessionTarget: String, connection: Int, atMs: Double, updates: MutableList<TranscriptUpdate>): Utterance? {
     val targetFamily = LanguageFamily.of(sessionTarget)
     val candidates = utterances.filter {
-      !it.isTranslationFinal && (it.language?.let(LanguageFamily::of) ?: "") != targetFamily
+      (!it.isTranslationFinal || it.id in awaiting) && (it.language?.let(LanguageFamily::of) ?: "") != targetFamily
     }.toMutableList()
+    val lag = knownLag[sessionTarget]?.takeIf { it.first == connection }?.second
     while (candidates.size > 1) {
       val oldest = candidates[0]
       val next = candidates[1]
       val finishedSentence = oldest.translation.lastOrNull()?.let { it in "。！？.!?" } ?: false
-      val ranLong = oldest.speechEndMs?.let { atMs - it > 3500 } ?: false
-      if (next.speechStartMs > atMs - TRANSLATION_LAG_MS || !(finishedSentence || ranLong || oldest.translation.isEmpty())) break
-      updates.addAll(closeTranslation(oldest, atMs))
+      val lateBy = maxOf(0.0, (oldest.translationFirstMs ?: atMs) - oldest.speechStartMs - MINIMUM_MODEL_LATENCY_MS)
+      val ranLong = oldest.speechEndMs?.let { atMs - it - lateBy > 3500 } ?: false
+      val passOver = when {
+        oldest.translation.isNotEmpty() -> next.speechStartMs <= atMs - TRANSLATION_LAG_MS && (finishedSentence || ranLong)
+        !owes(oldest, sessionTarget) -> next.speechStartMs <= atMs - TRANSLATION_LAG_MS
+        lag != null -> atMs - oldest.speechStartMs > lag + LAG_SLACK_MS &&
+          candidates.drop(1).any { owes(it, sessionTarget) && atMs - it.speechStartMs <= lag + LAG_SLACK_MS }
+        else -> false
+      }
+      if (!passOver) break
+      awaiting.remove(oldest.id)
+      if (!oldest.isTranslationFinal) updates.addAll(closeTranslation(oldest, atMs))
       candidates.removeAt(0)
     }
-    return candidates.firstOrNull() ?: utterances.lastOrNull { !it.isTranslationFinal } ?: synthetic(atMs)
+    candidates.firstOrNull()?.let { return it }
+    return if (utterances.any { !it.isTranslationFinal }) null else synthetic(atMs)
   }
 
   private fun closeTranslation(utterance: Utterance, atMs: Double): List<TranscriptUpdate> {
@@ -169,6 +203,8 @@ class UtteranceTracker(private val runId: String) {
     const val TRANSLATION_SETTLE_MS = 2500.0
     const val EMPTY_DISCARD_MS = 4000.0
     const val MINIMUM_MODEL_LATENCY_MS = 1200.0
+    const val LAG_SLACK_MS = 4000.0
+    const val LATE_TRANSLATION_MS = 45_000.0
     const val CAPTION_SILENCE_END_MS = 3000.0
     const val RETAINED = 200
   }

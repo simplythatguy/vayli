@@ -18,6 +18,10 @@ final class UtteranceTracker {
   /// loudspeaker plays).
   static let captionSilenceEndMs = 3000.0
   static let retainedCount = 200
+  /// How much later than its connection's known lag a translation may still be on time for an utterance.
+  static let lagSlackMs = 4000.0
+  /// An utterance closed without a translation waits this long after its speech for a late one at most (measured: 24.3 s).
+  static let lateTranslationMs = 45_000.0
   /// The earliest a translation of new speech has been measured to arrive (probe: ≥ 1.6 s).
   /// Voiced audio sooner than this after an utterance starts is still translating earlier words.
   static let minimumModelLatencyMs = 1200.0
@@ -25,6 +29,11 @@ final class UtteranceTracker {
   private let runId: String
   private var counter = 0
   private(set) var utterances: [Utterance] = []
+  /// Utterances closed after waiting with no translation that a session still owes (it transcribed them in a
+  /// language it translates): a late translation from that session still goes to them, in order.
+  private var awaiting: Set<String> = []
+  /// Per session: the connection whose lag is known, and that lag (first translation piece after speech start).
+  private var knownLag: [String: (connection: Int, ms: Double)] = [:]
 
   init(runId: String) {
     self.runId = runId
@@ -52,7 +61,8 @@ final class UtteranceTracker {
   /// The id of the utterance the latest source piece went to.
   private(set) var lastSourceUtteranceId = ""
 
-  func source(text raw: String, language: String, sessionTarget: String, atMs: Double) -> TranscriptUpdate? {
+  /// `connection`: which of the session's connections transcribed it (they change at a rotation).
+  func source(text raw: String, language: String, sessionTarget: String, atMs: Double, connection: Int = 0) -> TranscriptUpdate? {
     let text = TranscriptCleaner.clean(raw)
     guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
     let open = utterances.filter { !$0.isSourceFinal }
@@ -92,11 +102,16 @@ final class UtteranceTracker {
     return (id, text.utf16.count)
   }
 
-  func translation(text raw: String, language: String, sessionTarget: String, atMs: Double) -> [TranscriptUpdate] {
+  /// `connection`: which of the session's connections sent it. A piece that belongs to no open utterance (all closed,
+  /// or only lines in the target's own language are open) is placed nowhere: it is not usable, and its voice is not heard.
+  func translation(text raw: String, language: String, sessionTarget: String, atMs: Double, connection: Int = 0) -> [TranscriptUpdate] {
     let text = SpokenLanguage.cleanTranslation(raw)
     guard !text.isEmpty else { return [] }
     var updates: [TranscriptUpdate] = []
-    let target = translationTarget(sessionTarget: sessionTarget, atMs: atMs, closing: &updates)
+    guard let target = translationTarget(sessionTarget: sessionTarget, connection: connection, atMs: atMs, closing: &updates) else {
+      lastTranslationUsable = false
+      return updates
+    }
     // One translation per utterance, into the language not spoken: text in the spoken language is a
     // read-back, and a second session's text would mix two languages into one line.
     let readBack = target.spokenFamily == LanguageFamily.of(sessionTarget)
@@ -104,6 +119,11 @@ final class UtteranceTracker {
     if readBack || otherStream {
       lastTranslationUsable = false
       return updates
+    }
+    if target.translation.isEmpty {
+      if target.isTranslationFinal, awaiting.remove(target.id) != nil { target.isTranslationFinal = false }
+      knownLag[sessionTarget] = (connection, atMs - target.speechStartMs)
+      target.translationFirstMs = atMs
     }
     target.translation += text
     target.translationSession = sessionTarget
@@ -154,30 +174,59 @@ final class UtteranceTracker {
           updates.append(contentsOf: closeTranslation(utterance, atMs: nowMs))
         } else if utterance.translation.isEmpty, nowMs - quietSince >= 8000 {
           utterance.isTranslationFinal = true
+          if !utterance.piecesBySession.keys.filter({ owes(utterance, session: $0) }).isEmpty { awaiting.insert(utterance.id) }
         }
       }
     }
     utterances.removeAll { discarded.contains($0.id) }
+    awaiting = awaiting.filter { id in utterance(id: id).map { nowMs - ($0.speechEndMs ?? $0.sourceLastMs) < Self.lateTranslationMs } ?? false }
     return updates
   }
 
-  private func translationTarget(sessionTarget: String, atMs: Double, closing updates: inout [TranscriptUpdate]) -> Utterance {
+  /// The session transcribed the utterance in a language it translates (not its target's): it heard it and owes its
+  /// translation. Live Translate translates what a connection heard in order.
+  private func owes(_ utterance: Utterance, session: String) -> Bool {
+    guard let heard = SpokenLanguage.family(of: utterance.sourceBySession[session] ?? "") else { return false }
+    return heard != LanguageFamily.of(session) && utterance.spokenFamily != LanguageFamily.of(session)
+  }
+
+  /// The utterance a translation piece belongs to, by order: a session translates what it heard in order, so the
+  /// oldest open utterance in another language comes first, including one closed after waiting that this session
+  /// owes (`awaiting`: a late translation, measured 24 s late on a fresh connection). It is passed over only when it has
+  /// its translation (a sentence end, or it ran long) and a newer one has had time to start its own; or, when it has
+  /// none, if this session does not owe it, or if this connection's known lag makes the piece far too late for it and
+  /// on time for a newer one it owes (the model skipped it). Nil: it belongs to no open utterance.
+  private func translationTarget(sessionTarget: String, connection: Int, atMs: Double, closing updates: inout [TranscriptUpdate]) -> Utterance? {
     let targetFamily = LanguageFamily.of(sessionTarget)
     var candidates = utterances.filter {
-      !$0.isTranslationFinal && ($0.language.map(LanguageFamily.of) ?? "") != targetFamily
+      (!$0.isTranslationFinal || awaiting.contains($0.id)) && ($0.language.map(LanguageFamily.of) ?? "") != targetFamily
     }
-    // Move on from an older utterance once its translation reached a sentence end (or ran long)
-    // and a newer utterance has had time to produce translation of its own.
+    let lag = knownLag[sessionTarget].flatMap { $0.connection == connection ? $0.ms : nil }
     while candidates.count > 1 {
       let oldest = candidates[0]
       let next = candidates[1]
       let finishedSentence = oldest.translation.last.map { "。！？.!?".contains($0) } ?? false
-      let ranLong = oldest.speechEndMs.map { atMs - $0 > 3500 } ?? false
-      guard next.speechStartMs <= atMs - Self.translationLagMs, finishedSentence || ranLong || oldest.translation.isEmpty else { break }
-      updates.append(contentsOf: closeTranslation(oldest, atMs: atMs))
+      // Long past its speech, counted from when its translation began: a late translation runs as long as an on-time one.
+      let lateBy = max(0, (oldest.translationFirstMs ?? atMs) - oldest.speechStartMs - Self.minimumModelLatencyMs)
+      let ranLong = oldest.speechEndMs.map { atMs - $0 - lateBy > 3500 } ?? false
+      let passOver: Bool
+      if !oldest.translation.isEmpty {
+        passOver = next.speechStartMs <= atMs - Self.translationLagMs && (finishedSentence || ranLong)
+      } else if !owes(oldest, session: sessionTarget) {
+        passOver = next.speechStartMs <= atMs - Self.translationLagMs
+      } else if let lag {
+        let tooLate = atMs - oldest.speechStartMs > lag + Self.lagSlackMs
+        passOver = tooLate && candidates.dropFirst().contains { owes($0, session: sessionTarget) && atMs - $0.speechStartMs <= lag + Self.lagSlackMs }
+      } else {
+        passOver = false
+      }
+      guard passOver else { break }
+      awaiting.remove(oldest.id)
+      if !oldest.isTranslationFinal { updates.append(contentsOf: closeTranslation(oldest, atMs: atMs)) }
       candidates.removeFirst()
     }
-    return candidates.first ?? utterances.last(where: { !$0.isTranslationFinal }) ?? synthetic(atMs: atMs)
+    if let first = candidates.first { return first }
+    return utterances.contains { !$0.isTranslationFinal } ? nil : synthetic(atMs: atMs)
   }
 
   private func closeTranslation(_ utterance: Utterance, atMs: Double) -> [TranscriptUpdate] {
