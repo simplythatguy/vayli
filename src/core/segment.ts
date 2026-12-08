@@ -190,12 +190,16 @@ export class Segmenter {
       k = i
     }
     reverseFrom(out, firstIndex)
+    splitCountedPoints(text, out, firstIndex, dictionary)
     mergeNumerals(out, firstIndex, dictionary)
     splitSuperlative(text, out, firstIndex, dictionary)
     splitLittle(text, out, firstIndex, dictionary)
     splitObjectFromVerb(text, out, firstIndex, dictionary)
     splitName(text, out, firstIndex, dictionary)
+    splitSurnameFromVerb(text, out, firstIndex, dictionary)
     splitWeekday(text, out, firstIndex, dictionary)
+    splitGot(text, out, firstIndex, dictionary)
+    splitGrow(text, out, firstIndex, dictionary)
   }
 
   /** The best path holds a one-clause word and some other word that is not a particle. */
@@ -362,22 +366,216 @@ export const COMMON_SURNAMES: ReadonlySet<string> = new Set(
 export const NOT_BEFORE_NAME = /^(一|个|这|那|这个|那个|哪|哪个|每|几|的|很|太|好|真|挺|最|更|有点|比较|不|没|多|这么|那么|特别|非常)$/
 /** One-character words that follow a name without being a thing it describes: 小刘不在, 老王也来, 小王家. */
 export const AFTER_NAME = /^(不|没|也|都|就|还|又|才|刚|先|再|在|是|跟|和|与|给|把|被|让|对|帮|叫|家|们|今|这|那)$/
+/**
+ * Titles said after a surname (谭先生, 王老师, 陈阿姨, 刘师傅): the surname before one is a name, whatever else the
+ * character means (谭 "to speak", 邱 "mound"). 总 is left out: 钱总不够 is "money is never enough".
+ */
+export const TITLES: ReadonlySet<string> = new Set('先生 太太 小姐 女士 老师 师傅 阿姨 叔叔 同学 老板 医生 大夫 经理 大哥 大姐 哥 姐 奶奶 爷爷 大爷 大妈'.split(' '))
+/** Surnames that are also prepositions before a person (我向老师道歉 "apologise to the teacher"). */
+const PREPOSITION_SURNAMES = new Set(['向', '于'])
+/** Before these a 小/老 word the dictionary has is that word, not a name: 一点小钱, 他是个老赖, 我是小白, 我属小龙. */
+const BEFORE_A_THING = /^(是|属|点|一点|些|一些|点儿|只|头|匹|条|位|种)$/
+
+/** Where the parts of a name are in a token list: 小/老 + surname (老王), a surname + title (谭先生), or one word (小林). */
+export interface NameParts {
+  /** 小 or 老, when the name has one; the same index as `family` when the dictionary keeps them as one word (小林). */
+  readonly prefixAt: number | undefined
+  /** The surname, or the 小/老 word that holds it. */
+  readonly familyAt: number
+  /** The title after the surname (先生, 老师 …). */
+  readonly titleAt: number | undefined
+}
+
+const wordBefore = (tokens: readonly Token[], index: number): number => {
+  for (let i = index - 1; i >= 0; i--) if (tokens[i]!.kind !== 'space') return i
+  return -1
+}
+const wordAfter = (tokens: readonly Token[], index: number): number => {
+  for (let i = index + 1; i < tokens.length; i++) if (tokens[i]!.kind !== 'space') return i
+  return -1
+}
+const NUMBER_TEXT = /^[零〇一二三四五六七八九十百千万亿两几半\d]+$/
+
+/** What comes before a name may not make it a description (一小张纸, 这个老房子, 很小) or a count (三万先生). */
+function describedBefore(tokens: readonly Token[], index: number): boolean {
+  const ahead = tokens[wordBefore(tokens, index)]
+  return ahead !== undefined && ahead.kind !== 'punct' && (ahead.kind === 'number' || NOT_BEFORE_NAME.test(ahead.text))
+}
+
+/**
+ * The name `tokens[index]` is part of, or undefined. Housemates call each other 小林, 老王, 王老师, 谭先生: 小 or 老 + one
+ * of the common surnames, or one of them + a title, is a name. Shared by the reading (annotate.ts: 曾老师 is Zēng, not
+ * céng) and the meaning (sense.ts: "Xiao Lin (a name)").
+ */
+export function nameParts(dictionary: Dictionary, tokens: readonly Token[], index: number): NameParts | undefined {
+  const token = tokens[index]
+  if (token === undefined || token.kind !== 'word') return undefined
+  const isPrefix = (t: Token | undefined) => t !== undefined && (t.text === '小' || t.text === '老')
+  // One word: 小林 (the dictionary has it only as the Japanese surname), or 小黄, 小马, 老钱 said of a person.
+  if (token.text.length === 2 && /^[小老]$/.test(token.text.charAt(0)) && COMMON_SURNAMES.has(token.text.charAt(1))) {
+    if (dictionary.entry(token.entryId).properOnly) return { prefixAt: index, familyAt: index, titleAt: undefined }
+    if (describedBefore(tokens, index) || BEFORE_A_THING.test(tokens[wordBefore(tokens, index)]?.text ?? '')) return undefined
+    const after = tokens[wordAfter(tokens, index)]
+    // 小于五 "less than five"; 小黄鸭 "a little yellow duck".
+    if (after !== undefined && after.start === token.end && (after.kind === 'number' || NUMBER_TEXT.test(after.text) || thingAfter(dictionary, after))) return undefined
+    return { prefixAt: index, familyAt: index, titleAt: undefined }
+  }
+  // A surname + a title: 谭先生, 王老师. The title points back at its surname.
+  if (TITLES.has(token.text)) {
+    const familyAt = wordBefore(tokens, index)
+    const parts = familyAt >= 0 && tokens[familyAt]!.end === token.start ? nameParts(dictionary, tokens, familyAt) : undefined
+    return parts !== undefined && parts.titleAt === index ? parts : undefined
+  }
+  if (token.text.length !== 1) return undefined
+  // 小/老 and a one-character surname as two words: 老 王, 小 王 家.
+  let prefixAt = -1
+  if (isPrefix(token)) prefixAt = index
+  else {
+    const before = wordBefore(tokens, index)
+    if (before >= 0 && tokens[before]!.end === token.start && isPrefix(tokens[before])) prefixAt = before
+  }
+  if (prefixAt >= 0) {
+    const familyAt = wordAfter(tokens, prefixAt)
+    const family = tokens[familyAt]
+    if (family === undefined || family.kind !== 'word' || family.text.length !== 1 || family.start !== tokens[prefixAt]!.end || !COMMON_SURNAMES.has(family.text)) return undefined
+    if (describedBefore(tokens, prefixAt)) return undefined
+    // A one-character thing right after makes it a description: 小方桌 "a small square table", 小高个.
+    const after = tokens[wordAfter(tokens, familyAt)]
+    if (after !== undefined && after.start === family.end && thingAfter(dictionary, after)) return undefined
+    return { prefixAt, familyAt, titleAt: undefined }
+  }
+  // A surname + a title.
+  if (!COMMON_SURNAMES.has(token.text)) return undefined
+  const titleAt = wordAfter(tokens, index)
+  const title = tokens[titleAt]
+  if (title === undefined || title.start !== token.end || !TITLES.has(title.text)) return undefined
+  // Only a count before it makes the surname something else (一万先生); 那个王老师, 这位张先生 are names.
+  const counted = tokens[wordBefore(tokens, index)]
+  if (counted !== undefined && (counted.kind === 'number' || NUMBER_TEXT.test(counted.text))) return undefined
+  // 我向老师道歉 is "to the teacher"; opening its clause or after a verb (我找向老师) 向 is a name.
+  if (PREPOSITION_SURNAMES.has(token.text)) {
+    const ahead = tokens[wordBefore(tokens, index)]
+    if (ahead !== undefined && ahead.kind !== 'punct' && !acts(dictionary, ahead)) return undefined
+  }
+  return { prefixAt: undefined, familyAt: index, titleAt }
+}
+
+/** A one-character thing (not a particle, not "to …", not a word that follows a name): 桌 in 小方桌, 鸭 in 小黄鸭. */
+function thingAfter(dictionary: Dictionary, token: Token): boolean {
+  return token.kind === 'word' && token.text.length === 1 && !dictionary.isParticle(token.entryId) && !dictionary.entry(token.entryId).gloss.startsWith('to ') && !AFTER_NAME.test(token.text)
+}
 
 /**
  * 小 or 老 + a surname + 家/们/…: the surname is a name, not the start of a word (小王家 is 小 王 家 "Xiao Wang's
- * home", not 小 + 王家 "princely").
+ * home", not 小 + 王家 "princely"). After 小, also before 来, 去 and 说 (小胡来了 is "Xiao Hu has come", not 小 + 胡来 "to
+ * act arbitrarily"; 小向来了, 小何来了); after 老 only where 老 cannot be "always" (老胡来了, but 你别老胡来 "stop messing
+ * about"): opening its clause or after a verb.
  */
 function splitName(text: string, list: Token[], from: number, dictionary: Dictionary): void {
   for (let k = Math.max(from, 1); k < list.length; k++) {
     const word = list[k]!
     const prefix = touching(list, k)
     if (prefix === undefined || (prefix.text !== '小' && prefix.text !== '老') || word.text.length !== 2) continue
-    if (!COMMON_SURNAMES.has(word.text.charAt(0)) || !AFTER_NAME.test(word.text.charAt(1))) continue
+    if (!COMMON_SURNAMES.has(word.text.charAt(0))) continue
+    const rest = word.text.charAt(1)
     const ahead = touching(list, k - 1)
+    const comesOrSays = /^(来|去|说)$/.test(rest) && (prefix.text === '小' || ahead === undefined || acts(dictionary, ahead))
+    if (!AFTER_NAME.test(rest) && !comesOrSays) continue
     if (ahead !== undefined && (ahead.kind === 'number' || NOT_BEFORE_NAME.test(ahead.text))) continue
     const family = wordToken(text, word.start, word.start + 1, dictionary)
     const after = wordToken(text, word.start + 1, word.end, dictionary)
     if (family !== undefined && after !== undefined) list.splice(k, 1, family, after)
+  }
+}
+
+/**
+ * A verb word that took a surname before a title gives it back: 我找钱先生 is 找 钱 先生 "look for Mr. Qian", not 找钱
+ * "to give change" + 先生. Only a verb word ("to …") whose first character is a verb on its own.
+ */
+function splitSurnameFromVerb(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = from; k + 1 < list.length; k++) {
+    const word = list[k]!
+    const title = list[k + 1]!
+    if (word.text.length !== 2 || title.start !== word.end || !TITLES.has(title.text) || !COMMON_SURNAMES.has(word.text.charAt(1)) || !acts(dictionary, word)) continue
+    const verb = wordToken(text, word.start, word.start + 1, dictionary)
+    const family = wordToken(text, word.start + 1, word.end, dictionary)
+    if (verb !== undefined && family !== undefined && acts(dictionary, verb)) list.splice(k, 1, verb, family)
+  }
+}
+
+/**
+ * 得了 is "all right!; that's enough!" as a clause of its own (得了吧, 得了，别说了). With more after it in its clause it
+ * is 得 dé "to get" + 了 (你得了多少分, 他得了感冒), and right after a verb it is can or cannot (吃得了 "can finish").
+ */
+function splitGot(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = from; k < list.length; k++) {
+    const word = list[k]!
+    if (word.text !== '得了') continue
+    const more = list.slice(k + 1).some((rest) => rest.entryId < 0 || !dictionary.isParticle(rest.entryId))
+    const verb = touching(list, k)
+    if (!more && !(verb !== undefined && acts(dictionary, verb))) continue
+    const got = wordToken(text, word.start, word.start + 1, dictionary)
+    const done = wordToken(text, word.start + 1, word.end, dictionary)
+    if (got !== undefined && done !== undefined) list.splice(k, 1, got, done)
+  }
+}
+
+/** Said of how something grows, not how it looks: 草长得很快, 树长得很高, 西瓜长得很大. */
+const GROWTH = /^(快|慢|高|大|壮|粗|旺|茂盛)$/
+/** Said of how anything looks: 这花长得真好看, 她长得像她妈妈. */
+const LOOKS = /^(好看|漂亮|可爱|帅|美|丑|难看|像|一样|一模一样)/
+/** Degree words and adverbs between 长得 and what is said of it: 长得很快, 长得真好看, 长得越来越高. */
+const BETWEEN = /^(很|真|太|挺|好|特别|非常|这么|那么|比较|有点|越来越|更|还|也|都|不|蛮)$/
+/** Who 长得 can be said of as looks: a person. A pronoun, or a word whose sense names one. */
+const PERSON_WORDS = new Set(['我', '你', '您', '他', '她', '我们', '你们', '他们', '她们', '咱们', '大家', '谁', '自己', '人', '别人'])
+const PERSON_SENSE = /\b(child|children|kid|son|daughter|girl|boy|man|woman|person|people|baby|friend|wife|husband|mother|mom|father|dad|sister|brother|aunt|uncle|teacher|lady|gentleman|guy|student|grandson|granddaughter|grandmother|grandfather|niece|nephew|cousin|roommate|Mrs|Mr|miss|sir|master|nanny)\b/i
+
+/**
+ * 长得 is "to look (pretty, like …)" said of a person; of anything else, or before how fast or tall something grows, it is
+ * 长 zhǎng "to grow" + 得: 草长得很快, 这棵树长得很高, 孩子长得很快; 她长得很漂亮 and 这花长得真好看 keep 长得.
+ */
+function splitGrow(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = from; k < list.length; k++) {
+    const word = list[k]!
+    if (word.text !== '长得') continue
+    let said = k + 1
+    while (said < list.length && BETWEEN.test(list[said]!.text)) said++
+    const what = list[said]?.text ?? ''
+    if (LOOKS.test(what)) continue
+    if (!GROWTH.test(what)) {
+      // Neither: looks when said of a person or of no one named (她长得很胖, 长得怎么样？), else growing (庄稼长得很好).
+      const subject = touching(list, k)
+      if (subject === undefined) continue
+      if (PERSON_WORDS.has(subject.text) || (subject.entryId >= 0 && PERSON_SENSE.test(dictionary.entry(subject.entryId).gloss)) || nameParts(dictionary, list, k - 1) !== undefined) continue
+    }
+    const grow = wordToken(text, word.start, word.start + 1, dictionary)
+    const how = wordToken(text, word.start + 1, word.end, dictionary)
+    if (grow !== undefined && how !== undefined) list.splice(k, 1, grow, how)
+  }
+}
+
+/**
+ * A number before 分 counts points, minutes or cents (考了一百分, 九十分, 三点二十分, 三毛二分): 一 + 百分 "percent"
+ * becomes 一百 + 分, 九 + 十分 "very" becomes 九十 + 分. Also after 点 or a money unit (三点十分, 两毛五分), and 几分 or
+ * 几分 ending its clause (你得了几分？, 现在几点几分？), and 十分 there after a score was got (我得了十分); 十分难 "very
+ * hard" and 有几分道理 "somewhat" stay words.
+ * Runs before the numerals are joined.
+ */
+function splitCountedPoints(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = from; k < list.length; k++) {
+    const word = list[k]!
+    if (word.text.length < 2 || !word.text.endsWith('分')) continue
+    const count = word.text.slice(0, -1)
+    if (![...count].every((ch) => CHINESE_NUMERALS.includes(ch) || ch === '几')) continue
+    const before = touching(list, k)
+    const counted = before !== undefined && (isNumeralToken(before) || /(点|毛|块|角|元)$/.test(before.text))
+    // 十分 ending its clause only after a score was got (得了十分, 考十分): 这个菜十分 is a line still being said ("very").
+    const scored = count === '几' || (before !== undefined && (before.text.endsWith('了') || acts(dictionary, before)))
+    const ends = /^(几|十)$/.test(count) && scored && list.slice(k + 1).every((rest) => rest.entryId >= 0 && dictionary.isParticle(rest.entryId))
+    if (!counted && !ends) continue
+    const number = wordToken(text, word.start, word.end - 1, dictionary) ?? { text: count, start: word.start, end: word.end - 1, kind: 'number' as const, entryId: -1 }
+    const unit = wordToken(text, word.end - 1, word.end, dictionary)
+    if (unit !== undefined) list.splice(k, 1, number, unit)
   }
 }
 

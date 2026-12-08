@@ -1,7 +1,7 @@
 import type { Dictionary } from './dict/dictionary'
 import { markSyllable, parseNumbered, type Tone } from './pinyin'
 import { joinRespelling, respellSyllable } from './respell'
-import type { Token } from './segment'
+import { COMMON_SURNAMES, nameParts, type Token } from './segment'
 
 /** One spoken syllable, after the tone changes of its sentence. */
 export interface SyllableReading {
@@ -99,6 +99,8 @@ function contextReading(char: string, { prev, next, before, doing = () => false,
   const n = next?.text
   switch (char) {
     case '得':
+      // 你得了多少分, 他得了感冒: dé "to get" + 了 + what was got. Not after a verb (吃得了 is can or cannot).
+      if (n === '了' && following !== undefined && following.kind !== 'punct' && !['吧', '啊', '呢', '吗'].includes(following.text) && !doing(prev)) return 'de2'
       // 好得多, 贵得多, 好得很: "much (more)", "very" ending the clause, never "have to".
       if ((n === '多' || n === '很') && (following === undefined || following.kind === 'punct' || ['了', '啊', '呢', '吧'].includes(following.text))) return 'de5'
       if (p !== undefined && (PRONOUNS.has(p) || ['就', '还', '也', '都', '必须', '总', '可', '又'].includes(p)) && isHanWord(next)) return 'dei3'
@@ -170,7 +172,8 @@ function contextReading(char: string, { prev, next, before, doing = () => false,
       if ((next === undefined || next.kind === 'punct') && prev !== undefined && isHanWord(prev)) return 'na5'
       return undefined
     case '了':
-      // 了 is "liǎo" only inside words (了解, 受不了); on its own it is "le".
+      // 了 is "liǎo" inside words (了解, 受不了) and after a verb + 得, can or cannot (吃得了 "can finish it"); otherwise "le".
+      if (p === '得' && before !== undefined && doing(before) && !LEADS_INTO_ACTION.has(before.text)) return 'liao3'
       return 'le5'
     default:
       return undefined
@@ -190,6 +193,19 @@ function isThing(dictionary: Dictionary, token: Token | undefined): boolean {
   if (token === undefined || token.kind !== 'word' || PRONOUNS.has(token.text)) return false
   const entry = dictionary.entry(token.entryId)
   return !entry.particle && !entry.gloss.startsWith('to ') && !LEADS_INTO_ACTION.has(token.text) && !['就', '还', '也', '都', '必须', '总', '可', '又', '不', '没', '很', '太', '真', '只', '才', '刚', '先'].includes(token.text)
+}
+
+/**
+ * A surname in a name reads as the surname (曾老师 Zēng, 小肖 Xiāo, 老任 Rén, 覃先生 Qín), not as the character's
+ * everyday word (céng, xiào, rèn, tán). Undefined when the two sound the same.
+ */
+function surnameReading(dictionary: Dictionary, tokens: readonly Token[], index: number): string | undefined {
+  const token = tokens[index]!
+  if (token.text.length !== 1 || !COMMON_SURNAMES.has(token.text) || nameParts(dictionary, tokens, index)?.familyAt !== index) return undefined
+  const entry = dictionary.entry(token.entryId)
+  const reading = entry.readings.find((item) => /^[A-Z]/.test(item.numbered) && item.senses.some((sense) => sense.startsWith('surname ')))
+  if (reading === undefined || reading.numbered.toLowerCase() === (entry.readings[0]?.numbered ?? '').toLowerCase()) return undefined
+  return reading.numbered
 }
 
 function pickReading(dictionary: Dictionary, token: Token, context: Context): string {
@@ -257,7 +273,7 @@ export function annotate(dictionary: Dictionary, tokens: readonly Token[]): Anno
     if (token.kind === 'word') {
       const prev = tokens[t - 1]
       const context: Context = { prev, next: tokens[t + 1], before: prev === undefined || prev.kind === 'punct' ? undefined : tokens[t - 2], doing: (other) => doing(dictionary, other), thing: (other) => isThing(dictionary, other), head: clauseHead === token ? undefined : clauseHead, following: tokens[t + 2] }
-      numbered = pickReading(dictionary, token, context)
+      numbered = surnameReading(dictionary, tokens, t) ?? pickReading(dictionary, token, context)
       const entry = dictionary.entry(token.entryId)
       const reading = entry.readings.find((item) => item.numbered === numbered) ?? entry.readings[0]
       const sense = reading?.senses[0] ?? ''

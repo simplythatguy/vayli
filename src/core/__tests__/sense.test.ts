@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { loadDictionary, MAX_MEANING_LENGTH, meaningInSentence } from '../index'
 import { Analyzer } from '../analyzer'
+import { COMMON_SURNAMES } from '../segment'
 import { decideSpotlight } from '../calm'
 import { BLIND, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, BLIND7, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
 import { report } from './helpers'
@@ -392,6 +393,93 @@ describe('meaning in this sentence', () => {
     expect(at('他去拉屎了。', '拉屎', 'He went to take a shit.')).not.toMatch(/shit/)
     expect(at('妈的，又下雨了。', '妈的', 'Damn it, it is raining again.')).toBe('(vulgar word)')
     expect(at('牛逼！', '牛逼', 'Fucking awesome!')).toBe('(vulgar word)')
+  })
+
+  test("round 5B: the second reviewer's meanings (council round 5, Sol F6), with no translation", () => {
+    const at = (zh: string, word: string, nth = 0) => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.flatMap((token, i) => (token.text === word ? [i] : []))[nth]
+      return index === undefined ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, '').meaning
+    }
+    const words = (zh: string) => analyzer.split(zh).map((t) => t.text)
+    const token = (zh: string, word: string) => analyzer.split(zh).find((t) => t.text === word)
+    // 得 dé "to get" before 了 + what was got; 分 after 多少 or a number is points.
+    expect(words('你得了多少分？')).toEqual(['你', '得', '了', '多少', '分', '？'])
+    expect(token('你得了多少分？', '得')?.pinyin).toBe('dé')
+    expect(at('你得了多少分？', '得')).toMatch(/get/)
+    expect(at('你得了多少分？', '了')).toMatch(/complet/)
+    expect(at('你得了多少分？', '分')).toMatch(/points/)
+    expect(words('我考了一百分。')).toEqual(['我', '考', '了', '一百', '分', '。'])
+    expect(at('我考了一百分。', '分')).toMatch(/points/)
+    expect(at('我考了一百分。', '考')).toMatch(/exam/)
+    expect(at('他考了九十分。', '分')).toMatch(/points/)
+    expect(at('这次考试你得了几分？', '分')).toMatch(/points/)
+    expect(at('他得了感冒。', '得')).toMatch(/catch/)
+    expect(at('他得了第一名。', '名')).toMatch(/place/)
+    expect(at('现在三点二十分。', '分')).toBe('minute')
+    expect(at('现在几点几分？', '分')).toBe('minute')
+    expect(at('五块三毛二分。', '分')).toMatch(/fen|yuan/)
+    // Still words: 得了 as a clause of its own, 十分 "very", 几分 "somewhat", and 得 děi before 了解.
+    expect(at('你得了吧。', '得了')).toMatch(/all right/)
+    expect(at('得了，别说了。', '得了')).toMatch(/all right/)
+    expect(at('这道题十分难。', '十分')).toBe('very')
+    expect(at('有几分道理。', '几分')).toMatch(/somewhat/)
+    expect(token('你得了解他。', '得')?.pinyin).toBe('děi')
+    // After a verb, 得了 is can or cannot: 了 liǎo.
+    expect(words('你一个人吃得了吗？')).toContain('得')
+    expect(token('你一个人吃得了吗？', '了')?.pinyin).toBe('liǎo')
+    // 长 zhǎng "to grow" + 得 when what follows is how it grows, or the subject is not a person.
+    expect(words('草长得很快。')).toEqual(['草', '长', '得', '很', '快', '。'])
+    expect(token('草长得很快。', '长')?.pinyin).toBe('zhǎng')
+    expect(at('草长得很快。', '长')).toBe('to grow')
+    expect(at('这棵树长得很高。', '长')).toBe('to grow')
+    expect(at('孩子长得很快。', '长')).toBe('to grow')
+    expect(at('庄稼长得很好。', '长')).toBe('to grow')
+    expect(at('她长得很漂亮。', '长得')).toMatch(/look/)
+    expect(at('他长得像他爸爸。', '长得')).toMatch(/look/)
+    expect(at('这花长得真好看。', '长得')).toMatch(/look/)
+    // A surname before a title, or after 小/老, is a name, whatever else the character means.
+    expect(at('谭先生来了。', '谭')).toBe('Tan (a name)')
+    expect(at('谭先生来了。', '先生')).toBe('Mr.')
+    expect(at('邱先生在吗？', '邱')).toBe('Qiu (a name)')
+    expect(at('陈阿姨做饭。', '阿姨')).toMatch(/auntie/)
+    expect(at('那个王老师很好。', '王')).toBe('Wang (a name)')
+    expect(at('我找钱先生。', '钱')).toBe('Qian (a name)')
+    expect(at('小胡来了。', '胡')).toMatch(/Xiao Hu.*name/)
+    expect(at('小马来了。', '小马')).toMatch(/Xiao Ma.*name/)
+    expect(token('曾老师好。', '曾')?.pinyin).toBe('Zēng')
+    expect(token('老任在吗？', '任')?.pinyin).toBe('Rén')
+    expect(token('小肖在吗？', '肖')?.pinyin).toBe('Xiāo')
+    // Not names: a preposition before a person, a word ending in a surname, 老 "always", a thing counted or described.
+    expect(at('我向老师道歉。', '向')).toMatch(/towards/)
+    expect(at('我找向老师。', '向')).toBe('Xiang (a name)')
+    expect(at('中文老师来了。', '中文')).toMatch(/Chinese/)
+    expect(at('你别老胡来。', '老')).toMatch(/always/)
+    expect(at('我买了一匹小马。', '小马')).toMatch(/colt|pony/)
+    expect(at('小于五。', '小于')).toMatch(/less than/)
+    expect(at('他是个老赖。', '老赖')).toMatch(/debt/)
+    expect(at('一万先生。', '先生')).not.toBe('Mr.')
+    expect(at('你先生呢？', '先生')).not.toBe('Mr.')
+  })
+
+  test('round 5B: every common surname is a name before a title and after 小 or 老, read as the surname', () => {
+    const titles = ['先生', '太太', '小姐', '老师', '师傅', '阿姨', '叔叔']
+    const wrong: string[] = []
+    for (const family of COMMON_SURNAMES) {
+      const surnameReading = dictionary.lookup(family)?.readings.find((r) => /^[A-Z]/.test(r.numbered) && r.senses.some((s) => s.startsWith('surname ')))
+      const frames = [...titles.flatMap((title) => [`${family}${title}来了。`, `我找${family}${title}。`, `${family}${title}，你好。`]), `小${family}来了。`, `老${family}在家吗？`, `我去找小${family}。`]
+      for (const zh of frames) {
+        const at = zh.indexOf(family, /^[小老我]/.test(zh) ? 1 : 0)
+        const tokens = analyzer.split(zh)
+        const index = tokens.findIndex((t) => t.start <= at && t.end > at)
+        const token = tokens[index]!
+        const { meaning } = meaningInSentence(dictionary, tokens, index, '')
+        if (!/\(a name\)$/.test(meaning)) wrong.push(`${zh} ${token.text} → ${meaning}`)
+        else if (token.text.length === 1 && surnameReading !== undefined && token.numbered.toLowerCase() !== surnameReading.numbered.toLowerCase()) wrong.push(`${zh} ${token.text} read ${token.numbered}`)
+      }
+    }
+    expect(COMMON_SURNAMES.size).toBe(110)
+    expect(wrong).toEqual([])
   })
 
   // The same 163 cases through Gemini (`refineLines`) run in gemini-live.test.ts, with the real key.

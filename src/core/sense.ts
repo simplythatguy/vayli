@@ -8,7 +8,7 @@
  */
 import type { AnnotatedToken } from './annotate'
 import type { Dictionary } from './dict/dictionary'
-import { AFTER_NAME, COMMON_SURNAMES, NOT_BEFORE_NAME } from './segment'
+import { COMMON_SURNAMES, nameParts } from './segment'
 
 /** Where a meaning came from: Gemini's refinement, a context rule, the translation, or the dictionary's first sense. */
 export type MeaningSource = 'gemini' | 'rule' | 'translation' | 'dictionary'
@@ -337,6 +337,8 @@ const PROGRESSIVE = /\b(?!(?:thing|something|nothing|anything|everything|morning
 
 const PARTICLES: Record<string, Rule> = {
   了: (c) => {
+    // 吃得了, 去得了: can manage it (liǎo, after a verb and 得).
+    if (c.token.numbered === 'liao3') return '(can; manage to)'
     if (!c.clauseEnd) return '(completed action)'
     // 你吃了吗？ 你吃了没？ asks whether it was done.
     if (c.next !== undefined && /^(吗|没|没有|么)$/.test(c.next.text)) return '(completed action)'
@@ -451,45 +453,44 @@ function surname(dictionary: Dictionary, char: string): string | undefined {
   return proper === undefined ? undefined : proper.numbered.slice(0, -1).replace('u:', 'ü')
 }
 
-const previousWord = (tokens: readonly AnnotatedToken[], index: number) => {
-  for (let i = index - 1; i >= 0; i--) if (tokens[i]!.kind !== 'space') return tokens[i]
-  return undefined
-}
-const nextWord = (tokens: readonly AnnotatedToken[], index: number) => {
-  for (let i = index + 1; i < tokens.length; i++) if (tokens[i]!.kind !== 'space') return tokens[i]
-  return undefined
+/** What a title means after a surname (谭先生 "Mr.", 王太太 "Mrs."); others keep their own meaning there. */
+const TITLE_MEANING: Record<string, string> = {
+  先生: 'Mr.',
+  太太: 'Mrs.',
+  小姐: 'Miss; Ms.',
+  女士: 'Ms.',
+  阿姨: 'auntie (polite address)',
+  叔叔: 'uncle (polite address)',
+  师傅: 'master (polite address)',
+  大爷: 'uncle (polite address)',
+  大妈: 'auntie (polite address)',
+  哥: 'brother (friendly address)',
+  姐: 'sister (friendly address)',
+  大哥: 'brother (friendly address)',
+  大姐: 'sister (friendly address)',
 }
 
 /**
- * The name this word is part of, "Lao Wang (a name)", or undefined. One word (小林, which the dictionary has only as
- * the Japanese surname Kobayashi), or 小/老 and a one-character surname split in two: both halves show the name.
+ * The name this word is part of, "Lao Wang (a name)", or undefined (`nameParts` in segment.ts decides). One word (小林,
+ * which the dictionary has only as the Japanese surname Kobayashi; 小黄, 小马 said of a person), 小/老 and a
+ * one-character surname split in two (both halves show the name), or a surname before a title (谭先生: 谭 shows "Tan (a
+ * name)"; the title shows what it means there, `titleMeaning`).
  */
 export function nameAt(dictionary: Dictionary, tokens: readonly AnnotatedToken[], index: number): string | undefined {
-  const token = tokens[index]!
-  const named = (prefix: string, char: string) => {
-    const family = surname(dictionary, char)
-    return family === undefined ? undefined : `${NAME_PREFIX[prefix]} ${family} (a name)`
-  }
-  if (token.text.length === 2 && NAME_PREFIX[token.text.charAt(0)] !== undefined && dictionary.entry(token.entryId).properOnly) {
-    return named(token.text.charAt(0), token.text.charAt(1))
-  }
-  // The prefix and the surname as two words: 老 王.
-  let prefixAt = -1
-  if (NAME_PREFIX[token.text] !== undefined) prefixAt = index
-  else if (token.text.length === 1) {
-    const before = previousWord(tokens, index)
-    if (before !== undefined && before.end === token.start && NAME_PREFIX[before.text] !== undefined) prefixAt = tokens.indexOf(before)
-  }
-  if (prefixAt < 0) return undefined
-  const prefix = tokens[prefixAt]!
-  const family = nextWord(tokens, prefixAt)
-  if (family === undefined || family.kind !== 'word' || family.text.length !== 1 || family.start !== prefix.end) return undefined
-  const ahead = previousWord(tokens, prefixAt)
-  if (ahead !== undefined && ahead.kind !== 'punct' && (ahead.kind === 'number' || NOT_BEFORE_NAME.test(ahead.text))) return undefined
-  // A one-character thing right after makes it a description: 小方桌 "a small square table", 小高个.
-  const after = nextWord(tokens, tokens.indexOf(family))
-  if (after !== undefined && after.start === family.end && after.kind === 'word' && after.text.length === 1 && !after.particle && !after.gloss.startsWith('to ') && !AFTER_NAME.test(after.text)) return undefined
-  return named(prefix.text, family.text)
+  const parts = nameParts(dictionary, tokens, index)
+  if (parts === undefined || parts.titleAt === index) return undefined
+  const family = tokens[parts.familyAt]!
+  const char = family.text.charAt(family.text.length - 1)
+  const name = surname(dictionary, char)
+  if (name === undefined) return undefined
+  if (parts.prefixAt === undefined) return `${name} (a name)`
+  return `${NAME_PREFIX[tokens[parts.prefixAt]!.text.charAt(0)]} ${name} (a name)`
+}
+
+/** A title right after a surname: 先生 in 谭先生 is "Mr.". */
+function titleMeaning(dictionary: Dictionary, tokens: readonly AnnotatedToken[], index: number): string | undefined {
+  const parts = nameParts(dictionary, tokens, index)
+  return parts !== undefined && parts.titleAt === index ? TITLE_MEANING[tokens[index]!.text] : undefined
 }
 
 /**
@@ -518,7 +519,33 @@ function measureMeaning(c: Context, list: readonly Alternative[]): string | unde
   return counted === undefined ? undefined : shorten(`(measure: ${counted.text.replace(/^classifier for /i, '')})`)
 }
 
+/** Illnesses one catches: 得了感冒 "caught a cold". */
+const ILLNESS = /\b(cold|flu|influenza|fever|disease|illness|sickness|ill|sick|cancer|infection|pneumonia|cough|covid|allergy|allergies)\b/
+
 const RULES: Record<string, Rule> = {
+  // 你得了多少分, 他得了第一名: dé "to get" (the reading is chosen in annotate.ts); an illness is caught (他得了感冒).
+  得: (c) => {
+    if (c.token.numbered !== 'de2') return undefined
+    const object = c.after.find((t2) => t2.learnable && !SKIP_TO_OBJECT.has(t2.text) && !NUMERALS.test(t2.text) && !/^(多少|几)$/.test(t2.text))
+    return (object !== undefined && (/^(病|感冒|发烧)/.test(object.text) || ILLNESS.test(object.gloss))) || c.translation.has(/ (caught|catch|catches|got sick|came down with) /) ? 'to catch (an illness)' : 'to get; to obtain'
+  },
+  // After a number, 多少 or 几: points in a score (考了一百分, 你得了多少分), minutes after o'clock (三点十分, 几点几分),
+  // fen after a money unit (三毛二分). 十分 "very" and 分钟 "minute" are words of their own.
+  分: (c) => {
+    const prev = c.prev
+    if (c.token.numbered !== 'fen1' || prev === undefined || !c.attached) return undefined
+    if (!(prev.kind === 'number' || NUMERALS.test(prev.text) || /^(多少|几)$/.test(prev.text) || /(点|毛|块|角|元)$/.test(prev.text))) return undefined
+    const t = c.translation
+    if (t.has(/ (minute|minutes|past|after) /) || /点$/.test(prev.text) || c.before.some((t2) => /^(点|几点|现在)$/.test(t2.text))) return 'minute'
+    if (t.has(/ (cent|cents|fen) /) || c.next?.text === '钱' || c.before.some((t2) => /^(毛|块|角|元|钱)$/.test(t2.text)) || /(毛|块|角|元)$/.test(prev.text)) return 'fen (0.01 yuan)'
+    return 'points; marks'
+  },
+  // 考了一百分, 明天考数学, 考得怎么样: an exam (CC-CEDICT's four kept senses start "to check"). "Check" in the English keeps it.
+  考: (c) => (c.translation.has(/ (check|checks|checked|verify|verified) /) ? undefined : 'to take (an exam); to test'),
+  // 第一名, 第三名: a place in a ranking.
+  名: (c) => (c.prev !== undefined && c.attached && c.prev.text.startsWith('第') ? 'place (in a ranking)' : undefined),
+  // 长 zhǎng on its own (长得很快, 长高了, 草长了): to grow. 长 cháng "long" keeps the dictionary.
+  长: (c) => (c.token.numbered === 'zhang3' ? 'to grow' : undefined),
   // 睡不着, 找不着, 用得着, 睡着了: zháo, a result that is or is not reached.
   着: (c) => (c.token.numbered === 'zhao2' ? '(manage to; succeed)' : undefined),
   // A moment, or in a moment, whatever the English says ("just now" once matched its rare "now...now..." sense).
@@ -1044,6 +1071,8 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
   }
   const name = nameAt(dictionary, tokens, index)
   if (name !== undefined) return { meaning: name, source: 'rule' }
+  const title = titleMeaning(dictionary, tokens, index)
+  if (title !== undefined) return { meaning: title, source: 'rule' }
   const context = contextOf(dictionary, tokens, index, translationOf(translation))
   if (token.particle) {
     const particle = PARTICLES[token.text]
