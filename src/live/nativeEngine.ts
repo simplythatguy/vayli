@@ -81,4 +81,8 @@ export class NativeLiveEngine implements LiveEngine {
   requestHeadMotionAccess(): Promise<boolean> {
     return this.native.requestHeadMotionAccess()
   }
+
+  holdMicrophone(hold: boolean): Promise<boolean> {
+    return this.native.holdMicrophone(hold)
+  }
 }

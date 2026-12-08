@@ -64,6 +64,6 @@ class HybridAppFiles : HybridAppFilesSpec() {
     }
 
     override fun recordedClipsSize(): Promise<Double> =
-      Promise.parallel(io) { AppDirectories.size(AppDirectories.recordedClips(context)).toDouble() }
+      Promise.parallel(io) { AppDirectories.recordedClips(context).sumOf { AppDirectories.size(it) }.toDouble() }
   }
 }

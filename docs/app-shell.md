@@ -140,6 +140,20 @@ Fixtures never listen and never write to the conversation log. Ignored in releas
 
 **Appearance at launch.** A reported appearance is followed only if it still holds 250 ms later (`followSystemAppearance`, `APPEARANCE_SETTLE_MS`): at launch the system reported light for a moment and the window cross-faded to white and cut back to black before Live (`after3-launch-dark` before the rule).
 
+**The first frame (R2-PREP).** Light appearance launched through a dip to black (3–4 frames, Release on the simulator): the launch screen was white, but the scheme started as `dark` and was only read in `App`'s first layout effect, after the first commit. Reading it earlier was not reliable: NitroUI's `Appearance.getColorScheme()` reads the scene's first window, and NitroUI's own window (`SplashScreenWindow`) reads as light until it is visible, which is after the first render. Rendering the tree only after the window is visible instead made the new native views flash white in dark appearance. What is built:
+
+- `ios/NitroUI/SceneDelegate.swift`: before NitroUI makes its window, the scene delegate makes a hidden window whose appearance mirrors the scene's (the scene's traits are right from the start). It is the scene's first window, so it is what `getColorScheme()` reads. NitroUI's app window also takes the scene's appearance, and its background is the launch screen's `Page` colour resolved for the scene (it had none). Both follow every appearance change (`registerForTraitChanges` on iOS 17+, the scene delegate's trait callback on iOS 16). Nothing else in NitroUI or our modules uses the first window (`DevTools` and `MotionKit` skip hidden windows; the keyboard reads the key window).
+- `src/App.tsx`: the scheme is read once before the first render, so the first commit is drawn in the phone's scheme; the layout-effect read stays.
+
+Measured on "Ting Motion", Release, launched by tapping the icon (average luminance per frame, 30 fps; `docs/design/built/motion/before-r2-launch-*` at HEAD and `after-r2-launch-*`):
+
+| | Before (HEAD) | After |
+|---|---|---|
+| Light | white launch screen, then 37 → 12 → 0 (3–4 frames of black), then Live | white launch screen straight into Live (two runs) |
+| Dark | black launch screen, then a rise to white held 0.2–1.0 s, cut to black, then Live (two runs) | the same rise to white, held 0.1–0.2 s (two runs) |
+
+**Not fixed: the dark flash.** It is the symptom described above ("cross-faded to white and cut back to black"), still present after the 250 ms settle rule and at HEAD; the status bar turns dark-on-light during it, so for those frames the window's appearance is light. The scheme logged by JavaScript was `dark` throughout one instrumented run, so the white is not the app drawing in the light scheme; the next suspect is a native view NitroUI creates with system colours before its traits resolve. Debug builds also show black between the launch screen and the app: that is NitroUI's development loader (`ReloadAnimation.swift` paints black), not the app.
+
 ## Leaving the foreground
 
 NitroUI 0.4.0 gives JavaScript no app-lifecycle event. `flushLearning()` writes the core's pending changes wherever the app can tell it may be leaving or going quiet: before opening another app (`openExternal`: Settings, Bluetooth, the key page), when Live loses focus, when the engine stops or fails, and when first run ends. A native "will resign active" event should call it too (platform module).

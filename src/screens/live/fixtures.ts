@@ -612,6 +612,7 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
     },
     start: noop,
     toggle: noop,
+    lendMicrophone: async () => undefined,
     allowMicrophone: noop,
     correctBuds: () => {},
     voiceName: (turnId) => voices?.turns.turn(turnId)?.label,

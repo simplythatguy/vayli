@@ -4,6 +4,7 @@ import { expectedOf, replyColumns } from '../reply'
 import {
   createFakeToneRecorder,
   fakeAttempt,
+  fixtureAttempt,
   getToneRecorder,
   gradeFromFeedback,
   setToneRecorder,
@@ -43,16 +44,21 @@ describe('reply columns', () => {
 })
 
 describe('tone feedback', () => {
-  test('known information first, the one thing to fix last', () => {
+  const judged = (calls: readonly ('match' | 'mismatch' | 'unclear' | 'silent')[], heard: readonly (Tone | null)[]): AttemptResult => ({
+    syllables: calls.map((verdict, i) => ({ detected: heard[i] ?? null, contour: heard[i] == null ? [] : toneContour(heard[i]!), confidence: 0.9, verdict })),
+    score: 0,
+  })
+
+  test('what sounded right first, the one tone to fix last', () => {
     const f = toneFeedback(reply, result([1, 5, 2, 5]))
-    expect(f.line).toBe('3 of 4 tones. 你 dips, then rises.')
-    expect(f.matched).toEqual([true, true, false, true])
+    expect(f.line).toBe('3 of 4 tones sounded right. 你 dips, then rises.')
+    expect(f.calls).toEqual(['right', 'right', 'different', 'right'])
     expect(gradeFromFeedback(f)).toBe(2)
   })
 
   test('all right is Good and says only the count', () => {
     const f = toneFeedback(reply, result([1, 5, 3, 5]))
-    expect(f.line).toBe('4 of 4 tones.')
+    expect(f.line).toBe('4 of 4 tones sounded right.')
     expect(f.allMatched).toBeTrue()
     expect(gradeFromFeedback(f)).toBe(3)
   })
@@ -61,16 +67,66 @@ describe('tone feedback', () => {
     expect(toneFeedback(reply, result([1, 1, 3, 4])).allMatched).toBeTrue()
   })
 
-  test('a syllable not heard is named; nothing heard says how to fix it', () => {
-    expect(toneFeedback(reply, result([1, 5, null, 5])).line).toBe("3 of 4 tones. Ting didn't hear 你.")
+  test('an unclear syllable is neither right nor wrong: named as unclear, never graded down', () => {
+    const f = toneFeedback(reply, judged(['match', 'match', 'unclear', 'match'], [1, 5, null, 5]))
+    expect(f.calls).toEqual(['right', 'right', 'unclear', 'right'])
+    expect(f.line).toBe('3 of 4 tones sounded right, 1 unclear.')
+    expect(f.allMatched).toBeFalse()
+    expect(gradeFromFeedback(f)).toBe(3)
+    // With one clearly different as well, the fix comes last and the unclear one is not counted against.
+    const both = toneFeedback(reply, judged(['mismatch', 'match', 'unclear', 'match'], [4, 5, null, 5]))
+    expect(both.line).toBe('2 of 4 tones sounded right, 1 unclear. 吃 stays high and level.')
+    expect(gradeFromFeedback(both)).toBe(2)
+    // A syllable with nothing voiced (`silent`) is unclear too; the attempt is not "nothing heard".
+    const silent = toneFeedback(reply, judged(['match', 'match', 'silent', 'match'], [1, 5, null, 5]))
+    expect([silent.nothingHeard, silent.unclear]).toEqual([false, 1])
+  })
+
+  test('nothing Ting could judge says so; the wrong number of syllables has its own line', () => {
+    const none = toneFeedback(reply, judged(['unclear', 'unclear', 'unclear', 'unclear'], [null, null, null, null]))
+    expect([none.line, none.nothingHeard]).toEqual(["Ting couldn't tell these tones. Try again.", false])
+    expect(gradeFromFeedback(none)).toBe(2)
+    const count = toneFeedback(reply, { ...judged(['match', 'mismatch', 'match', 'match'], [1, 3, 3, 5]), countMismatch: true })
+    expect(count.line).toBe('Say all 4 syllables once.')
+    expect(count.calls.every((c) => c === 'unclear')).toBeTrue()
+    expect(gradeFromFeedback(count)).toBe(2)
+    expect(toneFeedback(reply.slice(0, 1), { ...judged(['unclear'], [null]), countMismatch: true }).line).toBe('Say 吃 once.')
+  })
+
+  test('one syllable reads as one tone', () => {
+    const one = reply.slice(0, 1)
+    expect(toneFeedback(one, judged(['match'], [1])).line).toBe('That tone sounded right.')
+    expect(toneFeedback(one, judged(['mismatch'], [4])).line).toBe('吃 stays high and level.')
+    expect(toneFeedback(one, judged(['unclear'], [null])).line).toBe("Ting couldn't tell this tone. Try again.")
+  })
+
+  test('the copy speaks of tones only, never of pronunciation', () => {
+    const lines = [
+      toneFeedback(reply, result([1, 5, 2, 5])).line,
+      toneFeedback(reply, judged(['mismatch', 'match', 'unclear', 'match'], [4, 5, null, 5])).line,
+      toneFeedback(reply, { ...judged(['unclear', 'unclear', 'unclear', 'unclear'], [null, null, null, null]), countMismatch: true }).line,
+    ]
+    for (const line of lines) expect(line).not.toMatch(/pronunc|accent|sound(s|ed)? (wrong|bad)|perfect|correct|wrong/i)
+  })
+
+  test('without verdicts (the fake), nothing detected anywhere is nothing heard', () => {
     const none = toneFeedback(reply, result([null, null, null, null]))
     expect(none.nothingHeard).toBeTrue()
     expect(none.line).toBe('Nothing heard. Hold the phone closer and try again.')
     expect(gradeFromFeedback(none)).toBe(1)
+    // A syllable with nothing detected is unclear, not a mistake.
+    expect(toneFeedback(reply, result([1, 5, null, 5])).line).toBe('3 of 4 tones sounded right, 1 unclear.')
   })
 
-  test('under half right is Again', () => {
+  test('under half of the judged tones right is Again', () => {
     expect(gradeFromFeedback(toneFeedback(reply, result([4, null, 2, null])))).toBe(1)
+  })
+
+  test('the fixtures show each state', () => {
+    const mixed = toneFeedback(reply, fixtureAttempt(reply, 'unclear'))
+    expect(mixed.calls).toEqual(['different', 'right', 'unclear', 'right'])
+    expect(mixed.line).toBe('2 of 4 tones sounded right, 1 unclear. 吃 stays high and level.')
+    expect(toneFeedback(reply, fixtureAttempt(reply, 'count')).line).toBe('Say all 4 syllables once.')
   })
 })
 
@@ -120,5 +176,16 @@ describe('recorders', () => {
     expect(traces).toEqual([0, 1, 2, 3])
     const done = await attempt.finish()
     expect(done.syllables).toHaveLength(4)
+  })
+
+  test('the fake stops by itself after the owner falls silent, as the native recorder does', async () => {
+    const recorder = createFakeToneRecorder()
+    let stops = 0
+    const off = recorder.onAutoStop!(() => stops++)
+    const attempt = recorder.recordAttempt(reply)
+    await new Promise<void>((r) => setTimeout(() => r(), 4 * 320 + 650 + 60))
+    expect(stops).toBe(1)
+    await attempt.finish()
+    off()
   })
 })

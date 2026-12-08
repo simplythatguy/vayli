@@ -97,6 +97,13 @@ export interface LiveSession {
   start(): Promise<void>
   /** Pauses when listening, resumes when paused. */
   toggle(): Promise<void>
+  /**
+   * Tone practice needs the microphone for one attempt. When live listening holds it, the engine lends it and keeps
+   * both translation sessions open (no reconnect afterwards); an engine that cannot is paused instead (it reconnects,
+   * about a second, when given back). Resolves with the function that gives the microphone back, or undefined when
+   * nothing was listening to it.
+   */
+  lendMicrophone(): Promise<(() => void) | undefined>
   allowMicrophone(): Promise<void>
   /**
    * The owner says both AirPods are in (the ear row's correction when the engine guessed one): one AirPod
@@ -286,7 +293,9 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
   const feed = new LiveFeed({
     core,
     speakerName: deps.speakerName,
-    ...(voices === undefined ? {} : { speakers: voices.turns, ownerUnknown: () => voices.ownerUnknown() }),
+    ...(voices === undefined
+      ? {}
+      : { speakers: voices.turns, ownerUnknown: () => voices.ownerUnknown(), isOwnerVoice: (id: string) => voices.speakers().some((s) => s.id === id && s.isOwner) }),
     shouldLog: () => engine.kind === 'native',
     onTurnFinal,
     onLogged: (utterance) => {
@@ -390,6 +399,47 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
     await engine.start(deps.config())
   }
 
+  const toggle = async () => {
+    const current = snapshot.get()
+    if (current.paused) {
+      update({ paused: false })
+      checkPause()
+      await start()
+      return
+    }
+    if (current.state === 'error') {
+      await start()
+      return
+    }
+    update({ paused: true })
+    clearSuggestion()
+    speaking = false
+    checkPause()
+    await engine.stop()
+  }
+
+  const lendMicrophone = async (): Promise<(() => void) | undefined> => {
+    const current = snapshot.get()
+    // The demo engine never opens the microphone; an engine paused by the owner or not started holds nothing.
+    if (engine.kind !== 'native' || current.paused) return undefined
+    if (current.state !== 'listening' && current.state !== 'reconnecting' && current.state !== 'paused') return undefined
+    if (engine.holdMicrophone !== undefined && (await engine.holdMicrophone(true))) {
+      let given = false
+      return () => {
+        if (given) return
+        given = true
+        void engine.holdMicrophone?.(false)
+      }
+    }
+    await toggle()
+    let given = false
+    return () => {
+      if (given) return
+      given = true
+      if (snapshot.get().paused) void toggle()
+    }
+  }
+
   return {
     feed,
     snapshot,
@@ -404,24 +454,8 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
       }
     },
     start,
-    toggle: async () => {
-      const current = snapshot.get()
-      if (current.paused) {
-        update({ paused: false })
-        checkPause()
-        await start()
-        return
-      }
-      if (current.state === 'error') {
-        await start()
-        return
-      }
-      update({ paused: true })
-      clearSuggestion()
-      speaking = false
-      checkPause()
-      await engine.stop()
-    },
+    toggle,
+    lendMicrophone,
     allowMicrophone: async () => {
       const granted = await deps.requestMicrophonePermission()
       if (granted) {

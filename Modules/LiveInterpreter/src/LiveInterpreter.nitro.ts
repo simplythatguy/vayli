@@ -54,6 +54,15 @@ export declare class LiveInterpreter extends HybridObject {
   stop(): Promise<void>
 
   /**
+   * Another recorder in the app (tone practice) needs the microphone for a few seconds. `true` stops
+   * hearing and speaking at once and keeps both translation sessions open (state `paused`, issue
+   * `none`; `TingLiveSessionActive` false with `held`); `false` takes the audio back and listens again
+   * with no reconnect. Resolves with whether anything changed (false when not listening). iOS only;
+   * Android resolves false.
+   */
+  holdMicrophone(hold: boolean): Promise<boolean>
+
+  /**
    * Asks for Motion access (iOS), used only to confirm that an AirPod is worn and in which ear.
    * Resolves with whether it is granted; always false on Android. Call it at a calm moment; the
    * engine never prompts by itself.

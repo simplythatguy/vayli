@@ -46,6 +46,13 @@ final class HybridLiveInterpreter: HybridLiveInterpreterSpec {
     return Promise_void.parallel(queue) { engine.stop() }
   }
 
+  func holdMicrophone(hold: Bool) throws -> any Promise<Bool> {
+    let promise = Promise_bool.pending()
+    let engine = self.engine
+    queue.async { promise.resolve(result: engine.holdMicrophone(hold)) }
+    return promise
+  }
+
   func requestMicrophonePermission() throws -> any Promise<Bool> {
     let promise = Promise_bool.pending()
     switch MicrophonePermission.status {

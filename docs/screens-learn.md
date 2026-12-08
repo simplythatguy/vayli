@@ -28,6 +28,8 @@ Every state can be forced in a development build with a `fixture` route paramete
 | `learn-05-speak-card` | `SpeakCard` (ready) | `{ fixture: 'speak' }` |
 | `learn-06-speak-recording` | `SpeakCard` (recording, fake traces arriving) | `{ fixture: 'speakRecording' }` |
 | `learn-07-speak-result` | `SpeakCard` (result) | `{ fixture: 'speakResult' }` |
+| (no mockup) | `SpeakCard` result with one syllable "unclear" and one clearly different | `{ fixture: 'speakResultUnclear' }` |
+| (no mockup) | `SpeakCard` result with the wrong number of syllables | `{ fixture: 'speakResultCount' }` |
 | (no mockup) | `SpeakCard` listen-and-self-grade, used when no tone recorder exists | `{ fixture: 'speakSelfGrade' }` |
 | `learn-08-done` | `SessionEnd` | `{ fixture: 'done' }` |
 | `phrases-01-list` | `PhrasesScreen` | `navigate('Phrases', { fixture: 'list' })` |
@@ -63,13 +65,13 @@ Search also has a "needs your Gemini key" notice (no key set, a sentence typed) 
 - The session is the core's due cards in the scheduler's order. One change: a card never directly follows the other card of the same text (the scheduler lists both new cards of a text together); the second moves back one place.
 - Every grade calls `core.review` at once. Leaving mid-session keeps every grade given.
 - When the queue runs out, cards that came due again during the session (Again is due a minute later) are appended, so a session ends with nothing due.
-- A listening card is graded with the four-cell bar. A speaking card is graded from its tone result when the owner taps Next: every tone right is Good, at least half is Hard, less is Again (`gradeFromFeedback`). Easy is never given automatically. Without a recorder the speaking card uses the grade bar.
+- A listening card is graded with the four-cell bar. A speaking card is graded from its tone result when the owner taps Next, from the syllables Ting could judge (`gradeFromFeedback`, docs/platform.md §10.4): none clearly different is Good, at least half of the judged ones right is Hard, less is Again; an unclear syllable counts neither way; nothing judged is Hard; nothing heard is Again. Easy is never given automatically. Without a recorder the speaking card uses the grade bar.
 - "Practise speaking" (nothing due) builds a session of speaking items from `core.topPhrases(8)`. Practice never calls the scheduler.
 - The session end lists the words whose state was not Known when they entered the session and is Known now, each once. Its next review is `core.nextReview()`.
 
 ## What the native tone recorder must provide
 
-Today there is no native recorder. `src/screens/learn/tone.ts` defines the interface; `getToneRecorder()` returns:
+**Built and wired (R2-PREP):** Platform's `TonePractice` (docs/platform.md §10), registered in `src/App.tsx` with `installToneRecorder({ pauseLive: () => live.lendMicrophone() })`; the card's result model, copy and grade are in docs/platform.md §10.4. Fixtures always use the fake recorder, never the microphone. The contract below is kept as written for the native side. `src/screens/learn/tone.ts` defines the interface; `getToneRecorder()` returns:
 
 1. the native recorder once startup code calls `setToneRecorder(recorder)`;
 2. otherwise, in development builds only, `createFakeToneRecorder()` (plausible, deterministic results: it mixes up the tone pairs learners mix up and streams one syllable every 320 ms);
@@ -116,7 +118,8 @@ All landed and adopted; the fallbacks that stood in for them are deleted (`share
 - **Keyboard inset.** NitroUI's `useKeyboardInset` is the overlap with the safe area: add it to the bottom inset. `Math.max(keyboard, insets.bottom)` left "No match" 17 pt low.
 - **Grade bar.** The kit `Pill` keeps 24 side padding, so "Good" truncated in a quarter of the bar; the Good cell is drawn here in the pill's colours.
 - **Speaking card glyphs** are `zh.live` (now 24); `learn-05`/`06`/`07` were drawn at the old 32 and have not been re-rendered.
-- **Summary line on the speaking card** stays below the sound pair (reserved), so nothing moves when it appears; the mockup puts it between the English and the pair, which moves the pair.
+- **Summary line on the speaking card** stays below the sound pair (reserved, two lines since R2-PREP), so nothing moves when it appears; the mockup puts it between the English and the pair, which moves the pair.
+- **The reply moved down 16 pt when the result came** (R2-PREP): the result's 64 bottom bar replaced the 96 microphone, so the centred reply re-centred. The difference is now reserved above the bar; the reply stays put across ready, recording and result (`built/learn/learn-05/07*`, `built/motion/after-speak-autostop-*`).
 
 ## Deviations from the design system
 

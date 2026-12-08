@@ -151,6 +151,23 @@ describe('turns by voice', () => {
     live.dispose()
   })
 
+  test('the log follows: a voice decided after the line was logged, then "This is me"', () => {
+    const { live, core, say, decide } = setup('confirmed')
+    // No decision yet when the line is final: logged as the one roommate.
+    say('u1', 'zh', '在桌子上。', 'On the table.')
+    expect(core.log.get('u1')?.speaker).toBe('S1')
+    // The voice is decided late (sure, final): the logged line moves to that voice.
+    decide('u1', 'v3', { isFinal: true })
+    expect(core.log.get('u1')?.speaker).toBe('v3')
+    expect(core.log.bySpeaker('v3').map((u) => u.id)).toEqual(['u1'])
+    expect(core.log.bySpeaker('S1')).toEqual([])
+    // "This is me" on that turn: the line was the owner's.
+    live.claimTurn('u1')
+    expect(core.log.get('u1')?.speaker).toBe('owner')
+    expect(core.log.bySpeaker('v3')).toEqual([])
+    live.dispose()
+  })
+
   test('a rename from the name line reaches the voiceprint and every turn of that voice', () => {
     const { live, voices, say, decide, line } = setup('owner')
     decide('u1', 'v2')

@@ -81,6 +81,8 @@ export interface LiveFeedOptions {
   readonly speakers?: TurnSpeakers
   /** The owner is not known yet: a roommate turn's name offers "This is me". */
   readonly ownerUnknown?: () => boolean
+  /** The voice is the owner's ("This is me", or inferred): its lines are logged as the owner's. */
+  readonly isOwnerVoice?: (speakerId: string) => boolean
 }
 
 /** English words still being revised are drawn quieter: the last few while the text is not final. */
@@ -778,6 +780,12 @@ export class LiveFeed {
       if (turn === undefined) continue
       const index = this.turns.indexOf(turn)
       if (this.rebuild(turn, index)) changes.push({ kind: 'update', index, line: turn.data })
+      // A line already logged takes the correction too: the voice decided late, or "This is me".
+      if (turn.logged) {
+        const speaker = this.loggedSpeaker(turn)
+        const logged = this.options.core.log.get(turn.id)
+        if (logged !== undefined && logged.speaker !== speaker) this.options.core.log.update(turn.id, { speaker })
+      }
       // A later roommate turn's "change of speaker" depends on this one.
       const next = this.turns[index + 1]
       if (next !== undefined && this.rebuild(next, index + 1)) changes.push({ kind: 'update', index: index + 1, line: next.data })
@@ -785,20 +793,27 @@ export class LiveFeed {
     this.emit(changes)
   }
 
+  /**
+   * Who said a turn, for the log: the owner when the turn is on the owner's side or its voice is the owner's; else its
+   * voice, once speaker recognition is sure of it; else the one roommate id.
+   */
+  private loggedSpeaker(turn: Turn): string {
+    const voice = this.options.speakers?.turn(turn.id)?.speakerId
+    if (turn.side === 'owner' || (voice !== undefined && this.options.isOwnerVoice?.(voice) === true)) return OWNER_SPEAKER
+    return voice ?? turn.speakerId
+  }
+
   /** Logs the utterance once its source is final, and adds the translation when that is final too. */
   private settle(turn: Turn): void {
     const core = this.options.core
     if (turn.sourceFinal && !turn.logged && (this.options.shouldLog?.() ?? true)) {
       turn.logged = true
-      const owner = turn.side === 'owner'
       const other = turn.spoken === 'en' ? 'zh' : 'en'
-      // The voice when it is known by now (the record should take a later correction too: needs `speaker` in the log's
-      // patch, src/core/log.ts).
-      const voice = this.options.speakers?.turn(turn.id)?.speakerId
+      // The voice when it is known by now; a later decision or "This is me" corrects the log (`relabel`).
       const utterance = core.finalizeUtterance({
         id: turn.id,
         time: turn.startedAt,
-        speaker: owner ? OWNER_SPEAKER : (voice ?? turn.speakerId),
+        speaker: this.loggedSpeaker(turn),
         language: turn.spoken,
         text: turn.sourceText,
         ...(turn.translationFinal ? { translation: turn.line.translationText(other) } : {}),

@@ -56,7 +56,11 @@ export interface LoggedChunk {
 }
 
 /** Fields that can change after a line is logged. */
-export type UtterancePatch = Partial<Pick<Utterance, 'translation' | 'audioPath' | 'spotlight' | 'chunks' | 'meanings'>>
+/**
+ * Fields that may change after a line is logged. `speaker`: who said it, when speaker recognition decides later or the
+ * owner says "This is me" (the speaker index follows).
+ */
+export type UtterancePatch = Partial<Pick<Utterance, 'translation' | 'audioPath' | 'spotlight' | 'chunks' | 'meanings' | 'speaker'>>
 
 /** What `remove` and `clear` deleted. */
 export interface RemovedLines {
@@ -112,12 +116,21 @@ export class ConversationLog {
     return true
   }
 
-  /** Sets fields that arrive after the text: the translation, the audio clip, the chunks' English, Gemini's meanings. */
+  /**
+   * Sets fields that arrive after the text: the translation, the audio clip, the chunks' English, Gemini's meanings,
+   * and a corrected speaker (moved to that speaker's index, in time order).
+   */
   update(id: string, patch: UtterancePatch): Utterance | undefined {
     const current = this.get(id)
     if (current === undefined) return undefined
     const next: Utterance = { ...current, ...patch }
     this.write(next)
+    if (next.speaker !== current.speaker) {
+      const left = this.ids(SPEAKER + current.speaker).filter((other) => other !== id)
+      if (left.length === 0) this.storage.remove(SPEAKER + current.speaker)
+      else this.storage.set(SPEAKER + current.speaker, left.join('\n'))
+      this.insertInTime(SPEAKER + next.speaker, next)
+    }
     return next
   }
 
@@ -228,6 +241,15 @@ export class ConversationLog {
       if (utterance !== undefined) out.push(utterance)
     }
     return out
+  }
+
+  /** Inserts an id into an index in time order (a corrected line is usually among the newest: searched from the end). */
+  private insertInTime(key: string, utterance: Utterance): void {
+    const ids = this.ids(key).filter((other) => other !== utterance.id)
+    let at = ids.length
+    while (at > 0 && (this.get(ids[at - 1]!)?.time ?? 0) > utterance.time) at -= 1
+    ids.splice(at, 0, utterance.id)
+    this.storage.set(key, ids.join('\n'))
   }
 
   private append(key: string, id: string): void {

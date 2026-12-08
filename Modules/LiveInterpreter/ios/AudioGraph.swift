@@ -14,6 +14,9 @@ final class AudioGraph {
   var recorder: DebugAudioRecorder?
   /// After a restart; the argument is the in-flight audio re-queued, ms.
   var onRestarted: ((Double) -> Void)?
+  /// Another recorder holds the microphone: its own audio session changes do not restart this graph
+  /// (the engine restarts it once when the microphone is released). Engine queue only.
+  var holdsRestarts = false
 
   private var deliver: (([Int16], Double) -> Void)?
   private var sink: AVAudioSinkNode?
@@ -60,7 +63,10 @@ final class AudioGraph {
     observer = NotificationCenter.default.addObserver(
       forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
     ) { [weak self] _ in
-      self?.queue.async { self?.restart() }
+      self?.queue.async {
+        guard let self, !self.holdsRestarts else { return }
+        self.restart()
+      }
     }
   }
 

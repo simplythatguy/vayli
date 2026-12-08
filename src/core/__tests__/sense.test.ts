@@ -53,6 +53,24 @@ describe('meaning in this sentence', () => {
     report(`meaning in sentence, offline:\n  ${lines.join('\n  ')}`)
   })
 
+  test('the round-1 blind misses: 帮 helps, a 的 after a pronoun says whose, 最 + 好吃 is "the tastiest"', () => {
+    const at = (zh: string, word: string, en = '') => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.findIndex((token) => token.text === word)
+      return index < 0 ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, en).meaning
+    }
+    expect(at('你帮我拿一下。', '帮', 'Hold this for me.')).toMatch(/help/)
+    expect(at('这是我的。', '的', 'This is mine.')).toMatch(/'s/)
+    expect(at('是你的吗？', '的', 'Is it yours?')).toMatch(/'s/)
+    expect(at('是我昨天买的。', '的', 'I bought it yesterday.')).toBe('(emphasis)')
+    expect(analyzer.split('这个最好吃。').map((t) => t.text)).toEqual(['这个', '最', '好吃', '。'])
+    expect(analyzer.split('这件最好看了').map((t) => t.text)).toEqual(['这', '件', '最', '好看', '了'])
+    expect(at('这个最好吃。', '最', 'This is the tastiest.')).toMatch(/most|-est/)
+    // "Had better" before a verb phrase stays one word.
+    expect(analyzer.split('你最好吃完再走').map((t) => t.text).slice(0, 3)).toEqual(['你', '最好', '吃完'])
+    expect(analyzer.split('你最好吃点东西').map((t) => t.text)).toContain('最好')
+  })
+
   test('他 is "he", 要 follows the translation, 了 by where it sits', () => {
     const at = (zh: string, word: string, en = '') => {
       const tokens = analyzer.split(zh)

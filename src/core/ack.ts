@@ -133,16 +133,21 @@ export function ackSize(text: string, language: Language): number {
 
 /**
  * What a short line's own grammar says (S6). No list of reactions: question words, question particles and marks,
- * numbers with a unit, time words, places, demonstratives and possessives are closed grammatical classes.
- * - `asks`: a question in form: a question word (what, 多少, 几…), a final ? ？ 吗 呢, or A-not-A (贵不贵).
+ * auxiliaries, pronouns, response and truth words, numbers with a unit, time words, places, demonstratives and
+ * possessives are closed grammatical classes.
+ * - `asks`: it asks for something: a question word (what, 多少, 几…, with or without a mark), a choice (A-not-A 贵不贵,
+ *   还是, "or"), or a yes/no question (a final ? ？ 吗 呢 么) that has content of its own (is it far? 你去吗？ 坏了吗？).
  * - `tells`: it names something: a number with a unit (六点, fifty bucks), a time (tomorrow, 今晚), a place (在冰箱里,
  *   in the fridge), a thing pointed at or owned (the blue one, 这个, mine, 我的), an aspect of an event (already,
  *   已经), a request (别买了, 我来付, I'll pay), or someone it is about (call him, not me).
- * - `turn`: what S6 decides: it asks or tells. A short line that is itself a question is a turn, even a bare echo of
- *   surprise (really? 真的吗？): a question must never be swallowed. The engine decides runs inside an utterance the
- *   same way for questions (FloorTracker `asksQuestion`); see docs/learning-core.md, "Acknowledgements".
- * - `echo`: a bare yes/no question with nothing else in it (really? 是吗？ 真的吗？). Still a turn; the meaning check is
- *   asked about it only so a household habit can form (confirmed three times, it is taken as a reaction).
+ * - `echo`: a yes/no question with no content of its own, which only echoes or weighs what was just said: auxiliaries
+ *   and pronouns alone (is it? did he? you did?), response and truth words (right? 是吗？ 对不对？ 真的假的？ 不会吧？),
+ *   a stance adverb (really? seriously?), or an interjection before at most one word (oh really? no way?). Not a turn
+ *   by form: a reaction candidate decided by behaviour and the meaning check (S4, S7). Said while the speaker goes
+ *   on it is a reaction; said into a pause after they stop it is a turn (they may be waiting for an answer).
+ * - `turn`: what S6 decides: it asks or tells.
+ * The engine decides runs inside an utterance with the same rules (`LineForm` in FloorTracker.swift / .kt); both
+ * read `fixtures/line-form.json`, so a change here that the engine does not share fails a test.
  */
 export interface LineForm {
   readonly asks: boolean
@@ -158,7 +163,6 @@ export interface LineForm {
 }
 
 const EN_WH = /\b(what|what's|whats|who|who's|whom|whose|which|when|when's|where|where's|why|how|how's)\b/
-const EN_PERSON = /\b(i|i'm|i'll|i've|me|you|you're|he|he's|him|she|she's|her|we|we're|us|they|they're|them|it|it's|is|are|do|does|did|can|could|should|will|would)\b/
 const EN_TIME = /\b(today|tomorrow|tonight|yesterday|now|later|morning|afternoon|evening|night|noon|weekend|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday|o'clock|am|pm)\b/
 const EN_NUMBER = /\b(\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|hundred|thousand)\b(?!\s*(percent|%))/
 const EN_TELLS = [
@@ -172,20 +176,33 @@ const EN_TELLS = [
   /\bnot\s+(me|you|him|her|us|them|this|that|now|today|tomorrow|yet)\b/,
   /\b(in|on|at|to|from|under|behind|near|into|until|before|after)\s+(the|my|your|his|her|our|their|this|that|a|an|\d|home|work|school)\b/,
 ]
+/** Auxiliaries and modals, with their negations (closed class). */
+const EN_AUX = /^(be|am|is|isn't|are|aren't|was|wasn't|were|weren't|do|does|doesn't|did|didn't|don't|have|has|hasn't|had|hadn't|haven't|can|can't|could|couldn't|will|won't|would|wouldn't|should|shouldn't|shall|may|might|must|not)$/
+/** Personal and demonstrative pronouns (closed class). */
+const EN_PRONOUN = /^(i|me|you|he|him|she|her|it|we|us|they|them|this|that|there|i'm|you're|he's|she's|it's|we're|they're|that's)$/
+/** A stance adverb ("really", "seriously", "honestly"): how the listener takes what was said. */
+const EN_STANCE = /^[a-z]{3,}ly$/
 // 哪 at the end is the exclamation particle (天哪), not "which".
 const ZH_WH = /什么|谁|哪(?!$)|几|多少|怎么|为什么|怎样|啥|咋|多久|多长|多大|多远|干嘛/
 const ZH_PERSON = /[我你他她它咱]/
-const ZH_TIME = /今天|明天|昨天|后天|前天|今晚|明晚|昨晚|晚上|早上|上午|下午|中午|周末|星期|礼拜|周[一二三四五六日天]|现在|待会|等会|一会儿|以后|刚才|下次|上次|下个|上个/
+const ZH_TIME = /今天|明天|昨天|后天|前天|今晚|明晚|昨晚|今早|明早|晚上|早上|上午|下午|中午|周末|星期|礼拜|周[一二三四五六日天]|现在|待会|等会|一会儿|以后|刚才|下次|上次|下个|上个/
 const ZH_NUMBER = /[零〇一二两三四五六七八九十百千万半\d]+(点|块|元|毛|号|天|次|分|岁|斤|个|楼|层|月|年|周|小时|钟头|分钟|百|千|万)/
 const ZH_TELLS = [
   /(这|那|哪)(个|儿|里|边|件|些|位|次|种|张|本|家|间|天|瓶|杯|碗)/, // a thing pointed at: 这个, 红色那个
   /(我|你|他|她|它|我们|你们|他们|咱们)的(?!天)/, // owned: 我的 ("我的天" is an exclamation)
-  /在[\u4e00-\u9fff]/, // a place: 在我房间
-  /[\u4e00-\u9fff](上|里|下面|里面|上面|旁边|那儿|这儿)$/, // …桌子上, 冰箱里
+  /在[一-鿿]/, // a place: 在我房间
+  /[一-鿿](上|里|下面|里面|上面|旁边|那儿|这儿)$/, // …桌子上, 冰箱里
   /已经|还没|刚/, // an event's aspect
-  /^(别|不要|不用)[\u4e00-\u9fff]/, // a request not to
-  /^(我|你|他|她|我们|咱们)(来|去)[\u4e00-\u9fff]/, // 我来付: who will do it
+  /^(别|不要|不用)[一-鿿]/, // a request not to
+  /^(我|你|他|她|我们|咱们)(来|去)[一-鿿]/, // 我来付: who will do it
 ]
+/**
+ * Truth and response words, optionally negated, one or more (closed class): 是, 对, 真的, 不会, 不可能, and so the
+ * truth tags 是不是, 对不对, 真的假的, 是真的. Consent words (好, 行) are not: 好吗？ 好不好？ ask for an answer.
+ */
+const ZH_TRUTH = /^(?:(?:不|没)?(?:真的?|假的?|是的?|对的?|可能|会))+$/
+/** Sentence-final particles, stripped before the line's core is read. */
+const ZH_FINAL = /[吗呢么吧啊呀嘛哦啦]+$/u
 // Interjections and response words: closed classes of grammar (what a listener says to show they listen).
 const EN_INTERJECTION = /^(oh|ohh|ah|ahh|aw|aww|wow|whoa|woah|ooh|oo|mm|mmm|hm|hmm|huh|uh|um|ugh|ew|eww|yikes|ha|haha|hahaha|heh|lol|lmao|mhm|mm-hm|mm-hmm|uh-huh|uh-oh|yeah|yea|yep|yup|yes|no|nope|nah|ok|okay|k|right|sure|alright|hey|oops|phew|gosh|geez|jeez|dang|damn|man|boy|dear)$/
 const ZH_INTERJECTION = /^[嗯啊哦噢喔哇哈呀吧呢嘛啦哎唉诶欸哼嘿哟呦呐咯嘞呃喂]+$/
@@ -200,24 +217,34 @@ export function lineForm(text: string, language: Language): LineForm {
   const question = /[？?]$/.test(trimmed)
   if (language === 'zh') {
     const bare = trimmed.replace(/[。！!…，,？?]+$/u, '')
-    const wh = ZH_WH.test(bare)
-    const choice = /([\u4e00-\u9fff])[不没]\1/.test(bare)
-    const yesNo = question || /[吗呢么]$/.test(bare)
-    const tells = ZH_NUMBER.test(bare) || ZH_TIME.test(bare) || ZH_TELLS.some((pattern) => pattern.test(bare))
-    const asks = wh || choice || yesNo
-    const turn = asks || tells
-    const echo = yesNo && !wh && !choice && !tells && !ZH_PERSON.test(bare)
     const han = bare.replace(/[\s，,。.！!？?、…~～]+/gu, '')
+    // The line's core: no final particles, no interjection before it (哦，是吗 → 是).
+    const core = han.replace(ZH_FINAL, '').replace(/^[嗯啊哦噢喔哇哎唉诶欸哟呦]+/u, '')
+    const truthTag = ZH_TRUTH.test(core)
+    const wh = ZH_WH.test(bare)
+    const choice = (/([一-鿿])[不没]\1/.test(bare) && !truthTag) || /还是/.test(bare)
+    // A truth word with a final particle weighs what was said even without a mark (不会吧, 真的啊), and so does a
+    // truth tag in A-not-A or 真…假 shape (是不是, 真的假的).
+    const weighs = truthTag && (/[吗呢么吧啊呀嘛哦啦]$/.test(han) || /真的?假|([\u4e00-\u9fff])[不没]\1/.test(core))
+    const yesNo = question || /[吗呢么]$/.test(bare) || weighs
+    const tells = ZH_NUMBER.test(bare) || ZH_TIME.test(bare) || ZH_TELLS.some((pattern) => pattern.test(bare))
+    const echo = yesNo && !wh && !choice && !tells && !ZH_PERSON.test(core) && (core.length === 0 || truthTag)
+    const asks = wh || choice || (yesNo && !echo)
+    const turn = asks || tells
     const reacts = !turn && han.length > 0 && (ZH_INTERJECTION.test(han) || ZH_RESPONSE.test(han) || /^(.{1,2})\1+$/u.test(han) || (ZH_LEAD.test(han) && han.length <= 4))
     return { asks, tells, turn, echo, reacts }
   }
   const lower = ` ${trimmed.toLowerCase().replace(/[’‘]/g, "'")} `
   const words = lower.split(/[^a-z0-9']+/).filter((word) => word.length > 0)
   const wh = EN_WH.test(lower)
+  const choice = question && /\bor\b/.test(lower)
   const tells = EN_TIME.test(lower) || EN_NUMBER.test(lower) || EN_TELLS.some((pattern) => pattern.test(lower))
-  const asks = wh || question
+  const pronoun = words.some((word) => EN_PRONOUN.test(word))
+  const free = words.filter((word) => !EN_AUX.test(word) && !EN_PRONOUN.test(word) && !EN_INTERJECTION.test(word) && !EN_STANCE.test(word))
+  const bareEcho = free.length === 0 || (free.length === 1 && !pronoun && (EN_INTERJECTION.test(words[0]!) || words.some((word) => EN_STANCE.test(word))))
+  const echo = question && !wh && !choice && !tells && words.length > 0 && words.length <= 3 && bareEcho
+  const asks = wh || choice || (question && !echo)
   const turn = asks || tells
-  const echo = question && !wh && !tells && !EN_PERSON.test(lower) && words.length < 3
   const reacts =
     !turn &&
     words.length > 0 &&
@@ -245,7 +272,8 @@ export function decideByBehaviour(facts: AckFacts): { readonly kind: AckKind; re
   if (!facts.startsInside) return { kind: 'turn', failed: 'S3' }
   if (facts.holderAsked) return { kind: 'turn', failed: 'S5' }
   if (facts.speaking) return { kind: 'pending', failed: null }
-  if (!habit && !form.reacts && facts.checked !== true) return { kind: 'turn', failed: 'S7' }
+  // An echo question (really? 是吗？) is decided by S4 like a reaction by form: the speaker going on makes it one.
+  if (!habit && !form.reacts && !form.echo && facts.checked !== true) return { kind: 'turn', failed: 'S7' }
   if (facts.resumed === undefined) return { kind: 'pending', failed: null }
   return facts.resumed ? { kind: 'ack', failed: null } : { kind: 'turn', failed: 'S4' }
 }
@@ -369,13 +397,13 @@ export class AckDetector {
     const before = this.decisions.get(id)
     // A reaction the meaning check made a turn stays a turn.
     if (before !== undefined && before.upgraded) return before
-    // The same form rules as a separate line (S6, S7): a run that asks or tells something, or that is no reaction by
-    // its form while no meaning check can judge it, stays in what was said, where it was said.
+    // The same form rules as a separate line (S6, S7): a run that asks or tells something, or that is neither a reaction
+    // by its form nor an echo question while no meaning check can judge it, stays in what was said, where it was said.
     const language: Language = event.language.toLowerCase().startsWith('zh') ? 'zh' : 'en'
     // Once kept as words of the turn, it stays (what is shown never changes).
     const kept = before !== undefined && before.kind === 'turn' && before.inline === true && before.embedded !== true
     const run: ReactionRun =
-      event.decision === 'reaction' && (kept || lineForm(event.text, language).turn || (!this.sureReaction(language, event.text, language) && !this.meaningAvailable())) ? { ...event, decision: 'turn' } : event
+      event.decision === 'reaction' && (kept || lineForm(event.text, language).turn || (!this.reactionWithoutCheck(language, event.text, language) && !this.meaningAvailable())) ? { ...event, decision: 'turn' } : event
     line?.reaction(run)
     const base = { id, placed: false, upgraded: false, ...(before?.judged === undefined ? {} : { judged: before.judged }) }
     let decision: AckDecision
@@ -411,7 +439,7 @@ export class AckDetector {
         // No meaning after all: a run that is not a reaction by its form is a turn (S7).
         const current = this.decisions.get(run.reactionId)
         const language: Language = run.language.toLowerCase().startsWith('zh') ? 'zh' : 'en'
-        if (current?.kind === 'ack' && !this.sureReaction(language, run.text, language)) {
+        if (current?.kind === 'ack' && !this.reactionWithoutCheck(language, run.text, language)) {
           const placed = line?.upgradeAck(run.reactionId) ?? false
           this.set({ ...current, kind: 'turn', upgraded: true, placed: current.placed || placed })
         }
@@ -568,8 +596,6 @@ export class AckDetector {
     if (behaviour.kind === 'turn') {
       const decision: AckDecision = { ...before, kind: 'turn', behaviour: 'turn', failed: behaviour.failed }
       candidate.decision = decision
-      // A bare echo question (really? 是吗？) stays a turn; the meaning check, asked once it ends, only counts a habit.
-      if (behaviour.failed === 'S6' && candidate.endMs !== undefined && candidate.startsInside && !candidate.holderAsked && lineForm(candidate.text, candidate.language).echo) this.judge(candidate)
       this.candidates.delete(candidate.id)
       // A turn of the other side: it now holds the turn.
       this.holder = undefined
@@ -627,7 +653,7 @@ export class AckDetector {
       candidate.judging = false
       if (!result.ok) {
         // No meaning after all: a line that is not a reaction by its form is a turn (S7).
-        if (candidate.decision.kind === 'ack' && !this.sureReaction(candidate.key, candidate.text, candidate.language)) this.upgrade(candidate)
+        if (candidate.decision.kind === 'ack' && !this.reactionWithoutCheck(candidate.key, candidate.text, candidate.language)) this.upgrade(candidate)
         return
       }
       const judged: AckJudgement = { ...result.value, ms: Date.now() - started }
@@ -637,9 +663,13 @@ export class AckDetector {
     this.inFlight.add(tracked)
   }
 
-  /** A reaction by form alone, or a household habit. */
-  private sureReaction(key: string, text: string, language: Language): boolean {
-    return lineForm(text, language).reacts || this.habitCount(key, text) >= ACK_RULES.habitAfter
+  /**
+   * Behaviour may decide it as a reaction with no meaning check: a reaction by form, an echo question (the speaker
+   * went on past it), or a household habit.
+   */
+  private reactionWithoutCheck(key: string, text: string, language: Language): boolean {
+    const form = lineForm(text, language)
+    return form.reacts || form.echo || this.habitCount(key, text) >= ACK_RULES.habitAfter
   }
 
   private applyJudgement(candidate: Candidate, judged: AckJudgement): void {

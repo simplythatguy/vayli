@@ -44,11 +44,11 @@ All imports are from `src/platform` unless shown. Nothing else in the app has to
    On iOS the listener runs inside UIKit's notification handler (`willResignActive`, `didEnterBackground`, `willTerminate`) under a background task, so `core.flush()` finishes before the app can be suspended.
 4. **Haptics, "Paste key", clip files** (`src/App.tsx`, module scope, after the services import): `import { installPlatform } from './platform/install'` and `installPlatform()`. It calls `setHapticDriver(createHapticDriver())`, `setClipboardReader(createClipboardReader())` and `setClipFiles(createPlatformClipFiles())`. `install.ts` is kept out of the barrel because `history/deps` loads services.
 5. **System text size** (transcript text, wherever the size is computed): `const scale = useTextScale(appEvents)` and multiply the transcript's font sizes by it (or by `Math.min(scale, cap)`).
-6. **Tone practice** (`src/App.tsx`, module scope, after `installPlatform()`): one call, see [10. Tone practice](#10-tone-practice).
+6. **Tone practice** (`src/App.tsx`, module scope, after `installPlatform()`): one call, see [10. Tone practice](#10-tone-practice). **Wired (R2-PREP):**
 
    ```ts
    import { installPlatform, installToneRecorder } from './platform/install'
-   installToneRecorder({ pauseLive })
+   installToneRecorder({ pauseLive: () => live.lendMicrophone() })
    ```
 
 7. Remove the "stub" notes in `src/app/speech.ts`, `src/app/secureStore.ts`, `src/ui/haptics.ts`, `settings/clipboard.ts` and `history/deps.ts`, and keep `createStubSpeech` only for fixtures.
@@ -89,7 +89,7 @@ One sound at a time: a play replaces the current one, which reports `completed: 
 
 ## 3. Clip files
 
-`AppFiles.sizeOfFiles(paths)`, `removeFiles(paths)` (count removed) and `recordedClipsSize()` (everything in the live engine's clip folder: iOS `Caches/clips`, Android `cacheDir/clips`). `removeFiles` resolves each path with `..` and symlinks expanded and skips anything outside the app's own container, so a bad path in the log can never delete another file. `createPlatformClipFiles()` implements `ClipFiles` (`sizeOf`, `remove`) and adds `recordedTotal()`.
+`AppFiles.sizeOfFiles(paths)`, `removeFiles(paths)` (count removed) and `recordedClipsSize()` (everything in the live engine's clip folder: iOS `Application Support/TingRecordedClips`, Android `noBackupFilesDir/recorded-clips`, plus the cache folder earlier builds wrote to, `Caches/clips` / `cacheDir/clips`, while old lines still point there). `removeFiles` resolves each path with `..` and symlinks expanded and skips anything outside the app's own container, so a bad path in the log can never delete another file. `createPlatformClipFiles()` implements `ClipFiles` (`sizeOf`, `remove`) and adds `recordedTotal()`.
 
 ## 4. Secure store
 
@@ -196,26 +196,25 @@ In words and phrases: tone 2 is read as tone 3 54 times in 240 and as tone 1 22 
 
 **Speed:** the analysis after stop takes 0.02 ms median, 0.4 ms at most, on the Mac (Apple silicon); the stop-to-result time on the simulator is in 10.5.
 
-### 10.4 What the screens should change (for the app worker; this unit does not own them)
+### 10.4 In the app (wired, R2-PREP)
 
-1. **Wire it** (`src/App.tsx`): `installToneRecorder({ pauseLive })`, where `pauseLive` pauses live listening if it is running and resolves with a function that resumes it, for example with the live session (`src/app/liveSession.ts`):
+1. **Wiring** (`src/App.tsx`): `installToneRecorder({ pauseLive: () => live.lendMicrophone() })`. `LiveSession.lendMicrophone()` (`src/app/liveSession.ts`) does nothing when the demo engine runs, when the owner paused listening, or when nothing is listening. Otherwise it asks the engine to hold the microphone (`LiveEngine.holdMicrophone(true)`, [10.7](#107-the-live-engines-microphone-hold)) and resolves with the function that gives it back (`holdMicrophone(false)`, once). An engine without the hold is paused through the toggle instead (stop, then start again: a reconnect of about a second).
+2. **Stop on silence:** `ToneRecorder.onAutoStop` (optional in `src/screens/learn/tone.ts`; the platform recorder and the development fake both have it). `SpeakCard` subscribes while recording and calls its own stop, so the result comes 650 ms after the owner falls silent, with no tap. The tap still works.
+3. **Three calls per syllable** (`toneFeedback`, `SyllableCall`): `right` (verdict `match`: it sounded right), `different` (verdict `mismatch`: clearly another tone) and `unclear` (`unclear` or `silent`, or no verdict and nothing detected). An unclear syllable is never shown or graded as a mistake: its voice line is drawn in `inkTertiary` and "unclear" (`inkQuiet`) sits under it where "you" and the heard tone sit under a different one.
+4. **Copy, tones only, and only what it can say** (the method misses most wrong tones and almost never calls a right one wrong, 10.3):
+   - all sounded right: "4 of 4 tones sounded right."
+   - one clearly different: "3 of 4 tones sounded right. 你 dips, then rises." (the first different syllable and its target shape)
+   - some unclear: "3 of 4 tones sounded right, 1 unclear." (and the fix, when one is different)
+   - none could be judged: "Ting couldn't tell these tones. Try again."
+   - the wrong number of syllables (`countMismatch`): "Say all 4 syllables once." (one syllable: "Say 你 once."); no per-syllable marks
+   - nothing heard: "Nothing heard. Hold the phone closer and try again."
+   - one syllable: "That tone sounded right." / "你 dips, then rises." / "Ting couldn't tell this tone. Try again."
 
-   ```ts
-   installToneRecorder({
-     pauseLive: async () => {
-       const s = live.snapshot.get()
-       if (s.kind !== 'native' || s.state !== 'listening' || s.paused) return undefined
-       await live.toggle() // pause
-       return () => void live.toggle() // resume
-     },
-   })
-   ```
-
-   Without `pauseLive`, an attempt made while listening fails and the card shows its retry line.
-2. **Stop on silence:** `installToneRecorder` returns the recorder; `SpeakCard` should subscribe with `recorder.onAutoStop(() => stop())` while recording, so the result appears 650 ms after the owner finishes without a tap. Today the card only stops on its own tap.
-3. **"Unclear" is not wrong:** `toneFeedback` and `gradeFromFeedback` treat `detected: null` as a miss and say "Ting didn't hear 你". The adapter's syllables carry `verdict`; a syllable with `verdict: 'unclear'` should count as neither right nor wrong (left out of "N of M", not graded down), with a line such as "你 was unclear". `countMismatch: true` deserves its own line ("Say the whole phrase once").
-4. **Honest copy:** the summary speaks of tones only ("3 of 4 tones"), as now. Nothing on the card may suggest pronunciation is checked.
-5. **Android:** nothing to do; `installToneRecorder` registers nothing there, so the card stays listen-and-self-grade.
+   "Sounded right" rather than "right" or "correct": a `match` means the expected tone was plausible (probability ≥ 0.10), not that the tone was proven. Nothing on the card mentions pronunciation (a test checks the lines).
+5. **Grade** (`gradeFromFeedback`), from the judged syllables only: none different is Good; at least half of the judged ones right is Hard; less is Again; nothing judged (all unclear, or the wrong syllable count) is Hard; nothing heard is Again.
+6. **Room for two lines:** the summary's slot is two lines high from the start, so a longer line never moves the reply.
+7. **Fixtures** for screenshots: `navigate('ReviewSession', { fixture: 'speakResultUnclear' })` (one sounded right, one unclear, one different) and `{ fixture: 'speakResultCount' }`.
+8. **Android:** nothing to do; `installToneRecorder` registers nothing there, so the card stays listen-and-self-grade.
 
 ### 10.5 Verification (2026-12-07)
 
@@ -242,10 +241,17 @@ What the simulator run measured (Debug build, file-backed input of 你好 by Tin
 
 Not built. `HybridTonePractice.kt` rejects every attempt ("Tone practice is not built on Android"). The core compiles into the Android library; a Kotlin recorder (`AudioRecord` at 16 kHz, `UNPROCESSED` source) plus a small JNI bridge to the core's C interface is the remaining work.
 
-### 10.7 What the live engine could expose
+### 10.7 The live engine's microphone hold
 
-- **A pause that keeps the translation sessions open** (`pauseCapture()` / `resumeCapture()`: stop the microphone tap and stop sending audio, post `TingLiveSessionActive` false, then resume and post true). Pausing through the live session's toggle stops and restarts the sessions, which costs a reconnect (about a second) after each attempt.
-- The engine already posts `TingLiveSessionActive`; the recorder relies on it to refuse to start and to end an attempt if listening starts. It must keep posting it on every start, stop and pause.
+Built (R2-PREP). `LiveInterpreter.holdMicrophone(hold: boolean): Promise<boolean>` (spec `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; `LiveEngine.holdMicrophone?` in `src/live`):
+
+- **`true`**, while listening (or reconnecting, or paused for another app): both voices drop what is queued, the audio graph stops, the engine posts `TingLiveSessionActive` with `active: false, held: true`, and its state becomes `paused` with issue `none` (Live shows the paused control with no reason line). **Both translation sessions stay open**: no audio is sent meanwhile, and the sessions are not closed or reconnected.
+- While held, the tone recorder's own audio session (`.measurement`) changes the route; the engine ignores those route and configuration changes (`AudioGraph.holdsRestarts`) instead of restarting its graph under the recorder.
+- **`false`**: the engine says `active: true` first, then re-activates its audio session, re-plans the route, restarts the graph and is `listening` again, through the same path as the resume after another app's audio (4f). If another app took the audio during the hold, the engine stays paused for it.
+- `ToneAudioSession.end()` leaves the session active when `held` is set (the engine takes it back at once; deactivating would let other apps' audio come back for a moment).
+- **Cost of an attempt:** no reconnect. The pause through the toggle it replaces closed both sessions and opened new ones after each attempt (about a second before translation resumed).
+- Android resolves `false` (tone practice is not built there).
+- **Not verified with a real microphone:** the simulator has no one speaking, so the hold and release during a real attempt have been compiled and the JS path tested (`src/app/__tests__/liveSession.test.ts`), not run end to end. On the phone: start listening, open a speaking card, record, and check that translation resumes at once after the result.
 
 ## Verification
 

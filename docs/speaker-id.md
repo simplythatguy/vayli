@@ -7,7 +7,27 @@ being asked. Voices are kept on the phone as numbers only.
 
 `Modules/SpeakerId` (package `app-speakerid`) is a native module of its own. The live engine feeds it
 audio in-process. The app reads its decisions through `src/speakers`. Sections 7 and 8 list the
-integration steps for the engine and for the app. Neither is wired yet.
+integration steps for the engine and for the app.
+
+**Wired (iOS, 2026-12-07).** How it runs now:
+
+- **Engine** (docs/live-engine.md §4i): the microphone ring is kept on every run; the engine posts
+  `TingSpeakerSegment` from its queue (early calls at 1.5 s and 2.5 s, a final call at the end of the
+  utterance, echo and own-playback ranges zeroed, `overlap` from the reaction book), observes
+  `TingSpeakerDecision`, passes each decision to JavaScript as a `SpeakerEvent`
+  (`LiveEngine.subscribeSpeakers`), and does not voice a translation back to its speaker when a sure
+  decision says so (E2, `SpeakerGate`).
+- **App:** `src/app/services.ts` creates one `SpeakerId` and calls `prepare()` off the critical path;
+  `src/app/voices.ts` holds the voiceprints and the per-turn speakers (`TurnSpeakers`); the live
+  session feeds it the engine's `SpeakerEvent`s; the live feed takes a turn's side from a sure
+  decision at its first chunk and its name line from the voice, with "This is me" offered while the
+  owner is unknown; the Speakers page renames, merges, forgets and sets the owner; Data says voices
+  stay on the phone as numbers (§11).
+- **The log follows late decisions:** a line logged before its voice was decided, or claimed with
+  "This is me" afterwards, is re-recorded under the right speaker (`UtterancePatch.speaker`,
+  `LiveFeed.relabel`).
+- **Not built yet:** §7.7 (reactions told apart by speaker rather than script) and §8.7 (the owner's
+  own Chinese recorded as "You said it"). Android has none of it (§9).
 
 ## 1. Model and runtime
 

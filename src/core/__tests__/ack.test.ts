@@ -34,12 +34,13 @@ describe('acknowledgements by behaviour (11.11, no network)', () => {
     expect(endsWithQuestion('我昨天去那家新开的火锅店，')).toBe(false)
   })
 
-  test('a short line that is itself a question, or tells something, is a turn (S6): grammar, in both languages', () => {
-    for (const text of ['多少钱？', '谁啊？', '几点来？', '贵不贵？', '你去吗？', '六点', '不是这个', '在我房间', '用我的吧', '别买了', '我来付', '今天吗？']) expect([text, lineForm(text, 'zh').turn]).toEqual([text, true])
-    for (const text of ['how much?', 'who?', 'which one?', 'tomorrow?', 'two hundred?', 'Tuesday', 'the blue one', 'use mine', 'call him now', "it's in my room", 'I already paid', 'did you pay?']) expect([text, lineForm(text, 'en').turn]).toEqual([text, true])
-    // A bare echo of surprise is still a question (a turn), marked `echo` so a household habit can learn it.
-    for (const text of ['真的吗？', '是吗', '坏了吗？', '明早吗？']) expect([text, lineForm(text, 'zh').turn]).toEqual([text, true])
-    expect([lineForm('真的吗？', 'zh').echo, lineForm('really?', 'en').echo, lineForm('你去吗？', 'zh').echo, lineForm('how much?', 'en').echo]).toEqual([true, true, false, false])
+  test('a short line that asks for or gives something is a turn (S6); an echo question is not: grammar, in both languages', () => {
+    for (const text of ['多少钱？', '谁啊？', '几点来？', '贵不贵？', '你去吗？', '六点', '不是这个', '在我房间', '用我的吧', '别买了', '我来付', '今天吗？', '坏了吗？', '明早吗？', '多少钱', '好不好？', '还是明天？']) expect([text, lineForm(text, 'zh').turn]).toEqual([text, true])
+    for (const text of ['how much?', 'who?', 'which one?', 'tomorrow?', 'two hundred?', 'Tuesday', 'the blue one', 'use mine', 'call him now', "it's in my room", 'I already paid', 'did you pay?', 'how much', 'is it far?', 'tea or coffee?']) expect([text, lineForm(text, 'en').turn]).toEqual([text, true])
+    // A bare echo or tag question only echoes or weighs what was said: a reaction candidate, not a turn by form.
+    for (const text of ['真的吗？', '是吗', '是不是？', '真的假的？', '不会吧？', '哦，是吗？']) expect([text, lineForm(text, 'zh').turn, lineForm(text, 'zh').echo]).toEqual([text, false, true])
+    for (const text of ['really?', 'seriously?', 'is it?', 'did he?', 'oh really?', 'wait, really?']) expect([text, lineForm(text, 'en').turn, lineForm(text, 'en').echo]).toEqual([text, false, true])
+    expect([lineForm('你去吗？', 'zh').echo, lineForm('how much?', 'en').echo, lineForm('好吗？', 'zh').echo, lineForm('you coming?', 'en').echo]).toEqual([false, false, false, false])
     // The design's reactions are not turns by form.
     for (const text of ['不会吧', '天哪', '我的天哪', '对对对', '哈哈', '原来如此', '有道理']) expect([text, lineForm(text, 'zh').turn]).toEqual([text, false])
     for (const text of ['no way', 'oh my god', 'hundred percent', 'good for you', 'that\'s crazy', 'me too']) expect([text, lineForm(text, 'en').turn]).toEqual([text, false])
@@ -59,6 +60,8 @@ describe('acknowledgements by behaviour (11.11, no network)', () => {
     const extra = results.filter((r) => r.set.startsWith('extra'))
     const round1 = results.filter((r) => r.set.startsWith('round1'))
     const blind = results.filter((r) => r.set.startsWith('blind'))
+    const round2 = results.filter((r) => r.set === 'round2-echo' || r.set === 'round2-turn')
+    const unsure = results.filter((r) => r.set === 'round2-unsure')
     const line = (label: string, rows: typeof results) => {
       const s = score(rows)
       return `${label}: precision ${pct(s.precision)}, recall ${pct(s.recall)}, real turns kept ${pct(s.turnsKept)} (${s.tp} right, ${s.fp} turns taken for acknowledgements, ${s.fn} missed, ${rows.length} cases)`
@@ -75,18 +78,24 @@ describe('acknowledgements by behaviour (11.11, no network)', () => {
         line('  round 1, English', round1.filter((r) => /[a-z]/i.test(r.text))),
         line('  round 1, Chinese', round1.filter((r) => !/[a-z]/i.test(r.text))),
         line('  blind (48 short turns, 40 reactions; written after the rules)', blind),
-        `  wrong: ${misses.join(' · ')}`,
+        line('  round 2 (32 echo questions mid-statement and into a pause, 32 short real questions)', round2),
+        line('  round 2, English', round2.filter((r) => /[a-z]/i.test(r.text))),
+        line('  round 2, Chinese', round2.filter((r) => !/[a-z]/i.test(r.text))),
+        `  round 2, unsure by form (reported only): ${unsure.map((r) => `${r.text} [${r.context}] → ${r.got}`).join(' · ')}`,
+        `  wrong: ${misses.filter((m) => !unsure.some((r) => m.startsWith(`${r.text} [`))).join(' · ')}`,
       ].join('\n'),
     )
     // A short answer to a question, a line that grows, and a line the speaker stops for are always turns.
     for (const r of design.filter((r) => r.set === 'design-turns' && r.context !== 'D' && r.context !== 'answered')) expect(r.got).toBe('turn')
+    // Echo questions: a reaction while the speaker goes on, a turn into a pause; real short questions always turns.
+    for (const r of round2) expect([r.text, r.context, r.got]).toEqual([r.text, r.context, r.expected])
     if (mode === 'alone') {
       // Without a meaning check no real turn is swallowed, in any set.
       expect(results.filter((r) => r.expected === 'turn').every((r) => r.got === 'turn')).toBe(true)
     } else {
-      // With one to follow, every design reaction is recognised mid-statement (except the bare echo questions —
-      // really? 真的吗？ — which are questions, so turns), and every one after a question is a turn.
-      expect(design.filter((r) => r.set !== 'design-turns' && !(r.context === 'D' && lineForm(r.text, r.text.match(/[a-z]/i) ? 'en' : 'zh').asks)).every((r) => r.got === r.expected)).toBe(true)
+      // With one to follow, every design reaction is recognised mid-statement (the echo questions really?, 真的吗,
+      // 是吗 among them), and every one after a question is a turn.
+      expect(design.filter((r) => r.set !== 'design-turns').every((r) => r.got === r.expected)).toBe(true)
     }
   })
 
@@ -110,23 +119,34 @@ describe('acknowledgements by behaviour (11.11, no network)', () => {
     expect(line.getSnapshot().chunks[1]!.ack).toMatchObject({ text: 'oh no', grew: true })
   })
 
-  test('a bare echo question is a turn; confirmed a reaction three times by the meaning check, it becomes a habit', async () => {
+  test('an echo question is a reaction while the speaker goes on and a turn into a pause; the meaning check can make it a turn', async () => {
     resetGeminiAvailability()
+    const content: FetchLike = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"verdict":"content","confidence":0.8}' }] } }] }) })
+    const play = (detector: AckDetector, text: string, goesOn: boolean) => {
+      detector.update({ id: 'h', language: 'en', text: 'So I talked to the landlord this morning,', speechStartMs: 0, speechEndMs: 3000, atMs: 3000 })
+      detector.update({ id: 'x', language: 'zh', text, speechStartMs: 3300, speechEndMs: 3900, atMs: 4000, final: true })
+      if (goesOn) detector.update({ id: 'h2', language: 'en', text: 'and he said Friday.', speechStartMs: 4200, atMs: 5000 })
+      else detector.tick(5000)
+      return detector.decision('x')!
+    }
+    // No meaning check (no key, limit hit): behaviour alone decides.
+    for (const text of ['真的吗？', '是吗？', '不会吧？']) {
+      expect([text, play(new AckDetector({ meaning: false }), text, true).kind]).toEqual([text, 'ack'])
+      expect([text, play(new AckDetector({ meaning: false }), text, false)]).toMatchObject([text, { kind: 'turn', failed: 'S4' }])
+    }
+    // A question that asks for something is a turn at once, whatever the speaker does.
+    expect(play(new AckDetector({ meaning: false }), '多少钱？', true)).toMatchObject({ kind: 'turn', failed: 'S6' })
+    // With a meaning check: "react" keeps the reaction (and counts a habit); "content" makes it a turn.
     const storage = createMemoryStorage()
-    const detector = new AckDetector({ storage, gemini: () => ({ apiKey: 'test-key', fetch: reacts }) })
-    const play = (n: number) => {
-      const t = n * 10_000
-      detector.update({ id: `h${n}`, language: 'en', text: 'So I talked to the landlord this morning,', speechStartMs: t, speechEndMs: t + 3000, atMs: t + 3000 })
-      detector.update({ id: `x${n}`, language: 'zh', text: '真的吗？', speechStartMs: t + 3300, speechEndMs: t + 3900, atMs: t + 4000, final: true })
-      detector.update({ id: `h${n}b`, language: 'en', text: 'and he said Friday.', speechStartMs: t + 4200, atMs: t + 5000 })
-      return detector.decision(`x${n}`)!
-    }
-    for (let n = 0; n < 3; n++) {
-      expect(play(n)).toMatchObject({ kind: 'turn', failed: 'S6' })
-      await detector.settle()
-    }
-    expect(detector.habitCount('zh', '真的吗？')).toBe(3)
-    expect(play(3).kind).toBe('ack')
+    const confirmed = new AckDetector({ storage, gemini: () => ({ apiKey: 'test-key', fetch: reacts }) })
+    expect(play(confirmed, '真的吗？', true).kind).toBe('ack')
+    await confirmed.settle()
+    expect(confirmed.decision('x')!.kind).toBe('ack')
+    expect(confirmed.habitCount('zh', '真的吗？')).toBe(1)
+    const asked = new AckDetector({ gemini: () => ({ apiKey: 'test-key', fetch: content }) })
+    expect(play(asked, '真的吗？', true).kind).toBe('ack')
+    await asked.settle()
+    expect(asked.decision('x')).toMatchObject({ kind: 'turn', upgraded: true })
   })
 
   test('an acknowledgement that is no reaction by form becomes a turn when the meaning check fails', async () => {

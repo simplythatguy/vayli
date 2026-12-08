@@ -57,6 +57,12 @@ export interface LiveEngine {
    * demo. Returns the unsubscribe function.
    */
   subscribeSpeakers?(listener: (event: SpeakerEvent) => void): () => void
+  /**
+   * Lends the microphone to another recorder in the app (tone practice) for a few seconds: `true` stops hearing and
+   * speaking and keeps both translation sessions open (state `paused`, issue `none`); `false` listens again with no
+   * reconnect. Resolves with whether anything changed (false when not listening). iOS; Android resolves false.
+   */
+  holdMicrophone?(hold: boolean): Promise<boolean>
 }
 
 /**

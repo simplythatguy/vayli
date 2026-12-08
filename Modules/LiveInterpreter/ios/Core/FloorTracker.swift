@@ -57,7 +57,8 @@ struct ReactionSignals: Equatable {
   let holderResumed: Bool
   let afterQuestion: Bool
   let decision: Decision
-  /// The run itself asks something (ends in ?/？ or a question particle): a turn, never a reaction.
+  /// The run itself asks for something (a question word, a choice, a yes/no question with content of its own:
+  /// `LineForm.asks`). An echo question ("Really?", 是吗？) does not: it is decided by behaviour.
   var asksQuestion = false
 }
 
@@ -138,7 +139,9 @@ final class FloorTracker {
       let isShort = run.units <= limit && speechMs <= settings.maxSpeechMs
       let overlaps = run.startMs - current.endMs <= settings.gapMs
       let afterQuestion = Self.isQuestion(current.text)
-      let asksQuestion = Self.isQuestion(run.text)
+      // The line's own form, the same rule as the learning core's (LineForm): asks for or gives something → a turn.
+      let form = LineForm(run.text, family: run.family)
+      let asksQuestion = form.asks
       var resumed = false
       var decision: ReactionSignals.Decision
       let key = "\(session)|\(run.family)|\(Int(run.startMs))"
@@ -146,9 +149,10 @@ final class FloorTracker {
         decision = .turn
       } else if !Self.endsClause(current.text) {
         decision = .embedded
-      } else if asksQuestion {
-        // 多少钱？ / "What time?" in a pause: someone asks, and the speaker must hear it, whatever
-        // they do next. Decided by the line's grammar (its question mark or final particle).
+      } else if form.turn {
+        // 多少钱 / "What time?" / "the blue one" in a pause: someone asks for or gives something, and the
+        // speaker must hear it, whatever they do next. An echo question ("Really?", 是吗？) is not decided
+        // here: the speaker going on makes it a reaction, the speaker stopping makes it a turn.
         decision = .turn
       } else if index + 1 < runs.count {
         resumed = runs[index + 1].startMs - run.endMs <= settings.resumeMs
@@ -186,8 +190,8 @@ final class FloorTracker {
     return "。.!！?？，,;；:：…、".contains(last)
   }
 
-  /// S5 (the turn-holder's words) and the line's own form: ends in a question mark, or in the
-  /// question particle 吗 or 呢 (grammar, not a list of reactions).
+  /// S5: the turn-holder's words end in a question mark, or in the question particle 吗 or 呢
+  /// (grammar, not a list of reactions).
   static func isQuestion(_ text: String) -> Bool {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'”’」")))
     guard let last = trimmed.last else { return false }

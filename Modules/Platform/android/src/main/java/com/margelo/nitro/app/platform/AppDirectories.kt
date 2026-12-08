@@ -8,8 +8,11 @@ internal object AppDirectories {
   /** Natural-voice clips: never cleared by the system, never backed up. */
   fun clipCache(context: Context): File = File(context.noBackupFilesDir, "audio-cache").apply { mkdirs() }
 
-  /** Where the live interpreter saves utterance clips (LiveEngine.saveClip). */
-  fun recordedClips(context: Context): File = File(context.cacheDir, "clips")
+  /**
+   * Where the live interpreter saves utterance clips (`LiveEngine.clipDirectory`: never cleared, never backed up),
+   * and the cache folder earlier builds wrote them to.
+   */
+  fun recordedClips(context: Context): List<File> = listOf(File(context.noBackupFilesDir, "recorded-clips"), File(context.cacheDir, "clips"))
 
   fun isValidKey(key: String) =
     key.isNotEmpty() && key.length <= 200 && key != "." && key != ".." && '/' !in key && '\u0000' !in key

@@ -16,9 +16,15 @@ enum AppDirectories {
     return directory
   }
 
-  /// Where the live interpreter saves utterance clips (LiveEngine.saveClip).
-  static var recordedClips: URL {
-    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("clips", isDirectory: true)
+  /// Where the live interpreter saves utterance clips (`LiveEngine.clipDirectory()`: Application Support,
+  /// never purged, excluded from backup), and the Caches folder earlier builds wrote them to (older log
+  /// lines may still point there until they are deleted).
+  static var recordedClips: [URL] {
+    let manager = FileManager.default
+    return [
+      manager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TingRecordedClips", isDirectory: true),
+      manager.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("clips", isDirectory: true),
+    ]
   }
 
   /// A cache key is a plain file name.

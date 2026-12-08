@@ -239,8 +239,20 @@ describe('every state mounts and shows what its mockup shows', () => {
   })
   test('learn-07 result: one summary line, retry and Next', async () => {
     const t = await mount('ReviewSession', { fixture: 'speakResult' })
-    expect(t).toMatch(/\d of 4 tones\./)
+    expect(t).toMatch(/\d of 4 tones sounded right/)
     expect(t).toContain('Next')
+  })
+  test('result with a syllable Ting could not tell: named unclear, never "you"', async () => {
+    const t = await mount('ReviewSession', { fixture: 'speakResultUnclear' })
+    expect(t).toContain('2 of 4 tones sounded right, 1 unclear. 吃 stays high and level.')
+    expect(t).toContain('| unclear |')
+    expect(t).toContain('| you |')
+  })
+  test('result with the wrong number of syllables: its own line, no per-syllable calls', async () => {
+    const t = await mount('ReviewSession', { fixture: 'speakResultCount' })
+    expect(t).toContain('Say all 4 syllables once.')
+    expect(t).not.toMatch(/\| unclear \|/)
+    expect(t).not.toMatch(/\| you \|/)
   })
   test('speaking card without a recorder: listen and self-grade', async () => {
     const t = await mount('ReviewSession', { fixture: 'speakSelfGrade' })
@@ -250,7 +262,9 @@ describe('every state mounts and shows what its mockup shows', () => {
   test('learn-08 session end', async () => {
     const t = await mount('ReviewSession', { fixture: 'done' })
     // The numbers are their own labels so they can count up in place: "You know | 4 | 4 | more words".
-    for (const s of ['You know  | 4 | 4 |  more words', '红烧肉', '冰箱', '14 | 14 |  more reviewed. Next review on Tuesday.', 'Done']) expect(t).toContain(s)
+    for (const s of ['You know  | 4 | 4 |  more words', '红烧肉', '冰箱', '14 | 14 |  more reviewed. Next review on Tuesday', 'Done']) expect(t).toContain(s)
+    // The fixture runs on the wall clock: late in the day the next review is more than a week out and gains its date.
+    expect(t).toMatch(/Next review on Tuesday(\.|, \d+ [A-Z][a-z]+\.)/)
   })
   test('phrases-01 list', async () => {
     const t = await mount('Phrases', { fixture: 'list' })

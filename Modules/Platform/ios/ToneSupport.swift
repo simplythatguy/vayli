@@ -8,12 +8,13 @@ final class LiveSessionWatch {
   static let shared = LiveSessionWatch()
   private let lock = NSLock()
   private var active = false
+  private var held = false
   private var listeners: [UUID: (Bool) -> Void] = [:]
   private var observer: NSObjectProtocol?
 
   private init() {
     observer = NotificationCenter.default.addObserver(forName: Notification.Name("TingLiveSessionActive"), object: nil, queue: nil) { [weak self] note in
-      self?.update((note.userInfo?["active"] as? Bool) ?? false)
+      self?.update((note.userInfo?["active"] as? Bool) ?? false, held: (note.userInfo?["held"] as? Bool) ?? false)
     }
   }
 
@@ -21,6 +22,14 @@ final class LiveSessionWatch {
     lock.lock()
     defer { lock.unlock() }
     return active
+  }
+
+  /// Live listening is paused only while a recorder uses the microphone (`holdMicrophone`): it takes
+  /// the audio session back afterwards, so the recorder must not deactivate it.
+  var isHeld: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return held
   }
 
   func observe(_ listener: @escaping (Bool) -> Void) -> UUID {
@@ -37,9 +46,10 @@ final class LiveSessionWatch {
     lock.unlock()
   }
 
-  private func update(_ value: Bool) {
+  private func update(_ value: Bool, held: Bool) {
     lock.lock()
     active = value
+    self.held = !value && held
     let snapshot = Array(listeners.values)
     lock.unlock()
     for listener in snapshot { listener(value) }
@@ -87,9 +97,11 @@ enum ToneAudioSession {
     }
   }
 
-  /// Leaves the session alone when the live interpreter has taken it over meanwhile.
+  /// Leaves the session alone when the live interpreter has taken it over meanwhile, or is holding
+  /// it for this attempt (it re-activates the session itself; deactivating would let other apps'
+  /// audio resume for a moment).
   static func end() {
-    guard !LiveSessionWatch.shared.isActive else { return }
+    guard !LiveSessionWatch.shared.isActive, !LiveSessionWatch.shared.isHeld else { return }
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 }

@@ -47,6 +47,9 @@ class HybridLiveInterpreter : HybridLiveInterpreterSpec() {
     return promise
   }
 
+  /** Tone practice is not built on Android (docs/platform.md §10.6), so nothing asks for the microphone. */
+  override fun holdMicrophone(hold: Boolean): Promise<Boolean> = Promise.resolved(false)
+
   /** Android exposes no earbud head-motion or in-ear signal to apps. */
   override fun requestHeadMotionAccess(): Promise<Boolean> = Promise.resolved(false)
 

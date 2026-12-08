@@ -3,8 +3,10 @@
 // What the roommate asked (a real logged line), then the reply to say as syllable columns: a tone slot,
 // the reading aid, the glyph and a reserved "you" line. Ready: each syllable's pitch line sits over its
 // respelling and the primary is the microphone. Recording: the dotted target contours appear and the
-// owner's pitch draws over them as it is heard. Result: target against voice, "you" under a wrong
-// syllable with the tone they made, one summary line, retry and Next.
+// owner's pitch draws over them as it is heard; the recorder stops by itself when they fall silent.
+// Result: target against voice, "you" under a syllable that was clearly a different tone with the tone
+// they made, "unclear" under one Ting could not tell (its voice drawn quietly, never a mistake), one
+// summary line that speaks only of tones, retry and Next.
 //
 // With no tone recorder (a release build before the native recorder exists, see tone.ts) the card is
 // listen-and-self-grade: the same reply and sound pair, and the grade bar in place of the microphone.
@@ -25,6 +27,8 @@ import { SoundPair } from '../live/SoundPair'
 import { ToneContour } from './shared/ToneContour'
 import {
   fakeAttempt,
+  fakeToneRecorder,
+  fixtureAttempt,
   getToneRecorder,
   gradeFromFeedback,
   toneContour,
@@ -32,6 +36,7 @@ import {
   type AttemptResult,
   type Contour,
   type RecordingAttempt,
+  type SyllableCall,
   type ToneRecorder,
 } from './tone'
 
@@ -52,15 +57,19 @@ export interface SpeakCardProps {
   readonly grades: ReactNode
   /** Development fixtures only. */
   readonly forcePhase?: SpeakPhase
+  /** With `forcePhase: 'result'`: a result with an unclear and a different syllable, or the wrong syllable count. */
+  readonly forceResult?: 'unclear' | 'count'
   readonly forceNoRecorder?: boolean
+  /** Development fixtures: the fake recorder, never the microphone. */
+  readonly fixture?: boolean
 }
 
 export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
   const c = useColors()
-  const { item, mode, onGrade, grades, forcePhase, forceNoRecorder = false } = props
+  const { item, mode, onGrade, grades, forcePhase, forceResult, forceNoRecorder = false, fixture = false } = props
   const { core, speakerName } = useDeps()
   const insets = useSafeAreaInsets()
-  const recorder: ToneRecorder | null = forceNoRecorder ? null : getToneRecorder()
+  const recorder: ToneRecorder | null = forceNoRecorder ? null : fixture ? fakeToneRecorder() : getToneRecorder()
 
   const content = useMemo(() => {
     const { source, prompt } = findHeardContext(core, item.text)
@@ -77,11 +86,15 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
   }, [core, item, speakerName])
   const targets = useMemo(() => content.expected.map((s) => toneContour(s.tone)), [content.expected])
 
-  const [phase, setPhase] = useState<SpeakPhase>(forcePhase === 'result' ? 'result' : 'ready')
-  const [traces, setTraces] = useState<readonly (Contour | undefined)[]>(() =>
-    forcePhase === 'result' ? fakeAttempt(content.expected, 0).syllables.map((s) => s.contour) : [],
+  const forced = useMemo(
+    () => (forcePhase !== 'result' ? null : forceResult === undefined ? fakeAttempt(content.expected, 0) : fixtureAttempt(content.expected, forceResult)),
+    // Fixtures only: fixed for the card's life.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
   )
-  const [result, setResult] = useState<AttemptResult | null>(() => (forcePhase === 'result' ? fakeAttempt(content.expected, 0) : null))
+  const [phase, setPhase] = useState<SpeakPhase>(forcePhase === 'result' ? 'result' : 'ready')
+  const [traces, setTraces] = useState<readonly (Contour | undefined)[]>(() => forced?.syllables.map((s) => (s.contour.length > 0 ? s.contour : undefined)) ?? [])
+  const [result, setResult] = useState<AttemptResult | null>(forced)
   const [failure, setFailure] = useState<string | null>(null)
   const attempt = useRef<RecordingAttempt | null>(null)
 
@@ -117,6 +130,12 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
       },
     )
   }, [content.expected])
+
+  // The recorder stops by itself once the owner falls silent: the result comes without a tap.
+  useEffect(() => {
+    if (phase !== 'recording' || recorder?.onAutoStop === undefined) return
+    return recorder.onAutoStop(stop)
+  }, [phase, recorder, stop])
 
   useEffect(() => {
     if (forcePhase === 'recording') start()
@@ -160,7 +179,8 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
               phase={phase}
               target={column.kind === 'syllable' ? targets[column.index]! : undefined}
               voice={column.kind === 'syllable' ? traces[column.index] : undefined}
-              wrong={column.kind === 'syllable' && feedback !== null && feedback.matched[column.index] === false}
+              call={column.kind === 'syllable' && feedback !== null ? feedback.calls[column.index] : undefined}
+              labelUnclear={feedback !== null && !feedback.countMismatch && !feedback.nothingHeard}
               heardTone={column.kind === 'syllable' ? result?.syllables[column.index]?.detected ?? null : null}
             />
           ))}
@@ -171,8 +191,8 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
         <View layout={{ marginTop: space.s16 }}>
           <SoundPair target={content.target} align="start" disabled={recording} />
         </View>
-        {/* Reserved so the summary appearing never moves the reply. It resolves after the last trace. */}
-        <View layout={{ marginTop: space.s16, minHeight: en.secondary.lineHeight }}>
+        {/* Two lines reserved so the summary appearing never moves the reply. It resolves after the last trace. */}
+        <View layout={{ marginTop: space.s16, minHeight: en.secondary.lineHeight * 2 }}>
           {line !== undefined ? (
             <Reveal key={line} step="answer" delay={failure !== null ? 0 : traceDone(content.expected.length)}>
               <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} iosRenderer="label">
@@ -185,10 +205,14 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
       {recorder === null ? (
         <BottomBar>{grades}</BottomBar>
       ) : phase === 'result' ? (
-        <BottomBar gap={space.s12}>
-          <IconButton icon="retry" label="Try again" hit={56} onPress={start} />
-          <Pill label="Next" onPress={next} />
-        </BottomBar>
+        <>
+          {/* The bar is lower than the 96 microphone it replaces: the difference stays reserved, so the centred reply does not move when the result comes. */}
+          <View layout={{ height: MIC - size.bottomBarHeight }} />
+          <BottomBar gap={space.s12}>
+            <IconButton icon="retry" label="Try again" hit={56} onPress={start} />
+            <Pill label="Next" onPress={next} />
+          </BottomBar>
+        </>
       ) : (
         // The 96 microphone is alone in the bar; its bottom edge sits on the bar's (learn-05).
         <View layout={{ height: MIC, marginBottom: insets.bottom + size.bottomBarLift, alignItems: 'center', justifyContent: 'center' }}>
@@ -206,11 +230,14 @@ const Column = memo(function Column(props: {
   readonly phase: SpeakPhase
   readonly target?: Contour
   readonly voice?: Contour
-  readonly wrong: boolean
+  /** The result's call on this syllable; undefined before a result. */
+  readonly call?: SyllableCall
+  /** Name an unclear syllable under it (not when the whole attempt could not be judged: the summary says so). */
+  readonly labelUnclear: boolean
   readonly heardTone: number | null
 }) {
   const c = useColors()
-  const { column, mode, phase, target, voice, wrong, heardTone } = props
+  const { column, mode, phase, target, voice, call, labelUnclear, heardTone } = props
   const aidHeight = readingAid.syllable.lineHeight
   if (column.kind === 'plain') {
     return (
@@ -230,7 +257,7 @@ const Column = memo(function Column(props: {
             <PitchLine tone={column.tone} size="large" color={c.inkSecondary} />
           </View>
         ) : (
-          <ToneContour target={target ?? []} voice={voice} showTarget order={phase === 'result' ? column.index : 0} />
+          <ToneContour target={target ?? []} voice={voice} showTarget order={phase === 'result' ? column.index : 0} quiet={call === 'unclear'} />
         )}
       </View>
       <Text fontSize={readingAid.syllable.size} lineHeight={aidHeight} color={c.inkSecondary} numberOfLines={1} iosRenderer="core-text">
@@ -240,12 +267,18 @@ const Column = memo(function Column(props: {
         {column.text}
       </Text>
       <View layout={{ height: YOU_LINE, flexDirection: 'row', alignItems: 'center', gap: space.s4 }}>
-        {wrong && heardTone !== null ? (
+        {call === 'different' && heardTone !== null ? (
           <Reveal step="answer" delay={traceDone(column.index)} layout={{ flexDirection: 'row', alignItems: 'center', gap: space.s4 }}>
             <Text fontSize={en.meta.size} lineHeight={YOU_LINE} fontWeight={en.meta.weight} color={c.inkTertiary} numberOfLines={1} iosRenderer="core-text">
               you
             </Text>
             <PitchLine tone={heardTone} color={c.inkTertiary} />
+          </Reveal>
+        ) : call === 'unclear' && labelUnclear ? (
+          <Reveal step="answer" delay={traceDone(column.index)}>
+            <Text fontSize={en.meta.size} lineHeight={YOU_LINE} fontWeight={en.meta.weight} color={c.inkQuiet} numberOfLines={1} iosRenderer="core-text">
+              unclear
+            </Text>
           </Reveal>
         ) : null}
       </View>

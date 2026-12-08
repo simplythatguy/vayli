@@ -943,47 +943,64 @@ the turn-holder's is classified; every time is when the text **arrived** (about 
 | clause end | the holder's text before it ends in punctuation; otherwise it is a word inside the speaker's own clause (`embedded`: Costco, JFK, 酱油, 饺子) | |
 | silence | the microphone has been silent `silenceMs` since the run's words ended (arrival − 900 ms), and voice activity was not frozen by the speaker | 700 ms |
 
-Decision: not short, not inside, or after a question → `turn`; mid-clause → `embedded`; **the run itself
-asks something → `turn`** (R1-ENGINE); holder went on → `reaction`; holder did not go on (next words
+Decision: not short, not inside, or after a question → `turn`; mid-clause → `embedded`; **the run asks for
+or gives something → `turn`** (`LineForm`, below; an echo question such as "Really?" is left to behaviour); holder went on → `reaction`; holder did not go on (next words
 late, `resumeMs` passed, or silence) → `turn`; else `pending`. `reaction` and `turn` are final;
 `embedded` can still become a turn if the run grows.
 
-#### Questions (R1-ENGINE)
+#### A short line's own form (R1-ENGINE, R2-PREP)
 
-Before, a short line was judged only by what came *before* it (S5). A short question in a pause, with
-the speaker going straight on ("How much?" inside a roommate's Chinese, 多少钱？ inside the owner's
-English), had S1–S4 of a reaction, so its translation was dropped and the person asked was never asked.
+Owner: "really, no way, theres infinite so its impossible to account for all, app should be intelligent to just
+recognize any of them". A short line is a **turn** when it asks for or gives something, and stays a **reaction
+candidate** when it only echoes or weighs what was just said. Decided by form first (grammar, never a list of
+reactions), then by behaviour.
 
-Now the line's own form decides: a run that ends in a question mark (?/？) or the question particle 吗 or
-呢 (`FloorTracker.isQuestion`, the same grammar test as S5) is a `turn`, whatever the speaker does next.
-It is checked after `embedded`, so a word inside the speaker's own clause stays embedded
-(明天去Costco? is still the speaker's). There is no list of reaction words, and none of question words: a
-question without a mark or particle (谁啊 transcribed without ？) is still judged by behaviour.
-`ReactionEvent.asksQuestion` reports it.
+The form is `LineForm` (`ios/Core/LineForm.swift`, `android/.../core/LineForm.kt`), the same rule as the learning
+core's `lineForm` (`src/core/ack.ts`; the classes are listed in docs/learning-core.md, "Acknowledgements"):
 
-This includes "Really?" / 真的吗？: by form it asks, so it is voiced to the speaker. The owner named
-"really" among reactions; the rule here follows the coordinator's "a real question must never be
-swallowed", and voicing a "really?" costs a second of the other voice.
+- **asks** (a turn): a question word with or without a mark (How much?, 多少钱, what time, 几点), a choice (A-not-A 贵不贵,
+  还是, "tea or coffee?"), or a yes/no question with content of its own (is it far?, 你去吗？, 坏了吗？).
+- **tells** (a turn): a number with a unit, a time, a place, a thing pointed at or owned, an aspect, a request,
+  someone it is about (the blue one, 在冰箱里, 这个).
+- **echo** (a candidate): a yes/no question with no content of its own: auxiliaries and pronouns alone (Is it?, Did
+  he?), truth and response words (Right?, 是吗？, 对不对？, 真的假的？, 不会吧？), a stance adverb (Really?, Seriously?), an
+  interjection before at most one word (Oh really?, No way?).
 
-**Measured** (`ack-questions`, built by `bun tools/live-probe/mixed-clips.ts ack-questions`: "How
-much?", "When?", "Really?" in pauses inside Chinese, then 谁啊？, 几点来？, 多少钱？ inside English, each
-followed 600 ms later by the speaker going on). Probe with the real key, then the recorded run replayed
-through the Swift core before and after (`tests/swift/replay`):
+Decision order in `FloorTracker.classify`: not short, not inside, or after a question → `turn`; mid-clause →
+`embedded`; **asks or tells → `turn`** at once, whatever the speaker does next; otherwise behaviour: the speaker went on
+→ `reaction` (an echo question's voice is dropped like any reaction's); the speaker stopped (silence, or `resumeMs`
+passed) → `turn` (they may be waiting for an answer). `ReactionEvent.asksQuestion` is `LineForm.asks`.
 
-| Line | Before (af42c6d) | After |
-|---|---|---|
-| How much? | reaction | **turn** (ZH voices 多少钱？) |
-| When? | reaction, voice dropped | **turn** (什么时候？) |
-| Really? | reaction, voice dropped | **turn** (真的吗？) |
-| 谁啊？ | not transcribed (the EN session heard "Chị à", Vietnamese; the ZH session dropped it) | the same: nothing to decide |
-| 几点来？ | reaction | **turn** |
-| 多少钱？ | reaction | **turn** |
-| Chinese voice dropped as a reaction | 2,000 ms | **0 ms** |
+**The engine and the core agree line for line.** Both read `src/core/__tests__/fixtures/line-form.json` (423 lines:
+every acknowledgement test line and the run texts used here), written by the core's `line-form.test.ts`:
+`sh tests/swift/run.sh` checks the Swift port (423 of 423) and `sh tests/kotlin/run.sh` the Kotlin port (423 of 423,
+compiled with the Kotlin compiler from the Gradle cache).
 
-The seven recorded `ack-*` and `mix-words` runs of §4d replay **identically** before and after (no
-statement became a question, no reaction or embedded word changed). The core tests add both languages:
-What time? / Really? / How much? inside Chinese and 多少钱？ / 谁啊？ / 几点来？ / 是吗 inside English are turns at once
-and stay turns when the speaker goes on; "No way." is still a reaction; 明天去Costco? stays embedded.
+Before R2-PREP every short line ending in a question mark was a turn, so "Really?" and 真的吗？ were voiced over the
+speaker, and the engine did not read the *tells* classes or question words without a mark (the core did), so such a
+run could be shown as words of the turn while its voice was dropped.
+
+**Replayed** (`tests/swift/replay`, the recorded probe runs of the `ack-*` and `mix-words` clips, before and after
+R2-PREP): six of eight runs identical. `ack-questions`: "Really?" said in a pause with the speaker going on 600 ms later
+is now a `reaction` and its Chinese voice (真的吗, 1,000 ms) is dropped; 多少 (no mark yet) is a `turn` one transcript
+batch earlier. `ack-short`: "What" (no mark yet) is a `turn` one batch earlier. How much?, When?, 几点来?, 多少钱? stay
+turns.
+
+Measured earlier (R1-ENGINE, `ack-questions`, the probe with the real key, then replayed):
+
+| Line | Before (af42c6d) | R1-ENGINE | R2-PREP |
+|---|---|---|---|
+| How much? | reaction | **turn** (ZH voices 多少钱？) | turn |
+| When? | reaction, voice dropped | **turn** (什么时候？) | turn |
+| Really? | reaction, voice dropped | turn (真的吗？) | **reaction** (speaker went on), voice dropped |
+| 谁啊？ | not transcribed (the EN session heard "Chị à", Vietnamese; the ZH session dropped it) | the same: nothing to decide | the same |
+| 几点来？ | reaction | **turn** | turn |
+| 多少钱？ | reaction | **turn** | turn |
+
+The core tests (`tests/swift/main.swift`) cover both languages: What time? / How much? / how much is it / the blue one
+inside Chinese and 多少钱？ / 多少钱 / 谁啊？ / 几点来？ / 在冰箱里 inside English are turns at once and stay turns when
+the speaker goes on; Really? / Seriously? / Is it? / 是吗 / 真的吗？ / 是不是？ wait, become reactions when the speaker
+goes on and turns when the speaker stops; "No way." is still a reaction; 明天去Costco? stays embedded.
 
 ### What the engine does with the voice (`VoiceGuard`)
 
@@ -1428,6 +1445,7 @@ Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/
 | `start(config)` | opens both sessions, then the mic. Resolves when listening or in error; runtime failures arrive as state events |
 | `startFromFile(path, config)` | the same pipeline fed from a 16-bit WAV in real time (the testing input) |
 | `stop()` | stops audio and closes both sessions |
+| `holdMicrophone(hold)` | lends the microphone to tone practice for a few seconds and keeps both sessions open; `false` listens again with no reconnect (docs/platform.md §10.7); `false` on Android |
 | `requestMicrophonePermission()` | shows the system prompt if needed |
 | `requestHeadMotionAccess()` | asks for Motion access, used only to confirm a worn AirPod and its ear (iOS); `false` on Android |
 | `setOutputMode(mode)` | changes the output mode live; a manual choice overrides `auto` until earbuds connect or disconnect |

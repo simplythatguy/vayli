@@ -90,6 +90,9 @@ final class LiveEngine {
   private var pausedMs = 0.0
   private var tickCount = 0
   private var announcedActive = false
+  /// Another recorder in the app (tone practice) holds the microphone: nothing is heard or spoken, the
+  /// translation sessions stay open (`holdMicrophone`).
+  private var micHeld = false
   // Speaker identity (docs/speaker-id.md §7, live-engine §4i): segments out to app-speakerid,
   // decisions back, and E2 (a translation is not voiced to the person who said it).
   static let speakerSegmentNotice = Notification.Name("TingSpeakerSegment")
@@ -229,6 +232,7 @@ final class LiveEngine {
     pause = AudioPause()
     pausedSinceMs = nil
     pausedMs = 0
+    micHeld = false
     observePlatformPlayback()
     locked {
       statsValue = StageSet()
@@ -537,6 +541,7 @@ final class LiveEngine {
   }
 
   private func stopEverything() {
+    micHeld = false
     announceSession(false)
     if let platformObserver { NotificationCenter.default.removeObserver(platformObserver) }
     platformObserver = nil
@@ -814,17 +819,64 @@ final class LiveEngine {
     }
   }
 
-  private func announceSession(_ active: Bool) {
+  /// `held`: not active because another recorder in the app holds the microphone; the engine takes the
+  /// audio session back when it is released, so that recorder leaves the session active.
+  private func announceSession(_ active: Bool, held: Bool = false) {
     guard active != announcedActive else { return }
     announcedActive = active
-    NotificationCenter.default.post(name: Self.sessionNotice, object: nil, userInfo: ["active": active])
+    NotificationCenter.default.post(name: Self.sessionNotice, object: nil, userInfo: ["active": active, "held": held])
+  }
+
+  // MARK: Another recorder in the app (tone practice)
+
+  /// Tone practice needs the microphone for a few seconds. Holding stops hearing and speaking at once
+  /// (the voices drop what is queued, the audio graph stops, `TingLiveSessionActive` false with
+  /// `held`), and keeps both translation sessions open, so releasing costs no reconnect: the audio
+  /// session and graph are rebuilt and listening goes on. Returns whether anything changed (false when
+  /// not listening, or already in that state).
+  func holdMicrophone(_ hold: Bool) -> Bool {
+    guard config != nil, usesMicrophone else { return false }
+    if hold {
+      guard !micHeld, state == .listening || state == .reconnecting || state == .paused else { return false }
+      micHeld = true
+      graph?.holdsRestarts = true
+      if pausedSinceMs == nil {
+        pausedSinceMs = MonotonicClock.nowMs()
+        emitMeter(nowMs: MonotonicClock.nowMs(), silent: true)
+        graph?.ownerVoice.stop()
+        graph?.otherVoice.stop()
+        graph?.engine.stop()
+      } else {
+        // Already paused for another app: stop the graph too, so the recorder can take the input.
+        graph?.engine.stop()
+      }
+      announceSession(false, held: true)
+      log.info("microphone held by another recorder; sessions stay open")
+      setState(.paused, .none, "Tone practice is using the microphone")
+      return true
+    }
+    guard micHeld else { return false }
+    micHeld = false
+    graph?.holdsRestarts = false
+    // Another app took the audio meanwhile: stay paused for it; it resumes by its own rule.
+    if pause.isPaused {
+      setState(.paused, .otheraudio, "Another app is playing sound")
+      return true
+    }
+    resumeAfterOtherAudio()
+    log.info("microphone released; listening again")
+    return true
   }
 
   // MARK: Another app's audio (E3)
 
   private func handlePause(_ event: AudioPause.Event) {
     guard config != nil, state == .listening || state == .reconnecting || state == .paused else { return }
-    switch pause.handle(event) {
+    let action = pause.handle(event)
+    // While another recorder holds the microphone, the engine stays stopped; `AudioPause` remembers
+    // whether the other app still has the audio when the hold ends.
+    if micHeld { return }
+    switch action {
     case .none: break
     case .pause: pauseForOtherAudio(event)
     case .resume: resumeAfterOtherAudio()
@@ -847,11 +899,14 @@ final class LiveEngine {
 
   private func resumeAfterOtherAudio() {
     guard let graph else { return }
+    // Said first: a recorder finishing at this moment then leaves the audio session active.
+    announceSession(true)
     let activation: AudioSessionController.Activation
     do {
       activation = try audioSession.activate(wantsDualRoute: resolution.mode == .earsAndSpeaker)
     } catch {
       log.info("resume refused: \(error.localizedDescription, privacy: .public)")
+      announceSession(false)
       pause.resumeFailed()
       return
     }
@@ -1181,7 +1236,8 @@ final class LiveEngine {
   }
 
   private func routeChanged() {
-    guard let config else { return }
+    // A recorder holding the microphone changes the session itself; the release re-plans the route.
+    guard let config, !micHeld else { return }
     // Earbuds connected or disconnected: the owner's manual choice ends and `auto` decides again.
     let connected = audioSession.earbudsConnected()
     if connected != lastEarbudsConnected {

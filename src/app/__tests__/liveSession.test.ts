@@ -189,3 +189,70 @@ describe('how many AirPods are worn, remembered per pair', () => {
     next.live.dispose()
   })
 })
+
+describe('tone practice borrows the microphone', () => {
+  function lending(hold: boolean | undefined) {
+    const calls: string[] = []
+    const fake = fakeEngine('native')
+    const engine: LiveEngine = {
+      ...fake.engine,
+      start: async () => void calls.push('start'),
+      stop: async () => void calls.push('stop'),
+      ...(hold === undefined
+        ? {}
+        : {
+            holdMicrophone: async (on: boolean) => {
+              calls.push(on ? 'hold' : 'release')
+              return hold
+            },
+          }),
+    }
+    const core = createLearningCore({ dictionary: loadDictionary(), storage: createMemoryStorage(), writeScheduler: { schedule: () => {} } })
+    const live = createLiveSession({
+      engine,
+      core,
+      config: () => ({ ...DEFAULT_LIVE_CONFIG, apiKey: 'k' }),
+      speakerName: () => 'Lin',
+      ready: () => true,
+      saveClips: () => false,
+      requestMicrophonePermission: async () => true,
+    })
+    const state = (s: 'listening' | 'idle') => fake.emit({ type: 'state', event: { state: s, issue: 'none', detail: '', timestampMs: 0 } })
+    return { live, calls, state }
+  }
+
+  test('while listening, the engine lends it and keeps its sessions: no stop, no restart', async () => {
+    const { live, calls, state } = lending(true)
+    state('listening')
+    const giveBack = await live.lendMicrophone()
+    expect(typeof giveBack).toBe("function")
+    giveBack!()
+    giveBack!()
+    expect(calls).toEqual(['hold', 'release'])
+    expect(live.snapshot.get().paused).toBe(false)
+  })
+
+  test('an engine that cannot lend it is paused for the attempt and resumed after (a reconnect)', async () => {
+    const { live, calls, state } = lending(undefined)
+    state('listening')
+    const giveBack = await live.lendMicrophone()
+    expect(calls).toEqual(['stop'])
+    expect(live.snapshot.get().paused).toBe(true)
+    giveBack!()
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    expect(calls).toEqual(['stop', 'start'])
+    expect(live.snapshot.get().paused).toBe(false)
+  })
+
+  test('nothing to lend when not listening, or when the owner paused', async () => {
+    const idle = lending(true)
+    idle.state('idle')
+    expect(await idle.live.lendMicrophone()).toBeUndefined()
+    const paused = lending(true)
+    paused.state('listening')
+    await paused.live.toggle()
+    paused.calls.length = 0
+    expect(await paused.live.lendMicrophone()).toBeUndefined()
+    expect(paused.calls).toEqual([])
+  })
+})

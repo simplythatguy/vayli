@@ -287,7 +287,8 @@ const PARTICLES: Record<string, Rule> = {
     if (c.prev !== undefined && c.attached && /^(完|好|到|掉|光|走)$/.test(c.prev.text)) return '(completed action)'
     return '(change: now)'
   },
-  的: (c) => (c.clauseEnd ? '(emphasis)' : "('s; of)"),
+  // At a clause end after a pronoun it names whose (这是我的 "mine", 是你的吗 "yours"); after anything else it is emphasis.
+  的: (c) => (!c.clauseEnd ? "('s; of)" : c.prev !== undefined && c.attached && PRONOUN.test(c.prev.text) ? "('s: mine, yours…)" : '(emphasis)'),
   吗: () => '(yes/no question)',
   呢: (c) => (c.clauseEnd && c.after.length === 0 && c.prev !== undefined && c.index <= 2 ? '(and…? what about…?)' : '(and…?; still)'),
   吧: () => "(suggestion: let's; OK?)",
@@ -307,7 +308,11 @@ const PLAY_OBJECTS = /^(球|篮球|足球|网球|羽毛球|乒乓球|麻将|牌|
 const TURN_ON_OBJECTS = /^(空调|灯|电视|电脑|暖气|火|风扇|机|热水器|洗衣机|手机|电)/
 const WATCH_OBJECTS = /^(电影|电视|视频|节目|比赛|剧|新闻)/
 
+const PRONOUN = /^(我|你|您|他|她|它|我们|你们|他们|她们|它们|咱们|自己|大家|别人)$/
+
 const RULES: Record<string, Rule> = {
+  // 帮 is "to help" in 你帮我拿一下 even when the English says "for me".
+  帮: () => 'to help',
   要: (c) => {
     if (c.token.numbered !== 'yao4') return undefined
     const t = c.translation

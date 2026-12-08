@@ -937,7 +937,7 @@ S['settings-07-reading-aid'] = ['Settings: reading aid', header('Reading aid') +
 const dataBody = (clips) => header('Data and privacy') + `<div class="body" style="padding-top:${space.s16}px">
   <div class="group"><div class="row en-body"><span class="lbl">Saved clips</span><span class="val tab">${clips}</span></div><div class="row en-body" style="${clips === '0 MB' ? 'color:var(--inkDisabled)' : ''}">${icon('trash', 22)}<span class="lbl">Delete clips</span></div></div>
   <div class="group"><div class="row en-body"><span class="lbl">Conversations</span><span class="val tab">41</span></div><div class="row en-body">${icon('trash', 22)}<span class="lbl">Delete all conversations</span></div></div>
-  <div class="en-sec" style="color:var(--inkTertiary)">Transcripts, clips and your key stay on this iPhone. Audio goes to Google only while Ting is listening.</div></div>`
+  <div class="en-sec" style="color:var(--inkTertiary)">History, clips and your key are kept on this iPhone. Google receives the audio while Ting listens, and the text of conversations and searches for translations, meanings and replies.</div></div>`
 S['settings-05-data'] = ['Settings: data and privacy, clips deleted', dataBody('0 MB') + `
   <div class="snack en-sec">Clips deleted<span class="tbtn en-button" style="color:var(--ink)">Undo</span></div>`]
 // Confirm sheet: one question, centred. Equal gaps above and below the text block (between the handle zone and the

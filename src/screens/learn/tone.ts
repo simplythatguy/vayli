@@ -1,6 +1,10 @@
 // Tone practice: the recorder the speaking card needs, a development fake, and the pure scoring and
-// wording of a result. The native recorder does not exist yet; docs/screens-learn.md, "What the native
-// tone recorder must provide", is its contract.
+// wording of a result. The native recorder is Platform's TonePractice (docs/platform.md §10), adapted in
+// src/platform/toneRecorder.ts and registered at startup by installToneRecorder.
+//
+// What the recogniser can honestly say (platform.md §10.3): it almost never calls a right tone wrong, and it
+// catches only a minority of wrong ones. So a result reads as what sounded right, what was clearly different,
+// and what it could not tell; an unclear syllable is never shown or graded as a mistake.
 //
 // Which recorder a card gets (`getToneRecorder`):
 // - the native one, once startup code registers it with `setToneRecorder`;
@@ -29,6 +33,9 @@ export interface SyllableTrace {
   readonly contour: Contour
 }
 
+/** The recogniser's own call on one syllable, when it gives one (the native recorder does). */
+export type ToneVerdict = 'match' | 'mismatch' | 'unclear' | 'silent'
+
 export interface SyllableResult {
   /** The tone the owner produced; `null` when nothing usable was heard for this syllable. */
   readonly detected: Tone | null
@@ -36,12 +43,18 @@ export interface SyllableResult {
   readonly contour: Contour
   /** 0–1: how sure the recogniser is. */
   readonly confidence: number
+  /** `unclear` / `silent`: heard too weakly to judge; neither right nor wrong. Absent: judged from `detected`. */
+  readonly verdict?: ToneVerdict
 }
 
 export interface AttemptResult {
   readonly syllables: readonly SyllableResult[]
-  /** 0–1 overall pronunciation score from the recogniser. */
+  /** 0–1 overall tone score from the recogniser (tone shape only). */
   readonly score: number
+  /** Far more or fewer syllables than the phrase: no syllable could be judged. */
+  readonly countMismatch?: boolean
+  /** No speech at all. Absent: nothing detected on any syllable. */
+  readonly nothingHeard?: boolean
 }
 
 export interface RecordingAttempt {
@@ -58,6 +71,11 @@ export interface ToneRecorder {
    * heard, so the card can draw the owner's line over the target while they speak.
    */
   recordAttempt(expected: readonly ExpectedSyllable[], onTrace?: (trace: SyllableTrace) => void): RecordingAttempt
+  /**
+   * The current attempt stopped recording by itself (the owner finished and fell silent, or said nothing). The card
+   * then calls `finish()` as if stop had been tapped. Returns unsubscribe.
+   */
+  onAutoStop?(listener: () => void): () => void
 }
 
 let registered: ToneRecorder | undefined
@@ -72,12 +90,17 @@ const isDev = (): boolean => typeof __DEV__ !== 'undefined' && __DEV__ === true
 
 let fake: ToneRecorder | undefined
 
+/** The development fake, one per app: fixtures use it even when the native recorder is registered (no microphone). */
+export function fakeToneRecorder(): ToneRecorder {
+  fake ??= createFakeToneRecorder()
+  return fake
+}
+
 /** The recorder a speaking card uses, or `null`: then the card is listen-and-self-grade. */
 export function getToneRecorder(dev: boolean = isDev()): ToneRecorder | null {
   if (registered !== undefined) return registered
   if (!dev) return null
-  fake ??= createFakeToneRecorder()
-  return fake
+  return fakeToneRecorder()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -111,15 +134,23 @@ export function toneContour(tone: Tone, n = 8): number[] {
 // ---------------------------------------------------------------------------------------------
 // Scoring and wording (pure).
 
+/** What the card says about one syllable: it sounded right, it was clearly a different tone, or Ting could not tell. */
+export type SyllableCall = 'right' | 'different' | 'unclear'
+
 export interface ToneFeedback {
-  /** Per syllable: did the owner's tone match the target. Neutral targets match a neutral or any short tone. */
+  readonly calls: readonly SyllableCall[]
+  /** Per syllable: it sounded right (`calls[i] === 'right'`). */
   readonly matched: readonly boolean[]
-  readonly matchedCount: number
+  readonly right: number
+  readonly different: number
+  readonly unclear: number
   readonly total: number
-  /** The one line under the reply: known information first, new last. */
+  /** The one line under the reply: what sounded right, what could not be told, then the one tone to fix. */
   readonly line: string
+  /** Every syllable sounded right. */
   readonly allMatched: boolean
   readonly nothingHeard: boolean
+  readonly countMismatch: boolean
 }
 
 const SHAPE_WORDS: Readonly<Record<Tone, string>> = {
@@ -135,33 +166,67 @@ function matches(expected: Tone, detected: Tone | null): boolean {
   return expected === 5 ? true : detected === expected
 }
 
-/** "3 of 4 tones. 你 dips, then rises." */
+function callOf(expected: ExpectedSyllable, heard: SyllableResult | undefined, countMismatch: boolean): SyllableCall {
+  if (heard === undefined || countMismatch) return 'unclear'
+  if (heard.verdict !== undefined) return heard.verdict === 'match' ? 'right' : heard.verdict === 'mismatch' ? 'different' : 'unclear'
+  if (heard.detected === null) return 'unclear'
+  return matches(expected.tone, heard.detected) ? 'right' : 'different'
+}
+
+/** "3 of 4 tones sounded right, 1 unclear. 你 dips, then rises." */
 export function toneFeedback(expected: readonly ExpectedSyllable[], result: AttemptResult): ToneFeedback {
-  const matched = expected.map((s, i) => matches(s.tone, result.syllables[i]?.detected ?? null))
-  const matchedCount = matched.filter(Boolean).length
+  const countMismatch = result.countMismatch === true
+  const calls = expected.map((s, i) => callOf(s, result.syllables[i], countMismatch))
+  const count = (call: SyllableCall) => calls.filter((c) => c === call).length
+  const right = count('right')
+  const different = count('different')
+  const unclear = count('unclear')
   const total = expected.length
-  const nothingHeard = result.syllables.every((s) => s.detected === null)
-  if (nothingHeard) {
-    return { matched, matchedCount: 0, total, line: 'Nothing heard. Hold the phone closer and try again.', allMatched: false, nothingHeard }
-  }
-  const head = `${matchedCount} of ${total} tones.`
-  const miss = matched.indexOf(false)
-  if (miss === -1) return { matched, matchedCount, total, line: head, allMatched: true, nothingHeard }
-  const syllable = expected[miss]!
-  const heard = result.syllables[miss]?.detected ?? null
-  const tail = heard === null ? `Ting didn't hear ${syllable.text}.` : `${syllable.text} ${SHAPE_WORDS[syllable.tone]}.`
-  return { matched, matchedCount, total, line: `${head} ${tail}`, allMatched: false, nothingHeard }
+  const nothingHeard = result.nothingHeard ?? result.syllables.every((s) => s.detected === null && s.verdict === undefined)
+  const base = { calls, matched: calls.map((c) => c === 'right'), right, different, unclear, total, nothingHeard, countMismatch, allMatched: total > 0 && right === total }
+  const miss = calls.indexOf('different')
+  const fix = miss < 0 ? '' : `${expected[miss]!.text} ${SHAPE_WORDS[expected[miss]!.tone]}.`
+  let line: string
+  if (nothingHeard) line = 'Nothing heard. Hold the phone closer and try again.'
+  else if (countMismatch) line = total === 1 ? `Say ${expected[0]!.text} once.` : `Say all ${total} syllables once.`
+  else if (right + different === 0) line = total === 1 ? "Ting couldn't tell this tone. Try again." : "Ting couldn't tell these tones. Try again."
+  else if (total === 1) line = right === 1 ? 'That tone sounded right.' : fix
+  else line = `${right} of ${total} tones sounded right${unclear > 0 ? `, ${unclear} unclear` : ''}.${fix === '' ? '' : ` ${fix}`}`
+  return { ...base, line }
 }
 
 /**
- * The grade a speaking attempt records with the scheduler: every tone right is Good, at least half
- * is Hard, less is Again. Easy is never given automatically; the owner can self-grade when there is
- * no recorder.
+ * The grade a speaking attempt records with the scheduler, from the tones Ting could judge: every judged tone right
+ * is Good, at least half is Hard, less is Again. An unclear syllable counts neither way. Nothing judged (all unclear,
+ * or the wrong number of syllables) is Hard: the owner said it and Ting cannot tell; nothing heard is Again. Easy is
+ * never given automatically; the owner can self-grade when there is no recorder.
  */
 export function gradeFromFeedback(feedback: ToneFeedback): 1 | 2 | 3 {
-  if (feedback.allMatched) return 3
-  if (feedback.total > 0 && feedback.matchedCount / feedback.total >= 0.5) return 2
-  return 1
+  if (feedback.nothingHeard) return 1
+  const judged = feedback.right + feedback.different
+  if (judged === 0) return 2
+  if (feedback.different === 0) return 3
+  return feedback.right / judged >= 0.5 ? 2 : 1
+}
+
+/** Fixed results for the development fixtures (learn-07 and its unclear and count states). */
+export function fixtureAttempt(expected: readonly ExpectedSyllable[], kind: 'unclear' | 'count'): AttemptResult {
+  // The last full tone is one Ting could not tell, the first other full tone is clearly different, the rest sounded right.
+  const full = expected.flatMap((s, i) => (s.tone === 5 ? [] : [i]))
+  const unclearAt = full[full.length - 1]
+  const differentAt = full.length > 1 ? full[0] : undefined
+  const syllables = expected.map((s, i): SyllableResult => {
+    const shape = toneContour(s.tone === 5 ? 1 : s.tone).map((y) => (s.tone === 5 ? 0.45 : y))
+    if (kind === 'count') return { detected: null, contour: shape.slice(0, 4), confidence: 0.2, verdict: 'unclear' }
+    const role = i === unclearAt ? 'unclear' : i === differentAt ? 'different' : 'right'
+    if (role === 'unclear') return { detected: null, contour: shape.map((y) => Math.min(1, y * 0.6 + 0.25)), confidence: 0.3, verdict: 'unclear' }
+    if (role === 'different' && s.tone !== 5) {
+      const heard = CONFUSED[s.tone]
+      return { detected: heard, contour: toneContour(heard), confidence: 0.8, verdict: 'mismatch' }
+    }
+    return { detected: s.tone, contour: s.tone === 5 ? shape.slice(0, 3) : shape, confidence: 0.85, verdict: 'match' }
+  })
+  return { syllables, score: 0.5, countMismatch: kind === 'count', nothingHeard: false }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -203,10 +268,20 @@ export function fakeAttempt(expected: readonly ExpectedSyllable[], attempt: numb
   return { syllables, score: expected.length === 0 ? 0 : right / expected.length }
 }
 
+/** The fake stops by itself this long after its last syllable, as the native recorder does after trailing silence. */
+const FAKE_TRAILING_SILENCE_MS = 650
+
 export function createFakeToneRecorder(): ToneRecorder {
   const attempts = new Map<string, number>()
+  const stopListeners = new Set<() => void>()
   return {
     kind: 'fake',
+    onAutoStop(listener) {
+      stopListeners.add(listener)
+      return () => {
+        stopListeners.delete(listener)
+      }
+    },
     recordAttempt(expected, onTrace) {
       const key = expected.map((s) => s.text).join('')
       const n = attempts.get(key) ?? 0
@@ -216,6 +291,11 @@ export function createFakeToneRecorder(): ToneRecorder {
       result.syllables.forEach((s, index) => {
         timers.push(setTimeout(() => onTrace?.({ index, contour: s.contour }), (index + 1) * MS_PER_SYLLABLE))
       })
+      timers.push(
+        setTimeout(() => {
+          for (const listener of [...stopListeners]) listener()
+        }, expected.length * MS_PER_SYLLABLE + FAKE_TRAILING_SILENCE_MS),
+      )
       const clear = () => {
         for (const t of timers) clearTimeout(t)
       }

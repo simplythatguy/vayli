@@ -67,6 +67,6 @@ final class HybridAppFiles: HybridAppFilesSpec {
   }
 
   static func recordedClipsSize() throws -> any Promise<Double> {
-    Promise_double.parallel(queue) { Double(AppDirectories.size(of: AppDirectories.recordedClips)) }
+    Promise_double.parallel(queue) { Double(AppDirectories.recordedClips.reduce(Int64(0)) { $0 + AppDirectories.size(of: $1) }) }
   }
 }

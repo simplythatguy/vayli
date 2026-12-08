@@ -82,15 +82,17 @@ class FloorTracker(var settings: ReactionSettings = ReactionSettings()) {
       val isShort = run.units <= limit && speechMs <= settings.maxSpeechMs
       val overlaps = run.startMs - current.endMs <= settings.gapMs
       val afterQuestion = isQuestion(current.text)
-      val asksQuestion = isQuestion(run.text)
+      // The line's own form, the same rule as the learning core's (LineForm): asks for or gives something → a turn.
+      val form = LineForm(run.text, run.family)
+      val asksQuestion = form.asks
       val next = runs.getOrNull(index + 1)
       val resumed = next != null && next.startMs - run.endMs <= settings.resumeMs
       val key = "$session|${run.family}|${run.startMs.toLong()}"
       var decision = when {
         !isShort || !overlaps || afterQuestion -> ReactionSignals.Decision.TURN
         !endsClause(current.text) -> ReactionSignals.Decision.EMBEDDED
-        // 多少钱？ / "What time?" in a pause: someone asks; decided by the line's own grammar.
-        asksQuestion -> ReactionSignals.Decision.TURN
+        // 多少钱 / "What time?" / "the blue one": someone asks for or gives something; an echo question waits for behaviour.
+        form.turn -> ReactionSignals.Decision.TURN
         next != null -> if (resumed) ReactionSignals.Decision.REACTION else ReactionSignals.Decision.TURN
         nowMs - run.endMs > settings.resumeMs -> ReactionSignals.Decision.TURN
         else -> {

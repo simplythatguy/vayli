@@ -154,7 +154,9 @@ function baseView(snapshot: LiveSnapshot): LiveView {
   }
 
   if (state === 'paused') {
-    // The engine stopped by itself for another app's sound and resumes by itself; the owner can still pause.
+    // The engine stopped by itself for another app's sound and resumes by itself; the owner can still pause. With no
+    // issue it lent the microphone to tone practice for a few seconds: nothing to explain.
+    if (issue !== 'otherAudio') return { page: 'feed', ears, budsGuessed, control: { state: 'paused', action: 'toggle' } }
     return { page: 'feed', ears, budsGuessed, control: { state: 'paused', action: 'toggle' }, reason: 'Paused while another app plays sound' }
   }
   if (state === 'idle') {

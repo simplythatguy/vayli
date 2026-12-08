@@ -18,7 +18,7 @@ export interface AckCase {
   readonly context: AckContext
   readonly expected: 'ack' | 'turn'
   /** Which list it comes from. */
-  readonly set: 'design-en' | 'design-zh' | 'design-turns' | 'extra-ack' | 'extra-turn' | 'round1-turn' | 'round1-ack' | 'blind-turn' | 'blind-ack'
+  readonly set: 'design-en' | 'design-zh' | 'design-turns' | 'extra-ack' | 'extra-turn' | 'round1-turn' | 'round1-ack' | 'blind-turn' | 'blind-ack' | 'round2-echo' | 'round2-turn' | 'round2-unsure'
   /** For `answered`: what the turn-holder says next. For `Q`: the question asked. */
   readonly question?: string
   readonly followed?: string
@@ -128,6 +128,39 @@ const BLIND_ACKS: readonly [string, 'en' | 'zh'][] = [
 ]
 for (const [text, language] of BLIND_TURNS) cases.push({ text, language, context: 'D', expected: 'turn', set: 'blind-turn' })
 for (const [text, language] of BLIND_ACKS) cases.push({ text, language, context: 'D', expected: 'ack', set: 'blind-ack' })
+
+/**
+ * Round 2 (R2-PREP, 2026-12-07): echo questions against short real questions, written with the echo rule in view.
+ * An echo question only echoes or weighs what was just said: mid-statement (the speaker goes on) it is a reaction,
+ * and said into a pause where the speaker stops it is a turn. Real short questions, with or without a question mark,
+ * are turns mid-statement. The unsure ones are questions whose form alone cannot say which they are ("can I?",
+ * "are you okay?"); they are reported, not counted as right or wrong.
+ */
+const ROUND2_ECHO: readonly [string, 'en' | 'zh'][] = [
+  ['really?', 'en'], ['seriously?', 'en'], ['is it?', 'en'], ['did he?', 'en'], ['you did?', 'en'], ['oh really?', 'en'], ['no way?', 'en'], ['is it really?', 'en'],
+  ['honestly?', 'en'], ['oh yeah?', 'en'], ["can't be?", 'en'], ['no kidding?', 'en'], ['did she really?', 'en'], ['wait, seriously?', 'en'], ['are you sure?', 'en'], ['right?', 'en'],
+  ['是吗？', 'zh'], ['真的吗？', 'zh'], ['真的假的？', 'zh'], ['不会吧？', 'zh'], ['对吗？', 'zh'], ['是不是？', 'zh'], ['哦，是吗？', 'zh'], ['真的？', 'zh'],
+  ['不是吧？', 'zh'], ['啊？', 'zh'], ['对不对？', 'zh'], ['不可能吧？', 'zh'], ['是真的吗？', 'zh'], ['真的啊？', 'zh'], ['会吗？', 'zh'], ['是吧？', 'zh'],
+]
+const ROUND2_TURNS: readonly [string, 'en' | 'zh'][] = [
+  ['how much', 'en'], ['what time', 'en'], ['where', 'en'], ['you hungry?', 'en'], ['is it far?', 'en'], ['tea or coffee?', 'en'], ['today or tomorrow?', 'en'], ['is he home?', 'en'],
+  ['are you coming?', 'en'], ['the red one?', 'en'], ['is it broken?', 'en'], ['do we have rice?', 'en'], ['Costco?', 'en'], ['want some?', 'en'], ['broken?', 'en'], ['which', 'en'],
+  ['多少钱', 'zh'], ['几点', 'zh'], ['谁啊', 'zh'], ['怎么了', 'zh'], ['你吃了吗？', 'zh'], ['好吗？', 'zh'], ['行不行？', 'zh'], ['要不要？', 'zh'],
+  ['还是明天？', 'zh'], ['冰箱里？', 'zh'], ['明早？', 'zh'], ['他呢？', 'zh'], ['坏了吗？', 'zh'], ['是你的吗？', 'zh'], ['去不去？', 'zh'], ['有米吗？', 'zh'],
+]
+const ROUND2_UNSURE: readonly [string, 'en' | 'zh'][] = [
+  ['can I?', 'en'], ['are you okay?', 'en'], ['you serious?', 'en'], ['for real?', 'en'], ['okay?', 'en'],
+  ['能吗？', 'zh'], ['你确定吗？', 'zh'], ['好吧？', 'zh'], ['可以吗？', 'zh'], ['有吗？', 'zh'],
+]
+for (const [text, language] of ROUND2_ECHO) {
+  cases.push({ text, language, context: 'D', expected: 'ack', set: 'round2-echo' })
+  cases.push({ text, language, context: 'stops', expected: 'turn', set: 'round2-echo' })
+}
+for (const [text, language] of ROUND2_TURNS) cases.push({ text, language, context: 'D', expected: 'turn', set: 'round2-turn' })
+for (const [text, language] of ROUND2_UNSURE) {
+  cases.push({ text, language, context: 'D', expected: 'ack', set: 'round2-unsure' })
+  cases.push({ text, language, context: 'stops', expected: 'turn', set: 'round2-unsure' })
+}
 
 export const ACK_CASES: readonly AckCase[] = cases
 

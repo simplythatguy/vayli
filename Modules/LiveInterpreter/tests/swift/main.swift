@@ -464,16 +464,19 @@ do {
 
   check(FloorTracker.isQuestion("你明天在家吗") && FloorTracker.isQuestion("Are you home?") && FloorTracker.isQuestion("你呢。") && !FloorTracker.isQuestion("我回家了。"), "question endings")
 
-  // A short line that itself asks something is a turn, even when the speaker goes straight on
-  // (it is never swallowed as a reaction). Both directions; decided by the line's own form.
+  // A short line that asks for or gives something is a turn, even when the speaker goes straight on
+  // (it is never swallowed as a reaction). Both directions; decided by the line's own form, with or
+  // without a question mark.
   let asks: [(holder: [String], line: String, next: String, family: String)] = [
     (["我跟你说,", "房东今天", "又没来收拾。"], " What time?", "他说明天", "en"),
-    (["我跟你说,", "房东今天", "又没来收拾。"], " Really?", "他说明天", "en"),
     (["我跟你说,", "房东今天", "又没来收拾。"], " How much?", "他说明天", "en"),
+    (["我跟你说,", "房东今天", "又没来收拾。"], " how much is it", "他说明天", "en"),
+    (["我跟你说,", "房东今天", "又没来收拾。"], " the blue one", "他说明天", "en"),
     (["I went to the store,", " and the new", " rice cooker was there."], "多少钱？", " It was on sale", "zh"),
+    (["I went to the store,", " and the new", " rice cooker was there."], "多少钱", " It was on sale", "zh"),
     (["I went to the store,", " and the new", " rice cooker was there."], "谁啊？", " It was on sale", "zh"),
     (["I went to the store,", " and the new", " rice cooker was there."], "几点来？", " It was on sale", "zh"),
-    (["I went to the store,", " and the new", " rice cooker was there."], "是吗", " It was on sale", "zh"),
+    (["I went to the store,", " and the new", " rice cooker was there."], "在冰箱里", " It was on sale", "zh"),
   ]
   for (index, ask) in asks.enumerated() {
     let tracker = FloorTracker()
@@ -481,10 +484,37 @@ do {
     for piece in ask.holder { tracker.source(session: "s", text: piece, atMs: at, utteranceId: "q\(index)"); at += 1000 }
     tracker.source(session: "s", text: ask.line, atMs: at, utteranceId: "q\(index)")
     let first = tracker.signals(nowMs: at + 50, lastSpeechMs: at, speechKnownSinceMs: 0)
-    check(first.count == 1 && first[0].asksQuestion && first[0].decision == .turn, "\(ask.line) is a turn at once (\(first.first.map { String(describing: $0.decision) } ?? "none"))")
+    check(first.count == 1 && first[0].decision == .turn, "\(ask.line) is a turn at once (\(first.first.map { String(describing: $0.decision) } ?? "none"))")
     tracker.source(session: "s", text: ask.next, atMs: at + 900, utteranceId: "q\(index)")
     let after = tracker.signals(nowMs: at + 950, lastSpeechMs: at + 900, speechKnownSinceMs: 0)
     check(after.first?.decision == .turn && after.first?.family == ask.family, "\(ask.line) stays a turn when the speaker goes on")
+  }
+  // An echo question only echoes or weighs what was said: the speaker going on makes it a reaction
+  // (its voice is not played over them); the speaker stopping makes it a turn (they may want an answer).
+  let echoes: [(holder: [String], line: String, next: String)] = [
+    (["我跟你说,", "房东今天", "又没来收拾。"], " Really?", "他说明天"),
+    (["我跟你说,", "房东今天", "又没来收拾。"], " Seriously?", "他说明天"),
+    (["我跟你说,", "房东今天", "又没来收拾。"], " Is it?", "他说明天"),
+    (["I went to the store,", " and the new", " rice cooker was there."], "是吗", " It was on sale"),
+    (["I went to the store,", " and the new", " rice cooker was there."], "真的吗？", " It was on sale"),
+    (["I went to the store,", " and the new", " rice cooker was there."], "是不是？", " It was on sale"),
+  ]
+  for (index, echo) in echoes.enumerated() {
+    let goesOn = FloorTracker()
+    let stops = FloorTracker()
+    var at = 1000.0
+    for piece in echo.holder {
+      goesOn.source(session: "s", text: piece, atMs: at, utteranceId: "e\(index)")
+      stops.source(session: "s", text: piece, atMs: at, utteranceId: "e\(index)")
+      at += 1000
+    }
+    goesOn.source(session: "s", text: echo.line, atMs: at, utteranceId: "e\(index)")
+    stops.source(session: "s", text: echo.line, atMs: at, utteranceId: "e\(index)")
+    let first = goesOn.signals(nowMs: at + 50, lastSpeechMs: at, speechKnownSinceMs: 0)
+    check(first.count == 1 && first[0].decision == .pending && !first[0].asksQuestion, "\(echo.line) waits for behaviour")
+    goesOn.source(session: "s", text: echo.next, atMs: at + 900, utteranceId: "e\(index)")
+    check(goesOn.signals(nowMs: at + 950, lastSpeechMs: at + 900, speechKnownSinceMs: 0).first?.decision == .reaction, "\(echo.line) while the speaker goes on: reaction")
+    check(stops.signals(nowMs: at + 700, lastSpeechMs: at - 900, speechKnownSinceMs: 0).first?.decision == .turn, "\(echo.line) into a pause: turn")
   }
   // Statements of the same shape are still reactions, and a question word inside the speaker's
   // own clause is still embedded.
@@ -495,6 +525,28 @@ do {
   let inside = FloorTracker()
   for (text, at) in [("明天去", 1000.0), ("Costco?", 2000)] { inside.source(session: "s", text: text, atMs: at, utteranceId: "q") }
   check(inside.signals(nowMs: 2050, lastSpeechMs: 2000, speechKnownSinceMs: 0).first?.decision == .embedded, "明天去Costco? stays embedded")
+}
+
+// LineForm: the engine reads every test line exactly as the learning core's lineForm does
+// (src/core/__tests__/fixtures/line-form.json, written by the core's line-form test).
+do {
+  let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
+  let file = root.appendingPathComponent("src/core/__tests__/fixtures/line-form.json")
+  struct Row: Decodable { let text: String; let language: String; let asks: Bool; let tells: Bool; let echo: Bool; let turn: Bool }
+  if let data = try? Data(contentsOf: file), let rows = try? JSONDecoder().decode([Row].self, from: data) {
+    var differ: [String] = []
+    for row in rows {
+      let form = LineForm(row.text, family: row.language)
+      if form.asks != row.asks || form.tells != row.tells || form.echo != row.echo || form.turn != row.turn {
+        differ.append("\(row.text) (core asks \(row.asks) tells \(row.tells) echo \(row.echo); engine \(form.asks) \(form.tells) \(form.echo))")
+      }
+    }
+    check(rows.count > 400 && differ.isEmpty, "LineForm agrees with the core on \(rows.count - differ.count) of \(rows.count) lines\(differ.isEmpty ? "" : ": " + differ.prefix(8).joined(separator: "; "))")
+    print("LineForm: \(rows.count - differ.count) of \(rows.count) lines as the core reads them")
+  } else {
+    check(false, "line-form.json readable at \(file.path)")
+  }
 }
 
 // ReactionBook: both sessions' views of one reaction merge; the first final decision sticks.

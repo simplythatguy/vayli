@@ -8,9 +8,9 @@ import { Appearance } from 'nitro-ui-renderer'
 import { DEV_LAUNCH, DEV_SURFACE, DEV_TOUR, RECORD_LAUNCH } from './app/devLaunch'
 import { onFirstRunFinished } from './app/firstRun'
 import { registerRouteNames, type AppRoutes, type ScreenRoute } from './app/navigation'
-import { settings } from './app/services'
+import { live, settings } from './app/services'
 import { runTour, tourSteps, type TourNavigation } from './app/tour'
-import { installPlatform } from './platform/install'
+import { installPlatform, installToneRecorder } from './platform/install'
 import firstRunRoutes from './screens/first-run/routes'
 import historyRoutes from './screens/history/routes'
 import { registerWordSheet } from './screens/history/wordSheet'
@@ -44,6 +44,9 @@ function collect(...areas: readonly (readonly ScreenRoute[])[]): ScreenRoute[] {
 registerWordSheet(HistoryWordSheet)
 // Haptics, the clipboard for "Paste key", clip files (docs/platform.md).
 installPlatform()
+// Tone practice on the speaking card (iOS): an attempt borrows the microphone from live listening, which keeps its
+// translation sessions open meanwhile (docs/platform.md §10.4).
+installToneRecorder({ pauseLive: () => live.lendMicrophone() })
 
 const ROUTES = collect(liveRoutes, firstRunRoutes, learnRoutes, phrasesRoutes, searchRoutes, historyRoutes, settingsRoutes)
 registerRouteNames(ROUTES.map((route) => route.name))
@@ -64,8 +67,19 @@ if (__DEV__ && DEV_SURFACE !== 'material') {
   if (DEV_SURFACE === 'glass') startGlassTrial(LiquidGlassView, isLiquidGlassSupported)
 }
 
+/** The appearance was read for the first render. */
+let appearanceRead = false
+
 export function App() {
-  // iOS reports the appearance only once the first window exists: read it before the first frame is drawn.
+  // The first frame must be drawn in the phone's scheme: read it before the first render, not in an effect after it
+  // (the first commit was drawn in the default dark scheme, so light appearance launched through a dip to black). The
+  // read is right this early because the scene delegate gives NitroUI a window that mirrors the scene's appearance to
+  // read (ios/NitroUI/SceneDelegate.swift); NitroUI's own window reads as light until it is visible. Rendering the tree
+  // later instead (after the window is visible) made the new native views flash white in dark appearance.
+  if (!appearanceRead) {
+    appearanceRead = true
+    appearance.read()
+  }
   useLayoutEffect(appearance.read, [])
   const launch = __DEV__ ? DEV_LAUNCH : RECORD_LAUNCH
   const launchable = launch !== undefined && ROUTES.some((route) => route.name === launch.route) ? launch : undefined

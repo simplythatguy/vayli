@@ -53,6 +53,31 @@ describe('conversation log', () => {
     expect(core.log.update('missing', { translation: 'x' })).toBeUndefined()
   })
 
+  test('a corrected speaker moves the line to that speaker, in time order, and survives a relaunch', () => {
+    const storage = createMemoryStorage()
+    const { core, clock } = createTestCore({ storage })
+    core.finalizeUtterance({ id: 'a', time: clock.now, speaker: 'spk-2', language: 'zh', text: '今天吃饺子' })
+    clock.advance(HOUR)
+    core.finalizeUtterance({ id: 'b', time: clock.now, speaker: 'S1', language: 'zh', text: '我不想吃' })
+    clock.advance(HOUR)
+    core.finalizeUtterance({ id: 'c', time: clock.now, speaker: 'spk-2', language: 'zh', text: '饺子还有吗？' })
+    // A late voice decision: line b was spk-2 too. It goes between a and c.
+    expect(core.log.update('b', { speaker: 'spk-2' })?.speaker).toBe('spk-2')
+    expect(core.log.bySpeaker('spk-2').map((u) => u.id)).toEqual(['a', 'b', 'c'])
+    expect(core.log.bySpeaker('S1')).toEqual([])
+    // "This is me": line c was the owner.
+    core.log.update('c', { speaker: 'owner' })
+    expect(core.log.bySpeaker('spk-2').map((u) => u.id)).toEqual(['a', 'b'])
+    expect(core.log.bySpeaker('owner').map((u) => u.id)).toEqual(['c'])
+    // Deleting a corrected line clears it from its new speaker's index.
+    core.log.remove(['c'])
+    expect(core.log.bySpeaker('owner')).toEqual([])
+    core.flush()
+    const again = createTestCore({ storage })
+    expect(again.core.log.get('b')?.speaker).toBe('spk-2')
+    expect(again.core.log.bySpeaker('spk-2').map((u) => u.id)).toEqual(['a', 'b'])
+  })
+
   test('is durable across launches', () => {
     const storage = createMemoryStorage()
     const first = createTestCore({ storage })

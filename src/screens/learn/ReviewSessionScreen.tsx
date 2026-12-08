@@ -111,8 +111,10 @@ function SessionBody({ mode, fixture }: { readonly mode: 'review' | 'practice'; 
               mode={readingAid}
               onGrade={gradeThis}
               grades={grades}
-              forcePhase={fixture === 'speakRecording' ? 'recording' : fixture === 'speakResult' ? 'result' : undefined}
+              forcePhase={fixture === 'speakRecording' ? 'recording' : fixture?.startsWith('speakResult') === true ? 'result' : undefined}
+              {...(fixture === 'speakResultUnclear' ? { forceResult: 'unclear' as const } : fixture === 'speakResultCount' ? { forceResult: 'count' as const } : {})}
               forceNoRecorder={fixture === 'speakSelfGrade'}
+              fixture={fixture !== undefined}
             />
           )}
         </CardFrame>

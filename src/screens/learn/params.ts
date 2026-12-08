@@ -8,6 +8,8 @@ export type SessionFixture =
   | 'speak'
   | 'speakRecording'
   | 'speakResult'
+  | 'speakResultUnclear'
+  | 'speakResultCount'
   | 'speakSelfGrade'
   | 'done'
 

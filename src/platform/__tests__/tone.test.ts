@@ -74,7 +74,7 @@ describe('platform tone recorder', () => {
     expect(native.starts[0]).toEqual({ tones: [2, 3], options: { autoStop: true, sourceFile: undefined } })
     expect(result.syllables.map((s) => s.detected)).toEqual([2, 4])
     const feedback = toneFeedback(NI_HAO, result)
-    expect(feedback.line).toBe('1 of 2 tones. 好 dips, then rises.')
+    expect(feedback.line).toBe('1 of 2 tones sounded right. 好 dips, then rises.')
     expect(gradeFromFeedback(feedback)).toBe(2)
   })
 

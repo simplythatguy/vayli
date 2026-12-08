@@ -191,6 +191,7 @@ export class Segmenter {
     }
     reverseFrom(out, firstIndex)
     mergeNumerals(out, firstIndex, dictionary)
+    splitSuperlative(text, out, firstIndex, dictionary)
   }
 
   /** The best path holds a one-clause word and some other word that is not a particle. */
@@ -247,6 +248,28 @@ export class Segmenter {
         }
       }
     }
+  }
+}
+
+/**
+ * 最好 is "had better" before a verb phrase (你最好吃完再走) but 最 + 好吃 "the tastiest" when 好 and the next word
+ * make an adjective that ends the clause (这个最好吃, 这件最好看): grammar, not a list of adjectives (the dictionary says
+ * whether 好X is a word, and only particles may follow it).
+ */
+function splitSuperlative(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = from; k + 1 < list.length; k++) {
+    const token = list[k]!
+    const next = list[k + 1]!
+    if (token.text !== '最好' || next.start !== token.end) continue
+    if (!list.slice(k + 2).every((rest) => rest.entryId >= 0 && dictionary.isParticle(rest.entryId))) continue
+    const adjective = dictionary.idAt(text, token.start + 1, next.end - token.start - 1)
+    if (adjective < 0) continue
+    list.splice(
+      k,
+      2,
+      { text: '最', start: token.start, end: token.start + 1, kind: 'word', entryId: dictionary.idAt(text, token.start, 1) },
+      { text: text.slice(token.start + 1, next.end), start: token.start + 1, end: next.end, kind: 'word', entryId: adjective },
+    )
   }
 }
 

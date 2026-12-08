@@ -168,6 +168,11 @@ export class SwitchingLiveEngine implements LiveEngine {
     return this.current.requestMicrophonePermission()
   }
 
+  /** The engine underneath lends the microphone and keeps its sessions open; false when it cannot. */
+  holdMicrophone(hold: boolean): Promise<boolean> {
+    return this.current.holdMicrophone?.(hold) ?? Promise.resolve(false)
+  }
+
   private attach(engine: LiveEngine): () => void {
     return engine.subscribe((event) => this.listeners.emit(event))
   }

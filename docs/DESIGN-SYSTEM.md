@@ -804,7 +804,7 @@ Groups 24 apart, with no group titles:
 
 **Data and privacy** [`settings-05-data`]
 - Saved clips with size, then "Delete clips". Conversations with count, then "Delete all conversations". Each deletion asks in a sheet first.
-- The boundary line "Transcripts, clips and your key stay on this iPhone. Audio goes to Google only while Ting is listening."
+- The boundary line "History, clips and your key are kept on this iPhone. Google receives the audio while Ting listens, and the text of conversations and searches for translations, meanings and replies." While speaker recognition runs, the line goes on: "Voices Ting learns are kept on this iPhone as numbers and never sent." (Both as in `src/screens/settings/DataScreen.tsx`, which is the source.)
 - After a delete, the snackbar "Clips deleted" offers Undo; files are removed 6 s later.
 
 **Latency** [`settings-06-latency`]

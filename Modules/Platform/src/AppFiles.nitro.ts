@@ -7,7 +7,8 @@ export * from '#nitro/AppFiles'
  *
  * The clip cache lives in Application Support/TingAudioCache on iOS (excluded from backup, never
  * purged by the system) and `noBackupFilesDir/audio-cache` on Android. Recorded clips are where the
- * live engine writes them (`Caches/clips`, `cacheDir/clips`).
+ * live engine writes them (`Application Support/TingRecordedClips`, `noBackupFilesDir/recorded-clips`),
+ * plus the cache folder earlier builds used (`Caches/clips`, `cacheDir/clips`).
  */
 @iOS({ language: 'swift', implementation: { className: 'HybridAppFiles' } })
 @Android({ language: 'kotlin', implementation: { className: 'HybridAppFiles' } })
