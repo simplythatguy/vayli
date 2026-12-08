@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { chunkFinal, displayWords, loadDictionary, soundLine, toSimplified, type Chunk, type LearningCore, type LiveLine } from '../index'
+import { CHUNK_RULES, chunkFinal, countChars, displayWords, loadDictionary, soundLine, toSimplified, type Chunk, type LearningCore, type LiveLine } from '../index'
 import { Analyzer } from '../analyzer'
 import { PUNCTUATED, type ChunkCase } from './fixtures/chunk-paragraphs'
+import { BILLS, CLEANING, DINNER, EVENING } from './fixtures/household-conversations'
+import { DEV as SENTENCES_DEV, TEST as SENTENCES_TEST } from './fixtures/household-sentences'
 import { PARA_CHUNKS, PARA_EN, PARA_WORDS, PT } from './fixtures/paragraph'
 import { createTestCore, report } from './helpers'
 
@@ -199,22 +201,59 @@ describe('chunk rules with timing', () => {
     expect(plain.getSnapshot().chunks[0]!.closed).toBe(true)
   })
 
-  test('sentences within 1.2 s of a chunk opening stay in it while they fit (12.5)', () => {
+  test('one sentence per chunk, timed or not: Live splits a turn where History does', () => {
     const { core } = createTestCore()
+    // live-03: the next sentence arrived whole within 1.2 s of 快过期了 opening, and fits under the cap. It still gets its own chunk.
+    const milk = '冰箱里的牛奶是谁的？快过期了。如果没人要，我明天就扔了。'
+    const sentences = ['冰箱里的牛奶是谁的？', '快过期了。', '如果没人要，我明天就扔了。']
     const quick = core.createLiveLine()
-    // 我吃完了。 ends 0.8 s after the chunk opened, and 你呢？ has already arrived whole and fits: one chunk.
-    quick.update('我吃完了。你呢？我们走吧。', { at: 1000 })
-    quick.update('我吃完了。你呢？我们走吧。', { at: 2000, final: true })
-    expect(texts(quick)).toEqual(['我吃完了。你呢？', '我们走吧。'])
-    // Without times the rule is off.
+    quick.update(milk, { at: 1000 })
+    quick.update(milk, { at: 2000, final: true })
+    expect(texts(quick)).toEqual(sentences)
     const untimed = core.createLiveLine()
-    untimed.update('我吃完了。你呢？我们走吧。', { final: true })
-    expect(texts(untimed)).toEqual(['我吃完了。', '你呢？我们走吧。'])
-    // The next text arrives but its sentence has not ended: the chunk closes at once, so nothing moves later.
+    untimed.update(milk, { final: true })
+    expect(texts(untimed)).toEqual(sentences)
+    expect(chunkFinal(milk, analyzer.split(milk)).map((range) => milk.slice(range.start, range.end))).toEqual(sentences)
+    // The one exception is a sentence under four characters, which rides with the next (你呢？ is two).
+    const short = core.createLiveLine()
+    short.update('我吃完了。你呢？我们走吧。', { at: 1000 })
+    short.update('我吃完了。你呢？我们走吧。', { at: 2000, final: true })
+    expect(texts(short)).toEqual(['我吃完了。', '你呢？我们走吧。'])
+    // A sentence end closes its chunk as soon as it arrives, so nothing shown moves later.
     const split = core.createLiveLine()
     split.update('我吃完了。', { at: 1000 })
     split.update('我吃完了。如果你还', { at: 2000 })
     expect(split.getSnapshot().chunks.map((chunk) => chunk.closed)).toEqual([true, false])
+  })
+
+  test('no chunk holds a sentence of four characters or more and then more, timed or not, on every hand-checked Chinese text', () => {
+    const { core } = createTestCore()
+    const samples = [
+      ...PUNCTUATED.map((item) => item.pieces.map(([zh]) => zh).join('')),
+      ...[DINNER, CLEANING, BILLS, EVENING].flatMap((conversation) => conversation.map((turn) => (turn.speaker === 'roommate' ? turn.text : turn.translation))),
+      ...SENTENCES_DEV,
+      ...SENTENCES_TEST,
+    ]
+    const offenders: string[] = []
+    let chunks = 0
+    for (const [n, text] of samples.entries()) {
+      // The worst case for a sentence join: the whole text arrives in one timed batch.
+      const line = core.createLiveLine(`s${n}`)
+      line.update(text, { at: 1000 })
+      line.update(text, { at: 1500, final: true })
+      const live = line.getSnapshot().chunks.map((chunk) => chunk.secondary.text)
+      const history = chunkFinal(text, analyzer.split(text)).map((range) => text.slice(range.start, range.end))
+      expect([text, live]).toEqual([text, history])
+      for (const chunk of history) {
+        chunks++
+        for (let i = 0; i < chunk.length - 1; i++) {
+          if (!'。？！；?!;…'.includes(chunk[i]!) || '。？！；?!;…」』”"’）)'.includes(chunk[i + 1]!)) continue
+          if (countChars(chunk, 0, i) >= CHUNK_RULES.minChars) offenders.push(chunk)
+        }
+      }
+    }
+    report(`one sentence per chunk: ${samples.length} hand-checked texts, ${chunks} chunks, ${offenders.length} holding a sentence of ${CHUNK_RULES.minChars}+ characters and more; Live and History split alike`)
+    expect(offenders).toEqual([])
   })
 
   test("the paragraph streamed on the design's timing: chunks, English groups, timing and read-by", () => {

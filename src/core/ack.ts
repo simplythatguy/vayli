@@ -175,6 +175,13 @@ const EN_TELLS = [
   /\w+\s+(him|them|us)\b/,
   /\bnot\s+(me|you|him|her|us|them|this|that|now|today|tomorrow|yet)\b/,
   /\b(in|on|at|to|from|under|behind|near|into|until|before|after)\s+(the|my|your|his|her|our|their|this|that|a|an|\d|home|work|school)\b/,
+  // Round 2: what a line is about, by closed classes. Someone it is about as an object (ask her, tell me; not "good for
+  // her", "poor me"), a phrase led by a preposition of time, place or company (after dinner, with Lin; not "for real",
+  // "of course"), a place or quantity word (upstairs, once, both), and someone named ("Lin's coming", "ask Lin").
+  /\b(?!(?:for|of|to|oh|poor|lucky|good|bless|me|you)\b)[a-z']+\s+(him|her|them|us|me)\b/,
+  /\b(after|before|until|till|since|with|without|in|on|at|under|behind|near|into|inside|outside|by|from|around)\s+(?!(?:it|you|me|that|this|real|sure|course|god|all)\b)[a-z0-9]/,
+  /\b(upstairs|downstairs|inside|outside|home|nearby|abroad|somewhere|everywhere|elsewhere|once|twice|both|either|neither|none|half|everyone|everybody|someone|somebody|nobody|anyone|anybody)\b/,
+  /\b(?!(?:it|that|this|there|here|he|she|what|who|where|how|let|god)'s\b)[a-z]+'s\b/,
 ]
 /** Auxiliaries and modals, with their negations (closed class). */
 const EN_AUX = /^(be|am|is|isn't|are|aren't|was|wasn't|were|weren't|do|does|doesn't|did|didn't|don't|have|has|hasn't|had|hadn't|haven't|can|can't|could|couldn't|will|won't|would|wouldn't|should|shouldn't|shall|may|might|must|not)$/
@@ -195,6 +202,14 @@ const ZH_TELLS = [
   /已经|还没|刚/, // an event's aspect
   /^(别|不要|不用)[一-鿿]/, // a request not to
   /^(我|你|他|她|我们|咱们)(来|去)[一-鿿]/, // 我来付: who will do it
+  // Round 2, by closed classes: someone it is about as an object (问她, 告诉他, 给我; not 笑死我了), company or direction
+  // (跟小林, 给他, 从家里; not 对, which is also "right"), someone's family or circle (他哥哥, 我妈), an experience done (我付过了), someone else doing it
+  // too (小林也来; not 我也是, 也对).
+  /[一-鿿](?<![的是也都还就和跟死])(我|你|他|她)/,
+  /^(跟|和|同|给|向|往|从|离|除了)[一-鿿]/,
+  /^(我|你|他|她|我们|你们|他们|咱们)(妈|爸|哥|姐|弟|妹|爷|奶|姥|叔|姨|舅|儿子|女儿|老公|老婆|男朋友|女朋友|朋友|同事|老板|室友|同学|家)/,
+  /[一-鿿]过了/,
+  /[一-鿿]也(?!是|对|行|好|一样|这样|觉得)[一-鿿]/,
 ]
 /**
  * Truth and response words, optionally negated, one or more (closed class): 是, 对, 真的, 不会, 不可能, and so the

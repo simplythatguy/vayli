@@ -192,6 +192,13 @@ const SENSE_OVERRIDES: Record<string, string> = {
   '年 nian2': 'year',
   '月 yue4': 'month; moon',
   '地 di4': 'ground; floor; earth',
+  // Round 2 (reviewer's offline probe): what these mean said to someone at home. The other uses stay as senses and the
+  // context rules pick them (加油 at the petrol station, 不好意思 + a verb, 厉害 after 得; src/core/sense.ts).
+  '加油 jia1 you2': 'come on!; keep going; to refuel',
+  '不好意思 bu4 hao3 yi4 si5': 'sorry; excuse me; embarrassed',
+  '慢走 man4 zou3': 'take care; bye (to someone leaving)',
+  '辛苦 xin1 ku3': 'hard; tiring; to work hard',
+  '厉害 li4 hai5': 'amazing; formidable; severe',
 }
 
 /** Spoken words CC-CEDICT lacks (each also one-clause-only, below). */
@@ -201,8 +208,9 @@ const EXTRA_ENTRIES: readonly { readonly word: string; readonly pinyin: string; 
 
 // Words that are a word only as a clause of their own (with particles at most): 好的 "OK" but 好的东西 "good
 // things"; 知道了 "got it" but 我知道了 "I know (now)"; 对了 "by the way" but 你说对了 "you got it right";
-// 那是 "of course" but 那是什么 "what is that". Inside a longer clause the splitter divides them.
-const ALONE = new Set('好的 知道了 对了 有了 那是 是的'.split(' '))
+// 那是 "of course" but 那是什么 "what is that"; a greeting is a clause of its own, so 你好厉害 is 你 好 厉害 "you're so
+// good", not "hello" + 厉害. Inside a longer clause the splitter divides them.
+const ALONE = new Set('好的 知道了 对了 有了 那是 是的 你好'.split(' '))
 
 // Dictionary entries whose idiomatic sense is far rarer in speech than the
 // two words they are made of (我去 "WTF" vs 我 去 "I go"; 坏了 "shoot!" vs 坏 了
@@ -227,25 +235,31 @@ interface RawReading {
   pinyin: string
   senses: string[]
   order: number
+  /** The traditional forms merged into this reading, each with its own senses (see `mergeTraditionalForms`). */
+  forms?: { traditional: string; senses: string[] }[]
 }
 
 const cedict = new Map<string, RawReading[]>()
+/** Every CC-CEDICT line as [traditional, simplified], to weigh traditional forms by the heard words that use them. */
+const headwords: [string, string][] = []
 let order = 0
 const cedictLine = /^(\S+) (\S+) \[([^\]]*)\] \/(.*)\/$/
 for (const line of lines(join(sourcesDir, 'cedict.txt'))) {
   if (line.startsWith('#') || line.length === 0) continue
   const match = cedictLine.exec(line)
   if (match === null) continue
+  const traditional = match[1]!
   const simplified = match[2]!
+  headwords.push([traditional, simplified])
   const pinyin = match[3]!.replace(/·/g, ' ').replace(/\s+/g, ' ').trim()
   const senses = match[4]!.split('/').filter((sense) => sense.length > 0)
   const list = cedict.get(simplified) ?? []
   const same = list.find((reading) => reading.pinyin === pinyin)
   if (same !== undefined) {
-    // Same reading from another traditional form: keep real senses ahead of "variant of".
-    const merged = isVariantOnly(same.senses) ? [...senses, ...same.senses] : [...same.senses, ...senses]
-    same.senses = merged
-  } else list.push({ pinyin, senses, order: order++ })
+    // Same reading from another traditional form (咸 "all" and 鹹 "salty" are both 咸 xián): ordered once counts are loaded.
+    same.forms ??= [{ traditional: simplified, senses: same.senses }]
+    same.forms.push({ traditional, senses })
+  } else list.push({ pinyin, senses, order: order++, forms: traditional === simplified ? undefined : [{ traditional, senses }] })
   cedict.set(simplified, list)
 }
 
@@ -292,6 +306,51 @@ for (const [word, count] of subtitleCounts) {
   if ((jiebaCounts.get(word) ?? 0) <= UNBACKED_MAX_JIEBA && (compoundCounts.get(word) ?? 0) < UNBACKED_MAX_COMPOUND_SHARE * count) unbacked.add(word)
 }
 for (const word of unbacked) subtitleCounts.delete(word)
+
+/**
+ * A simplified reading merged from several traditional forms keeps CC-CEDICT's line order, which says nothing about
+ * use, unless the heard words written with another form outweigh the first form's by FORM_EVIDENCE_RATIO: each form is
+ * weighed by how often the longer words written with it are heard (鹹 in 鹹菜, 鹹魚… 297; 咸 62), so 咸 xián leads
+ * with "salty", not "all; everyone". A first form in no heard word at all (喂, said on its own) has no evidence against
+ * it and stays first. Forms that are only "variant of" go last. Measured 2026-12-07: at 4x the reorders are 咸 云 松 丰
+ * 尸 筑 准 划 御 辟 (于 后 have overrides); below it they go wrong (游 "to walk" 3.4x, 奸 3.0x, 熏 1.8x).
+ */
+const FORM_EVIDENCE_RATIO = 4
+function mergeTraditionalForms(): void {
+  const merged: RawReading[] = []
+  const formLengths = new Set<number>()
+  const weight = new Map<string, number>()
+  for (const readings of cedict.values()) {
+    for (const reading of readings) {
+      if (reading.forms === undefined || reading.forms.length < 2) continue
+      merged.push(reading)
+      for (const form of reading.forms) {
+        formLengths.add(form.traditional.length)
+        weight.set(form.traditional, 0)
+      }
+    }
+  }
+  for (const [traditional, simplified] of headwords) {
+    const heard = subtitleCounts.get(simplified) ?? 0
+    if (heard === 0) continue
+    for (const length of formLengths) {
+      if (length >= traditional.length) continue
+      for (let i = 0; i + length <= traditional.length; i++) {
+        const piece = traditional.slice(i, i + length)
+        const current = weight.get(piece)
+        if (current !== undefined) weight.set(piece, current + heard)
+      }
+    }
+  }
+  for (const reading of merged) {
+    const forms = reading.forms!.map((form, index) => ({ form, index, variant: isVariantOnly(form.senses), heard: weight.get(form.traditional) ?? 0 }))
+    const lead = forms.find((item) => !item.variant)
+    const outweighs = (item: (typeof forms)[number]) => lead !== undefined && lead.heard > 0 && item.heard >= FORM_EVIDENCE_RATIO * lead.heard
+    forms.sort((a, b) => Number(a.variant) - Number(b.variant) || Number(outweighs(b)) - Number(outweighs(a)) || (outweighs(a) ? b.heard - a.heard : 0) || a.index - b.index)
+    reading.senses = forms.flatMap((item) => item.form.senses)
+  }
+}
+mergeTraditionalForms()
 
 const hskLevel = new Map<string, number>()
 for (let level = 1; level <= 6; level++) {

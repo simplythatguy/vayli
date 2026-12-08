@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { loadDictionary, MAX_MEANING_LENGTH, meaningInSentence } from '../index'
 import { Analyzer } from '../analyzer'
-import { BLIND, BLIND2, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
+import { BLIND, BLIND2, BLIND3, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
 import { report } from './helpers'
 
 const dictionary = loadDictionary()
@@ -39,6 +39,7 @@ describe('meaning in this sentence', () => {
       ['blind (written after, untuned)', BLIND, 0.9],
       ['round-1 cases and grammar uses (rules written against it)', GRAMMAR, 0.97],
       ['round-1 blind (written after the round-1 rules, untuned; measured 116/132 and 114/132 without, 2026-12-07)', BLIND2, 0.85],
+      ['round-2 blind (70 household sentences written after the round-2 rules, untuned; measured 61/70 and 58/70 without, 2026-12-07)', BLIND3, 0.85],
     ] as const) {
       const offline = score(set, true)
       const bare = score(set, false)

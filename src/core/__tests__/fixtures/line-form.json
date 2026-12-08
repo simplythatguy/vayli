@@ -1395,7 +1395,7 @@
   "text": "is he home?",
   "language": "en",
   "asks": true,
-  "tells": false,
+  "tells": true,
   "echo": false,
   "turn": true
  },
@@ -1659,7 +1659,7 @@
   "text": "要我帮你吗？",
   "language": "zh",
   "asks": true,
-  "tells": false,
+  "tells": true,
   "echo": false,
   "turn": true
  },
@@ -1683,7 +1683,7 @@
   "text": "跟谁？",
   "language": "zh",
   "asks": true,
-  "tells": false,
+  "tells": true,
   "echo": false,
   "turn": true
  },
@@ -1699,7 +1699,7 @@
   "text": "那你呢？",
   "language": "zh",
   "asks": true,
-  "tells": false,
+  "tells": true,
   "echo": false,
   "turn": true
  },
@@ -1763,9 +1763,9 @@
   "text": "我妈打电话了",
   "language": "zh",
   "asks": false,
-  "tells": false,
+  "tells": true,
   "echo": false,
-  "turn": false
+  "turn": true
  },
  {
   "text": "红色那个",
@@ -2139,17 +2139,17 @@
   "text": "upstairs",
   "language": "en",
   "asks": false,
-  "tells": false,
+  "tells": true,
   "echo": false,
-  "turn": false
+  "turn": true
  },
  {
   "text": "just once",
   "language": "en",
   "asks": false,
-  "tells": false,
+  "tells": true,
   "echo": false,
-  "turn": false
+  "turn": true
  },
  {
   "text": "his brother",
@@ -2163,9 +2163,9 @@
   "text": "with Lin",
   "language": "en",
   "asks": false,
-  "tells": false,
+  "tells": true,
   "echo": false,
-  "turn": false
+  "turn": true
  },
  {
   "text": "no, Thursday",
@@ -2187,25 +2187,25 @@
   "text": "Lin's coming too",
   "language": "en",
   "asks": false,
-  "tells": false,
+  "tells": true,
   "echo": false,
-  "turn": false
+  "turn": true
  },
  {
   "text": "after dinner",
   "language": "en",
   "asks": false,
-  "tells": false,
+  "tells": true,
   "echo": false,
-  "turn": false
+  "turn": true
  },
  {
   "text": "ask her",
   "language": "en",
   "asks": false,
-  "tells": false,
+  "tells": true,
   "echo": false,
-  "turn": false
+  "turn": true
  },
  {
   "text": "on the counter",
@@ -2235,7 +2235,7 @@
   "text": "since when?",
   "language": "en",
   "asks": true,
-  "tells": false,
+  "tells": true,
   "echo": false,
   "turn": true
  },
@@ -2251,9 +2251,9 @@
   "text": "both",
   "language": "en",
   "asks": false,
-  "tells": false,
+  "tells": true,
   "echo": false,
-  "turn": false
+  "turn": true
  },
  {
   "text": "谁的？",
@@ -2283,7 +2283,7 @@
   "text": "你也去？",
   "language": "zh",
   "asks": true,
-  "tells": false,
+  "tells": true,
   "echo": false,
   "turn": true
  },
@@ -2331,17 +2331,17 @@
   "text": "他哥哥",
   "language": "zh",
   "asks": false,
-  "tells": false,
+  "tells": true,
   "echo": false,
-  "turn": false
+  "turn": true
  },
  {
   "text": "跟小林",
   "language": "zh",
   "asks": false,
-  "tells": false,
+  "tells": true,
   "echo": false,
-  "turn": false
+  "turn": true
  },
  {
   "text": "不是，星期四",
@@ -2355,17 +2355,17 @@
   "text": "我付过了",
   "language": "zh",
   "asks": false,
-  "tells": false,
+  "tells": true,
   "echo": false,
-  "turn": false
+  "turn": true
  },
  {
   "text": "小林也来",
   "language": "zh",
   "asks": false,
-  "tells": false,
+  "tells": true,
   "echo": false,
-  "turn": false
+  "turn": true
  },
  {
   "text": "吃完饭以后",
@@ -2379,9 +2379,9 @@
   "text": "问她",
   "language": "zh",
   "asks": false,
-  "tells": false,
+  "tells": true,
   "echo": false,
-  "turn": false
+  "turn": true
  },
  {
   "text": "在桌上",
@@ -3294,6 +3294,662 @@
   "tells": false,
   "echo": false,
   "turn": true
+ },
+ {
+  "text": "by the door",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "Mike did",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "tell Sam",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "not yet",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "my turn",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "the landlord",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "take the bus",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "next door",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "a few",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "twenty",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "in an hour",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "her phone died",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "only two",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "we're out of soap",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "try the other key",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "Sarah has it",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "downstairs",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "without sugar",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "call the plumber",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "nobody told me",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "same time?",
+  "language": "en",
+  "asks": true,
+  "tells": false,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "the cheap one",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "on Sunday",
+  "language": "en",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "he left early",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "我没钱了",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "房东来过",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "他不在家",
+  "language": "zh",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "下周吧",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "放门口",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "用我的卡",
+  "language": "zh",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "打给他",
+  "language": "zh",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "小王知道",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "我男朋友",
+  "language": "zh",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "两个人",
+  "language": "zh",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "坐地铁",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "走路去",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "外卖到了",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "我买了牛奶",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "水不热",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "你室友呢",
+  "language": "zh",
+  "asks": true,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "在楼下",
+  "language": "zh",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "叫他来",
+  "language": "zh",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "明天再说",
+  "language": "zh",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "没电了",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "我妈也说过",
+  "language": "zh",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "他们搬走了",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "别告诉她",
+  "language": "zh",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "要排队",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "no way!",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "huh, okay",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "ugh, seriously",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "that's awful",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "so cool",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "nice!",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "sweet",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "oh no way",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "hah",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "mm yeah",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "oh god",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "how nice",
+  "language": "en",
+  "asks": true,
+  "tells": false,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "brutal",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "oof",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "too funny",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "neat",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "oh shoot",
+  "language": "en",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "真的",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "好棒",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "不错啊",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "可怜",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "惨了",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "哈哈哈哈",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "我靠",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "离谱",
+  "language": "zh",
+  "asks": false,
+  "tells": true,
+  "echo": false,
+  "turn": true
+ },
+ {
+  "text": "太扯了",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "是哦",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": true,
+  "turn": false
+ },
+ {
+  "text": "这么厉害",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "哎呀呀",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "对的对的",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "有意思啊",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "真行",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "服气",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
+ },
+ {
+  "text": "吓人",
+  "language": "zh",
+  "asks": false,
+  "tells": false,
+  "echo": false,
+  "turn": false
  },
  {
   "text": "What time?",

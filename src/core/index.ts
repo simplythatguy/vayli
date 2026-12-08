@@ -67,7 +67,7 @@ export {
 } from './calm'
 export type { ReadingStage, Spotlight, SpotlightDecision, SpotlightFacts, SpotlightReason, SpotlightRejection } from './calm'
 export { CHUNK_RULES, Chunker, EnglishAligner, TranslationAligner, alignFinal, alignTranslation, chunkFinal, chunkIndexAt, countChars, emWidth } from './chunks'
-export type { AlignedChunk, AlignOptions, AlignTiming, ChunkEnd, ChunkRange, TimeAt } from './chunks'
+export type { AlignedChunk, AlignOptions, AlignTiming, ChunkEnd, ChunkRange } from './chunks'
 export { toSimplified } from './hant'
 export { displayWords, wordUnits } from './words'
 export { REACTION_HOLD_MS, splitReactions } from './reactions'

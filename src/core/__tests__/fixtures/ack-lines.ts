@@ -18,7 +18,7 @@ export interface AckCase {
   readonly context: AckContext
   readonly expected: 'ack' | 'turn'
   /** Which list it comes from. */
-  readonly set: 'design-en' | 'design-zh' | 'design-turns' | 'extra-ack' | 'extra-turn' | 'round1-turn' | 'round1-ack' | 'blind-turn' | 'blind-ack' | 'round2-echo' | 'round2-turn' | 'round2-unsure'
+  readonly set: 'design-en' | 'design-zh' | 'design-turns' | 'extra-ack' | 'extra-turn' | 'round1-turn' | 'round1-ack' | 'blind-turn' | 'blind-ack' | 'round2-echo' | 'round2-turn' | 'round2-unsure' | 'round3-turn' | 'round3-ack'
   /** For `answered`: what the turn-holder says next. For `Q`: the question asked. */
   readonly question?: string
   readonly followed?: string
@@ -161,6 +161,32 @@ for (const [text, language] of ROUND2_UNSURE) {
   cases.push({ text, language, context: 'D', expected: 'ack', set: 'round2-unsure' })
   cases.push({ text, language, context: 'stops', expected: 'turn', set: 'round2-unsure' })
 }
+
+/**
+ * Round 3 (R2-CORE, 2026-12-07): written after the round-2 content classes of `lineForm` (someone as an object, a
+ * phrase led by a preposition, place and quantity words, someone named or related, an experience done, someone else
+ * too), before they were run on it. Short real turns and reactions, said mid-statement. Measured once, not tuned against.
+ */
+const ROUND3_TURNS: readonly [string, 'en' | 'zh'][] = [
+  ['by the door', 'en'], ['Mike did', 'en'], ['tell Sam', 'en'], ['not yet', 'en'], ['my turn', 'en'], ['the landlord', 'en'],
+  ['take the bus', 'en'], ['next door', 'en'], ['a few', 'en'], ['twenty', 'en'], ['in an hour', 'en'], ['her phone died', 'en'],
+  ['only two', 'en'], ["we're out of soap", 'en'], ['try the other key', 'en'], ['Sarah has it', 'en'], ['downstairs', 'en'], ['without sugar', 'en'],
+  ['call the plumber', 'en'], ['nobody told me', 'en'], ['same time?', 'en'], ['the cheap one', 'en'], ['on Sunday', 'en'], ['he left early', 'en'],
+  ['我没钱了', 'zh'], ['房东来过', 'zh'], ['他不在家', 'zh'], ['下周吧', 'zh'], ['放门口', 'zh'], ['用我的卡', 'zh'],
+  ['打给他', 'zh'], ['小王知道', 'zh'], ['我男朋友', 'zh'], ['两个人', 'zh'], ['坐地铁', 'zh'], ['走路去', 'zh'],
+  ['外卖到了', 'zh'], ['我买了牛奶', 'zh'], ['水不热', 'zh'], ['你室友呢', 'zh'], ['在楼下', 'zh'], ['叫他来', 'zh'],
+  ['明天再说', 'zh'], ['没电了', 'zh'], ['我妈也说过', 'zh'], ['他们搬走了', 'zh'], ['别告诉她', 'zh'], ['要排队', 'zh'],
+]
+const ROUND3_ACKS: readonly [string, 'en' | 'zh'][] = [
+  ['oh wow', 'en'], ['no way!', 'en'], ['yikes', 'en'], ['huh, okay', 'en'], ['ugh, seriously', 'en'], ["that's awful", 'en'], ['so cool', 'en'], ['nice!', 'en'],
+  ['sweet', 'en'], ['oh no way', 'en'], ['hah', 'en'], ['mm yeah', 'en'], ['oh god', 'en'], ['right, right', 'en'], ['how nice', 'en'], ['brutal', 'en'],
+  ['oof', 'en'], ['too funny', 'en'], ['neat', 'en'], ['oh shoot', 'en'],
+  ['哇', 'zh'], ['天呐', 'zh'], ['真的', 'zh'], ['好棒', 'zh'], ['不错啊', 'zh'], ['可怜', 'zh'], ['惨了', 'zh'], ['哈哈哈哈', 'zh'],
+  ['我靠', 'zh'], ['离谱', 'zh'], ['太扯了', 'zh'], ['好吧', 'zh'], ['是哦', 'zh'], ['这么厉害', 'zh'], ['哎呀呀', 'zh'], ['对的对的', 'zh'],
+  ['有意思啊', 'zh'], ['真行', 'zh'], ['服气', 'zh'], ['吓人', 'zh'],
+]
+for (const [text, language] of ROUND3_TURNS) cases.push({ text, language, context: 'D', expected: 'turn', set: 'round3-turn' })
+for (const [text, language] of ROUND3_ACKS) cases.push({ text, language, context: 'D', expected: 'ack', set: 'round3-ack' })
 
 export const ACK_CASES: readonly AckCase[] = cases
 

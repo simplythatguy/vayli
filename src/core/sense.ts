@@ -310,6 +310,28 @@ const WATCH_OBJECTS = /^(电影|电视|视频|节目|比赛|剧|新闻)/
 
 const PRONOUN = /^(我|你|您|他|她|它|我们|你们|他们|她们|它们|咱们|自己|大家|别人)$/
 
+/** Verbs of feeling, which take a degree word as adjectives do: 好想你 "miss you so much", 太喜欢了. */
+const FEELING = /^(想|喜欢|爱|怕|害怕|担心|讨厌|羡慕|希望|期待|佩服|心疼|紧张|后悔|感动|生气)$/
+/** Before these 好 is "good" (是好东西, 一个好地方, 不好吃): they make what follows a thing, not something said of the subject. */
+const ATTRIBUTIVE = /^(是|有|个|一个|这个|那个|这|那|的|很|最|不|没|多|太|真|要|找|买|当)$/
+
+/**
+ * 好 as a degree word, "so; very": it stands before what is said of the subject (这个菜好咸, 你好厉害, 今天好热, 我好想你),
+ * not before a thing (是好东西, 一个好地方). Said of the subject means: the word after 好 ends the clause (or is a verb of
+ * feeling), it describes rather than acts (its sense is not "to …", except "to be …" and "to feel …"), and before 好 is a
+ * subject, not a verb or a measure. With nothing before it, only a one-character word counts (好咸！ but 好主意！).
+ */
+function isDegree(c: Context): boolean {
+  const next = c.next
+  if (next === undefined || !next.learnable || next.particle || next.start !== c.token.end) return false
+  const feeling = FEELING.test(next.text)
+  if (!feeling && !c.after.slice(1).every((t) => t.particle)) return false
+  if (!feeling && next.gloss.startsWith('to ') && !/^to (be|feel)\b/.test(next.gloss)) return false
+  const prev = c.prev
+  if (prev === undefined) return next.text.length === 1
+  return !ATTRIBUTIVE.test(prev.text) && prev.kind !== 'number' && !NUMERALS.test(prev.text) && !isVerb(prev)
+}
+
 const RULES: Record<string, Rule> = {
   // 帮 is "to help" in 你帮我拿一下 even when the English says "for me".
   帮: () => 'to help',
@@ -394,8 +416,8 @@ const RULES: Record<string, Rule> = {
     if (object === '车' || t.has(/ (drive|drives|drove|driving) /)) return 'to drive'
     if (object.startsWith('会') || t.has(/ (meeting) /)) return 'to hold (a meeting)'
     if (t.has(/ (boil|boils|boiled|boiling) /)) return 'to boil'
-    // 水开了, 汤开了: what is on the stove comes to the boil.
-    if (c.before.length > 0 && /^(水|汤|锅|粥|开水)$/.test(c.before[c.before.length - 1]!.text) && c.after.some((t2) => t2.text === '了')) return 'to boil'
+    // 水开了, 水快开了, 汤还没开: what is on the stove comes to the boil (adverbs may stand between).
+    if (c.object === undefined && c.before.some((t2) => /^(水|汤|锅|粥|开水)$/.test(t2.text))) return 'to boil'
     if (object.startsWith('玩笑')) return 'to make (a joke)'
     if (c.attached && isVerb(c.prev)) return RESULT['开']
     return 'to open'
@@ -407,6 +429,9 @@ const RULES: Record<string, Rule> = {
     // …，好吗？ after a request: OK?
     if (c.next?.text === '吗' && c.before.length >= 2 && !(c.prev !== undefined && PRONOUNS.has(c.prev.text))) return 'OK?'
     if (c.attached && isVerb(c.prev)) return RESULT['好']!
+    // 好多人, 好少: "so many", "so few".
+    if (c.next !== undefined && /^(多|少)$/.test(c.next.text)) return 'so (many; much)'
+    if (isDegree(c)) return 'so; very'
     if (c.next !== undefined && c.next.learnable && t.has(/ (so|very|really|such|quite) /)) return 'so; very'
     // 好冷啊, 好累呀: an exclamation.
     if (c.next !== undefined && c.next.learnable && c.after.length === 2 && /^(啊|呀|哦|哇|了)$/.test(c.after[1]!.text)) return 'so; very'
@@ -631,6 +656,18 @@ const RULES: Record<string, Rule> = {
     return 'to wait (for)'
   },
   不想: () => "don't want to",
+  // 疼得厉害, 雨下得好厉害: how badly; otherwise 你好厉害 "amazing" (the first sense).
+  厉害: (c) => (c.before.some((t2) => t2.text === '得') || c.translation.has(/ (badly|severe|severely|terrible|terribly|a lot|so much|heavily|hard) /) ? 'badly; severely' : undefined),
+  // At home 加油 is "come on!" (the first sense); with a car or fuel in the line it is filling up.
+  加油: (c) => (c.tokens.some((t2) => /^(车|油|汽油|油箱|加油站|开车)$/.test(t2.text)) || c.translation.has(/ (gas|fuel|petrol|refuel|refuelling|refueling|tank) /) ? 'to refuel' : undefined),
+  // 我不好意思问他: someone is too shy to do something; said to someone (不好意思，我来晚了; 不好意思打扰一下) it is "sorry".
+  不好意思: (c) => (c.before.some((t2) => t2.learnable) && isVerb(c.next) ? 'too embarrassed to' : undefined),
+  // 辛苦了, 你辛苦了, 大家辛苦了: thanks for the work; 工作很辛苦 is "hard".
+  辛苦: (c) => {
+    const rest = c.after.filter((t2) => !t2.particle)
+    const thanks = c.after.some((t2) => t2.text === '了') && rest.every((t2) => PRONOUN.test(t2.text)) && !c.before.some((t2) => /^(很|好|太|真|挺|非常|这么|那么|特别|多)$/.test(t2.text))
+    return thanks ? 'thanks for your hard work' : undefined
+  },
   地: (c) => (c.token.numbered === 'di4' && c.prev !== undefined && /^(拖|扫|擦|洗)/.test(c.prev.text) ? 'floor' : undefined),
   喂: (c) => (c.clauseStart && c.clauseEnd ? 'hello? hey' : c.after.length > 0 ? 'to feed' : undefined),
   // 再说吧 "we'll see later"; 你再说一遍 "say it again".

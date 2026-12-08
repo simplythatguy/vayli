@@ -62,6 +62,7 @@ describe('acknowledgements by behaviour (11.11, no network)', () => {
     const blind = results.filter((r) => r.set.startsWith('blind'))
     const round2 = results.filter((r) => r.set === 'round2-echo' || r.set === 'round2-turn')
     const unsure = results.filter((r) => r.set === 'round2-unsure')
+    const round3 = results.filter((r) => r.set.startsWith('round3'))
     const line = (label: string, rows: typeof results) => {
       const s = score(rows)
       return `${label}: precision ${pct(s.precision)}, recall ${pct(s.recall)}, real turns kept ${pct(s.turnsKept)} (${s.tp} right, ${s.fp} turns taken for acknowledgements, ${s.fn} missed, ${rows.length} cases)`
@@ -77,10 +78,13 @@ describe('acknowledgements by behaviour (11.11, no network)', () => {
         line('  round 1 (32 + 32 short questions and answers, 32 new reactions)', round1),
         line('  round 1, English', round1.filter((r) => /[a-z]/i.test(r.text))),
         line('  round 1, Chinese', round1.filter((r) => !/[a-z]/i.test(r.text))),
-        line('  blind (48 short turns, 40 reactions; written after the rules)', blind),
+        line('  blind (48 short turns, 40 reactions; written after the S6 rules; the round-2 content classes were written against its 12 misses)', blind),
         line('  round 2 (32 echo questions mid-statement and into a pause, 32 short real questions)', round2),
         line('  round 2, English', round2.filter((r) => /[a-z]/i.test(r.text))),
         line('  round 2, Chinese', round2.filter((r) => !/[a-z]/i.test(r.text))),
+        line('  round 3 blind (48 short turns, 40 reactions; written after the round-2 content classes, untuned)', round3),
+        line('  round 3, English', round3.filter((r) => /[a-z]/i.test(r.text))),
+        line('  round 3, Chinese', round3.filter((r) => !/[a-z]/i.test(r.text))),
         `  round 2, unsure by form (reported only): ${unsure.map((r) => `${r.text} [${r.context}] → ${r.got}`).join(' · ')}`,
         `  wrong: ${misses.filter((m) => !unsure.some((r) => m.startsWith(`${r.text} [`))).join(' · ')}`,
       ].join('\n'),
@@ -97,6 +101,35 @@ describe('acknowledgements by behaviour (11.11, no network)', () => {
       // 是吗 among them), and every one after a question is a turn.
       expect(design.filter((r) => r.set !== 'design-turns').every((r) => r.got === r.expected)).toBe(true)
     }
+  })
+
+  test('a meaning check that cannot be reached is not waited on twice: no network or a daily quota, then short lines are decided without it', async () => {
+    const offline: FetchLike = async () => {
+      throw new Error('The Internet connection appears to be offline.')
+    }
+    const daily: FetchLike = async () => ({
+      ok: false,
+      status: 429,
+      json: async () => ({ error: { code: 429, message: 'You exceeded your current quota.', status: 'RESOURCE_EXHAUSTED', details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } }),
+    })
+    const lines = ACK_CASES.filter((c) => c.set === 'round3-turn' && !lineForm(c.text, c.language).turn).slice(0, 6)
+    expect(lines.length).toBe(6)
+    for (const fetch of [offline, daily]) {
+      resetGeminiAvailability()
+      const { core } = createTestCore()
+      const drawn: string[] = []
+      for (const [n, testCase] of lines.entries()) {
+        const detector = new AckDetector({ gemini: () => ({ apiKey: 'test-key', fetch }) })
+        const first = playCase(core, detector, testCase, n)
+        await detector.settle()
+        // Nothing is lost: a line drawn on the promise of a check becomes a turn when the check fails.
+        expect(detector.decision(`c${n}`)!.kind).toBe('turn')
+        if (first.behaviour === 'ack') drawn.push(testCase.text)
+      }
+      // Only the first line waited on the check; once it failed, the next ones were turns at once (S7).
+      expect(drawn).toEqual([lines[0]!.text])
+    }
+    resetGeminiAvailability()
   })
 
   test('placement in the turn-holder\'s line, never a new turn; growth after placement keeps the line', () => {

@@ -183,9 +183,6 @@ export const STABLE_LOOKBACK = 4
 /** Reading model of section 12: characters a second, the minimum, and the take-in after the last word. */
 export const READING = { cps: 15, minMs: 1500, takeInMs: 1000, hanWeight: 3, enPerHan: 4.2, enPerLine: 25, zhPerLine: 10 } as const
 
-/** Upper bound on how far apart two characters of one batch were said (a pause inside a batch is not spread over its characters). */
-const SPEECH_MS_PER_CHAR: Readonly<Record<Language, number>> = { zh: 210, en: 75 }
-
 const EMPTY_WORDS: readonly WordView[] = []
 const EMPTY: LineSnapshot = { text: '', words: [], chunks: [], englishWaiting: '', version: 0, side: null }
 
@@ -224,21 +221,6 @@ class Arrivals {
 
   get first(): number | undefined {
     return this.times[0]
-  }
-
-  /** Estimated speech time of a character, relative to its batch: the batch's characters spread back from its arrival. */
-  speech(offset: number, text: string): number | undefined {
-    const i = this.index(offset)
-    if (i < 0) return undefined
-    const batchEnd = i + 1 < this.offsets.length ? this.offsets[i + 1]! : text.length
-    // The most a character of this batch can have taken to say, by the batch's script.
-    let han = 0
-    for (let k = this.offsets[i]!; k < batchEnd; k++) if (text.charCodeAt(k) >= 0x3400 && text.charCodeAt(k) <= 0x9fff) han++
-    const perChar = han * 2 >= batchEnd - this.offsets[i]! ? SPEECH_MS_PER_CHAR.zh : SPEECH_MS_PER_CHAR.en
-    const count = Math.max(1, batchEnd - this.offsets[i]!)
-    const span = i > 0 ? this.times[i]! - this.times[i - 1]! : count * perChar
-    const step = Math.min(perChar, span / count)
-    return this.times[i]! - (batchEnd - 1 - offset) * step
   }
 }
 
@@ -475,7 +457,7 @@ export class LiveLine {
     const fresh = split === undefined ? [] : split.reactions.filter((item) => !this.acks.some((ack) => ack.id === item.id))
     if (!changed && final === this.said.final && fresh.length === 0) return this.snapshot
     this.said.final = final
-    this.chunker.update(this.said.text, this.said.tokens, final, this.said.text.length - STABLE_LOOKBACK, this.timed ? this.speechTime : undefined)
+    this.chunker.update(this.said.text, this.said.tokens, final, this.said.text.length - STABLE_LOOKBACK)
     if (fresh.length > 0) {
       // Each falls after the chunk holding the text said before it.
       const ranges = this.chunker.ranges()
@@ -535,6 +517,18 @@ export class LiveLine {
   setSpotlight(spotlight: { readonly start: number; readonly word: string } | null): void {
     if (this.spot !== null || spotlight === null) return
     this.spot = { start: spotlight.start, word: spotlight.word }
+    this.generation++
+    this.rebuild(this.lastAt)
+  }
+
+  /**
+   * Speaker recognition corrected whose turn this is before any of it was shown: the lead follows the new side. The
+   * owner's own Chinese carries no spotlight (11.6).
+   */
+  setSide(side: TurnSide): void {
+    if (this.side === side) return
+    this.side = side
+    if (side === 'owner') this.spot = null
     this.generation++
     this.rebuild(this.lastAt)
   }
@@ -624,7 +618,6 @@ export class LiveLine {
     return this.lastAt
   }
 
-  private readonly speechTime = (offset: number): number | undefined => this.said.arrivals.speech(offset, this.said.text)
 
   /**
    * Expected length of the `language` translation of what this line said in the other language before offset

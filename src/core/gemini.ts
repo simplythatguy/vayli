@@ -235,6 +235,9 @@ export function recentGeminiCalls(): readonly GeminiCallRecord[] {
  */
 const unavailableUntil = new Map<string, number>()
 
+/** After a call that could not reach Google at all (no network, or no answer in its budget), how long to stop asking. */
+export const OFFLINE_HOLD_MS = 30_000
+
 const keyed = (apiKey: string, model: string) => `${apiKey.slice(-6)}\u0000${model}`
 
 function shorten(text: string, max = 300): string {
@@ -415,6 +418,16 @@ export async function requestJson<T>(request: GeminiRequest<T>, options: GeminiO
   const usable = choices.filter((choice) => (unavailableUntil.get(keyed(apiKey, choice.model)) ?? 0) <= nowMs)
   const queue = usable.length > 0 ? usable : choices
 
+  // No network (fetch threw) or no answer in the whole budget: the device cannot reach Google now, whichever model. Until
+  // OFFLINE_HOLD_MS passes, `geminiAvailable` says no, so what waits on a check is decided without one (a short line
+  // that is not a reaction by its form is a turn at once) instead of being drawn on the promise of a check that fails.
+  const offline = (result: GeminiResult<T>): GeminiResult<T> => {
+    if (!result.ok && (result.error.kind === 'network' || result.error.kind === 'timeout')) {
+      const until = Date.now() + OFFLINE_HOLD_MS
+      for (const choice of queue) unavailableUntil.set(keyed(apiKey, choice.model), Math.max(until, unavailableUntil.get(keyed(apiKey, choice.model)) ?? 0))
+    }
+    return result
+  }
   const attempts: GeminiAttempt[] = []
   let lastError: GeminiFailure = { kind: 'timeout' }
   let lastModel = firstModel
@@ -424,7 +437,7 @@ export async function requestJson<T>(request: GeminiRequest<T>, options: GeminiO
     lastModel = choice.model
     for (;;) {
       const remaining = deadline - clock()
-      if (remaining <= 0) return fail(lastError.kind === 'timeout' ? lastError : { kind: 'timeout', message: `budget of ${budget} ms spent; last: ${lastError.kind}` }, lastModel, attempts)
+      if (remaining <= 0) return offline(fail(lastError.kind === 'timeout' ? lastError : { kind: 'timeout', message: `budget of ${budget} ms spent; last: ${lastError.kind}` }, lastModel, attempts))
       const attemptStarted = clock()
       const result = await attempt(fetchImpl, apiKey, choice, request, plan.maxOutputTokens, Math.min(plan.attemptMs, remaining))
       const ms = Math.round(clock() - attemptStarted)
@@ -450,12 +463,12 @@ export async function requestJson<T>(request: GeminiRequest<T>, options: GeminiO
         unavailableUntil.set(keyed(apiKey, choice.model), Date.now() + result.retryMs)
         if (!fits && i + 1 < queue.length) break
       }
-      if (retried || !fits) return fail(result.error, choice.model, attempts)
+      if (retried || !fits) return offline(fail(result.error, choice.model, attempts))
       retried = true
       await wait(delay)
     }
   }
-  return fail(lastError, lastModel, attempts)
+  return offline(fail(lastError, lastModel, attempts))
 }
 
 /**

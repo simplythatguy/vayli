@@ -57,8 +57,6 @@ export const CHUNK_RULES = {
   pauseMs: 450,
   /** Shorter silence that closes it after a sentence-final particle (rule 4). */
   particlePauseMs: 250,
-  /** A sentence end does not close a chunk that opened less than this long ago (speech time) while the next sentence may still fit (12.5). */
-  minOpenMs: 1200,
   /** English characters per Chinese character in household speech (median 4.0 over 163 hand-checked lines). */
   englishPerChar: 4.0,
   /** A punctuation or conjunction break in the translation is accepted between these multiples of the expected length. */
@@ -88,9 +86,6 @@ export interface ChunkRange {
   /** The language this chunk was said in (its first run that is not an embedded word of the other script). */
   readonly language?: Language
 }
-
-/** Speech time (ms) of the character at a said-text offset, when the caller gives times. */
-export type TimeAt = (offset: number) => number | undefined
 
 const isHanCode = (code: number) => (code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf) || (code >= 0xf900 && code <= 0xfaff)
 const isHanText = (text: string) => text.length > 0 && isHanCode(text.charCodeAt(0))
@@ -237,10 +232,11 @@ export class Chunker {
   /**
    * `stableEnd`: offsets at or before this end tokens that will not be
    * re-split (the live line's settled words). A length break waits for one.
-   * `timeAt`: speech time of a character, for the minimum open time (12.5);
-   * without it that rule is off.
+   * A sentence end closes the chunk as soon as it arrives (once the chunk has
+   * `minChars`), timed or not: one sentence per chunk, the same in Live and
+   * in History.
    */
-  update(text: string, tokens: readonly Token[], final: boolean, stableEnd: number, timeAt?: TimeAt): void {
+  update(text: string, tokens: readonly Token[], final: boolean, stableEnd: number): void {
     this.text = text
     this.tokens = tokens
     this.final = final
@@ -253,13 +249,10 @@ export class Chunker {
     let k = firstTokenAt(tokens, this.openStart)
     let start = this.openStart
     let measure = new Measure()
-    /** A sentence end held open by the minimum open time: where to close if the next sentence does not fit. */
-    let deferred = -1
     const close = (end: number, endsWith: ChunkEnd, language: Language) => {
       this.closed.push({ start, end, endsWith, language })
       start = end
       measure = new Measure()
-      deferred = -1
     }
     // A pause that waited for its word to end: where that word (with the marks that ride on it) ends, once known.
     let pauseAt = -1
@@ -302,10 +295,9 @@ export class Chunker {
       const cap = this.capReached(measure, token, language)
       if (cap) {
         if (token.start > limit) break
-        const useDeferred = deferred > start && deferred >= committed
-        const at = useDeferred ? deferred : language === 'zh' && CHUNK_RULES.preferClauseBreak ? preferredBreak(text, tokens, start, token.start, limit, committed) : token.start
+        const at = language === 'zh' && CHUNK_RULES.preferClauseBreak ? preferredBreak(text, tokens, start, token.start, limit, committed) : token.start
         if (at > start) {
-          close(at, useDeferred ? 'sentence' : 'length', language)
+          close(at, 'length', language)
           k = firstTokenAt(tokens, start) - 1
           continue
         }
@@ -336,21 +328,15 @@ export class Chunker {
       }
       if (end < committed) continue
       if (mark === 'sentence' && (lang === 'zh' ? measure.ems >= CHUNK_RULES.minChars : measure.words >= CHUNK_RULES.enSentenceWords)) {
-        // 12.5: a sentence end soon after the chunk opened keeps it open when the next sentence fits. That is decided
-        // as soon as the text after the mark arrives, so nothing shown in this chunk ever moves to the next one.
-        if (timeAt !== undefined && !final && lang === 'zh' && tooSoon(timeAt, start, end) && nextSentenceFits(tokens, k + 1, measure)) {
-          deferred = end
-          continue
-        }
         close(end, 'sentence', lang)
-      } else if (mark === 'clause' && deferred < 0 && (lang === 'zh' ? measure.ems >= CHUNK_RULES.commaAfter : measure.words >= CHUNK_RULES.enClauseWords)) {
+      } else if (mark === 'clause' && (lang === 'zh' ? measure.ems >= CHUNK_RULES.commaAfter : measure.words >= CHUNK_RULES.enClauseWords)) {
         close(end, 'clause', lang)
       }
     }
     if (this.pausedAt >= 0 && this.pausedAt <= start) this.pausedAt = -1
     this.openStart = start
     this.openLanguage = measure.runs.length > 0 ? measure.language(this.fallback) : this.lastLanguage()
-    this.commitOpen(timeAt !== undefined)
+    this.commitOpen()
     if (final && start < text.length) {
       if (countChars(text, start, text.length) > 0) this.closed.push({ start, end: text.length, endsWith: this.pausedAt >= 0 ? 'pause' : 'final', language: measure.language(this.fallback) })
       else if (this.closed.length > 0 && text.slice(start).trim().length > 0) {
@@ -393,7 +379,7 @@ export class Chunker {
 
   /**
    * Offset of the said text up to which the open chunk's text is final for it: whole words before any place the
-   * chunk could still close (a clause break the cap may prefer, a sentence end held open by 12.5, or a run of the other
+   * chunk could still close (a clause break the cap may prefer, or a run of the other
    * script that may become a switch), and before the last few characters that may still be revised. The chunk's
    * language must be known (it has a clause's worth of one script). Never decreases; the open chunk never closes before it.
    */
@@ -402,16 +388,16 @@ export class Chunker {
   }
 
   /** Where `commitOpen` stopped: it resumes there while the open chunk and the tokens before that point are the same. */
-  private openScan: { openStart: number; final: boolean; timed: boolean; k: number; token: Token | undefined; measure: Measure; end: number; candidate: number; language: Language | undefined; done: boolean } | undefined
+  private openScan: { openStart: number; final: boolean; k: number; token: Token | undefined; measure: Measure; end: number; candidate: number; language: Language | undefined; done: boolean } | undefined
 
-  private commitOpen(timed: boolean): void {
+  private commitOpen(): void {
     const { text, tokens, openStart } = this
     if (openStart >= text.length) return
     const limit = this.final ? text.length : this.stableEnd
     let state = this.openScan
-    const resumable = state !== undefined && state.openStart === openStart && state.final === this.final && state.timed === timed && (state.k === 0 ? true : tokens[state.k - 1] === state.token)
+    const resumable = state !== undefined && state.openStart === openStart && state.final === this.final && (state.k === 0 ? true : tokens[state.k - 1] === state.token)
     if (!resumable) {
-      state = { openStart, final: this.final, timed, k: firstTokenAt(tokens, openStart), token: undefined, measure: new Measure(), end: openStart, candidate: Number.POSITIVE_INFINITY, language: undefined, done: false }
+      state = { openStart, final: this.final, k: firstTokenAt(tokens, openStart), token: undefined, measure: new Measure(), end: openStart, candidate: Number.POSITIVE_INFINITY, language: undefined, done: false }
       this.openScan = state
     }
     const scan = state!
@@ -448,7 +434,6 @@ export class Chunker {
           break
         }
       }
-      if (token.kind === 'punct' && scan.language === 'zh' && timed && markOf(text, token) === 'sentence') scan.candidate = Math.min(scan.candidate, token.end)
       if (scan.language === 'zh' && CHUNK_RULES.preferClauseBreak && measure.ems >= PREFERRED_MIN_CHARS) {
         const next = tokens[k + 1]
         if ((next !== undefined && CLAUSE_OPENERS.test(next.text)) || CLAUSE_CLOSERS.test(token.text)) scan.candidate = Math.min(scan.candidate, token.end)
@@ -590,34 +575,6 @@ function markOf(text: string, token: Token): 'sentence' | 'clause' | null {
     if (isClauseChar(ch)) clause = true
   }
   return clause ? 'clause' : null
-}
-
-/** The chunk opened (its first character) less than `minOpenMs` before its sentence end (the mark's character) arrived on screen. */
-function tooSoon(timeAt: TimeAt, start: number, end: number): boolean {
-  const opened = timeAt(start)
-  const now = timeAt(Math.max(start, end - 1))
-  return opened !== undefined && now !== undefined && now - opened < CHUNK_RULES.minOpenMs
-}
-
-/**
- * After a sentence end at token `from` - 1: true while nothing has arrived
- * after it yet (wait for the next text), or when the next sentence has
- * already arrived whole and fits under the cap with what the chunk holds.
- */
-function nextSentenceFits(tokens: readonly Token[], from: number, measure: Measure): boolean {
-  let ems = measure.ems
-  let previous: Token | undefined
-  let any = false
-  for (let k = from; k < tokens.length; k++) {
-    const token = tokens[k]!
-    if (token.kind === 'space') continue
-    any = true
-    ems += emWidth(token, previous)
-    previous = token
-    if (ems > CHUNK_RULES.maxChars + 1e-9) return false
-    if (token.kind === 'punct' && [...token.text].some(isSentenceChar)) return true
-  }
-  return !any
 }
 
 /**
