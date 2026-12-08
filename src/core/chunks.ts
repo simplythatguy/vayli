@@ -107,6 +107,14 @@ export const CHUNK_RULES = {
      * (`cadence.voiceWaitMs`). Then it is made on what has arrived.
      */
     waitMs: 900,
+    /**
+     * When the wait runs out, the best break that has arrived is taken only if no break still to come could cost this
+     * much less (a likelihood ratio of about 20). Otherwise the held words stay with the head and the break comes
+     * later: with "我做了红烧肉，做" arrived for "I made braised pork, I made too much,", breaking at 红烧肉， (cost 4.8)
+     * against a clause still to come (cost 0) put every later clause under the chunk before its own (owner direction,
+     * 3 of 21 timings).
+     */
+    laterBy: 3,
   },
 } as const
 
@@ -690,6 +698,20 @@ const SENTENCE_TRAIL = '.?!"\')]’”'
 const ZH_TRAIL = '。？！…?!”"’）)」』'
 /** A full stop after these is part of the word, not a sentence end ("Mr. Wang"). */
 const ABBREVIATION = /(?:^|[\s(“"'])(?:mr|mrs|ms|dr|st|jr|sr|vs|[A-Z])$/i
+/**
+ * English number words longer than one Chinese character's worth of English (`englishPerChar`): "three hundred twenty"
+ * is 三百二, 20 letters for 3 characters, which made "Electricity is three hundred twenty," look like the English of
+ * 电费三百二，水费八十， (bills, owner direction, 19 of 21 timings). Each counts as `englishPerChar` characters.
+ */
+const NUMBER_WORD = /\b(?:seven|eight|three|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|eleven|twelve)\b/gi
+
+/** Characters of an English text, each number word counted as one Chinese character's worth (`NUMBER_WORD`). */
+function englishLength(text: string): number {
+  let length = text.length
+  for (const match of text.matchAll(NUMBER_WORD)) length -= match[0].length - CHUNK_RULES.englishPerChar
+  return length
+}
+
 /** A piece of English never ends on these: "and | he never picked up" breaks before "and" or not at all. */
 const DANGLING = /(?:^|[^\p{L}'’])(?:and|or|but|so|then|to|the|a|an|of|for|with|in|on|at|that)$/iu
 /** Exactly the characters of the regular expression `\s`. */
@@ -837,6 +859,15 @@ export class TranslationAligner {
   private previous: { start: number; length: number; kind: EndKind; inside: Inside; cost: number } | undefined
   /** The head whose joining to the piece before was settled (`joinWaitMs` ran out): it starts its own piece. */
   private ownHead = -1
+  /** Offset of the translation at or before which no break is taken (the wait ran out and a later break fits better). */
+  private passed = -1
+  /**
+   * Chunks that follow a length cut whose opening words (up to their first mark) were translated in the piece before:
+   * the translation of a sentence cut mid-way cannot be cut there, so when that piece ended on the same kind of mark,
+   * those words are not this chunk's to match ("…stay for a few days / next week. She'll sleep…" under
+   * 还有一件事，下个星期我妹妹要来住几天。 / 她睡我房间，我睡沙发。). Chunk index → kind of the piece's end.
+   */
+  private readonly cutTails = new Map<number, EndKind>()
 
   constructor(target: Language = 'en') {
     this.target = target
@@ -885,6 +916,10 @@ export class TranslationAligner {
       const cost = this.lengthCost(choice.length, own) + A.kind[own.kind][choice.kind] + this.markCost(choice.inside, own)
       rest = this.advance(rest, choice.at, 1)
       this.previous = { start, length: choice.length, kind: choice.kind, inside: choice.inside, cost }
+      if (choice.kind !== 'n' && ranges[start]!.endsWith === 'length') {
+        this.cutTails.set(this.head, choice.kind)
+        this.groups.clear()
+      }
     }
     if (ending) {
       if (this.head < ranges.length) {
@@ -1014,7 +1049,21 @@ export class TranslationAligner {
     if (this.target === 'zh') return countChars(text, from, to)
     while (from < to && isSpaceCode(text.charCodeAt(from))) from++
     while (to > from && isSpaceCode(text.charCodeAt(to - 1))) to--
-    return to - from
+    if (to <= from) return 0
+    const excess = this.numberExcess(text)
+    return to - from - (excess[to]! - excess[from]!)
+  }
+
+  private excessMemo: { text: string; excess: Int32Array } | undefined
+
+  /** Running total over `text` of each number word's letters past `englishPerChar` (`NUMBER_WORD`), counted at the word's end (memoised for the last text). */
+  private numberExcess(text: string): Int32Array {
+    if (this.excessMemo?.text === text) return this.excessMemo.excess
+    const excess = new Int32Array(text.length + 1)
+    for (const match of text.matchAll(NUMBER_WORD)) excess[match.index + match[0].length] = match[0].length - CHUNK_RULES.englishPerChar
+    for (let i = 1; i <= text.length; i++) excess[i]! += excess[i - 1]!
+    this.excessMemo = { text, excess }
+    return excess
   }
 
   /** Source groups of one update, by first chunk and size. */
@@ -1039,8 +1088,9 @@ export class TranslationAligner {
         open = true
         if (openKeeps !== undefined) range = { ...range, end: Math.max(range.start, Math.min(range.end, openKeeps)) }
       }
+      if (k === from) range = { ...range, start: this.ownStart(source, range, this.cutTails.get(k)) }
       // English source: its length with spaces and marks (as the 4.0 was measured); Chinese source: counted characters.
-      count += this.target === 'zh' ? source.slice(range.start, range.end).trim().length : countChars(source, range.start, range.end)
+      count += this.target === 'zh' ? englishLength(source.slice(range.start, range.end).trim()) : countChars(source, range.start, range.end)
       // The chunk's end: its trailing marks. Marks before them are inside the group. The ends of its earlier chunks are
       // not: a group of several chunks is one piece of translation because the translation has no mark there.
       let end = range.end
@@ -1070,6 +1120,29 @@ export class TranslationAligner {
     const value: SourceGroup = { size: Math.max(1, count), kind, inside: { clause, sentence }, bare: marks === 0, open }
     this.groups.set(key, value)
     return value
+  }
+
+  /**
+   * Where chunk `range`'s own words start: after its opening words when they end the sentence a length cut split and the
+   * piece before ended on the same kind of mark (`cutTails`), else at its start. A mark not arrived yet leaves the start.
+   */
+  private ownStart(source: string, range: ChunkRange, tail: EndKind | undefined): number {
+    if (tail === undefined) return range.start
+    let words = false
+    for (let i = range.start; i < range.end; i++) {
+      const mark = kindOfMark(source.charAt(i))
+      if (mark === null) {
+        if (!isSpaceCode(source.charCodeAt(i)) && !isMarkChar(source.charAt(i))) words = true
+        continue
+      }
+      // An English mark counts only before a space or the end ("3.5", "7:30" are words).
+      if (this.target === 'zh' && i + 1 < range.end && !isSpaceCode(source.charCodeAt(i + 1)) && kindOfMark(source.charAt(i + 1)) === null) continue
+      if (!words || (mark === 'c') !== (tail === 'c')) return range.start
+      let end = i + 1
+      while (end < range.end && (kindOfMark(source.charAt(end)) !== null || CLOSERS.includes(source.charAt(end)) || isSpaceCode(source.charCodeAt(end)))) end++
+      return end < range.end ? end : range.start
+    }
+    return range.start
   }
 
   /** Expected translation length of a source group: about 4 English characters per Chinese character, or the inverse. */
@@ -1182,6 +1255,11 @@ export class TranslationAligner {
     return this.candidateMemo?.inside ?? { clause: 0, sentence: 0 }
   }
 
+  /** The wait ran out past this place and a later break was preferred (`passed`): it is not taken. */
+  private isPassed(candidate: Candidate): boolean {
+    return this.consumed + candidate.at <= this.passed
+  }
+
   /** A Chinese word end at this offset of the translation will not be re-split. */
   private stable(offset: number): boolean {
     return this.final || this.stableEnd === undefined || offset <= this.stableEnd
@@ -1194,7 +1272,8 @@ export class TranslationAligner {
    */
   private cueOpens(rest: string, candidate: Candidate, source: string, next: ChunkRange | undefined, known: boolean, sure = true): boolean {
     const after = rest.slice(candidate.cueFrom, candidate.cueFrom + CUE_SPAN)
-    if (!sure && !this.final && (this.target === 'zh' ? rest.length - candidate.cueFrom < 2 : !/\s/.test(rest.slice(candidate.cueFrom)))) return true
+    // A word still arriving, or a connective whose subject has not ("…room and " may become "…room and I'll").
+    if (!sure && !this.final && (this.target === 'zh' ? rest.length - candidate.cueFrom < 2 : /^(?:(?:and|so|but)\s+)?\S*$/i.test(rest.slice(candidate.cueFrom)))) return true
     const table = this.target === 'zh' ? CUES_TO_ZH : CUES
     if (!known || next === undefined) return table.some(([, to]) => this.wholeCue(after, to, candidate.cueFrom, rest.length))
     const nextText = source.slice(next.start, next.end).trimStart()
@@ -1233,7 +1312,7 @@ export class TranslationAligner {
     let value = Number.POSITIVE_INFINITY
     for (const { from } of this.starts(source, ranges, options)) {
       const best = this.best(source, ranges, rest, candidates, moreAfter, false, options, from)
-      const here = Math.min(best === undefined ? Number.POSITIVE_INFINITY : best.cost + best.extra, this.bound(source, ranges, rest, candidates, sourceFinal, options, from))
+      const here = Math.min(best === undefined ? Number.POSITIVE_INFINITY : best.cost + best.extra, this.bound(source, ranges, rest, candidates, moreAfter, sourceFinal, options, from))
       if (here < value) {
         value = here
         pick = from
@@ -1280,7 +1359,7 @@ export class TranslationAligner {
         if (next !== undefined || moreAfter) {
           const known = this.nextKnown(source, next)
           for (const candidate of candidates) {
-            if (candidate.at < committed || candidate.at <= 0 || !candidate.sure) continue
+            if (candidate.at < committed || candidate.at <= 0 || !candidate.sure || this.isPassed(candidate)) continue
             if (candidate.cueFrom >= 0 && (!known || !this.cueOpens(rest, candidate, source, next, true))) continue
             const own = this.cost(rest, candidate, group, size)
             // A place ruled out for the head never comes back: text before it may already show under the head.
@@ -1306,7 +1385,7 @@ export class TranslationAligner {
    * The least cost any break could have that is not on the table yet: at text still to come, or for a group with a
    * chunk still open (its size, end and marks not final).
    */
-  private bound(source: string, ranges: readonly ChunkRange[], rest: string, candidates: readonly Candidate[], sourceFinal: boolean, options: AlignOptions, only?: number): number {
+  private bound(source: string, ranges: readonly ChunkRange[], rest: string, candidates: readonly Candidate[], moreAfter: boolean, sourceFinal: boolean, options: AlignOptions, only?: number): number {
     let bound = Number.POSITIVE_INFINITY
     const length = this.measure(rest)
     const marks = this.marksIn()
@@ -1323,13 +1402,21 @@ export class TranslationAligner {
           let floor = group === undefined || !this.final ? 0 : Number.POSITIVE_INFINITY
           if (group !== undefined) {
             for (const candidate of candidates) {
-              if (candidate.at < committed || candidate.at <= 0) continue
+              if (candidate.at < committed || candidate.at <= 0 || this.isPassed(candidate)) continue
               if (candidate.cueFrom >= 0 && !this.cueOpens(rest, candidate, source, undefined, false, false)) continue
               floor = Math.min(floor, this.lengthFloor(this.measure(rest, 0, candidate.at), group))
             }
           }
           bound = Math.min(bound, prior + floor)
           continue
+        }
+        // The last chunk said so far: its breaks that have arrived are taken once the next chunk starts (`best` waits
+        // for it), so they are still to come too ("…around seven." for 大概七点到家。 before 你想吃什么… is said).
+        if (ranges[from + size] === undefined && !moreAfter && !sourceFinal) {
+          for (const candidate of candidates) {
+            if (candidate.at < committed || candidate.at <= 0 || !candidate.sure || candidate.cueFrom >= 0 || this.isPassed(candidate)) continue
+            bound = Math.min(bound, extra + this.cost(rest, candidate, group, size))
+          }
         }
         if (this.final) continue
         // Text still to come: every mark in `rest` is inside such a piece, and it is at least this long.
@@ -1345,7 +1432,16 @@ export class TranslationAligner {
     const best = this.best(source, ranges, rest, candidates, moreAfter, ending, options)
     if (best === undefined) return undefined
     if (best.at >= rest.length && !ending && !this.final) return undefined
-    if (!ending && best.cost + best.extra > this.bound(source, ranges, rest, candidates, sourceFinal, options) && !this.waitOver(translation, ranges, this.consumed + best.at, options)) return undefined
+    if (ending) return best
+    const bound = this.bound(source, ranges, rest, candidates, moreAfter, sourceFinal, options)
+    if (best.cost + best.extra <= bound) return best
+    if (!this.waitOver(translation, ranges, this.consumed + best.at, options)) return undefined
+    // The wait ran out. A break still to come that could fit much better wins over the best that has arrived: the held
+    // words stay with the head (no break at or before this place is taken any more).
+    if (best.from === this.head && best.cost + best.extra - bound >= A.laterBy) {
+      this.passed = this.consumed + best.at
+      return undefined
+    }
     return best
   }
 
@@ -1376,7 +1472,7 @@ export class TranslationAligner {
     let limit = rest.length
     for (const candidate of candidates) {
       // A break right at what is settled is still a break: nothing after it settles.
-      if (candidate.at < from || candidate.at <= 0) continue
+      if (candidate.at < from || candidate.at <= 0 || this.isPassed(candidate)) continue
       if (this.possible(source, ranges, rest, candidate, options)) {
         limit = candidate.at
         break

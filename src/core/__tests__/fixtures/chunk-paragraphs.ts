@@ -15,15 +15,18 @@ export const PUNCTUATED: readonly ChunkCase[] = [
   {
     name: 'dinner offer',
     pieces: [
-      ['我做了红烧肉，做多了，', 'I made braised pork, I made too much,'],
+      ['我做了红烧肉，', 'I made braised pork,'],
+      ['做多了，', 'I made too much,'],
       ['你要不要吃一点？', 'do you want some?'],
-      ['米饭在电饭锅里，你自己盛吧。', 'The rice is in the rice cooker, help yourself.'],
+      ['米饭在电饭锅里，', 'The rice is in the rice cooker,'],
+      ['你自己盛吧。', 'help yourself.'],
     ],
   },
   {
     name: 'milk',
     pieces: [
-      ['对了，冰箱里的牛奶好像过期了，', 'By the way, the milk in the fridge seems to have expired,'],
+      ['对了，', 'By the way,'],
+      ['冰箱里的牛奶好像过期了，', 'the milk in the fridge seems to have expired,'],
       ['你别喝了。', "don't drink it."],
       ['我明天去超市买新的。', "I'll go to the supermarket tomorrow to buy new milk."],
       ['你还要别的东西吗？', 'Do you need anything else?'],
@@ -41,9 +44,11 @@ export const PUNCTUATED: readonly ChunkCase[] = [
   {
     name: 'trash',
     pieces: [
-      ['垃圾要分类，厨余垃圾放绿色的桶，', 'Trash has to be sorted, food waste goes in the green bin,'],
+      ['垃圾要分类，', 'Trash has to be sorted,'],
+      ['厨余垃圾放绿色的桶，', 'food waste goes in the green bin,'],
       ['其他的放灰色的。', 'everything else in the grey one.'],
-      ['每天晚上七点到九点，楼下有人检查。', 'Every evening from seven to nine, someone checks downstairs.'],
+      ['每天晚上七点到九点，', 'Every evening from seven to nine,'],
+      ['楼下有人检查。', 'someone checks downstairs.'],
     ],
   },
   {
@@ -58,25 +63,33 @@ export const PUNCTUATED: readonly ChunkCase[] = [
   {
     name: 'bills',
     pieces: [
-      ['房租是四千，我们一人两千。', 'The rent is four thousand, two thousand each.'],
+      ['房租是四千，', 'The rent is four thousand,'],
+      ['我们一人两千。', 'two thousand each.'],
       ['房东说十五号以前交。', 'The landlord said to pay before the fifteenth.'],
-      ['电费三百二，水费八十，网费一百，', 'Electricity is three hundred twenty, water eighty, internet one hundred,'],
+      ['电费三百二，', 'Electricity is three hundred twenty,'],
+      ['水费八十，', 'water eighty,'],
+      ['网费一百，', 'internet one hundred,'],
       ['一共五百。', 'five hundred in total.'],
     ],
   },
   {
     name: 'sister visit',
     pieces: [
-      ['还有一件事，下个星期我妹妹要来住几天。', 'One more thing, my younger sister is coming to stay for a few days next week.'],
-      ['她睡我房间，我睡沙发。', "She'll sleep in my room and I'll sleep on the sofa."],
-      ['她有点吵，不好意思啊。', "She's a bit noisy, sorry about that."],
+      ['还有一件事，', 'One more thing,'],
+      ['下个星期我妹妹要来住几天。', 'my younger sister is coming to stay for a few days next week.'],
+      ['她睡我房间，', "She'll sleep in my room"],
+      ['我睡沙发。', "and I'll sleep on the sofa."],
+      ['她有点吵，', "She's a bit noisy,"],
+      ['不好意思啊。', 'sorry about that.'],
     ],
   },
   {
     name: 'takeout',
     pieces: [
-      ['我们叫外卖吧，我也不想做饭。', "Let's order takeout, I don't feel like cooking either."],
-      ['我想吃饺子，或者面条也可以。', 'I want dumplings, or noodles would be fine too.'],
+      ['我们叫外卖吧，', "Let's order takeout,"],
+      ['我也不想做饭。', "I don't feel like cooking either."],
+      ['我想吃饺子，', 'I want dumplings,'],
+      ['或者面条也可以。', 'or noodles would be fine too.'],
       ['外卖大概四十分钟到，', 'The takeout will arrive in about forty minutes,'],
       ['我们先看个电影吧。', "let's watch a movie first."],
     ],
@@ -95,13 +108,15 @@ export const PUNCTUATED: readonly ChunkCase[] = [
     pieces: [
       ['你回来了。', "You're back,"],
       ['今天累不累？', 'are you tired today?'],
-      ['我刚做好饭，快来吃吧。', 'I just finished cooking, come and eat.'],
+      ['我刚做好饭，', 'I just finished cooking,'],
+      ['快来吃吧。', 'come and eat.'],
     ],
   },
   {
     name: 'split sentence',
     pieces: [
-      ['我下班以后去超市买菜，大概七点到家。', "I'll go to the supermarket to buy groceries after work. I should be home around seven."],
+      ['我下班以后去超市买菜，', "I'll go to the supermarket to buy groceries after work."],
+      ['大概七点到家。', 'I should be home around seven.'],
       ['你想吃什么就告诉我。', 'Tell me if you want anything.'],
     ],
   },

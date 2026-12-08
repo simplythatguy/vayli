@@ -168,10 +168,50 @@ describe('a translation breaks only where its own clauses end', () => {
           right += verdict.groupsRight ?? 0
         }
       }
-      lines.push(`${name}: ${misaligned}/${chunks} chunks off a clause, ${moved} moved${cases[0]!.known ? `, ${right}/${groups} groups with exactly their pieces` : ''}`)
+      lines.push(`${name}: ${right}/${groups} groups with exactly their pieces, ${misaligned}/${chunks} chunks off a clause, ${moved} moved`)
+      expect(right).toBe(groups)
       expect(misaligned).toBe(0)
       expect(moved).toBe(0)
     }
     report(`Translation breaks (21 timings each):\n  ${lines.join('\n  ')}`)
   })
+
+  test('one long turn (the 12 paragraphs back to back), both directions, 21 timings: every chunk after any hard place keeps its pair', () => {
+    const { core } = createTestCore()
+    let serial = 0
+    for (const set of ['punctuated', 'owner'] as const) {
+      const long = { name: `all ${set}`, said: SETS[set]![0]!.said, pieces: SETS[set]!.flatMap((c) => c.pieces), known: true }
+      for (const timing of [DESIGN, ...variations(20, 1)]) {
+        const result = streamTimed(core, long, timing, `long-${serial}`, serial++ * 3_600_000)
+        const verdict = judgeClauses(long, result)
+        expect({ set, timing: timing.label, wrong: verdict.chunks.filter((c) => c.right === false).map((c) => c.index + 1), moved: result.moves.length }).toEqual({ set, timing: timing.label, wrong: [], moved: 0 })
+      }
+    }
+  })
+
+  // Each slipped by a clause before round 5B, and every chunk after it took the next one's translation.
+  for (const [set, name, count, seed, label] of [
+    // The 900 ms wait ran out with "我做了红烧肉，做" arrived: the best break so far (红烧肉，) was taken although a clause
+    // still to come fitted far better.
+    ['owner', 'dinner offer (owner)', 20, 1, 'v10'],
+    // A length cut left "next week." at the start of the next English chunk; its Chinese ended the piece before.
+    ['owner', 'sister visit (owner)', 20, 1, 'v1'],
+    // "three hundred twenty" is 三百二: number words looked three times as long as their Chinese.
+    ['owner', 'bills (owner)', 20, 1, 'v2'],
+    // "…room and " with "I'll" not arrived yet was not a possible cue break, so the words after it settled.
+    ['conversations', 'conversation 3 21', 20, 1, 'v1'],
+    // Held-out timing: 大概七点到家。 was joined to the piece before while its own break ("…around seven.") had arrived
+    // and waited only for the next chunk to be said.
+    ['punctuated', 'split sentence', 100, 3, 'v76'],
+  ] as const) {
+    test(`${set} / ${name} keeps every pair (variations(${count}, ${seed}) ${label})`, () => {
+      const { core } = createTestCore()
+      const testCase = SETS[set]!.find((c) => c.name === name)!
+      const timing = variations(count, seed).find((t) => t.label === label)!
+      const result = streamTimed(core, testCase, timing, `slip-${name}`, 0)
+      const verdict = judgeClauses(testCase, result)
+      expect(verdict.chunks.filter((c) => c.right === false).map((c) => `${c.said} → ${c.translation}`)).toEqual([])
+      expect(result.moves).toEqual([])
+    })
+  }
 })

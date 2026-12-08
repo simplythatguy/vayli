@@ -5,6 +5,7 @@ import { createLearningCore, createMemoryStorage, displayWords, loadDictionary, 
 import { PARA_CHUNKS, PARA_EN } from '../../src/core/__tests__/fixtures/paragraph'
 import { PUNCTUATED, UNPUNCTUATED } from '../../src/core/__tests__/fixtures/chunk-paragraphs'
 import { BILLS, CLEANING, DINNER, EVENING, type ConversationTurn } from '../../src/core/__tests__/fixtures/household-conversations'
+import { CONVERSATION_PIECES } from './conversation-pieces'
 
 /** A turn: pieces of what was said with their translation ('' when the translator folded it into the piece before). */
 export interface AlignCase {
@@ -19,8 +20,8 @@ const flip = (pieces: readonly (readonly [string, string])[]) => pieces.map(([zh
 const turnCase = (set: string, turn: ConversationTurn, k: number): AlignCase => ({
   name: `${set} ${k + 1}`,
   said: turn.speaker === 'roommate' ? 'zh' : 'en',
-  pieces: [[turn.text, turn.translation]],
-  known: false,
+  pieces: CONVERSATION_PIECES[`${set} ${k + 1}`] ?? [[turn.text, turn.translation]],
+  known: true,
 })
 
 export const SETS: Readonly<Record<string, readonly AlignCase[]>> = {

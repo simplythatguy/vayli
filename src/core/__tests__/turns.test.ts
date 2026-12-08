@@ -73,7 +73,7 @@ describe('chunks by role (10.17)', () => {
     }
     report(`owner turns (English said, ZH's Chinese aligned over it): ${right}/${groups} chunk groups with exactly their Chinese, ${moves} moves`)
     expect(moves).toBe(0)
-    expect(right / groups).toBeGreaterThan(0.75)
+    expect(right).toBe(groups)
   })
 
   test('with speaker recognition the side is given: a roommate speaking English leads with what she said (11.5)', () => {

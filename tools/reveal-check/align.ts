@@ -4,17 +4,22 @@
 // translation behind), on the design's timing and on N variations of it (pace, lags, batch sizes and per-word jitter
 // shifted at random), and reports for each chunk:
 //
-// - clause start / clause end: its translation starts where a clause of the translation starts (the start, after a
-//   mark, or at a conjunction or subject pronoun) and ends where one ends (a mark, the end, or before such a word);
-//   a translation ending on "and", "the", "to" … is counted as dangling;
-// - right (sets with known pairs): the chunk group's translation (a joined chunk shares the one before it) holds the
-//   translation of every piece said wholly inside it and none of a piece said wholly outside it (chunk-judge.ts);
+// - right pair (the headline): the chunk group's translation (a joined chunk shares the one before it) holds the
+//   translation of every hand-checked piece said wholly inside it and none of a piece said wholly outside it
+//   (chunk-judge.ts). Every set has hand-checked pieces (the conversations' multi-chunk turns in conversation-pieces.ts);
+// - off a clause: its translation does not start where a clause of the translation starts (the start, after a mark,
+//   or at a conjunction or subject pronoun) or does not end where one ends (a mark, the end, or before such a word);
+//   a translation ending on "and", "the", "to" … is counted as dangling. A chunk can be on a clause and still not be
+//   its pair ("do you want some?" over 做多了，), so this is not the headline;
 // - joined: chunks with no translation of their own;
 // - moved: a shown (settled) word that later changed or went to another chunk;
 // - settle wait: for each translation character, from its delivery to the core marking it settled (what the stager
 //   may show).
 //
-//   bun tools/reveal-check/align.ts [--variations 20] [--seed 1] [--list] [--only paragraph]
+// Exits 1 when any group is not its pair, any chunk is off a clause or any shown word moved, and prints the wrong
+// pairs (all of them with --list).
+//
+//   bun tools/reveal-check/align.ts [--variations 20] [--seed 1] [--list] [--only owner]
 import { DESIGN, judge, makeCore, SETS, stream, variations, type AlignCase, type Verdict } from './alignment'
 
 const arg = (name: string, fallback: number) => {
@@ -73,9 +78,7 @@ const quantile = (xs: readonly number[], p: number) => {
   return Math.round(sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))))] ?? 0)
 }
 const fmt = (t: Tally) =>
-  `${t.misaligned}/${t.chunks} misaligned (start ${t.badStart}, end ${t.badEnd}, dangling ${t.dangling}), joined ${t.joined}` +
-  (t.known > 0 ? `, right ${t.right}/${t.known} chunks, ${t.groupsRight}/${t.groups} groups` : '') +
-  `, moved ${t.moves}; settle wait p50 ${quantile(t.waits, 0.5)} p95 ${quantile(t.waits, 0.95)} max ${quantile(t.waits, 1)} ms`
+  `right pair ${t.groupsRight}/${t.groups} groups (${t.right}/${t.known} chunks); off a clause ${t.misaligned}/${t.chunks} (start ${t.badStart}, end ${t.badEnd}, dangling ${t.dangling}); joined ${t.joined}; moved ${t.moves}; settle wait p50 ${quantile(t.waits, 0.5)} p95 ${quantile(t.waits, 0.95)} max ${quantile(t.waits, 1)} ms`
 
 {
   const core = makeCore()
@@ -115,9 +118,13 @@ const fmt = (t: Tally) =>
     }
     console.log(`${setName} (${cases.length} turns)`)
     console.log(`  design timing: ${fmt(design)}`)
-    console.log(`  ${VARIATIONS} variations: ${fmt(varied)}; worst ${worst.misaligned} misaligned in ${worst.label}`)
-    if (LIST) for (const [key, n] of [...seen.entries()].sort((a, b) => b[1] - a[1])) console.log(`    ${n}× ${key}`)
+    console.log(`  ${VARIATIONS} variations: ${fmt(varied)}; worst ${worst.misaligned} off a clause in ${worst.label}`)
+    const wrong = [...seen.entries()].sort((a, b) => b[1] - a[1])
+    for (const [key, n] of LIST ? wrong : wrong.filter(([key]) => key.includes('[not its pair]')).slice(0, 10)) console.log(`    ${n}× ${key}`)
   }
+  const failed = (t: Tally) => t.groupsRight < t.groups || t.misaligned > 0 || t.moves > 0
   console.log(`all, design timing: ${fmt(all.design)}`)
   console.log(`all, ${VARIATIONS} variations: ${fmt(all.varied)}`)
+  console.log(failed(all.design) || failed(all.varied) ? `FAIL: ${all.design.groups - all.design.groupsRight + all.varied.groups - all.varied.groupsRight} groups not their pair, ${all.design.misaligned + all.varied.misaligned} off a clause, ${all.design.moves + all.varied.moves} moved` : `OK: every group is its pair, on a clause, and nothing shown moved (${1 + VARIATIONS} timings)`)
+  if (failed(all.design) || failed(all.varied)) process.exitCode = 1
 }

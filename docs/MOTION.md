@@ -171,6 +171,8 @@ Delays (the real feed, core and stager on the fixtures' timing model, fake clock
 | Said line behind its chunk closing, p50 / p95 | 623 / 1,180 ms | 612 / 800 ms |
 | Shown words revised | 0 | 0 |
 
+This table predates round 4's aligner. At commit 67834e6 and after round 5B (which made each chunk's translation its right pair in the owner direction too; calm transcript 10.4) `simulate.ts` gives the same numbers: paragraph, lead word behind its text p50 750 / p95 1,310 / max 1,800 ms, settling 300 / 870 / 1,520, queue 390 / 770 / 1,040, behind its voice 150 / 710 / 1,200, said line behind its chunk closing 520 / 660; back-and-forth, behind its text 800 / 1,200 / 1,280, settling 400 / 1,000 / 1,000, queue 391 / 580 / 749, behind its voice 200 / 600 / 680, said line 618 / 969.
+
 **Brightness** (the luminance check in `tools/reveal-check/measure.ts`: each still row's own ink, p75, followed across every frame pair and across every column step, a change faster than 100% a second or of more than 4% over a step counted; and the brightness of the text below the top edge, a dip or flash of more than 4% that recovers within 0.6 s without new text arriving; since round 5 such a dip counts only when a row that stayed in the area changed, see "The step after a continuation line, round 5"):
 
 | | Paragraph, dark | Paragraph, light | Back-and-forth, dark | Back-and-forth, light |
