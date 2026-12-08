@@ -20,8 +20,10 @@ integration steps for the engine and for the app.
 - **App:** `src/app/services.ts` creates one `SpeakerId` and calls `prepare()` off the critical path;
   `src/app/voices.ts` holds the voiceprints and the per-turn speakers (`TurnSpeakers`); the live
   session feeds it the engine's `SpeakerEvent`s; the live feed takes a turn's side from a sure
-  decision at its first chunk and its name line from the voice, with "This is me" offered while the
-  owner is unknown; the Speakers page renames, merges, forgets and sets the owner; Data says voices
+  decision at its first chunk and its name line from the voice; a sure decision that arrives before
+  the turn's first chunk is on screen still corrects the side, and after that only the name changes
+  (the text never moves). While the owner is unknown, "This is me" is offered on the most recent named
+  turn only, and on the first turn where an unsure voice speaks Chinese; the Speakers page renames, merges, forgets and sets the owner; Data says voices
   stay on the phone as numbers (§11).
 - **The log follows late decisions:** a line logged before its voice was decided, or claimed with
   "This is me" afterwards, is re-recorded under the right speaker (`UtterancePatch.speaker`,

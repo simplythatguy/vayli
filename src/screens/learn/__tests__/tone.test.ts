@@ -7,6 +7,7 @@ import {
   fixtureAttempt,
   getToneRecorder,
   gradeFromFeedback,
+  SURE_MATCH,
   setToneRecorder,
   toneContour,
   toneFeedback,
@@ -72,7 +73,8 @@ describe('tone feedback', () => {
     expect(f.calls).toEqual(['right', 'right', 'unclear', 'right'])
     expect(f.line).toBe('3 of 4 tones sounded right, 1 unclear.')
     expect(f.allMatched).toBeFalse()
-    expect(gradeFromFeedback(f)).toBe(3)
+    // Ting cannot vouch for every tone: the owner grades.
+    expect(gradeFromFeedback(f)).toBeNull()
     // With one clearly different as well, the fix comes last and the unclear one is not counted against.
     const both = toneFeedback(reply, judged(['mismatch', 'match', 'unclear', 'match'], [4, 5, null, 5]))
     expect(both.line).toBe('2 of 4 tones sounded right, 1 unclear. 吃 stays high and level.')
@@ -85,11 +87,11 @@ describe('tone feedback', () => {
   test('nothing Ting could judge says so; the wrong number of syllables has its own line', () => {
     const none = toneFeedback(reply, judged(['unclear', 'unclear', 'unclear', 'unclear'], [null, null, null, null]))
     expect([none.line, none.nothingHeard]).toEqual(["Ting couldn't tell these tones. Try again.", false])
-    expect(gradeFromFeedback(none)).toBe(2)
+    expect(gradeFromFeedback(none)).toBeNull()
     const count = toneFeedback(reply, { ...judged(['match', 'mismatch', 'match', 'match'], [1, 3, 3, 5]), countMismatch: true })
     expect(count.line).toBe('Say all 4 syllables once.')
     expect(count.calls.every((c) => c === 'unclear')).toBeTrue()
-    expect(gradeFromFeedback(count)).toBe(2)
+    expect(gradeFromFeedback(count)).toBeNull()
     expect(toneFeedback(reply.slice(0, 1), { ...judged(['unclear'], [null]), countMismatch: true }).line).toBe('Say 吃 once.')
   })
 
@@ -113,9 +115,20 @@ describe('tone feedback', () => {
     const none = toneFeedback(reply, result([null, null, null, null]))
     expect(none.nothingHeard).toBeTrue()
     expect(none.line).toBe('Nothing heard. Hold the phone closer and try again.')
-    expect(gradeFromFeedback(none)).toBe(1)
+    expect(gradeFromFeedback(none)).toBeNull()
     // A syllable with nothing detected is unclear, not a mistake.
     expect(toneFeedback(reply, result([1, 5, null, 5])).line).toBe('3 of 4 tones sounded right, 1 unclear.')
+  })
+
+  test('a match on weak evidence is not graded Good: the owner grades (A2)', () => {
+    const weak = (confidence: number): AttemptResult => ({
+      syllables: [1, 5, 3, 5].map((t) => ({ detected: t as Tone, contour: toneContour(t as Tone), confidence, verdict: 'match' as const })),
+      score: 0,
+    })
+    // The recogniser's confidence on a match is reliability × the expected tone's probability; at 0.10 it still says match.
+    expect(toneFeedback(reply, weak(0.1)).line).toBe('4 of 4 tones sounded right.')
+    expect(gradeFromFeedback(toneFeedback(reply, weak(0.1)))).toBeNull()
+    expect(gradeFromFeedback(toneFeedback(reply, weak(SURE_MATCH)))).toBe(3)
   })
 
   test('under half of the judged tones right is Again', () => {

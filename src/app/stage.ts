@@ -47,6 +47,8 @@ export interface StageOptions {
   readonly saidStepMs?: number
   /** Reduce Motion: no queue, no steps; text shows as it is settled. */
   readonly reduced?: () => boolean
+  /** A turn is on screen for the first time (its first chunk opened, or it was there when the stager started). */
+  readonly onPresented?: (turnId: string) => void
 }
 
 /** One lead word as it went through the queue (for the measurements in docs/MOTION.md). */
@@ -164,6 +166,8 @@ export class StagedFeed {
   private readonly stepMs: number
   private readonly saidStepMs: number
   private readonly reduced: () => boolean
+  private readonly onPresented: ((turnId: string) => void) | undefined
+  private readonly presented = new Set<string>()
   private readonly cadence = new Cadence()
   private readonly turns = new Map<string, TurnState>()
   private readonly listeners = new Set<() => void>()
@@ -182,6 +186,7 @@ export class StagedFeed {
     this.stepMs = options.stepMs ?? transcript.step.glideMs
     this.saidStepMs = options.saidStepMs ?? 0
     this.reduced = options.reduced ?? (() => false)
+    this.onPresented = options.onPresented
     // What is already there when the stager starts is simply there.
     for (const line of source.getLines()) this.turns.set(line.id, { id: line.id, staged: false, chunks: new Map(), speakerAt: undefined, voiced: false, out: undefined, source: undefined })
     this.unsubscribe = source.subscribe(() => this.advance())
@@ -352,6 +357,12 @@ export class StagedFeed {
       out.push(turn.out!)
     }
     if (wake < Number.POSITIVE_INFINITY) this.wakeAt(wake)
+    for (const line of out) {
+      if (this.presented.has(line.id)) continue
+      this.presented.add(line.id)
+      if (this.presented.size > 1000) this.presented.delete(this.presented.values().next().value!)
+      this.onPresented?.(line.id)
+    }
     const changed = out.length !== this.lines.length || out.some((l, i) => l !== this.lines[i])
     this.lines = out
     if (changed && !quiet) for (const listener of [...this.listeners]) listener()

@@ -1,18 +1,23 @@
-// Keeps each on-screen turn's speaker in step with decisions that arrive after the turn opened,
-// without anything moving: a turn's side is fixed when it opens; only its speaker label may appear,
-// change (out, then in) or go away later, in the line the turn gap already reserves.
+// Keeps each turn's speaker in step with decisions that arrive after the turn opened. A turn's side is decided when it
+// opens; until its first chunk is on screen a sure decision may still correct it (`reside`). Once shown, nothing moves:
+// only its speaker label may appear, change (out, then in) or go away, in the line the turn gap already reserves.
 import type { SpeakerChange, SpeakerDecision, SpeakerInfo } from 'app-speakerid'
-import { MATCH_SURE, attributeTurn, ownerState, speakerLabel, type Side, type SpokenLanguage, type TurnAttribution } from './attribution'
+import { MATCH_SURE, OWNER_KNOWN, attributeTurn, ownerState, speakerLabel, type Side, type SpokenLanguage, type TurnAttribution } from './attribution'
 
 export interface TurnSpeaker {
   turnId: string
-  /** Fixed at the turn's first chunk. */
+  /** Decided when the turn opens; corrected by `reside` only until the turn is shown. */
   side: Side
   basis: TurnAttribution['basis']
   /** The voice the turn is attributed to now (may arrive or change after the turn opened). */
   speakerId?: string
   /** What the turn's speaker line shows now; undefined: nothing. */
   label?: string
+  /**
+   * While no voice is sure: the voice the module heard (provisional, or below `MATCH_SURE`), for "This is me" only.
+   * Never shown as an identity.
+   */
+  unsureId?: string
 }
 
 /** A change to apply to a turn already on screen: only its label, never its side or position. */
@@ -62,6 +67,29 @@ export class TurnSpeakers {
     return this.relabel(turn)
   }
 
+  /**
+   * The side the voice decides now: a sure, confirmed voice and a surely known owner (the same rule as when a turn
+   * opens). Undefined while either is unsure.
+   */
+  voiceSide(turnId: string): Side | undefined {
+    const turn = this.turns.get(turnId)
+    if (turn?.speakerId === undefined) return undefined
+    const owner = ownerState(this.speakers)
+    if (owner.ownerId === undefined || owner.ownerConfidence < OWNER_KNOWN) return undefined
+    return turn.speakerId === owner.ownerId ? 'owner' : 'roommate'
+  }
+
+  /** A turn not shown yet takes the side its voice now decides. Returns the new side when it changed. */
+  reside(turnId: string): Side | undefined {
+    const turn = this.turns.get(turnId)
+    const side = this.voiceSide(turnId)
+    if (turn === undefined || side === undefined || (side === turn.side && turn.basis === 'speaker')) return undefined
+    const changed = side !== turn.side
+    turn.side = side
+    turn.basis = 'speaker'
+    return changed ? side : undefined
+  }
+
   closeTurn(turnId: string): void {
     this.turns.delete(turnId)
   }
@@ -93,20 +121,25 @@ export class TurnSpeakers {
   /** The turn's speaker: the sure, confirmed voice with the most speech among its utterances. */
   private relabel(turn: TurnSpeaker & { utteranceIds: string[] }): LabelUpdate[] {
     let best: SpeakerDecision | undefined
+    let heard: SpeakerDecision | undefined
     for (const id of turn.utteranceIds) {
       const d = this.decisions.get(id)
-      if (d?.speakerId === undefined || d.status !== 'confirmed' || d.confidence < MATCH_SURE) continue
+      if (d?.speakerId === undefined) continue
+      if (heard === undefined || d.speechSeconds > heard.speechSeconds) heard = d
+      if (d.status !== 'confirmed' || d.confidence < MATCH_SURE) continue
       if (best === undefined || d.speechSeconds > best.speechSeconds) best = d
     }
     const speakerId = best?.speakerId
+    const unsureId = speakerId === undefined ? heard?.speakerId : undefined
     const label = speakerLabel(this.speakers.find((s) => s.id === speakerId))
-    const changed = turn.speakerId !== speakerId || turn.label !== label
+    const changed = turn.speakerId !== speakerId || turn.label !== label || turn.unsureId !== unsureId
     turn.speakerId = speakerId
     turn.label = label
+    turn.unsureId = unsureId
     return changed ? [{ turnId: turn.turnId, label }] : []
   }
 
   private view(turn: TurnSpeaker): TurnSpeaker {
-    return { turnId: turn.turnId, side: turn.side, basis: turn.basis, speakerId: turn.speakerId, label: turn.label }
+    return { turnId: turn.turnId, side: turn.side, basis: turn.basis, speakerId: turn.speakerId, label: turn.label, ...(turn.unsureId === undefined ? {} : { unsureId: turn.unsureId }) }
   }
 }

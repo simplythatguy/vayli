@@ -36,7 +36,7 @@ import { withDevState, type ScreenProps } from './devState'
 import { dayAndClock, speakerName } from './model'
 import { useStack, type ConversationParams } from './nav'
 import { CentredStatement } from './rows'
-import { toTurn } from './transcript'
+import { contentBelow, toTurn } from './transcript'
 
 const MENU: readonly MenuItem[] = [
   { key: 'rename', label: 'Rename' },
@@ -46,7 +46,7 @@ const MENU: readonly MenuItem[] = [
 const MENU_HEIGHT = quickView.row + 2 * size.menuRow + 2 * size.menuInset
 
 type Types = {
-  turn: { readonly u: Utterance; readonly v: number }
+  turn: { readonly u: Utterance; readonly v: number; readonly last: boolean }
 }
 
 function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
@@ -73,7 +73,7 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
     () => (
       <QuickViewRow
         toggles={[
-          { key: 'sound', label: 'How it sounds', word: 'Sound', icon: 'quickSound', on: view.sound },
+          { key: 'sound', label: 'Spelling', word: 'Spelling', icon: 'quickSound', on: view.sound },
           { key: 'marks', label: 'Word marks', word: 'Marks', icon: 'quickMarks', on: view.marks },
           { key: 'said', label: 'What was said', word: 'Said', icon: 'quickSaid', on: view.said },
         ]}
@@ -85,9 +85,32 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
   const detail = useMemo(() => history.conversation(id), [history, id, version])
   // The English step is decided when a conversation is opened, never while reading it.
   const [stage] = useState(() => calm.readingStage())
-  // Lines scrolled past the top fade into the page (the kit's soft edges; the List reports no content height,
-  // so the bottom edge stays off).
+  // Lines past either edge fade into the page (the kit's soft edges). The List reports no content height, so the
+  // bottom edge asks where the last turn is: content is below while the last turn is not bound yet, or ends past the
+  // List's bottom (`contentBelow`).
   const edges = useSoftEdges()
+  const area = useRef<ViewRef | null>(null)
+  const lastRow = useRef<ViewRef | null>(null)
+  const measureBottom = useCallback(() => {
+    const list = area.current?.getFrameInWindow()
+    if (list === undefined) return
+    edges.setBottom(contentBelow(lastRow.current?.getFrameInWindow(), list))
+  }, [edges])
+  const onScroll = useCallback(
+    (event: Parameters<typeof edges.onScroll>[0]) => {
+      edges.onScroll(event)
+      measureBottom()
+    },
+    [edges, measureBottom],
+  )
+  const lastRowRef = useCallback(
+    (view: ViewRef | null) => {
+      lastRow.current = view
+      // Laid out on the next frame.
+      requestAnimationFrame(measureBottom)
+    },
+    [measureBottom],
+  )
 
   const [menuOpen, setMenuOpen] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -102,7 +125,7 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
   const generation = useRef(0)
   const [source] = useState(() =>
     createListDataSource<Types>({
-      isContentEqualByType: { turn: (a, b) => a.data.u === b.data.u && a.data.v === b.data.v },
+      isContentEqualByType: { turn: (a, b) => a.data.u === b.data.u && a.data.v === b.data.v && a.data.last === b.data.last },
     }),
   )
   const detailRef = useRef(detail)
@@ -115,8 +138,10 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
     cache.current.clear()
     generation.current++
     const v = generation.current
-    source.replaceData(current.utterances.map((u) => ({ type: 'turn' as const, key: u.id, data: { u, v } })))
-  }, [core, calm, source])
+    const lastId = current.utterances[current.utterances.length - 1]?.id
+    source.replaceData(current.utterances.map((u) => ({ type: 'turn' as const, key: u.id, data: { u, v, last: u.id === lastId } })))
+    requestAnimationFrame(measureBottom)
+  }, [core, calm, source, measureBottom])
 
   // New lines, the reading-aid mode or a speaker's name change how turns draw; so does a word changing
   // state (a spotlight or a dot may move). A title rename changes only the header.
@@ -163,13 +188,13 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
           cache.current.set(u.id, entry)
         }
         return (
-          <View layout={{ paddingHorizontal: space.margin }}>
+          <View ref={item.data.last ? lastRowRef : undefined} layout={{ paddingHorizontal: space.margin }}>
             <TranscriptTurn line={entry.turn} mode={l.mode} view={l.view} onWordPress={l.onWordPress} onSentencePress={l.onSentencePress} />
           </View>
         )
       },
     }),
-    [core],
+    [core, lastRowRef],
   )
 
   const defaultTitle = detail !== undefined ? dayAndClock(detail.conversation.day, detail.conversation.start, now()) : ''
@@ -234,15 +259,17 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
         ) : undefined}
       </HeaderRow>
       <SoftEdges edges={edges} layout={{ flex: 1 }}>
+      <View ref={area} layout={{ flex: 1 }}>
       <List
         dataSource={source}
         renderers={renderers}
-        onScroll={edges.onScroll}
+        onScroll={onScroll}
         anchorItem={focus !== undefined ? { type: 'turn', key: focus, alignment: 0 } : undefined}
         estimatedItemSize={160}
         contentPadding={{ top: space.s8, bottom: insets.bottom + space.s16 }}
         layout={{ flex: 1 }}
       />
+      </View>
       </SoftEdges>
       <Menu
         visible={menuOpen}

@@ -2,7 +2,7 @@
 //   core      the learning core on MMKV storage
 //   engine    the live engine (real when an API key is set, the demo conversation otherwise)
 //   settings  the settings store, with `useSettings()` / `useSetting(key)`
-//   speech    plays a word or phrase aloud (stub until the native player lands)
+//   speech    plays a word or phrase aloud on the platform sound player
 import { MMKV } from 'nitro-mmkv'
 import { Linking } from 'nitro-ui-core'
 import { createLearningCore, createMmkvStorage, loadDictionary, type LearningCore } from '../core'

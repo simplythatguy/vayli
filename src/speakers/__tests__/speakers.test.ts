@@ -81,7 +81,9 @@ describe('voicePolicy (never voice a translation back to its speaker)', () => {
   test('nothing is muted when unsure', () => {
     const open = { muteEnglish: false, muteChinese: false }
     expect(voicePolicy(decision('u', undefined), 'zh', known)).toEqual(open)
+    // The engine sets `isOwner` on every owner match, however weak (bab54d7): the 0.8 confidence bar decides.
     expect(voicePolicy(decision('u', 'spk-1', { isOwner: true, confidence: 0.75 }), 'zh', known)).toEqual(open)
+    expect(voicePolicy(decision('u', 'spk-1', { isOwner: true, confidence: 0.5 }), 'zh', known)).toEqual(open)
     expect(voicePolicy(decision('u', 'spk-1', { isOwner: false }), 'zh', known)).toEqual(open)
     expect(voicePolicy(decision('u', 'spk-2', { status: 'provisional' }), 'en', known)).toEqual(open)
     expect(voicePolicy(decision('u', 'spk-2'), 'en', { ownerConfidence: 0 })).toEqual(open)

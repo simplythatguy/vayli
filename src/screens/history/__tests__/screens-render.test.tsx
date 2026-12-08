@@ -132,7 +132,7 @@ function makeRenderer() {
 
 function allText(host: Host, out: string[] = []): string[] {
   // The native English line (MotionText, src/ui/transcript/EnglishLine.tsx) carries its string as a prop.
-  if (host.type === 'MotionTextHost' && typeof host.props.text === 'string') out.push(host.props.text)
+  if (host.type === 'MotionText' && typeof host.props.text === 'string') out.push(host.props.text)
   if (host.type === 'Text') {
     const c = host.props.children ?? host.props.text
     out.push(Array.isArray(c) ? c.join('') : String(c))
@@ -295,7 +295,7 @@ describe('Settings screens mount with every fixture state', () => {
 
   test('settings-05 / 08 data and privacy, the confirm sheet and the undo snackbar', async () => {
     const text = await mount('SettingsData', { devState: 'populated' })
-    for (const s of ['Save audio clips', 'Saved clips', '4.2 MB', 'Delete clips', 'Conversations', 'Delete all conversations', 'Google receives the audio while Ting listens, and the text of conversations and searches for translations, meanings and replies.']) {
+    for (const s of ['Save audio clips', 'Saved clips', '4.2 MB', 'Delete clips', 'Conversations', 'Delete all conversations', 'Google receives the audio while Ting listens, and the text of conversations and searches for translations, meanings and replies.', 'On a key without billing, Google may use it to improve its products, and reviewers may read it.']) {
       expect(text).toContain(s)
     }
     const confirm = await mount('SettingsData', { devState: 'deleteConfirm' })

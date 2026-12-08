@@ -142,6 +142,8 @@ describe('turns by voice', () => {
     expect(line('u2').source).toBe('roommate')
     expect(line('u2').speaker).toBe('Speaker 3')
     expect(line('u2').offerIsMe).toBe(true)
+    live.feed.markPresented('u1')
+    live.feed.markPresented('u2')
     live.claimTurn('u2')
     expect(voices.speakers().find((s) => s.id === 'v3')?.isOwner).toBe(true)
     // The owner's own turns carry no name; the side of a turn already shown does not change.
@@ -165,6 +167,95 @@ describe('turns by voice', () => {
     live.claimTurn('u1')
     expect(core.log.get('u1')?.speaker).toBe('owner')
     expect(core.log.bySpeaker('v3')).toEqual([])
+    live.dispose()
+  })
+
+  // Sol X1: owner known; Lin's English arrives before any decision (the language rule puts it on the owner's side); a
+  // final 0.99 decision then names Lin.
+  test('a late sure decision, turn already on screen: the log says Lin, the name shows, the text and its lead stay', () => {
+    const { live, core, say, decide, line } = setup('owner')
+    say('u1', 'en', 'Did you see my keys?', '你看到我的钥匙了吗？')
+    live.feed.markPresented('u1')
+    const before = line('u1')
+    expect(before.source).toBe('owner')
+    expect(core.log.get('u1')?.speaker).toBe('owner')
+    decide('u1', 'v1', { isFinal: true, confidence: 0.99 })
+    const after = line('u1')
+    expect(core.log.get('u1')?.speaker).toBe('v1')
+    expect(after.speaker).toBe('Lin')
+    // Shown text stays where it is: same side, same chunk objects, so the same lead and secondary lines.
+    expect(after.source).toBe('owner')
+    expect(after.chunks).toBe(before.chunks)
+    expect(after.speakerSlot).toBe(true)
+    live.dispose()
+  })
+
+  test('a late sure decision before the turn is presented: the turn takes the corrected side and lead', () => {
+    const { live, core, say, decide, line } = setup('owner')
+    say('u1', 'en', 'Did you see my keys?', '你看到我的钥匙了吗？')
+    expect(line('u1').source).toBe('owner')
+    decide('u1', 'v1', { isFinal: true, confidence: 0.99 })
+    expect(line('u1').source).toBe('roommate')
+    expect(line('u1').speaker).toMatch(/^Lin · /)
+    // Lin's English leads (what she said), as for a turn whose side was known when it opened.
+    expect(line('u1').chunks!.map((c) => c.lead ?? (c.spoken === 'zh' ? 'en' : 'zh'))).toEqual(['en'])
+    expect(core.log.get('u1')?.speaker).toBe('v1')
+    // Presented from now on: a later decision changes only the name.
+    live.feed.markPresented('u1')
+    decide('u1', 'v3', { isFinal: true, confidence: 0.99, isOwner: true })
+    expect(line('u1').source).toBe('roommate')
+    expect(line('u1').speaker).toMatch(/^\d{1,2}:\d{2} (AM|PM)$/)
+    expect(core.log.get('u1')?.speaker).toBe('owner')
+    live.dispose()
+  })
+
+  test('"This is me" sits on one turn: the most recent that shows a name', () => {
+    const { live, say, decide, line } = setup('confirmed')
+    decide('u1', 'v1')
+    say('u1', 'zh', '你今天晚上在家吃饭吗？', 'Are you eating at home tonight?')
+    decide('u2', 'v3')
+    say('u2', 'zh', '在桌子上。', 'On the table.')
+    expect(line('u2').speaker).toBe('Speaker 3')
+    expect(line('u1').offerIsMe).toBeUndefined()
+    expect(line('u2').offerIsMe).toBe(true)
+    // The same voice goes on: its name is not repeated, so the offer stays where the name is.
+    decide('u3', 'v3')
+    say('u3', 'zh', '我先走了。', 'I’m heading out.')
+    expect(line('u3').speaker).toBeUndefined()
+    expect(line('u3').offerIsMe).toBeUndefined()
+    expect(line('u2').offerIsMe).toBe(true)
+    live.dispose()
+  })
+
+  test('the first time a voice the module is unsure of speaks Chinese while the owner is unknown, that turn offers "This is me"', () => {
+    const { live, voices, say, decide, line } = setup('confirmed')
+    say('u0', 'zh', '你今天晚上在家吃饭吗？', 'Are you eating at home tonight?')
+    decide('u1', 'v3', { status: 'provisional', confidence: 0.4 })
+    say('u1', 'zh', '我想吃饺子。', 'I want to eat dumplings.')
+    // No name (the voice is not sure), only the quiet offer.
+    expect(line('u1').speaker).toBeUndefined()
+    expect(line('u1').offerIsMe).toBe(true)
+    expect(line('u0').offerIsMe).toBeUndefined()
+    live.feed.markPresented('u0')
+    live.feed.markPresented('u1')
+    live.claimTurn('u1')
+    expect(voices.speakers().find((s) => s.id === 'v3')?.isOwner).toBe(true)
+    expect(line('u1').offerIsMe).toBeUndefined()
+    live.dispose()
+  })
+
+  // Since bab54d7 the engine sets `isOwner` on every segment matched to the owner's voice, however sure the match;
+  // how sure stays in `confidence`. A weak owner match is unsure: it never moves a turn or its log line.
+  test('a late owner match that is not sure leaves the turn and its log as they were; a sure one corrects both', () => {
+    const { live, core, say, decide, line } = setup('owner')
+    say('u1', 'zh', '在桌子上。', 'On the table.')
+    expect(line('u1').source).toBe('roommate')
+    decide('u1', 'v3', { isFinal: true, isOwner: true, confidence: 0.5, ownerProbability: 0.5 })
+    expect(line('u1').source).toBe('roommate')
+    expect(core.log.get('u1')?.speaker).toBe('S1')
+    decide('u1', 'v3', { isFinal: true, isOwner: true, confidence: 0.95, ownerProbability: 0.95 })
+    expect(line('u1').source).toBe('owner')
+    expect(core.log.get('u1')?.speaker).toBe('owner')
     live.dispose()
   })
 

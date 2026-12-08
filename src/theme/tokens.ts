@@ -339,7 +339,7 @@ export const transcript = {
   /** Reading speed for the read-by guard (12.1, subtitle model). */
   read: { cps: 15, minS: 1.5, takeInS: 1.0 },
   /** The one calm step per new chunk (12.5): a scroll of the transcript, never mid-growth, never down. */
-  advance: { durationMs: 280, minOpenS: 1.2 },
+  advance: { durationMs: 280 },
   /**
    * How text arrives (docs/MOTION.md; owner, 2026-12-07: "just the words fade/blur in one by one … it doesnt look like
    * lag but its intentional"). Whole words go through a short queue and resolve in place at an even cadence.

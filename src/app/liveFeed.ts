@@ -79,7 +79,7 @@ export interface LiveFeedOptions {
    * its first chunk (the language otherwise), fixed from then on; its name may arrive or change later.
    */
   readonly speakers?: TurnSpeakers
-  /** The owner is not known yet: a roommate turn's name offers "This is me". */
+  /** The owner is not known yet: one turn offers "This is me" (`offerTurn`). */
   readonly ownerUnknown?: () => boolean
   /** The voice is the owner's ("This is me", or inferred): its lines are logged as the owner's. */
   readonly isOwnerVoice?: (speakerId: string) => boolean
@@ -100,12 +100,19 @@ interface Turn {
   /** The language said (the first source event's). Fixed with speaker recognition, like the side. */
   spoken: Spoken
   /** The side came from the voice and is fixed (speaker recognition); otherwise it follows the language. */
-  readonly sideFixed: boolean
+  sideFixed: boolean
+  /**
+   * Its first chunk is on screen (`markPresented`). Until then a sure voice decision may still change the side; after,
+   * the side and so the lead never change (only the name line does).
+   */
+  presented: boolean
   /** The roommate speaking (the engine reports language only, so every roommate turn is S1 for now). */
   readonly speakerId: string
   readonly conversation: Conversation
   /** The speaker line carries the time (a conversation's first turn, or after 5 minutes of quiet). */
-  readonly timed: boolean
+  timed: boolean
+  /** It opened after 5 minutes of quiet (its line is timed if it is a roommate's). */
+  readonly afterQuiet: boolean
   sourceText: string
   sourceFinal: boolean
   /** The turn's own translation (ZH's Chinese for the owner, EN's English for a roommate), from `translations`. */
@@ -299,6 +306,10 @@ export class LiveFeed {
   private linesDirty = false
   private conversation: Conversation | undefined
   private lastActivity = Number.NEGATIVE_INFINITY
+  /** The turn whose name line offers "This is me" now (at most one). */
+  private offered: string | undefined
+  /** The first turn in which a voice the module is unsure of spoke Chinese while the owner was not known. */
+  private unsureChinese: string | undefined
   private readonly stageNow: () => number
   /** Stager clock minus engine clock (voice marks are on the engine's). */
   private clockOffset = Number.POSITIVE_INFINITY
@@ -346,6 +357,10 @@ export class LiveFeed {
   private reaction(event: ReactionEvent): void {
     const turn = this.byId.get(event.utteranceId)
     if (turn === undefined) return
+    if (isChinese(event.language) === isChinese(event.holderLanguage)) {
+      this.sameLanguageReaction(turn, event)
+      return
+    }
     turn.updating = true
     let inline = false
     try {
@@ -356,6 +371,30 @@ export class LiveFeed {
     if (inline) return
     const index = this.turns.indexOf(turn)
     if (this.rebuild(turn, index)) this.emit([{ kind: 'update', index, line: turn.data }])
+  }
+
+  /**
+   * A reaction in the turn-holder's own language, told apart by a sure change of voice (docs/speaker-id.md §7.7,
+   * docs/live-engine.md §4i). A voice is known per utterance, so the engine sends it for its own utterance, which the
+   * feed made a turn. Decided a reaction while that turn is not on screen yet (the holder's turn before it is still
+   * being presented), it leaves the feed and becomes the acknowledgement after the holder's newest chunk, as a reaction
+   * in the other language does. Once shown, it stays a turn: nothing shown moves or goes.
+   */
+  private sameLanguageReaction(turn: Turn, event: ReactionEvent): void {
+    if (event.decision !== 'reaction' || turn.presented) return
+    const index = this.turns.indexOf(turn)
+    const holder = index > 0 ? this.turns[index - 1] : undefined
+    if (holder === undefined) return
+    this.turns.splice(index, 1)
+    this.byId.delete(turn.id)
+    turn.unsubscribe()
+    turn.line.dispose()
+    this.options.speakers?.closeTurn(turn.id)
+    this.linesDirty = true
+    this.emit([{ kind: 'remove', index, id: turn.id }])
+    const text = event.text.trim().replace(/[,，、;；:：]+$/u, '')
+    const chunks = holder.data.chunks?.length ?? 1
+    this.addAck(holder.id, Math.max(0, chunks - 1), { id: `${holder.id}#${event.reactionId}:ack`, text, language: isChinese(event.language) ? 'zh' : 'en' })
   }
 
   /** When a piece of translated voice reaches the ear (§4h): the lead line's words keep time with it. */
@@ -428,12 +467,22 @@ export class LiveFeed {
     return turn !== undefined && turn.data.words.some((w) => w.spotlight === true)
   }
 
+  /**
+   * The turn's first chunk is on screen (the stager opened it, or it was there when the feed was shown): from now on
+   * its side, and so which line leads, never changes; a later decision changes only its name.
+   */
+  markPresented(turnId: string): void {
+    const turn = this.byId.get(turnId)
+    if (turn !== undefined) turn.presented = true
+  }
+
   /** Re-reads speaker names (after a rename). */
   refreshSpeakers(): void {
     const changes: FeedChange[] = []
     this.turns.forEach((turn, index) => {
       if (this.rebuild(turn, index)) changes.push({ kind: 'update', index, line: turn.data })
     })
+    this.syncOffer(changes)
     this.emit(changes)
   }
 
@@ -450,6 +499,7 @@ export class LiveFeed {
     this.byId.clear()
     this.linesDirty = true
     this.conversation = undefined
+    this.offered = undefined
     this.emit(changes)
   }
 
@@ -493,6 +543,7 @@ export class LiveFeed {
       this.apply(turn, event)
       if (this.rebuild(turn, index)) changes.push({ kind: 'update', index, line: turn.data })
     }
+    this.syncOffer(changes)
     this.emit(changes)
     this.settle(turn)
   }
@@ -527,9 +578,11 @@ export class LiveFeed {
       side,
       spoken,
       sideFixed: speaker !== undefined,
+      presented: false,
       speakerId: ROOMMATE_SPEAKER,
       conversation,
       timed: side === 'roommate' && (firstRoommate || quietFor > SPEAKER_TIME_AFTER_MS),
+      afterQuiet: quietFor > SPEAKER_TIME_AFTER_MS,
       sourceText: '',
       sourceFinal: false,
       translationText: '',
@@ -738,8 +791,53 @@ export class LiveFeed {
    * named: it is not obvious who spoke (11.5).
    */
   private speakerLine(turn: Turn, index: number): { speaker: string | undefined; slot: boolean; isMe: boolean } {
+    const { speaker, slot } = this.nameLine(turn, index)
+    return { speaker, slot, isMe: this.offered === turn.id }
+  }
+
+  /**
+   * "This is me" (docs/speaker-id.md §8.5), while the owner is not known, on one turn only: the most recent turn that
+   * shows a voice's name, or the first turn in which a voice the module is unsure of spoke Chinese (that may be the
+   * owner practising: until the owner is known, their own Chinese is translated back into their ear).
+   */
+  private offerTurn(): string | undefined {
+    const speakers = this.options.speakers
+    if (speakers === undefined || this.options.ownerUnknown?.() !== true) return undefined
+    if (this.unsureChinese === undefined) {
+      const first = this.turns.find((t) => t.spoken === 'zh' && speakers.turn(t.id)?.speakerId === undefined && speakers.turn(t.id)?.unsureId !== undefined)
+      this.unsureChinese = first?.id
+    }
+    for (let index = this.turns.length - 1; index >= 0; index--) {
+      const turn = this.turns[index]!
+      if (turn.id === this.unsureChinese) return turn.id
+      const label = speakers.turn(turn.id)?.label
+      if (label !== undefined && this.nameLine(turn, index).speaker?.startsWith(label) === true) return turn.id
+    }
+    return undefined
+  }
+
+  /** Moves the offer when the turn it belongs on changed, rebuilding the turn it leaves and the one it joins. */
+  private syncOffer(changes: FeedChange[]): void {
+    const next = this.offerTurn()
+    if (next === this.offered) return
+    const previous = this.offered
+    this.offered = next
+    for (const id of [previous, next]) {
+      const turn = id === undefined ? undefined : this.byId.get(id)
+      if (turn === undefined) continue
+      const index = this.turns.indexOf(turn)
+      if (this.rebuild(turn, index)) changes.push({ kind: 'update', index, line: turn.data })
+    }
+  }
+
+  private nameLine(turn: Turn, index: number): { speaker: string | undefined; slot: boolean } {
     const slot = this.options.speakers !== undefined
-    if (turn.side === 'owner') return { speaker: undefined, slot, isMe: false }
+    if (turn.side === 'owner') {
+      // Drawn on the owner's side, but the voice is surely a roommate's (decided after it was shown): name them in the
+      // room the turn keeps; the text stays where it is.
+      const corrected = this.options.speakers?.voiceSide(turn.id) === 'roommate' ? this.options.speakers.turn(turn.id)?.label : undefined
+      return { speaker: corrected, slot }
+    }
     const convo = turn.conversation
     let previousRoommate: Turn | undefined
     for (let i = index - 1; i >= 0; i--) {
@@ -755,21 +853,20 @@ export class LiveFeed {
     if (speakers !== undefined) {
       const voice = speakers.turn(turn.id)
       const label = voice?.label
-      const isMe = label !== undefined && this.options.ownerUnknown?.() === true
       const timed = turn.timed || first
       if (timed) {
         const time = formatClock(turn.startedAt)
-        return { speaker: label === undefined ? time : `${label} · ${time}`, slot, isMe }
+        return { speaker: label === undefined ? time : `${label} · ${time}`, slot }
       }
       const before = previousRoommate === undefined ? undefined : speakers.turn(previousRoommate.id)?.speakerId
       const changed = voice?.speakerId !== undefined && before !== undefined && before !== voice.speakerId
       const show = label !== undefined && (changed || turn.spoken === 'en')
-      return { speaker: show ? label : undefined, slot, isMe: show && isMe }
+      return { speaker: show ? label : undefined, slot }
     }
     const changed = convo.roommates.size >= 2 && previousRoommate !== undefined && previousRoommate.speakerId !== turn.speakerId
-    if (!first && !changed && !turn.timed) return { speaker: undefined, slot, isMe: false }
+    if (!first && !changed && !turn.timed) return { speaker: undefined, slot }
     const name = this.options.speakerName(turn.speakerId)
-    return { speaker: turn.timed ? `${name} · ${formatClock(turn.startedAt)}` : name, slot, isMe: false }
+    return { speaker: turn.timed ? `${name} · ${formatClock(turn.startedAt)}` : name, slot }
   }
 
   /** Speaker recognition changed these turns' names (a late or corrected decision, a rename, a merge, a forget). */
@@ -779,6 +876,7 @@ export class LiveFeed {
       const turn = this.byId.get(id)
       if (turn === undefined) continue
       const index = this.turns.indexOf(turn)
+      if (!turn.presented) this.reside(turn)
       if (this.rebuild(turn, index)) changes.push({ kind: 'update', index, line: turn.data })
       // A line already logged takes the correction too: the voice decided late, or "This is me".
       if (turn.logged) {
@@ -790,15 +888,37 @@ export class LiveFeed {
       const next = this.turns[index + 1]
       if (next !== undefined && this.rebuild(next, index + 1)) changes.push({ kind: 'update', index: index + 1, line: next.data })
     }
+    this.syncOffer(changes)
     this.emit(changes)
   }
 
+  /** A turn not shown yet takes the side its voice now surely decides (Sol X1: a roommate's English filed as the owner's). */
+  private reside(turn: Turn): void {
+    const side = this.options.speakers?.reside(turn.id)
+    if (side === undefined) return
+    turn.side = side
+    turn.sideFixed = true
+    turn.line.setSide(side)
+    // Nothing of it is shown yet, so its frozen chunks may be rebuilt with the new lead.
+    turn.chunkCache.clear()
+    if (side === 'roommate') {
+      turn.timed = turn.conversation.roommates.size === 0 || turn.afterQuiet
+      turn.conversation.roommates.add(ROOMMATE_SPEAKER)
+    } else {
+      turn.timed = false
+    }
+  }
+
   /**
-   * Who said a turn, for the log: the owner when the turn is on the owner's side or its voice is the owner's; else its
-   * voice, once speaker recognition is sure of it; else the one roommate id.
+   * Who said a turn, for the log: the voice, when speaker recognition is sure of it and of the owner (the owner's id for
+   * the owner's voice), whatever side the turn is drawn on; else the owner for the owner's side or the owner's voice;
+   * else the voice when sure; else the one roommate id.
    */
   private loggedSpeaker(turn: Turn): string {
-    const voice = this.options.speakers?.turn(turn.id)?.speakerId
+    const speakers = this.options.speakers
+    const voice = speakers?.turn(turn.id)?.speakerId
+    const sure = speakers?.voiceSide(turn.id)
+    if (sure !== undefined && voice !== undefined) return sure === 'owner' ? OWNER_SPEAKER : voice
     if (turn.side === 'owner' || (voice !== undefined && this.options.isOwnerVoice?.(voice) === true)) return OWNER_SPEAKER
     return voice ?? turn.speakerId
   }

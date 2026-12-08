@@ -12,6 +12,7 @@ import type { Activity, EarActivity, LiveSession, Store, SuggestionData } from '
 import { INITIAL_SNAPSHOT, liveView, type LiveSnapshot } from '../../app/liveStatus'
 import { staticLineWords } from '../../app/lineWords'
 import { createLearningCore, createMemoryStorage, loadDictionary, type LearningCore } from '../../core'
+import type { SpeakerDecision } from 'app-speakerid'
 import type { AudioRouteInfo, LiveEvent } from '../../live/types'
 import type { ReadingAid } from '../../theme/tokens'
 
@@ -57,6 +58,10 @@ export const LIVE_FIXTURES = [
   'voices-provisional',
   'voices-confirmed',
   'voices-owner',
+  // Streaming with speaker recognition, for recordings: decisions arrive, change and are revised mid-stream (the
+  // paragraph with the owner known; the back-and-forth with the owner not known, so "This is me" moves).
+  'voices-para',
+  'voices-back-stream',
 ] as const
 export type LiveFixtureName = (typeof LIVE_FIXTURES)[number]
 
@@ -310,7 +315,14 @@ const realClock: StreamClock = {
  * 6 when chunk 6 opens (live-para-14-ack). Returns the stop function. `clock`: tools/reveal-check/simulate.ts runs it
  * on a fake clock.
  */
-export function streamParagraph(feed: LiveFeed, activity: Pick<Store<Activity>, 'get'> & { set(value: Activity): void }, ack: boolean, clock: StreamClock = realClock): () => void {
+export function streamParagraph(
+  feed: LiveFeed,
+  activity: Pick<Store<Activity>, 'get'> & { set(value: Activity): void },
+  ack: boolean,
+  clock: StreamClock = realClock,
+  /** Each tick: how far through its speech the utterance is (0–1), for decisions that arrive mid-stream. */
+  onProgress?: (utteranceId: string, progress: number) => void,
+): () => void {
   const id = 'fixture-para'
   const t0 = clock.now() / 1000 + 1.5
   const line = paraTimeline(0)
@@ -328,6 +340,7 @@ export function streamParagraph(feed: LiveFeed, activity: Pick<Store<Activity>, 
   const stop = clock.every(() => {
     const t = clock.now() / 1000 - t0
     if (t < 0 || done) return
+    onProgress?.(id, Math.min(1, t / line.end))
     const zh = line.chars.filter((c) => c.at <= t).map((c) => c.ch).join('')
     const en = line.words.filter((w) => w.at <= t).map((w) => w.word).join(' ')
     const final = t > line.end + 0.3
@@ -364,7 +377,14 @@ export function paragraphModel(): { readonly words: readonly { readonly word: st
  * natural pace (Chinese 4.8 characters a second, English 2.6 words a second), its translation 2 s behind, a 1.2 s gap
  * between turns. Returns the stop function.
  */
-export function streamTurns(feed: LiveFeed, lines: readonly Line[], activity: Pick<Store<Activity>, 'get'> & { set(value: Activity): void }, clock: StreamClock = realClock): () => void {
+export function streamTurns(
+  feed: LiveFeed,
+  lines: readonly Line[],
+  activity: Pick<Store<Activity>, 'get'> & { set(value: Activity): void },
+  clock: StreamClock = realClock,
+  /** Each tick, for each turn being said: how far through it is (0–1). */
+  onProgress?: (utteranceId: string, progress: number) => void,
+): () => void {
   type Piece = { readonly text: string; readonly at: number }
   const plan = lines.map((line, k) => ({ id: `fixture-back-${k + 1}`, line, src: [] as Piece[], tr: [] as Piece[], end: 0 }))
   let t = 1.5
@@ -401,6 +421,8 @@ export function streamTurns(feed: LiveFeed, lines: readonly Line[], activity: Pi
       const final = now >= turn.end
       const before = sent.get(turn.id) ?? { src: '', tr: '', final: false }
       if (before.final || (src === '' && tr === '')) continue
+      const first = turn.src[0]!.at
+      onProgress?.(turn.id, Math.min(1, Math.max(0, (now - first) / Math.max(0.1, turn.end - first))))
       const send = (role: 'source' | 'translation', text: string) => {
         const zh = (role === 'source') !== owner
         feed.handle({
@@ -554,7 +576,13 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
       if (name === 'live-para-menu') screen = { menuOpen: true }
       break
     case 'live-back-stream':
+    case 'voices-back-stream':
       lines = []
+      activity = { silent: false, conversation: true }
+      level = 0.6
+      break
+    case 'voices-para':
+      lines = [WHAT]
       activity = { silent: false, conversation: true }
       level = 0.6
       break
@@ -574,7 +602,7 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
       break
   }
 
-  const stage = name.startsWith('voices-') ? (name.slice('voices-'.length) as VoicesFixture) : undefined
+  const stage: VoicesFixture | undefined = name === 'voices-para' ? 'owner' : name === 'voices-back-stream' ? 'confirmed' : name.startsWith('voices-') ? (name.slice('voices-'.length) as VoicesFixture) : undefined
   const voices = stage === undefined ? undefined : createVoices(fixtureVoiceBook(stage))
   const core = createFixtureCore(learner)
   const feed = feedOf(core, lines, learner, voices === undefined || stage === undefined ? undefined : { voices, stage })
@@ -583,11 +611,12 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
   const stopVoices = voices?.subscribe(() => feed.relabel(feed.getLines().map((line) => line.id)))
   if (name === 'live-29-ack-roommate') feed.addAck('fixture-2', 0, { id: 'ack-1', text: '嗯嗯', language: 'zh' })
   const activityStore = mutableStore(activity)
+  const decide = voices === undefined ? undefined : streamDecisions(name, voices)
   const stopStream =
-    name === 'live-para' || name === 'live-para-14-ack' || name === 'live-para-menu'
-      ? streamParagraph(feed, activityStore, name === 'live-para-14-ack')
-      : name === 'live-back-stream'
-        ? streamTurns(feed, BACK, activityStore)
+    name === 'live-para' || name === 'live-para-14-ack' || name === 'live-para-menu' || name === 'voices-para'
+      ? streamParagraph(feed, activityStore, name === 'live-para-14-ack', realClock, decide)
+      : name === 'live-back-stream' || name === 'voices-back-stream'
+        ? streamTurns(feed, BACK, activityStore, realClock, decide)
         : () => {}
   if (name === 'live-10-suggestion') {
     const zh = '是我的，我今天晚上喝完。'
@@ -623,7 +652,8 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
       return true
     },
     claimTurn: (turnId) => {
-      const id = voices?.turns.turn(turnId)?.speakerId
+      const turn = voices?.turns.turn(turnId)
+      const id = turn?.speakerId ?? turn?.unsureId
       if (id !== undefined) voices?.setOwner(id)
     },
     engineChanged: () => {},
@@ -637,3 +667,48 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
   }
   return { session, screen, core }
 }
+
+/**
+ * Speaker decisions for the streaming voice fixtures, by how far through its speech each utterance is: they arrive
+ * after the first words, are revised, and settle, as the module's early and final decisions do (docs/speaker-id.md §4).
+ */
+export function streamDecisions(name: LiveFixtureName, voices: Voices): ((utteranceId: string, progress: number) => void) | undefined {
+  type Step = { readonly at: number; readonly speakerId: string; readonly options: Partial<SpeakerDecision> }
+  let plan: Readonly<Record<string, readonly Step[]>>
+  if (name === 'voices-para') {
+    // Unsure at first (no name), then a confirmed but wrong voice (Speaker 2), then the final decision: Lin.
+    plan = {
+      'fixture-para': [
+        // Early enough that the name line is still on screen (it leaves under the top edge after about 10 s).
+        { at: 0.03, speakerId: 'v2', options: { status: 'provisional', confidence: 0.4, isFinal: false } },
+        { at: 0.08, speakerId: 'v2', options: { confidence: 0.75, isFinal: false } },
+        { at: 0.16, speakerId: 'v1', options: { confidence: 0.95, revisesEarlier: true } },
+      ],
+    }
+  } else if (name === 'voices-back-stream') {
+    // Roommate turns 1, 3, 5, 7: Lin; Speaker 2 at first and then Lin (the name comes and goes); Speaker 2; Lin.
+    plan = {
+      'fixture-back-1': [{ at: 0.35, speakerId: 'v1', options: { isFinal: false } }],
+      'fixture-back-3': [
+        { at: 0.2, speakerId: 'v2', options: { confidence: 0.72, isFinal: false } },
+        { at: 0.7, speakerId: 'v1', options: { confidence: 0.95, revisesEarlier: true } },
+      ],
+      'fixture-back-5': [{ at: 0.4, speakerId: 'v2', options: { isFinal: false } }],
+      'fixture-back-7': [{ at: 0.3, speakerId: 'v1', options: {} }],
+    }
+  } else {
+    return undefined
+  }
+  const done = new Set<string>()
+  return (utteranceId, progress) => {
+    const steps = plan[utteranceId]
+    if (steps === undefined) return
+    steps.forEach((step, i) => {
+      const key = `${utteranceId}#${i}`
+      if (progress < step.at || done.has(key)) return
+      done.add(key)
+      voices.addDecision(decisionFor(utteranceId, step.speakerId, { isFinal: true, ...step.options }))
+    })
+  }
+}
+

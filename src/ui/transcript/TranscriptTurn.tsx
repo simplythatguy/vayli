@@ -96,8 +96,8 @@ export function turnContentEqual(a: TranscriptLineData, b: TranscriptLineData): 
   return true
 }
 
-/** A quiet tap after the name while the owner is not known yet: "This is me" (docs/speaker-id.md §8.5). */
-function IsMe({ onPress }: { readonly onPress: () => void }) {
+/** A quiet tap after the name (or alone, for a voice not named yet) while the owner is not known: "This is me" (docs/speaker-id.md §8.5). */
+function IsMe({ onPress, first = false }: { readonly onPress: () => void; readonly first?: boolean }) {
   const c = useColors()
   const latest = useRef(onPress)
   latest.current = onPress
@@ -109,7 +109,7 @@ function IsMe({ onPress }: { readonly onPress: () => void }) {
   return (
     <View
       gestureRecognizers={[tap]}
-      layout={{ paddingVertical: NAME_SLACK, paddingHorizontal: NAME_SLACK, marginVertical: -NAME_SLACK, marginLeft: space.s8 - NAME_SLACK }}
+      layout={{ paddingVertical: NAME_SLACK, paddingHorizontal: NAME_SLACK, marginVertical: -NAME_SLACK, marginLeft: (first ? 0 : space.s8) - NAME_SLACK }}
       {...a11yProps({ label: 'This is me', role: 'button' })}
     >
       <Text fontSize={speakerLine.type.size} lineHeight={speakerLine.type.lineHeight} color={c.inkQuiet} numberOfLines={1} iosRenderer="core-text">
@@ -525,13 +525,13 @@ export const TranscriptTurn = memo(
         {slot ? (
           // The name line's room, always kept: a name arriving or changing resolves in it (out, then in); nothing moves.
           <MotionViewHost entrance={speakerEntrance} layout={{ height: slotHeight(), marginBottom: -between }}>
-            <Swap contentKey={`${line.speaker ?? ''}|${offerIsMe ? 1 : 0}`}>
-              {line.speaker !== undefined ? (
-                <View layout={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-                  <SpeakerName name={line.speaker} {...(speakerPress === undefined ? {} : { onPress: speakerPress })} />
-                  {offerIsMe ? <IsMe onPress={isMe} /> : null}
-                </View>
-              ) : null}
+            {/* The name swaps only when the name changes; "This is me" comes and goes on its own (it moves to the newest
+                named turn), so an unchanged name never blinks. */}
+            <Swap contentKey={line.speaker ?? ''}>
+              <View layout={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                {line.speaker !== undefined ? <SpeakerName name={line.speaker} {...(speakerPress === undefined ? {} : { onPress: speakerPress })} /> : null}
+                <Swap contentKey={offerIsMe ? 1 : 0}>{offerIsMe ? <IsMe onPress={isMe} first={line.speaker === undefined} /> : null}</Swap>
+              </View>
             </Swap>
           </MotionViewHost>
         ) : speakerEditor !== undefined && speakerEditor !== null ? (

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { PlatformSubscription, ToneAttempt, ToneRecordOptions, ToneStopReason, ToneSyllable, ToneTrace } from 'app-platform'
-import { gradeFromFeedback, toneFeedback, type ExpectedSyllable } from '../../screens/learn/tone'
+import { gradeFromFeedback, runAttempt, toneFeedback, type AttemptOutcome, type ExpectedSyllable } from '../../screens/learn/tone'
 import { createPlatformToneRecorder, type NativeTonePractice } from '../toneRecorder'
 
 const NI_HAO: ExpectedSyllable[] = [
@@ -166,5 +166,45 @@ describe('platform tone recorder', () => {
     native.stop('silence')
     await run.finish()
     expect(reasons).toEqual(['silence'])
+  })
+
+  test('a refused start reaches the card at once: an unclear result with why, the hold given back once', async () => {
+    const native = fakeNative(attempt([]))
+    native.startError = new Error('Microphone access is off')
+    const log: string[] = []
+    const recorder = createPlatformToneRecorder({ native, pauseLive: async () => () => log.push('resume') })
+    const outcomes: AttemptOutcome[] = []
+    // The card starts an attempt and nobody taps stop.
+    runAttempt(recorder, NI_HAO, undefined, (o) => outcomes.push(o))
+    for (let i = 0; i < 4; i++) await tick()
+    expect(outcomes.length).toBe(1)
+    expect(outcomes[0]!.failure).toBe('Microphone access is off. Turn it on in Settings.')
+    const feedback = toneFeedback(NI_HAO, outcomes[0]!.result)
+    expect(feedback.calls).toEqual(['unclear', 'unclear'])
+    // Nothing was judged: the owner grades.
+    expect(gradeFromFeedback(feedback)).toBeNull()
+    expect(log).toEqual(['resume'])
+  })
+
+  test('a recording that fails or is interrupted (the native stop, then a rejected finish) ends the attempt once', async () => {
+    const native = fakeNative(attempt([]))
+    native.finish = () => {
+      native.calls.push('finish')
+      return Promise.reject(new Error('Recording was interrupted'))
+    }
+    const log: string[] = []
+    const recorder = createPlatformToneRecorder({ native, pauseLive: async () => () => log.push('resume') })
+    const outcomes: AttemptOutcome[] = []
+    const run = runAttempt(recorder, NI_HAO, undefined, (o) => outcomes.push(o))
+    await tick()
+    // HybridTonePractice.fail sends a stop event.
+    native.stop('finish')
+    for (let i = 0; i < 4; i++) await tick()
+    run.stop()
+    run.cancel()
+    await tick()
+    expect(outcomes.map((o) => o.failure)).toEqual(['Recording stopped. Try again.'])
+    expect(native.calls).toEqual(['start', 'finish'])
+    expect(log).toEqual(['resume'])
   })
 })

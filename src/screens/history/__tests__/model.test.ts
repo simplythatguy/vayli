@@ -103,3 +103,14 @@ describe('row formatting', () => {
     expect(dayRows('2026-12-05', [], {}, {}, NOW, false)).toEqual([])
   })
 })
+
+describe('the conversation’s bottom soft edge', () => {
+  test('content is below while the last turn is not bound, or ends past the list’s bottom; not once it is in view', async () => {
+    const { contentBelow } = await import('../transcript')
+    const list = { y: 100, height: 600 }
+    expect(contentBelow(undefined, list)).toBeTrue()
+    expect(contentBelow({ y: 650, height: 120 }, list)).toBeTrue()
+    expect(contentBelow({ y: 560, height: 120 }, list)).toBeFalse()
+    expect(contentBelow({ y: 580, height: 120.5 }, list)).toBeFalse()
+  })
+})

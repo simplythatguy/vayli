@@ -93,11 +93,13 @@ mock.module('nitro-ui-navigation', () => ({
   useRoute: () => ({ params: undefined }),
   SharedElement: 'SharedElement',
 }))
+// The host names are the module's own (Modules/MotionKit/src/bun.ts): the kit's hot-path test, which registers no
+// stub of its own, matches hosts by these names, and runs after this file in one process.
 mock.module('app-motionkit', () => ({
-  MotionViewHost: 'MotionViewHost',
-  MotionBackdropHost: 'MotionBackdropHost',
-  MotionRevealHost: 'MotionRevealHost',
-  MotionTextHost: 'MotionTextHost',
+  MotionViewHost: 'MotionView',
+  MotionBackdropHost: 'MotionBackdrop',
+  MotionRevealHost: 'MotionReveal',
+  MotionTextHost: 'MotionText',
   MotionKit: class {
     isReduceMotionEnabled() {
       return false

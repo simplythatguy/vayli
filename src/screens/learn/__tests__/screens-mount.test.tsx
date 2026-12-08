@@ -145,7 +145,7 @@ function makeRenderer() {
 
 function allText(h: Host, out: string[] = []): string[] {
   // The native English line (MotionText, src/ui/transcript/EnglishLine.tsx) carries its string as a prop.
-  if (h.type === 'MotionTextHost' && typeof h.props.text === 'string') out.push(h.props.text)
+  if (h.type === 'MotionText' && typeof h.props.text === 'string') out.push(h.props.text)
   if (h.type === 'Text') {
     const c = h.props.children
     out.push(Array.isArray(c) ? c.join('') : String(c ?? h.props.text ?? ''))
@@ -253,6 +253,18 @@ describe('every state mounts and shows what its mockup shows', () => {
     expect(t).toContain('Say all 4 syllables once.')
     expect(t).not.toMatch(/\| unclear \|/)
     expect(t).not.toMatch(/\| you \|/)
+  })
+  test('result of a recording that failed: the reason once, no per-syllable calls, the owner grades', async () => {
+    const t = await mount('ReviewSession', { fixture: 'speakResultFailed' })
+    expect(t).toContain('Recording stopped. Try again.')
+    expect(t).not.toMatch(/\| unclear \|/)
+    expect(t).toContain('Good')
+    expect(t).not.toContain('Next')
+  })
+  test('the wrong number of syllables is not graded automatically: the grade bar, not Next', async () => {
+    const t = await mount('ReviewSession', { fixture: 'speakResultCount' })
+    expect(t).toContain('Again')
+    expect(t).not.toContain('Next')
   })
   test('speaking card without a recorder: listen and self-grade', async () => {
     const t = await mount('ReviewSession', { fixture: 'speakSelfGrade' })

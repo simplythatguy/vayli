@@ -37,8 +37,9 @@ export interface PlatformRecordingAttempt extends RecordingAttempt {
 export interface PlatformToneRecorder extends ToneRecorder {
   recordAttempt(expected: readonly ExpectedSyllable[], onTrace?: (trace: SyllableTrace) => void): PlatformRecordingAttempt
   /**
-   * The current attempt stopped recording by itself (trailing silence, no speech, length limit).
-   * The card should then call `finish()` as if the owner had tapped stop. Returns unsubscribe.
+   * The current attempt stopped recording by itself (trailing silence, no speech, length limit), or could not record
+   * (a refused start, a failure, an interruption: `finish()` then rejects with why). The card should then call
+   * `finish()` as if the owner had tapped stop. Returns unsubscribe.
    */
   onAutoStop(listener: (reason: ToneStopReason) => void): () => void
 }
@@ -121,8 +122,13 @@ export function createPlatformToneRecorder(options: PlatformToneRecorderOptions 
           { autoStop: options.autoStop ?? true, sourceFile: options.sourceFile?.() },
         )
       })()
-      // A failed start surfaces through finish(); never as an unhandled rejection.
-      started.catch(() => {})
+      // A refused start reaches the card at once, as a stop (its finish() rejects with why); the microphone hold goes
+      // back now, not when the card asks. Never an unhandled rejection.
+      started.catch(() => {
+        if (ended) return
+        end()
+        for (const listener of [...stopListeners]) listener('finish')
+      })
       return {
         async finish() {
           try {

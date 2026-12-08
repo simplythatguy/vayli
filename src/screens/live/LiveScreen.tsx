@@ -292,7 +292,7 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
     () => (
       <QuickViewRow
         toggles={[
-          { key: 'sound', label: 'How it sounds', word: 'Sound', icon: 'quickSound', on: quick.sound },
+          { key: 'sound', label: 'Spelling', word: 'Spelling', icon: 'quickSound', on: quick.sound },
           { key: 'marks', label: 'Word marks', word: 'Marks', icon: 'quickMarks', on: quick.marks },
           { key: 'said', label: 'What was said', word: 'Said', icon: 'quickSaid', on: quick.said },
         ]}

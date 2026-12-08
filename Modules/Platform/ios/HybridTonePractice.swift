@@ -297,11 +297,14 @@ final class ToneRecording {
     input.stop()
   }
 
+  /// Recording failed (interrupted, live listening took the microphone): the app hears it as a stop, as it hears
+  /// silence, and its `finish()` rejects with the error.
   func fail(_ error: Error) {
     guard failure == nil, result == nil else { return }
     failure = error
     stop(.finish)
     releaseSession()
+    stops.emit(.finish)
   }
 
   func releaseSession() {

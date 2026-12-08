@@ -15,6 +15,11 @@ export interface LiveSnapshot {
   readonly paused: boolean
   /** iOS has already refused the microphone once, so only Settings can grant it. */
   readonly micRefused: boolean
+  /**
+   * A pair remembered as worn one at a time has just connected again: until the first turn has finished, the ear row
+   * offers "both are in" once more (the memory is kept; nothing else changes).
+   */
+  readonly budsOffer?: boolean
 }
 
 export interface LiveView {
@@ -28,8 +33,8 @@ export interface LiveView {
   }
   readonly ears: EarMode
   /**
-   * The engine picked the output from a bud count it could not see (`auto`, `isModeGuess`): the ear row
-   * offers the one-tap correction.
+   * The engine picked the output from a bud count it could not see (`auto`, `isModeGuess`), or a pair remembered as
+   * one AirPod has just connected again (`budsOffer`): the ear row offers the one-tap correction.
    */
   readonly budsGuessed: boolean
   /**
@@ -115,8 +120,8 @@ function relevantWarning(route: AudioRouteInfo): RouteWarning {
   }
 }
 
-function budsGuessed(snapshot: Pick<LiveSnapshot, 'kind' | 'route'>): boolean {
-  return snapshot.kind === 'native' && snapshot.route?.isModeGuess === true
+function budsGuessed(snapshot: Pick<LiveSnapshot, 'kind' | 'route' | 'budsOffer'>): boolean {
+  return snapshot.kind === 'native' && (snapshot.route?.isModeGuess === true || snapshot.budsOffer === true)
 }
 
 export function liveView(snapshot: LiveSnapshot): LiveView {

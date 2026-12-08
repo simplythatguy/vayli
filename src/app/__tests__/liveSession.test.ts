@@ -93,6 +93,41 @@ describe('engine events through the live session', () => {
     live.dispose()
   })
 
+  // bab54d7: with sure, different voices the engine splits runs in the same language (speaker-id §7.7). A voice is
+  // known per utterance, so such a reaction is its own utterance between the holder's. The feed draws it like any other
+  // reaction while it is not on screen yet; once shown it stays a turn.
+  for (const shown of [false, true]) {
+    test(`a same-language reaction (the owner's 对对对 between a roommate's Chinese), ${shown ? 'already shown: stays a turn' : 'not shown yet: after her chunk'}`, () => {
+      const { live, emit } = session()
+      const said = (id: string, text: string, isFinal: boolean, timestampMs: number): LiveEvent => ({
+        type: 'transcript',
+        event: { utteranceId: id, role: 'source', session: 'en', language: 'zh-Hans', text, isFinal, timestampMs, speechStartMs: 1000 },
+      })
+      emit(said('u1', '我给房东打了三次电话，他一直没接。', false, 3000))
+      emit(said('u2', '对对对，', true, 3700))
+      if (shown) live.feed.markPresented('u2')
+      emit({
+        type: 'reaction',
+        event: {
+          reactionId: 'r1', utteranceId: 'u2', language: 'zh', text: '对对对，', holderLanguage: 'zh', startMs: 3400, endMs: 3700, speechMs: 300, units: 3,
+          isShort: true, overlapsHolder: false, holderResumed: true, afterQuestion: false, decision: 'reaction', voice: 'none', heldMs: 0, timestampMs: 4600,
+          speakerId: 'v3', speakerStatus: 'confirmed', speakerConfidence: 0.9, isOwner: true,
+        },
+      })
+      emit(said('u3', '后来他说明天来修。', true, 5000))
+      const lines = live.feed.getLines()
+      const acks = lines.flatMap((line) => (line.chunks ?? []).flatMap((chunk) => chunk.acks ?? [])).map((ack) => ack.text)
+      if (shown) {
+        expect(lines.map((line) => line.id)).toEqual(['u1', 'u2', 'u3'])
+        expect(acks).toEqual([])
+      } else {
+        expect(lines.map((line) => line.id)).toEqual(['u1', 'u3'])
+        expect(acks).toEqual(['对对对'])
+      }
+      live.dispose()
+    })
+  }
+
   test('a voice mark reaches the lead line, so its words keep time with what is heard', () => {
     const { live, emit } = session()
     emit({ type: 'transcript', event: { utteranceId: 'u1', role: 'source', session: 'en', language: 'zh-Hans', text: '跟你说，今天下午洗衣机又坏了。', isFinal: false, timestampMs: 1000, speechStartMs: 0 } })
@@ -120,7 +155,7 @@ describe('how many AirPods are worn, remembered per pair', () => {
     emit({ type: 'transcript', event: { utteranceId: id, role: 'translation', session: 'zh-Hans', language: 'zh-Hans', text: '', isFinal: true, timestampMs: 1500, speechStartMs: 0 } })
   }
 
-  test('one AirPod: the guess offered, kept through a conversation, then never offered again for that pair', () => {
+  test('one AirPod: the guess offered, kept through a conversation, then offered only quietly when that pair connects again', () => {
     const buds = createBudsMemory(createMemoryBudsStorage())
     const first = session({ kind: 'native', buds })
     first.emit(listening)
@@ -136,8 +171,16 @@ describe('how many AirPods are worn, remembered per pair', () => {
     const next = session({ kind: 'native', buds })
     next.emit(listening)
     next.emit({ type: 'route', event: guessRoute })
-    expect(next.live.view.get().budsGuessed).toBe(false)
+    // Remembered: played as one AirPod at once, and "both are in" offered quietly until the first turn has finished.
     expect(next.modes).toEqual(['earsAndSpeaker'])
+    expect(next.live.view.get().budsGuessed).toBe(true)
+    turn(next.emit)
+    expect(next.live.view.get().budsGuessed).toBe(false)
+    // The same connection does not offer it again (a route change for the same pair).
+    next.emit({ type: 'route', event: { ...guessRoute, outputLatencyMs: 180 } })
+    expect(next.live.view.get().budsGuessed).toBe(false)
+    expect(next.modes).toEqual(['earsAndSpeaker', 'earsAndSpeaker'])
+    expect(buds.count('AirPods 4')).toBe('one')
     // Another pair is its own question.
     next.emit({ type: 'route', event: { ...guessRoute, outputName: 'AirPods Pro + Speaker' } })
     expect(next.live.view.get().budsGuessed).toBe(true)
@@ -158,6 +201,20 @@ describe('how many AirPods are worn, remembered per pair', () => {
     expect(next.modes).toEqual(['splitEars'])
     expect(next.live.view.get().budsGuessed).toBe(false)
     next.live.dispose()
+  })
+
+  test('the quiet offer on a remembered pair: one tap says both are in, and it is remembered', () => {
+    const buds = createBudsMemory(createMemoryBudsStorage())
+    buds.remember('AirPods 4', 'one')
+    const s = session({ kind: 'native', buds })
+    s.emit(listening)
+    s.emit({ type: 'route', event: guessRoute })
+    expect(s.live.view.get().budsGuessed).toBe(true)
+    s.live.correctBuds()
+    expect(s.modes).toEqual(['earsAndSpeaker', 'splitEars'])
+    expect(s.live.view.get().budsGuessed).toBe(false)
+    expect(buds.count('AirPods 4')).toBe('two')
+    s.live.dispose()
   })
 
   test('Motion access is asked for once, when AirPods are first seen and nobody is speaking', () => {

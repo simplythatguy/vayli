@@ -110,7 +110,7 @@ export interface LiveSession {
    * each, in place, until AirPods connect or disconnect again. Settings keep `auto`.
    */
   correctBuds(): void
-  /** "This is me" on a turn's name: the voice of that turn is the owner's (docs/speaker-id.md §8.5). */
+  /** "This is me" on a turn's name line: the voice of that turn (sure or not) is the owner's (docs/speaker-id.md §8.5). */
   claimTurn(turnId: string): void
   /** The name of a turn's voice ("Lin", "Speaker 2"), when speaker recognition knows it; renames go to that voice. */
   voiceName(turnId: string): string | undefined
@@ -268,6 +268,8 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
   const onTurnFinal = (turn: FinalTurn) => {
     scheduleRefine()
     noteGuessKept()
+    // The remembered pair's quiet offer lasts until the first turn has finished.
+    if (snapshot.get().budsOffer === true) update({ budsOffer: false })
     if (turn.side === 'roommate' && turn.hasSpotlight) {
       glossDue.add(turn.id)
       schedulePauseCheck()
@@ -364,8 +366,15 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
           if (remembered !== undefined && engine.setOutputMode !== undefined) {
             engine.setOutputMode(modeFor(remembered))
             route = { ...route, isModeGuess: false, budsInEar: remembered }
+            // Remembered as one AirPod and connecting again: "both are in" stays one tap away, quietly, until the first
+            // turn has finished (the owner may have found the other one). Never again for the same connection.
+            const before = snapshot.get().route
+            if (remembered === 'one' && (before === undefined || budsDevice(before) !== device)) {
+              update({ route, budsOffer: true })
+            }
           }
         }
+        if (device === undefined && snapshot.get().budsOffer === true) update({ budsOffer: false })
         if (route.isModeGuess !== true || budsDevice(snapshot.get().route ?? route) !== device) guessTurns = 0
         update({ route })
         checkPause()
@@ -473,7 +482,8 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
       return true
     },
     claimTurn: (turnId) => {
-      const id = voices?.turns.turn(turnId)?.speakerId
+      const turn = voices?.turns.turn(turnId)
+      const id = turn?.speakerId ?? turn?.unsureId
       if (id === undefined || voices === undefined) return
       haptic('selection')
       voices.setOwner(id)
@@ -484,6 +494,7 @@ export function createLiveSession(deps: LiveSessionDeps): LiveSession {
       const device = route === undefined ? undefined : budsDevice(route)
       if (device !== undefined) deps.buds?.remember(device, 'two')
       guessTurns = 0
+      if (snapshot.get().budsOffer === true) update({ budsOffer: false })
       engine.setOutputMode?.(modeFor('two'))
     },
     engineChanged: () => {

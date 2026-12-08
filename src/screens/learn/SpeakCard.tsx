@@ -6,7 +6,10 @@
 // owner's pitch draws over them as it is heard; the recorder stops by itself when they fall silent.
 // Result: target against voice, "you" under a syllable that was clearly a different tone with the tone
 // they made, "unclear" under one Ting could not tell (its voice drawn quietly, never a mistake), one
-// summary line that speaks only of tones, retry and Next.
+// summary line that speaks only of tones, retry and Next. Next grades Good only when every tone was a strong match;
+// on weaker evidence (an unclear syllable, a weak match, a recording that failed) the grade bar takes Next's place and
+// the owner grades. A recording that is refused, fails or is interrupted ends the attempt at once with an unclear
+// result and the reason in the summary line.
 //
 // With no tone recorder (a release build before the native recorder exists, see tone.ts) the card is
 // listen-and-self-grade: the same reply and sound pair, and the grade bar in place of the microphone.
@@ -26,16 +29,18 @@ import { MicButton } from './shared/MicButton'
 import { SoundPair } from '../live/SoundPair'
 import { ToneContour } from './shared/ToneContour'
 import {
+  failedAttempt,
+  failureLine,
   fakeAttempt,
   fakeToneRecorder,
   fixtureAttempt,
   getToneRecorder,
   gradeFromFeedback,
+  runAttempt,
   toneContour,
   toneFeedback,
   type AttemptResult,
   type Contour,
-  type RecordingAttempt,
   type SyllableCall,
   type ToneRecorder,
 } from './tone'
@@ -57,8 +62,8 @@ export interface SpeakCardProps {
   readonly grades: ReactNode
   /** Development fixtures only. */
   readonly forcePhase?: SpeakPhase
-  /** With `forcePhase: 'result'`: a result with an unclear and a different syllable, or the wrong syllable count. */
-  readonly forceResult?: 'unclear' | 'count'
+  /** With `forcePhase: 'result'`: a result with an unclear and a different syllable, the wrong syllable count, or a recording that failed. */
+  readonly forceResult?: 'unclear' | 'count' | 'failed'
   readonly forceNoRecorder?: boolean
   /** Development fixtures: the fake recorder, never the microphone. */
   readonly fixture?: boolean
@@ -87,7 +92,14 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
   const targets = useMemo(() => content.expected.map((s) => toneContour(s.tone)), [content.expected])
 
   const forced = useMemo(
-    () => (forcePhase !== 'result' ? null : forceResult === undefined ? fakeAttempt(content.expected, 0) : fixtureAttempt(content.expected, forceResult)),
+    () =>
+      forcePhase !== 'result'
+        ? null
+        : forceResult === undefined
+          ? fakeAttempt(content.expected, 0)
+          : forceResult === 'failed'
+            ? failedAttempt(content.expected)
+            : fixtureAttempt(content.expected, forceResult),
     // Fixtures only: fixed for the card's life.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -95,47 +107,34 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
   const [phase, setPhase] = useState<SpeakPhase>(forcePhase === 'result' ? 'result' : 'ready')
   const [traces, setTraces] = useState<readonly (Contour | undefined)[]>(() => forced?.syllables.map((s) => (s.contour.length > 0 ? s.contour : undefined)) ?? [])
   const [result, setResult] = useState<AttemptResult | null>(forced)
-  const [failure, setFailure] = useState<string | null>(null)
-  const attempt = useRef<RecordingAttempt | null>(null)
+  const [failure, setFailure] = useState<string | null>(forceResult === 'failed' ? failureLine(new Error('Recording was interrupted')) : null)
+  const attempt = useRef<ReturnType<typeof runAttempt> | null>(null)
 
+  // The recorder stops by itself once the owner falls silent, or when it cannot record: the result comes without a tap.
   const start = useCallback(() => {
     if (recorder === null) return
     setTraces([])
     setResult(null)
     setFailure(null)
-    attempt.current = recorder.recordAttempt(content.expected, (trace) =>
+    const onTrace = (trace: { index: number; contour: Contour }) =>
       setTraces((prev) => {
         const next = [...prev]
         next[trace.index] = trace.contour
         return next
-      }),
-    )
+      })
+    const run = runAttempt(recorder, content.expected, onTrace, ({ result: r, failure: why }) => {
+      if (attempt.current === run) attempt.current = null
+      setResult(r)
+      setFailure(why ?? null)
+      setTraces(r.syllables.map((s) => (s.contour.length > 0 ? s.contour : undefined)))
+      setPhase('result')
+      if (why === undefined && toneFeedback(content.expected, r).allMatched) haptic('success')
+    })
+    attempt.current = run
     setPhase('recording')
   }, [recorder, content.expected])
 
-  const stop = useCallback(() => {
-    const current = attempt.current
-    attempt.current = null
-    if (current === null) return
-    current.finish().then(
-      (r) => {
-        setResult(r)
-        setTraces(r.syllables.map((s) => (s.contour.length > 0 ? s.contour : undefined)))
-        setPhase('result')
-        if (toneFeedback(content.expected, r).allMatched) haptic('success')
-      },
-      () => {
-        setFailure('Recording stopped. Try again.')
-        setPhase('ready')
-      },
-    )
-  }, [content.expected])
-
-  // The recorder stops by itself once the owner falls silent: the result comes without a tap.
-  useEffect(() => {
-    if (phase !== 'recording' || recorder?.onAutoStop === undefined) return
-    return recorder.onAutoStop(stop)
-  }, [phase, recorder, stop])
+  const stop = useCallback(() => attempt.current?.stop(), [])
 
   useEffect(() => {
     if (forcePhase === 'recording') start()
@@ -145,9 +144,10 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
   }, [])
 
   const feedback = useMemo(() => (result === null ? null : toneFeedback(content.expected, result)), [content.expected, result])
+  const grade = feedback === null ? null : gradeFromFeedback(feedback)
   const next = useCallback(() => {
-    if (feedback !== null) onGrade(gradeFromFeedback(feedback))
-  }, [feedback, onGrade])
+    if (grade !== null) onGrade(grade)
+  }, [grade, onGrade])
 
   const recording = phase === 'recording'
   const line = failure ?? feedback?.line
@@ -180,7 +180,7 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
               target={column.kind === 'syllable' ? targets[column.index]! : undefined}
               voice={column.kind === 'syllable' ? traces[column.index] : undefined}
               call={column.kind === 'syllable' && feedback !== null ? feedback.calls[column.index] : undefined}
-              labelUnclear={feedback !== null && !feedback.countMismatch && !feedback.nothingHeard}
+              labelUnclear={feedback !== null && failure === null && !feedback.countMismatch && !feedback.nothingHeard}
               heardTone={column.kind === 'syllable' ? result?.syllables[column.index]?.detected ?? null : null}
             />
           ))}
@@ -210,7 +210,7 @@ export const SpeakCard = memo(function SpeakCard(props: SpeakCardProps) {
           <View layout={{ height: MIC - size.bottomBarHeight }} />
           <BottomBar gap={space.s12}>
             <IconButton icon="retry" label="Try again" hit={56} onPress={start} />
-            <Pill label="Next" onPress={next} />
+            {grade === null ? grades : <Pill label="Next" onPress={next} />}
           </BottomBar>
         </>
       ) : (

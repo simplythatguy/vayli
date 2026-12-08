@@ -4,7 +4,8 @@
 //
 // What the recogniser can honestly say (platform.md §10.3): it almost never calls a right tone wrong, and it
 // catches only a minority of wrong ones. So a result reads as what sounded right, what was clearly different,
-// and what it could not tell; an unclear syllable is never shown or graded as a mistake.
+// and what it could not tell; an unclear syllable is never shown or graded as a mistake. Good is given
+// automatically only when every tone is a strong match (`SURE_MATCH`); on weaker evidence the owner grades.
 //
 // Which recorder a card gets (`getToneRecorder`):
 // - the native one, once startup code registers it with `setToneRecorder`;
@@ -139,6 +140,8 @@ export type SyllableCall = 'right' | 'different' | 'unclear'
 
 export interface ToneFeedback {
   readonly calls: readonly SyllableCall[]
+  /** Every syllable sounded right on strong evidence (`SURE_MATCH`): Good can be given without the owner. */
+  readonly sure: boolean
   /** Per syllable: it sounded right (`calls[i] === 'right'`). */
   readonly matched: readonly boolean[]
   readonly right: number
@@ -160,6 +163,17 @@ const SHAPE_WORDS: Readonly<Record<Tone, string>> = {
   4: 'falls',
   5: 'is short and light',
 }
+
+/**
+ * The least confidence (the recogniser's reliability × the expected tone's probability) at which a match counts as
+ * strong evidence. The recogniser says "match" from a probability of 0.10, leaning towards the learner; that is
+ * right for the words on the card ("sounded right") but too weak to grade Good. Chosen on the tone probe's own
+ * runs (`tools/tone-probe/.build/tone-probe batch`, the core's verdict rule replayed with a syllable asked as each
+ * other tone, docs/DESIGN-SYSTEM.md 14.5): on the synthetic set an attempt with one wrong tone was graded Good 68.1 %
+ * of the time with every match accepted, 4.3 % at 0.3; right attempts stay Good automatically 76.2 % of the time
+ * (98.3 % before), and the rest go to the owner's own grade.
+ */
+export const SURE_MATCH = 0.3
 
 function matches(expected: Tone, detected: Tone | null): boolean {
   if (detected === null) return false
@@ -183,7 +197,9 @@ export function toneFeedback(expected: readonly ExpectedSyllable[], result: Atte
   const unclear = count('unclear')
   const total = expected.length
   const nothingHeard = result.nothingHeard ?? result.syllables.every((s) => s.detected === null && s.verdict === undefined)
-  const base = { calls, matched: calls.map((c) => c === 'right'), right, different, unclear, total, nothingHeard, countMismatch, allMatched: total > 0 && right === total }
+  const allMatched = total > 0 && right === total
+  const sure = allMatched && expected.every((_, i) => (result.syllables[i]?.confidence ?? 0) >= SURE_MATCH)
+  const base = { calls, sure, matched: calls.map((c) => c === 'right'), right, different, unclear, total, nothingHeard, countMismatch, allMatched }
   const miss = calls.indexOf('different')
   const fix = miss < 0 ? '' : `${expected[miss]!.text} ${SHAPE_WORDS[expected[miss]!.tone]}.`
   let line: string
@@ -196,17 +212,69 @@ export function toneFeedback(expected: readonly ExpectedSyllable[], result: Atte
 }
 
 /**
- * The grade a speaking attempt records with the scheduler, from the tones Ting could judge: every judged tone right
- * is Good, at least half is Hard, less is Again. An unclear syllable counts neither way. Nothing judged (all unclear,
- * or the wrong number of syllables) is Hard: the owner said it and Ting cannot tell; nothing heard is Again. Easy is
- * never given automatically; the owner can self-grade when there is no recorder.
+ * The grade a speaking attempt records with the scheduler, or `null` when the owner grades it. A tone clearly
+ * different is strong evidence (the recogniser says so only when sure): at least half the judged tones right is Hard,
+ * less is Again. Every tone a strong match (`sure`) is Good. Anything weaker (a match on weak evidence, an unclear
+ * syllable, the wrong number of syllables, nothing heard, a recording that failed) is the owner's grade, as on a card
+ * without a recorder. Easy is never given automatically.
  */
-export function gradeFromFeedback(feedback: ToneFeedback): 1 | 2 | 3 {
-  if (feedback.nothingHeard) return 1
+export function gradeFromFeedback(feedback: ToneFeedback): 1 | 2 | 3 | null {
   const judged = feedback.right + feedback.different
-  if (judged === 0) return 2
-  if (feedback.different === 0) return 3
-  return feedback.right / judged >= 0.5 ? 2 : 1
+  if (feedback.different > 0) return feedback.right / judged >= 0.5 ? 2 : 1
+  return feedback.sure ? 3 : null
+}
+
+/** A recording that never gave a result (refused, failed, interrupted): every syllable unclear, nothing judged. */
+export function failedAttempt(expected: readonly ExpectedSyllable[]): AttemptResult {
+  return { syllables: expected.map(() => ({ detected: null, contour: [], confidence: 0, verdict: 'unclear' })), score: 0, countMismatch: false, nothingHeard: false }
+}
+
+/** The line for a recording that failed: why, and how to fix it when the owner can. */
+export function failureLine(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  if (/microphone access is off/i.test(message)) return 'Microphone access is off. Turn it on in Settings.'
+  return 'Recording stopped. Try again.'
+}
+
+export interface AttemptOutcome {
+  readonly result: AttemptResult
+  /** The recording failed (refused, interrupted): why, in place of the summary line. */
+  readonly failure?: string
+}
+
+/**
+ * One attempt from start to result. It ends when the owner taps stop, or when the recorder stops by itself (silence,
+ * no speech, a refused start, a failure or an interruption: the native recorder sends a stop for each), and reports
+ * exactly once; a failure reports as an unclear result with the reason. `cancel` (the card left) reports nothing.
+ */
+export function runAttempt(
+  recorder: ToneRecorder,
+  expected: readonly ExpectedSyllable[],
+  onTrace: ((trace: SyllableTrace) => void) | undefined,
+  onDone: (outcome: AttemptOutcome) => void,
+): { stop(): void; cancel(): void } {
+  let done = false
+  const attempt = recorder.recordAttempt(expected, onTrace)
+  let unsubscribe: (() => void) | undefined
+  const stop = () => {
+    if (done) return
+    done = true
+    unsubscribe?.()
+    attempt.finish().then(
+      (result) => onDone({ result }),
+      (error: unknown) => onDone({ result: failedAttempt(expected), failure: failureLine(error) }),
+    )
+  }
+  unsubscribe = recorder.onAutoStop?.(stop)
+  return {
+    stop,
+    cancel() {
+      if (done) return
+      done = true
+      unsubscribe?.()
+      attempt.cancel()
+    },
+  }
 }
 
 /** Fixed results for the development fixtures (learn-07 and its unclear and count states). */

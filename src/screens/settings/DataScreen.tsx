@@ -15,8 +15,11 @@ import { bytes, count } from './model'
 
 // Accurate to what leaves the phone: the Live audio, and transcript and search text for meanings, refinement and reply
 // suggestions (src/core/gemini.ts). Only with a key; nothing is sent in the demo. Voices are numbers that never leave
-// the phone (docs/speaker-id.md §11).
-const BOUNDARY = 'History, clips and your key are kept on this iPhone. Google receives the audio while Ting listens, and the text of conversations and searches for translations, meanings and replies.'
+// the phone (docs/speaker-id.md §11). The last clause is Google's Gemini API Additional Terms (effective 2026-03-23,
+// "Unpaid Services"): on unpaid quota Google uses what is submitted to improve its products, and human reviewers may
+// read it; the API is paid only through a Cloud project with active billing.
+const BOUNDARY =
+  'History, clips and your key are kept on this iPhone. Google receives the audio while Ting listens, and the text of conversations and searches for translations, meanings and replies. On a key without billing, Google may use it to improve its products, and reviewers may read it.'
 const VOICES_BOUNDARY = 'Voices Ting learns are kept on this iPhone as numbers and never sent.'
 
 interface PendingClips {

@@ -40,3 +40,19 @@ export function toTurn(
 export function turnWords(turn: TranscriptLineData): Set<string> {
   return new Set(turn.words.map((w) => w.text))
 }
+
+interface Box {
+  readonly y: number
+  readonly height: number
+}
+
+/**
+ * Whether a List has content below its bottom edge (for its bottom soft edge; a native List reports no content
+ * height). `last` is the last turn's frame in the window, undefined while it is not bound (then it is further down);
+ * `list` is the List's own frame in the window.
+ */
+export function contentBelow(last: Box | undefined, list: Box): boolean {
+  if (last === undefined) return true
+  return last.y + last.height > list.y + list.height + 1
+}
+

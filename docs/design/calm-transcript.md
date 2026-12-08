@@ -924,7 +924,7 @@ At each chunk's opening, the column is placed **once**:
 
 - **One calm step per chunk.** When a chunk opens, the column moves up once to its new place: one programmatic scroll of the transcript's own scroll view, 280 ms on `glide`, starting on the frame the chunk's first word is laid out. Older text leaves by moving up into the soft top edge, where it goes out of focus and into the black. The edge does that, not an animation. There is no continuous crawl, no line-by-line creep, and no movement of the chunk being said. Nothing already shown re-breaks; a closed chunk never changes (10.3).
 - **The other movement is a lead line filling in.** When a lead line gains a second line, everything above the said line moves up by one line, at once, as in 10.5. It happens about once a chunk, always above where the eye rests.
-- **Faster than a comfortable step rate.** A chunk does not close at a sentence end within 1.2 s of opening (`advance.minOpenS`) if the next sentence still fits under the cap. "好。行。没问题。我来。" said in two seconds is one chunk, one step. If a forced close (the cap) makes two openings 1.2 s apart or less, the second scroll starts from where the first one is, so steps never stack.
+- **Faster than a comfortable step rate.** A sentence end always closes its chunk, however soon after the chunk opened (round 2: the earlier 1.2 s minimum open time, `advance.minOpenS`, put two sentences in one chunk, `live-03`, and Live then split differently from History; it is removed). "好。行。没问题。我来。" said in two seconds is four chunks. The stager opens each only after the one before has finished (`src/app/stage.ts`), so steps never stack: they queue.
 - **MOTION.md rule 3 says nothing slides.** A scroll of the scroll view's content is the same movement as the owner's own scroll, not a view sliding, but **the motion owner should add `chunkAdvance` to MOTION.md** as the one sanctioned programmatic scroll (Reduce Motion: instant). The earlier `chunkAdvance` of 300 ms (10.11) becomes 280 ms.
 
 ### 12.6 Long sentences (`live-para-15`, `-16`, `-17`)
@@ -955,8 +955,8 @@ At each chunk's opening, the column is placed **once**:
 
 ### 12.10 What the builders must change
 
-- **Tokens:** `rest: { fromBottom: 272, floor: 116 }` (the floor is new; `fromBottomTable` and `minFraction` go); `read: { cps: 15, minS: 1.5, takeInS: 1.0 }`; `align.enPerHan: 4.2`; `advance: { durationMs: 280, curve: 'glide', minOpenS: 1.2 }`.
-- **Core:** each chunk's read-by time (subtitle model) and predicted lead height; the spotlight rule "one on screen at a time" (it needs to know when a chunk leaves the clear area, which the feed reports); the 1.2 s minimum open time in the chunker.
+- **Tokens:** `rest: { fromBottom: 272, floor: 116 }` (the floor is new; `fromBottomTable` and `minFraction` go); `read: { cps: 15, minS: 1.5, takeInS: 1.0 }`; `align.enPerHan: 4.2`; `advance: { durationMs: 280, curve: 'glide' }` (`minOpenS` removed in round 2).
+- **Core:** each chunk's read-by time (subtitle model) and predicted lead height; the spotlight rule "one on screen at a time" (it needs to know when a chunk leaves the clear area, which the feed reports); (the 1.2 s minimum open time in the chunker was built and later removed, round 2).
 - **Feed:** the placement in 12.4 at each chunk opening (target, guard, floor, never down); one scroll per opening; the said-line anchor while lead lines fill; the tail at the pause; "Latest" with the count of new chunks.
 - **Prove it on the simulator:**
   1. Add this paragraph to `DemoLiveEngine` as a scripted conversation, with the timings of the model (`PT` in `build.mjs`: word times, English 2 s behind). Better still, use a real probe recording of a roommate's long turn.

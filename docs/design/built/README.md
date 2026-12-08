@@ -22,7 +22,7 @@ Every mockup state that a fixture can force, on the current build, in both appea
 | State | Difference | Why |
 |---|---|---|
 | live-03, 04, 05, 06, 07, 11, 13, 14, 15, 17, 28, 32–35 | The conversation sits differently in the column, and the spotlight or gloss is on another word than the mockup's (live-14: the mockup glosses 牛奶) | The fixture feeds the mockup's lines through the real feed and learning core; the core picks the spotlight by its own spacing rule, and the column keeps the newest chunk at the rest line |
-| live-11, live-32 | The quick-view toggles carry one word under each icon (Sound, Marks, Said) | Round 1, APP 7: the icons alone could be misread (minimal-ui rule 4) |
+| live-11, live-32 | The quick-view toggles carry one word under each icon (Spelling, Marks, Said) | Round 1, APP 7: the icons alone could be misread (minimal-ui rule 4); round 2: "Sound" read as audio on or off, so the first is "Spelling", as in Settings (the captures from round 1 still show "Sound") |
 | learn-01 | Wall words are one character apart (40 pt), not 24 | Round 1, APP 5: at 0.6 em a one-character word read as part of its neighbour |
 | history-02 | The first turn is Speaker 2's, not Lin's | Fixture order |
 | settings-05, settings-08 | Longer boundary sentence | Round 1, APP 3: it now says what reaches Google |
@@ -35,6 +35,7 @@ Every mockup state that a fixture can force, on the current build, in both appea
 
 - `route-turn-by-turn`, `route-airpod-and-speaker`, `route-buds-guess`: the ear row's route states (they replace the old `live-14-turn-by-turn`, `live-15/22-airpod-and-speaker`, `live-16/23-buds-guess`, `live-21-turn-by-turn` captures, which showed rejected designs and were removed with `live-16-table`).
 - `voices-unknown`, `voices-provisional`, `voices-confirmed`, `voices-owner`: speaker recognition (docs/speaker-id.md). Lin's Chinese, the owner's English, Lin's English, the owner's Chinese, Speaker 2. Unknown and provisional: by language, as `live-22` / `live-24` show. Confirmed (voices known, the owner not yet): still by language, each named voice with a quiet "This is me". Owner known: by voice, as `live-23` / `live-25` show: Lin's English leads in English with her name; the owner's Chinese leads in Chinese with no name and no spotlight.
+- Round 2 (R2-APP, 2026-12-07, Debug build, both appearances): `history-02-conversation` (the bottom soft edge now on: the last turn goes out of focus where it runs past the bottom), `live-03-speaking` (the milk turn is three sentence chunks and the one being said, now that the core closes a chunk at every sentence end), `live-32-view-toggles` (the first toggle reads Spelling), `voices-confirmed` ("This is me" on the most recent named turn only), `learn/learn-07-speak-result-failed` (a recording that failed: the reason once, the targets drawn, the grade bar). Recordings `motion/after5-voices-para-*` and `motion/after5-voices-back-*` (Release): names arriving and changing mid-stream, measured in `docs/MOTION.md`.
 - `settings-speakers-voices-*`, `settings-data-voices`: the Speakers page on the voiceprints (owner first as "You"; nothing listed until a voice is confirmed) and Data and privacy with "Voices", "Forget voices" and the voices sentence.
 - `settings-output-auto-guess`, `settings-main-two-buds`, `first-key-rejected`.
 

@@ -3,7 +3,8 @@ import { describe, expect, test } from 'bun:test'
 import { Cadence, leadWords, SAID_SETTLED, StagedFeed, type StageClock } from '../stage'
 import { LiveFeed } from '../liveFeed'
 import { RevealTrace } from '../revealTrace'
-import { BACK, createFixtureCore, streamParagraph, streamTurns, type StreamClock } from '../../screens/live/fixtures'
+import { BACK, createFixtureCore, streamDecisions, streamParagraph, streamTurns, type StreamClock } from '../../screens/live/fixtures'
+import { createVoices, fixtureVoiceBook } from '../voices'
 import { transcript } from '../../theme/tokens'
 import type { LineWord, TranscriptChunk, TranscriptLineData } from '../../ui/transcript/types'
 import { joinEnglish, splitWords } from '../../ui/transcript/words'
@@ -121,6 +122,22 @@ describe('cadence', () => {
 })
 
 describe('settled reveal', () => {
+  test('a turn is reported presented once, when its first chunk opens (turns already there at start: at once)', () => {
+    const clock = fakeClock()
+    const src = source([turn('old', [chunk('o1', C2, 'It stopped halfway.', '', true)], true)])
+    const presented: string[] = []
+    new StagedFeed(src, { clock, stepMs: 280, onPresented: (id) => presented.push(id) })
+    expect(presented).toEqual(['old'])
+    const old = src.getLines()[0]!
+    src.set([old, turn('t', [chunk('c1', C1, '', '', false)])])
+    // Said text without a settled translation word: nothing of 't' is on screen, so it is not presented.
+    expect(presented).toEqual(['old'])
+    src.set([old, turn('t', [chunk('c1', C1, '', 'Listen, the washing machine broke', false)])])
+    expect(presented).toEqual(['old', 't'])
+    src.set([old, turn('t', [chunk('c1', C1, 'Listen, the washing machine broke again.', '', true)])])
+    expect(presented).toEqual(['old', 't'])
+  })
+
   test('lead words first, the said line once the chunk has closed, then the next chunk', () => {
     const clock = fakeClock()
     const src = source()
@@ -309,6 +326,78 @@ describe('never a flush', () => {
       expect(seen.words.length).toBeGreaterThan(which === 'paragraph' ? 250 : 50)
       expect(seen.most(FRAME)).toMatchObject({ count: 1 })
       expect(seen.most(100).count).toBeLessThanOrEqual(2)
+    })
+  }
+})
+
+describe('names arriving and changing mid-stream (speaker recognition)', () => {
+  for (const which of ['voices-para', 'voices-back-stream'] as const) {
+    test(`${which}: a name may come, change or go; nothing shown changes side, lead or text, and no burst`, () => {
+      let t = 0
+      type Timer = { at: number; fn: () => void; every?: number; dead?: boolean }
+      const timers: Timer[] = []
+      const clock: StreamClock & StageClock = {
+        now: () => t,
+        every(fn, ms) {
+          const timer: Timer = { at: t + ms, fn, every: ms }
+          timers.push(timer)
+          return () => void (timer.dead = true)
+        },
+        later(fn, ms) {
+          const timer: Timer = { at: t + ms, fn }
+          timers.push(timer)
+          return () => void (timer.dead = true)
+        },
+      }
+      const voices = createVoices(fixtureVoiceBook(which === 'voices-para' ? 'owner' : 'confirmed'))
+      const feed = new LiveFeed({ core: createFixtureCore('beginner'), speakerName: () => 'Lin', now: () => t, speakers: voices.turns, ownerUnknown: () => voices.ownerUnknown() })
+      voices.onLabels((updates) => feed.relabel(updates.map((u) => u.turnId)))
+      const activity = { value: { silent: false, conversation: true }, get() { return this.value }, set(v: { silent: boolean; conversation: boolean }) { this.value = v } }
+      const staged = new StagedFeed({ getLines: () => feed.getLines(), subscribe: (fn) => feed.subscribe(() => fn()) }, { clock, stepMs: 280, onPresented: (id) => feed.markPresented(id) })
+      const seen = new RevealTrace()
+      staged.subscribe(() => seen.observe(staged.getLines(), t))
+      // Every value a shown turn's name line, side and chunk text took.
+      const names = new Map<string, Set<string>>()
+      const sides = new Map<string, Set<string>>()
+      const leads = new Map<string, string>()
+      staged.subscribe(() => {
+        for (const line of staged.getLines()) {
+          ;(names.get(line.id) ?? names.set(line.id, new Set()).get(line.id)!).add(line.speaker ?? '')
+          ;(sides.get(line.id) ?? sides.set(line.id, new Set()).get(line.id)!).add(line.source)
+          for (const chunk of line.chunks ?? []) {
+            const lead = `${chunk.lead ?? ''}|${chunk.words.map((w) => w.text).join('')}`
+            const key = `${line.id}#${chunk.id}`
+            if (chunk.closed && !leads.has(key)) leads.set(key, lead)
+            if (chunk.closed) expect(lead).toBe(leads.get(key)!)
+          }
+        }
+      })
+      const decide = streamDecisions(which, voices)!
+      if (which === 'voices-para') streamParagraph(feed, activity, false, clock, decide)
+      else streamTurns(feed, BACK, activity, clock, decide)
+      for (;;) {
+        timers.sort((a, b) => a.at - b.at)
+        const next = timers.find((x) => !x.dead)
+        if (next === undefined || next.at > 90_000) break
+        t = next.at
+        if (next.every !== undefined) next.at += next.every
+        else next.dead = true
+        next.fn()
+      }
+      expect(seen.most(1000 / 60)).toMatchObject({ count: 1 })
+      expect(seen.most(100).count).toBeLessThanOrEqual(2)
+      expect(staged.revisions).toBe(0)
+      for (const set of sides.values()) expect(set.size).toBe(1)
+      const changed = [...names.values()].filter((set) => set.size > 1)
+      expect(changed.length).toBeGreaterThan(0)
+      if (which === 'voices-para') {
+        const para = [...names.get('fixture-para')!]
+        expect(para.some((n) => n.startsWith('Speaker 2 · '))).toBe(true)
+        expect(para.at(-1)).toMatch(/^Lin · /)
+      } else {
+        // The owner is not known: "This is me" sits on one turn at a time.
+        expect(feed.getLines().filter((l) => l.offerIsMe === true).length).toBe(1)
+      }
     })
   }
 })

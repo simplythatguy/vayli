@@ -116,7 +116,7 @@ function stagerFor(session: LiveSession): StagedFeed {
   if (staged === undefined) {
     staged = new StagedFeed(
       { getLines: () => session.feed.getLines(), subscribe: (fn) => session.feed.subscribe(() => fn()) },
-      { stepMs: transcript.step.glideMs, reduced: isReducedMotion },
+      { stepMs: transcript.step.glideMs, reduced: isReducedMotion, onPresented: (id) => session.feed.markPresented(id) },
     )
     stagers.set(session, staged)
   }
@@ -230,6 +230,7 @@ export const Feed = memo(function Feed(props: FeedProps) {
   const onSpeakerPress = useCallback((line: TranscriptLineData) => latest.current.onSpeakerPress?.(line), [])
   const onAckPress = useCallback((ack: TranscriptAck, line: TranscriptLineData) => latest.current.onAckPress?.(ack, line), [])
   // "This is me" on a turn's name while the owner is not known yet (docs/speaker-id.md §8.5).
+  // On a roommate's turn, and on a turn drawn on the owner's side that a later decision named (src/app/liveFeed.ts).
   const onIsMe = useCallback((line: TranscriptLineData) => latest.current.session.claimTurn(line.id), [])
 
   const renderers = useMemo<ListRenderers<Rows>>(
@@ -246,7 +247,7 @@ export const Feed = memo(function Feed(props: FeedProps) {
           {...(latest.current.holdWord === undefined ? {} : { holdWord: latest.current.holdWord })}
           spacing={item.data.last ? 0 : size.turnGap}
           {...(item.data.room === undefined ? {} : { room: item.data.room })}
-          {...(item.data.line.source === 'roommate' ? { onSpeakerPress, onIsMe } : {})}
+          {...(item.data.line.source === 'roommate' || item.data.line.speaker !== undefined ? { onSpeakerPress, onIsMe } : {})}
           {...(item.data.renaming ? { speakerEditor: latest.current.renaming?.editor } : {})}
         />
       ),
