@@ -1,13 +1,12 @@
 import Foundation
 
 /// Remembers when translated speech is audible from the phone's loudspeaker, so microphone
-/// audio captured then is not sent to the session that would translate it back, and captions of
-/// it are ignored. Times are monotonic ms at the ear (output latency included).
+/// audio captured then is not sent to the session that would translate it back (unless someone talks
+/// over it: `CaptureGate`). Captions are judged by their text (`EchoText`), not by these windows.
+/// Times are monotonic ms at the ear (output latency included).
 struct EchoGate {
   /// Room echo and decay after the speaker stops.
   static let tailMs = 300.0
-  /// Echo captions arrive up to ~3 s after the playback (simulator echo run); ignore them this long after.
-  static let captionLagMs = 3000.0
 
   private(set) var windows: [(start: Double, end: Double)] = []
 
@@ -29,10 +28,5 @@ struct EchoGate {
   /// Whether audio captured during `fromMs..<toMs` may contain the speaker's playback.
   func overlapsPlayback(fromMs: Double, toMs: Double) -> Bool {
     windows.contains { fromMs < $0.end + Self.tailMs && toMs > $0.start }
-  }
-
-  /// Whether a caption received at `atMs` may describe the speaker's playback.
-  func coversCaption(atMs: Double) -> Bool {
-    windows.contains { atMs >= $0.start && atMs <= $0.end + Self.tailMs + Self.captionLagMs }
   }
 }

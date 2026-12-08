@@ -15,4 +15,9 @@ struct EngineCounters: Equatable {
   var heldDroppedMs = 0.0
   var speakerMutedMs = 0.0
   var speakerHoldMsMax = 0.0
+  /// Talk-over (docs/live-engine.md §4): times the loudspeaker's voice was paused for someone speaking over
+  /// it, the audio it kept for later, and the detector's numbers (nil when the detector is off).
+  var talkOvers = 0
+  var talkOverPausedMs = 0.0
+  var talkOver: TalkOverDetector.Stats?
 }

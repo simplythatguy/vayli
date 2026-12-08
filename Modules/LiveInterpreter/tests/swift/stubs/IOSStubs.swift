@@ -8,6 +8,7 @@ final class AudioSessionController {
   var onAppActive: (() -> Void)?
   static var isOtherAudioPlaying: Bool { false }
   var onMediaServicesReset: (() -> Void)?
+  var onVolumeChange: (() -> Void)?
   var isMonoAudioEnabled = false
   init(queue: DispatchQueue) {}
   func activate(wantsDualRoute: Bool) throws -> Activation { Activation(ports: [], isDualRoute: false) }

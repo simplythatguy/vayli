@@ -35,3 +35,7 @@ mkdir -p "$out"
   $(for name in UtteranceTracker Utterance SpokenLanguage LanguageFamily ScriptRuns TranscriptCleaner TranscriptUpdate TimingRecord; do printf '%s ' "$here/../../android/src/main/java/com/margelo/nitro/app/liveinterpreter/core/$name.kt"; done) \
   "$here/TrackerLateCheck.kt" 2>&1 | grep -v '^warning' || true
 "$java" -cp "$out:$stdlib" TrackerLateCheckKt "$here/../fixtures/conversations.tsv"
+"$java" -cp "$cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp "$stdlib" -d "$out" \
+  $(for name in TalkOver CaptureGate EchoText WavCodec; do printf '%s ' "$here/../../android/src/main/java/com/margelo/nitro/app/liveinterpreter/core/$name.kt"; done) \
+  "$here/stubs/LiveProtocolRatesStub.kt" "$here/TalkOverCheck.kt" 2>&1 | grep -v '^warning' || true
+"$java" -cp "$out:$stdlib" TalkOverCheckKt "$root/tools/live-probe/clips"

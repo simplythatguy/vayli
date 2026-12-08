@@ -169,6 +169,23 @@ do {
   short.played("好的，明天见。", atMs: 0)
   check(short.isEcho("好的", atMs: 1200), "two characters at the echo's place: echo (the phone's own 好的)")
   check(!short.isEcho("好的", atMs: 2400), "the same two characters again, behind the echo: kept (the roommate's 好的)")
+  // One character: echo only as the next played character after the last echo fragment.
+  var single = EchoText()
+  single.played("我买了牛奶和鸡蛋。", atMs: 0)
+  check(single.isEcho("我", atMs: 2800) && single.isEcho("买了牛奶", atMs: 3800), "the echo split as 我 + 买了牛奶: both caught")
+  check(!single.isEcho("对", atMs: 4000) && !single.isEcho("嗯", atMs: 4200), "a reply's 对 and 嗯: kept")
+  // A one-character reply that equals the phone's next word is taken for echo (a known cost), but the phone's
+  // own echo that follows is still caught.
+  var chance = EchoText()
+  chance.played("是的。是的。", atMs: 0)
+  check(chance.isEcho("是", atMs: 2600), "the reply 是 before the echo arrives: taken for echo (the cost)")
+  check(chance.isEcho("是的", atMs: 2800), "the phone's own 是的 right after it: still caught")
+  // A reply repeating two or more of the phone's words before their echo arrives loses those words' caption
+  // (a known cost); the phone's echo of the whole sentence after it is still caught.
+  var reuse = EchoText()
+  reuse.played("你要去商店吗？", atMs: 0)
+  check(reuse.isEcho("去商店", atMs: 2500), "the reply 去商店 before the echo arrives: taken for echo (the cost)")
+  check(reuse.isEcho("你要去商店吗", atMs: 2900), "the phone's whole sentence after it: still caught")
 }
 
 // LoudspeakerReference: placed in time, summed, cut when a voice pauses.

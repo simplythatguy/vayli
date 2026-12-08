@@ -15,7 +15,9 @@ import com.margelo.nitro.app.liveinterpreter.core.ReactionSettings
 import com.margelo.nitro.app.liveinterpreter.core.ReactionSignals
 import com.margelo.nitro.app.liveinterpreter.core.VoiceGuard
 import com.margelo.nitro.app.platform.PlaybackNotice
+import com.margelo.nitro.app.liveinterpreter.core.CaptureGate
 import com.margelo.nitro.app.liveinterpreter.core.CloseReason
+import com.margelo.nitro.app.liveinterpreter.core.TalkOverDetector
 import com.margelo.nitro.app.liveinterpreter.core.EchoGate
 import com.margelo.nitro.app.liveinterpreter.core.EchoText
 import com.margelo.nitro.app.liveinterpreter.core.LanguageFamily
@@ -85,6 +87,13 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   private var lastEarbudsConnected: Boolean? = null
   private var turns = TurnTaking()
   private var echoText = EchoText()
+  // Talk-over (docs/live-engine.md §4, LiveEngine.swift): the detector, the microphone path's gate, and the
+  // loudspeaker voices paused for a talker until they stop.
+  private var talkOver: TalkOverDetector? = null
+  private var captureGate = CaptureGate(null)
+  private val talkOverHeld = HashSet<String>()
+  private var talkOverCount = 0
+  private var talkOverPausedMs = 0.0
   private var deviceCallback: AudioDeviceCallback? = null
   private var capturedSamples = 0L
   private var lastCaptureEndMs = 0.0
@@ -179,6 +188,11 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     capturedSamples = 0
     echoGates.clear()
     echoText = EchoText()
+    talkOver = TalkOverDetector()
+    captureGate = CaptureGate(talkOver)
+    talkOverHeld.clear()
+    talkOverCount = 0
+    talkOverPausedMs = 0.0
     turns = TurnTaking()
     manualMode = null
     synchronized(snapshotLock) {
@@ -191,6 +205,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
       config.ownerLanguage.stringValue to TranslationVoice(config.ownerLanguage.stringValue, spill),
       config.otherLanguage.stringValue to TranslationVoice(config.otherLanguage.stringValue, spill),
     )
+    for ((target, voice) in voices) voice.onTrackAudio = { pcm, startMs, rate -> loudspeakerPlays(pcm, target, startMs, rate) }
     setState(LiveState.CONNECTING, LiveIssue.NONE, "Opening both sessions")
     val pendingLimit = (MAX_GAP_SECONDS * 1000 / chunkMs).toInt()
     sessions = listOf(config.ownerLanguage, config.otherLanguage).map { language ->
@@ -424,6 +439,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
 
   private fun stopEverything() {
     ticking = false
+    captureGate.flush()
+    talkOverHeld.clear()
     PlaybackNotice.remove(platformListener)
     abandonFocus()
     fileInput?.stop()
@@ -487,11 +504,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   private fun speakerPlayback(fromMs: Double, toMs: Double): List<String> =
     echoGates.filter { (target, gate) -> isSpeakerVoice(target) && gate.overlapsPlayback(fromMs, toMs) }.keys.toList()
 
-  private fun isCaptionEcho(text: String, language: String, atMs: Double): Boolean {
-    val family = ScriptFamily.of(text).languageFamily ?: LanguageFamily.of(language)
-    if (echoText.isEcho(text, atMs)) return true
-    return echoGates.any { (target, gate) -> isSpeakerVoice(target) && LanguageFamily.of(target) == family && gate.coversCaption(atMs) }
-  }
+  /** A source caption whose text is what the loudspeaker voice said, heard back ([EchoText]); not a time window. */
+  private fun isCaptionEcho(text: String, atMs: Double): Boolean = echoText.isEcho(text, atMs)
 
   /** [connection]: which of the session's connections sent it; logged with the utterance each transcript was given to. */
   private fun serverEvent(event: ServerEvent, session: TranslateSession, connection: Int, receivedMs: Double) {
@@ -521,7 +535,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
         voiceGuard.translation(session.target, tracker.lastTranslationUsable, receivedMs)
       }
       ServerEvent.TranscriptKind.INPUT -> {
-        if (!isCaptionEcho(event.text, event.language, receivedMs)) {
+        if (!isCaptionEcho(event.text, receivedMs)) {
           val update = tracker.source(event.text, event.language, session.target, receivedMs, connection)
           Log.i(TAG, "input ${session.target} connection $connection -> ${update?.utteranceId ?: "-"}")
           val cleaned = TranscriptCleaner.clean(event.text)
@@ -540,7 +554,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     val voiced = AudioLevel.voicedSpan(pcm, LiveProtocol.OUTPUT_SAMPLE_RATE)
     val scheduled = voice.enqueue(pcm, voiced, route?.outputLatencyMs ?: 0.0) ?: return
     if (voiced == null) return
-    if (isSpeakerVoice(target)) echoGates.getOrPut(target) { EchoGate() }.addPlayback(scheduled.voicedStartMs, scheduled.voicedEndMs)
+    // A held voice is not heard: its window is added when it is released, so it must not silence the microphone meanwhile.
+    if (isSpeakerVoice(target) && !voice.isHeld) echoGates.getOrPut(target) { EchoGate() }.addPlayback(scheduled.voicedStartMs, scheduled.voicedEndMs)
     updateTurns()
     val voicedReceivedMs = receivedMs + voiced.first * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE
     tracker.translationAudio(target, voicedReceivedMs, scheduled.voicedStartMs)?.let(::recordTiming)
@@ -627,6 +642,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
         pausedSinceMs = MonotonicClock.nowMs()
         emitMeter(MonotonicClock.nowMs(), true)
         voices.values.forEach { it.hold() }
+        talkOverHeld.clear()
         setState(LiveState.PAUSED, LiveIssue.OTHERAUDIO, "Another app took the audio")
       }
       AudioPause.Action.RESUME -> {
@@ -653,36 +669,86 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
       val toMs = captureTime(start + chunk.size)
       val audible = speakerPlayback(fromMs, toMs)
       val ownPlayback = platformGate.overlapsPlayback(fromMs, toMs)
-      val isEcho = audible.isNotEmpty() || ownPlayback
       if (ownPlayback) platformGatedMs += chunk.size * 1000.0 / LiveProtocol.INPUT_SAMPLE_RATE
-      if (isEcho) speechKnownSinceMs = toMs
-      // The detector is frozen while the loudspeaker plays (see LiveEngine.swift).
-      val events = if (isEcho) emptyList() else vad.process(chunk, start)
-      // While the loudspeaker plays, the owner's-language session hears silence instead.
-      val message = LiveProtocol.audioMessage(chunk)
-      val outgoing = sessions.map { session ->
-        if (ownPlayback || audible.any { it != session.target }) LiveProtocol.audioMessage(ShortArray(chunk.size)) else message
-      }
-      val sentMs = MonotonicClock.nowMs()
-      send(outgoing)
       ring?.append(chunk)
       inputLevel = AudioLevel.level(chunk)
-      // Connection rotation opens and switches at quiet moments (RotationPlan).
-      val unvoicedMs = (vad.analysedEnd - vad.lastVoicedEnd) * 1000.0 / LiveProtocol.INPUT_SAMPLE_RATE
-      sessions.forEach { it.speech(unvoicedMs) }
-      if (!isEcho && vad.isSpeaking) {
-        turns.heardSpeech(toMs)
-        lastSpeechMs = toMs
-      }
-      for (event in events) {
-        when (event) {
-          is VoiceActivity.Event.Onset -> if (!isEcho) tracker.speechStarted(captureTime(event.sample), sentMs, event.sample)
-          is VoiceActivity.Event.Offset -> tracker.speechEnded(captureTime(event.sample), event.sample)
-        }
-      }
+      val gated = CaptureGate.Chunk(chunk, start, fromMs, toMs, audible, ownPlayback)
+      // A session whose own language is playing (or every session, when nothing plays) hears the chunk at once;
+      // a session that would translate the phone's voice back waits for the gate's decision (LiveEngine.swift).
+      val message = LiveProtocol.audioMessage(chunk)
+      sessions.filter { gated.isImmediate(it.target) }.forEach { it.send(message) }
+      val (decided, onset) = captureGate.push(gated)
+      onset?.let(::talkOverStarted)
+      decided.forEach(::deliver)
     }
     measure(samples)
     emitLevel()
+  }
+
+  /** A chunk the capture gate decided: the waiting sessions get it (or silence); the detector sees it unless it is echo. */
+  private fun deliver(chunk: CaptureGate.Chunk) {
+    val silence = LiveProtocol.audioMessage(ShortArray(chunk.samples.size))
+    val real = LiveProtocol.audioMessage(chunk.samples)
+    sessions.filter { !chunk.isImmediate(it.target) }.forEach { it.send(if (chunk.isSilenced(it.target)) silence else real) }
+    val sentMs = MonotonicClock.nowMs()
+    val isEcho = chunk.decision == CaptureGate.Decision.ECHO
+    if (isEcho) speechKnownSinceMs = chunk.toMs
+    // The detector is frozen while the loudspeaker plays (see LiveEngine.swift); speech over it is heard.
+    val events = if (isEcho) emptyList() else vad.process(chunk.samples, chunk.start)
+    // Connection rotation opens and switches at quiet moments (RotationPlan).
+    val unvoicedMs = (vad.analysedEnd - vad.lastVoicedEnd) * 1000.0 / LiveProtocol.INPUT_SAMPLE_RATE
+    sessions.forEach { it.speech(unvoicedMs) }
+    if (!isEcho && vad.isSpeaking) {
+      turns.heardSpeech(chunk.toMs)
+      lastSpeechMs = chunk.toMs
+    }
+    for (event in events) {
+      when (event) {
+        is VoiceActivity.Event.Onset -> tracker.speechStarted(captureTime(event.sample), sentMs, event.sample)
+        is VoiceActivity.Event.Offset -> tracker.speechEnded(captureTime(event.sample), event.sample)
+      }
+    }
+  }
+
+  /** What a voice writes to its track; heard from the loudspeaker, it is the talk-over detector's reference. */
+  private fun loudspeakerPlays(pcm: ShortArray, target: String, startMs: Double, rate: Double) {
+    val detector = talkOver ?: return
+    if (!isSpeakerVoice(target)) return
+    detector.reference.add(com.margelo.nitro.app.liveinterpreter.core.Resample.to16k(pcm, rate), startMs + (route?.outputLatencyMs ?: 0.0))
+  }
+
+  /** Someone talks over the loudspeaker: its voice pauses at once and keeps what it had not played (LiveEngine.swift). */
+  private fun talkOverStarted(onset: TalkOverDetector.Onset) {
+    val nowMs = MonotonicClock.nowMs()
+    val stopMs = nowMs + (route?.outputLatencyMs ?: 0.0)
+    val paused = ArrayList<String>()
+    for ((target, voice) in voices) {
+      if (!isSpeakerVoice(target) || target in talkOverHeld || voice.isHeld) continue
+      val kept = voice.waitingMs(nowMs)
+      voice.hold()
+      echoGates[target]?.close(stopMs)
+      talkOverHeld.add(target)
+      talkOverPausedMs += kept
+      paused.add("$target (${kept.toInt()} ms kept)")
+    }
+    talkOver?.reference?.cut(stopMs)
+    talkOverCount += 1
+    val stats = talkOver?.stats
+    Log.i(TAG, "talk-over $talkOverCount: speech over the loudspeaker since ${(nowMs - onset.atMs).toInt()} ms ago, decided after ${(onset.decidedAtMs - onset.atMs).toInt()} ms; paused ${paused.joinToString()}; echo delay ${stats?.delayMs} ms, bands ready ${stats?.readyBands}/6, closest echo-only frame ${stats?.closestFalseDb} dB")
+  }
+
+  /** The talker stopped (no speech for TurnTaking.WINDOW_MS): the paused voice plays the rest; in speaker turns the turn taking does. */
+  private fun resumeAfterTalkOver(nowMs: Double) {
+    if (talkOverHeld.isEmpty() || vad.isSpeaking || nowMs - lastSpeechMs < TurnTaking.WINDOW_MS) return
+    val latency = route?.outputLatencyMs ?: 0.0
+    if (resolution.mode != ModeResolver.Mode.SPEAKER_TURNS) {
+      for (target in talkOverHeld) {
+        val content = voices[target]?.release() ?: continue
+        if (content > 0) echoGates.getOrPut(target) { EchoGate() }.addPlayback(nowMs + latency, nowMs + latency + content)
+        Log.i(TAG, "talk-over over: $target plays the ${content.toInt()} ms it kept")
+      }
+    }
+    talkOverHeld.clear()
   }
 
   /** The listen control's meter, muted while the phone itself speaks from the loudspeaker. */
@@ -712,10 +778,6 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   }
 
   /** One chunk's messages, one per session in [sessions] order. */
-  private fun send(outgoing: List<String>) {
-    sessions.zip(outgoing).forEach { (session, message) -> session.send(message) }
-  }
-
   private fun captureTime(sample: Long) = lastCaptureEndMs - (capturedSamples - sample) * 1000.0 / LiveProtocol.INPUT_SAMPLE_RATE
 
   private fun startTicker() {
@@ -732,6 +794,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
           voiceGuard.reactionDroppedMs.values.sum(), voiceGuard.repeatDroppedMs.values.sum(), platformGatedMs,
           pausedMs + (pausedSinceMs?.let { nowMs - it } ?: 0.0),
           sessions.sumOf { it.rotations }, voices.values.sumOf { it.pendingDroppedMs },
+          talkOverCount, talkOverPausedMs,
+          talkOver?.stats?.let { it.copy(fitDb = it.fitDb.copyOf(), echoGainDb = it.echoGainDb.copyOf(), thresholdDb = it.thresholdDb.copyOf()) },
         )
         synchronized(snapshotLock) {
           playbackValue = total
@@ -739,6 +803,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
           countersValue = counters
         }
         voices.values.forEach { it.pump() }
+        resumeAfterTalkOver(nowMs)
         updateTurns()
         tracker.tick(nowMs).forEach(::publish)
         logUnplaced("", 0)

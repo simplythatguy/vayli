@@ -109,31 +109,41 @@ struct BandAnalysis {
 
 /// Talk-over: someone speaks while the phone's loudspeaker plays (docs/live-engine.md §4, "Talk-over").
 ///
-/// The microphone hears the loudspeaker. Per band, the detector learns the echo path from what is played
-/// to what the microphone hears (a normalised LMS filter over the last 320 ms of the played audio's band
-/// amplitudes, so the delay and the room's reverberation are part of it), and so expects, frame by frame,
-/// how loud the echo should be. A frame where the microphone is louder than that expectation plus the
-/// room's noise, by more than the band's threshold, in at least two bands, is "excess". The threshold is
-/// learned too: the 98th percentile of how far the microphone strays above the expectation on frames
-/// that are echo only, plus headroom, never under `marginDb`. Someone is talking over the speaker when
-/// 7 of the last 10 frames (100 ms) are excess; the onset is the first excess frame of that run.
-///
-/// It decides only once the echo path has been learned on 1.5 s of played speech (before that it never
-/// fires), and only while the speaker played within the filter's reach. All numbers are in `stats` for the
-/// on-device check.
+/// The microphone hears the loudspeaker; the detector knows what the loudspeaker plays (`reference`).
+/// - The echo's delay: the lag (−40…+270 ms) at which rises of the microphone's level line up with rises of
+///   the played audio's, as a running score per lag that moves only on clear, repeated evidence.
+/// - The echo path, per band of six: a normalised LMS filter over 160 ms of the played audio's band amplitudes
+///   around that delay (direct sound and early reverberation), learned only from frames that say something
+///   about it, and, once the band decides, allowed to rise only slowly so a talker is not learned as echo.
+/// - A frame is "excess" when the microphone is louder than the expected echo (the largest prediction over the
+///   next 30 ms) plus the room's noise by more than the band's threshold, in at least two bands that decide.
+///   A band decides once it has learned on 60 frames and predicts within 3 dB on average. The threshold is
+///   learned: the 98th percentile of how far echo-only frames stray above the expectation, plus 3 dB, never
+///   under 6 dB. Clipped frames neither decide nor teach.
+/// - Someone is talking over the speaker when 7 of the last 10 frames (100 ms) are excess; the onset is the
+///   first excess frame of that run.
+/// All numbers are in `stats` for the on-device check; measured in tests/swift/talkover.
 final class TalkOverDetector {
   struct Settings: Equatable {
     /// Lags searched for the echo's delay, in 10 ms frames: −40…+270 ms from the played audio's timestamp.
     var taps = 32
     /// The played audio may reach the microphone this many 10 ms frames before its timestamp says.
     var leadFrames = 4
-    /// Filter length around the delay: from 2 frames before it to `pathTaps − 2` after (early reverberation).
-    var pathTaps = 14
+    /// Filter length around the delay: from `pathLead` frames before it to the rest after (early reverberation).
+    var pathTaps = 16
+    var pathLead = 3
+    /// Deciding uses the largest prediction over this many frames ahead.
+    var lookAheadFrames = 3
+    /// How fast a deciding band's expected echo may rise, dB per second of learning frames.
+    var riseDbPerSecond: Float = 20
     /// Frames the delay is estimated over, and how often.
     var delayWindow = 300
-    var delayEvery = 25
-    /// Correlation the delay needs before it is trusted.
-    var delayCorrelation: Float = 0.5
+    var delayEvery = 20
+    /// Frames of played sound the first delay estimate needs.
+    var delayFrames = 60
+    /// Correlation the delay needs before it is trusted (of the envelopes' rises).
+    var delayCorrelation: Float = 0.3
+    var delayHysteresis: Float = 0.1
     /// Lowest noise floor per band (band amplitude; −80 dB): a microphone is never digitally silent.
     var noiseFloorMin: Float = 1e-4
     var stepSize: Float = 0.25
@@ -144,8 +154,10 @@ final class TalkOverDetector {
     var excessBands = 2
     var windowFrames = 10
     var fireFrames = 7
-    /// Frames of played speech the echo path must have been learned on before any decision.
-    var readyFrames = 100
+    /// Before any decision: frames the echo path learned from where the microphone was well above the noise,
+    /// and how well it must predict them by then (average error, dB).
+    var readyFrames = 60
+    var readyFitDb: Float = 3
     static let standard = Settings()
   }
 
@@ -164,6 +176,11 @@ final class TalkOverDetector {
     var learnedFrames = 0
     /// Frames where the microphone clipped (left out: neither deciding nor learning).
     var clippedFrames = 0
+    /// How well the learned path predicts the echo, per band: running average of |microphone − expected| in dB
+    /// on echo-only frames well above the noise (99 until measured). Small (a few dB) when the path is learned.
+    var fitDb: [Float] = []
+    /// Bands that take part in decisions: learned on `readyFrames` of their own frames and fitting within `readyFitDb`.
+    var readyBands = 0
     var isReady = false
     var onsets = 0
     /// The echo's delay found by correlation (ms after the played audio's timestamp; nil until found), and that correlation.
@@ -189,12 +206,16 @@ final class TalkOverDetector {
     let thresholdDb: [Float]
     let isExcess: Bool
     let isReady: Bool
+    let delayMs: Double?
   }
 
   let settings: Settings
   let reference = LoudspeakerReference()
   var onFrame: ((Frame) -> Void)?
   private(set) var stats = Stats()
+  /// The learned filter per band, by lag (measurement tools).
+  var learnedPath: [[Float]] { filter }
+  var learnedLags: Range<Int> { pathLags }
   private let bandCount = BandAnalysis.bands.count
   private var filter: [[Float]]
   private var history: [[Float]]
@@ -212,19 +233,30 @@ final class TalkOverDetector {
   private var micEnvelope: [Float] = []
   private var playedEnvelope: [Float] = []
   private var playedActive: [Bool] = []
+  private var lastMicLevel: Float = -100
+  private var lastPlayedLevel: Float = -100
   /// The echo's delay as a filter lag, once found.
   private var delayLag: Int?
+  private var lagScores: [Float] = []
+  /// Frames each band learned from while the microphone was well above the noise there.
+  private var bandFrames: [Int]
   private var frameIndex = 0
   private var fired = false
 
+  /// Largest error a deciding band learns from, as a share of its expected echo: a rise of `riseDbPerSecond`.
+  private let riseLimit: Float
+
   init(settings: Settings = .standard) {
     self.settings = settings
+    riseLimit = (pow(10, settings.riseDbPerSecond / 20 / 100) - 1) / settings.stepSize
     filter = Array(repeating: Array(repeating: 0, count: settings.taps), count: bandCount)
     history = Array(repeating: Array(repeating: 0, count: settings.taps), count: bandCount)
     noise = Array(repeating: settings.noiseFloorMin, count: bandCount)
     threshold = Array(repeating: settings.marginDb, count: bandCount)
     spread = Array(repeating: settings.marginDb - settings.headroomDb, count: bandCount)
     stats.echoGainDb = Array(repeating: -.infinity, count: bandCount)
+    stats.fitDb = Array(repeating: 99, count: bandCount)
+    bandFrames = Array(repeating: 0, count: bandCount)
     stats.thresholdDb = threshold
   }
 
@@ -284,49 +316,70 @@ final class TalkOverDetector {
     var excessDb = [Float](repeating: -.infinity, count: bandCount)
     var excessBands = 0
     let lags = pathLags
+    // Deciding compares with the largest prediction over the next `lookAheadFrames` (the played audio is known
+    // ahead): a learned path that is a little late on an isolated sound (a click, a breath after silence) must
+    // not make the phone's own sound look like a new voice.
+    let ahead = min(settings.lookAheadFrames, lags.lowerBound)
+    var bound = [Float](repeating: 0, count: bandCount)
     for band in 0..<bandCount {
-      var estimate: Float = 0
       var power: Float = 0
-      for tap in lags {
-        let value = history[band][tap]
-        estimate += filter[band][tap] * value
-        power += value * value
+      for tap in lags { power += history[band][tap] * history[band][tap] }
+      for shift in 0...ahead {
+        var estimate: Float = 0
+        for tap in lags { estimate += filter[band][tap] * history[band][tap - shift] }
+        if shift == 0 { expected[band] = estimate }
+        bound[band] = max(bound[band], estimate)
       }
-      expected[band] = estimate
       energy[band] = power
-      let ratio = 20 * log10((mic[band] + 1e-7) / (estimate + noise[band] * 2 + 1e-7))
+      let ratio = 20 * log10((mic[band] + 1e-7) / (bound[band] + noise[band] * 2 + 1e-7))
       excessDb[band] = ratio - threshold[band]
-      if excessDb[band] > 0 { excessBands += 1 }
+      if excessDb[band] > 0 && isBandReady(band) { excessBands += 1 }
     }
     let isExcess = stats.isReady && !clipped && excessBands >= settings.excessBands
-    // Learn the echo path and the threshold on frames that are echo only, once the delay is known.
-    let strong: Float = 1e-6 * Float(lags.count)
+    // Learn the echo path and the threshold on frames that are echo only, once the delay is known. A frame where
+    // any deciding band already looks like someone else (one band above its threshold) teaches nothing: a
+    // talker who has not been caught yet must not be learned as echo.
     var learned = false
-    for band in 0..<bandCount where energy[band] > strong && delayLag != nil {
-      if isExcess || fired || clipped { continue }
-      var error = max(0, mic[band] - noise[band]) - expected[band]
-      if stats.isReady { error = min(error, expected[band]) }
-      let step = settings.stepSize * error / (energy[band] + strong)
-      for tap in lags { filter[band][tap] = max(0, filter[band][tap] + step * history[band][tap]) }
-      // The threshold follows the echo-only frames' spread once the path is half learned, so it is
-      // learned when deciding begins (and not inflated by the first, unfitted frames).
-      if stats.learnedFrames >= settings.readyFrames / 2 {
-        let ratio = excessDb[band] + threshold[band]
-        spread[band] += ratio > spread[band] ? settings.quantileStepDb * settings.quantile : -settings.quantileStepDb * (1 - settings.quantile)
-        threshold[band] = max(settings.marginDb, spread[band] + settings.headroomDb)
+    if delayLag != nil && excessBands == 0 && !fired && !clipped {
+      // The path, per band, from frames that say something about it: the microphone well above the noise in
+      // that band (how loud the echo is), or the played audio so loud there (50 dB over the noise) that a
+      // microphone at the noise means the speaker cannot make that band. A frame whose echo would sink in the
+      // noise anyway says nothing, and learning from it would pull the path toward zero.
+      let reach = settings.noiseFloorMin * settings.noiseFloorMin * Float(lags.count)
+      for band in 0..<bandCount where energy[band] > reach {
+        let heard = mic[band] > 4 * noise[band]
+        let loudPlayed = lags.contains { history[band][$0] > 300 * noise[band] }
+        guard heard || loudPlayed else { continue }
+        var error = max(0, mic[band] - noise[band]) - expected[band]
+        // Once the band decides, its expected echo rises at most `riseDbPerSecond` (it may fall at once). A real
+        // jump in the echo (the phone's volume turned up) is handled by `relearn`.
+        if isBandReady(band) { error = min(error, expected[band] * riseLimit) }
+        let step = settings.stepSize * error / (energy[band] + reach)
+        for tap in lags { filter[band][tap] = max(0, filter[band][tap] + step * history[band][tap]) }
+        let miss = abs(20 * log10((mic[band] + 1e-7) / (expected[band] + noise[band] + 1e-7)))
+        stats.fitDb[band] = stats.fitDb[band] == 99 ? miss : stats.fitDb[band] + 0.02 * (miss - stats.fitDb[band])
+        bandFrames[band] += 1
+        learned = true
       }
-      learned = true
+      // The threshold, in every band, once the path is half learned (so the first, unfitted frames do not
+      // inflate it): how far echo-only frames stray above the expectation.
+      if stats.learnedFrames >= settings.readyFrames / 2 {
+        for band in 0..<bandCount {
+          let ratio = excessDb[band] + threshold[band]
+          spread[band] += ratio > spread[band] ? settings.quantileStepDb * settings.quantile : -settings.quantileStepDb * (1 - settings.quantile)
+          threshold[band] = max(settings.marginDb, spread[band] + settings.headroomDb)
+        }
+      }
     }
     if learned {
       stats.learnedFrames += 1
-      if !stats.isReady && stats.learnedFrames >= settings.readyFrames { stats.isReady = true }
+      stats.readyBands = (0..<bandCount).filter(isBandReady).count
+      stats.isReady = stats.readyBands >= settings.excessBands
     }
-    if stats.isReady && !isExcess && !fired && !clipped {
-      let closest = excessDb.max() ?? -.infinity
-      // Two bands decide; the second largest is how close this frame came.
-      let sorted = excessDb.sorted(by: >)
-      stats.closestFalseDb = max(stats.closestFalseDb, sorted.count > 1 ? sorted[1] : closest)
-    }
+    // How close this frame came to deciding: the `excessBands`-th largest excess among the ready bands.
+    let deciding = (0..<bandCount).filter(isBandReady).map { excessDb[$0] }.sorted(by: >)
+    let margin = deciding.count >= settings.excessBands ? deciding[settings.excessBands - 1] : -.infinity
+    if stats.isReady && !isExcess && !fired && !clipped { stats.closestFalseDb = max(stats.closestFalseDb, margin) }
     stats.thresholdDb = threshold
     stats.echoGainDb = filter.map { taps in
       let sum = taps.reduce(0, +)
@@ -335,7 +388,7 @@ final class TalkOverDetector {
     if let onFrame {
       func db(_ values: [Float]) -> [Float] { values.map { 20 * log10($0 + 1e-7) } }
       onFrame(Frame(atMs: startMs, micDb: db(mic), expectedDb: db(expected), noiseDb: db(noise), thresholdDb: threshold,
-                    isExcess: isExcess, isReady: stats.isReady))
+                    isExcess: isExcess, isReady: stats.isReady, delayMs: stats.delayMs))
     }
     recent.append((isExcess, startSample, startMs))
     if recent.count > settings.windowFrames { recent.removeFirst(recent.count - settings.windowFrames) }
@@ -347,24 +400,41 @@ final class TalkOverDetector {
     guard isExcess, count >= settings.fireFrames, let first = recent.first(where: \.excess) else { return nil }
     fired = true
     stats.onsets += 1
-    let sorted = excessDb.sorted(by: >)
-    stats.lastOnsetExcessDb = sorted[settings.excessBands - 1]
+    stats.lastOnsetExcessDb = margin
     stats.lastDelayMs = endMs - first.atMs
     return Onset(sample: first.sample, atMs: first.atMs, decidedAtMs: endMs)
+  }
+
+  /// The echo path changed at once (the phone's volume, its route): the bands learn again from the next frames
+  /// and do not decide until they fit again. The delay is kept.
+  func relearn() {
+    bandFrames = Array(repeating: 0, count: bandCount)
+    stats.fitDb = Array(repeating: 99, count: bandCount)
+    stats.readyBands = 0
+    stats.isReady = false
+  }
+
+  private func isBandReady(_ band: Int) -> Bool {
+    bandFrames[band] >= settings.readyFrames && stats.fitDb[band] <= settings.readyFitDb
   }
 
   /// The filter lags in use: around the delay (none until it is found).
   private var pathLags: Range<Int> {
     guard let lag = delayLag else { return 0..<0 }
-    return max(0, lag - 2)..<min(settings.taps, lag - 2 + settings.pathTaps)
+    return max(0, lag - settings.pathLead)..<min(settings.taps, lag - settings.pathLead + settings.pathTaps)
   }
 
   /// Finds the echo's delay: the lag at which the microphone's broadband envelope correlates best with the
   /// played audio's, over the last `delayWindow` frames. When it moves, the learned filter moves with it.
   private func trackDelay(mic: [Float], played: [Float], active: Bool) {
-    func broadband(_ values: [Float]) -> Float { values.prefix(bandCount - 1).reduce(0, +) }
-    micEnvelope.append(broadband(mic))
-    playedEnvelope.append(broadband(played))
+    // Rises of the log envelope: a syllable's onset reaches the microphone first by the direct path, so rises
+    // line up at the true delay, where whole envelopes smeared by the room's reverberation peak too late.
+    func broadband(_ values: [Float]) -> Float { 20 * log10(values.prefix(bandCount - 1).reduce(0, +) + 1e-5) }
+    let micLevel = broadband(mic), playedLevel = broadband(played)
+    micEnvelope.append(max(0, micLevel - lastMicLevel))
+    playedEnvelope.append(max(0, playedLevel - lastPlayedLevel))
+    lastMicLevel = micLevel
+    lastPlayedLevel = playedLevel
     playedActive.append(active)
     let keep = settings.delayWindow + settings.taps
     if playedEnvelope.count > keep {
@@ -375,8 +445,8 @@ final class TalkOverDetector {
     guard frameIndex % settings.delayEvery == 0, micEnvelope.count > settings.taps else { return }
     let frames = settings.taps..<micEnvelope.count
     let activeFrames = frames.filter { playedActive[$0 - settings.taps / 2] }
-    guard activeFrames.count >= settings.delayWindow / 3 else { return }
-    var best: (lag: Int, correlation: Float) = (0, -1)
+    guard activeFrames.count >= settings.delayFrames else { return }
+    var correlations = [Float](repeating: 0, count: settings.taps)
     for lag in 0..<settings.taps {
       var sumMic: Float = 0, sumPlayed: Float = 0
       for frame in activeFrames { sumMic += micEnvelope[frame]; sumPlayed += playedEnvelope[frame - lag] }
@@ -388,11 +458,17 @@ final class TalkOverDetector {
         micPower += a * a
         playedPower += b * b
       }
-      let correlation = product / max(1e-12, (micPower * playedPower).squareRoot())
-      if correlation > best.correlation { best = (lag, correlation) }
+      correlations[lag] = product / max(1e-12, (micPower * playedPower).squareRoot())
     }
+    // A room's echo delay does not wander: each search moves a running score per lag by a fifth, and the delay
+    // moves only when another lag's score beats the current one's by `delayHysteresis`. Neighbouring searches
+    // share most of their frames, so one odd stretch (a click after silence) cannot move it.
+    lagScores = lagScores.isEmpty ? correlations : zip(lagScores, correlations).map { $0 + 0.2 * ($1 - $0) }
+    let bestLag = lagScores.indices.max { lagScores[$0] < lagScores[$1] }!
+    let best = (lag: bestLag, correlation: lagScores[bestLag])
     stats.delayCorrelation = best.correlation
     guard best.correlation >= settings.delayCorrelation else { return }
+    if let old = delayLag, old != best.lag, best.correlation - lagScores[old] < settings.delayHysteresis { return }
     if let old = delayLag, old != best.lag {
       let shift = best.lag - old
       filter = filter.map { taps in (0..<settings.taps).map { index in

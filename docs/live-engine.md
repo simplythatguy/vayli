@@ -172,6 +172,42 @@ session"):
     rotations the longest wait was 1,278 ms.
   The first piece that matches nothing ends the filter, as does 10 s after the switch (what is held then is delivered).
   Input transcripts and other events pass at once.
+  - **New words said again (R6, council round 6 Sol 3).** Matching words cannot tell a replay from a new sentence that
+    begins the same way (Sol: old "I will wash the dishes tonight.", fresh "I will wash the dishes" + " tomorrow."; R5
+    delivered " tomorrow." alone, and a higher threshold only moves the failure). What can is what each connection
+    *heard*. A replay translates audio from before the switch, which the replacement never transcribes: on every
+    recorded rotation its first input piece continues where the old connection's input stopped (pause runs: old
+    站旁邊的, replacement 買一個; drain: old 一起走到車, replacement 旁邊的; deadline 14-20-44: old 掃完以後, replacement
+    我們可以). New words are transcribed by the replacement before it translates them (all 221 translation starts of the
+    probe runs came after the session's own transcript of the line). So new words that match the old words can only be
+    the speaker saying those words again, and then the replacement's own input shares them with the old connection's
+    input. The rule: a run is confirmed as a replay only while the replacement's input since the switch shares no run of
+    two words or two Han characters with the old connection's input since 4 s before the handle (its output since the
+    handle translates input up to 2.5 s older: on the recorded rotations a translation piece came 1.25-2.5 s after its
+    source piece). Once it does, everything held is delivered at once, in order, and the filter ends: the owner may hear
+    a repeat, never lose new words to one. Word matching stays as the supporting evidence (a run must still match the
+    old output to be dropped). What did not decide: the time the output arrives (replays came 2.1-2.9 s after the switch
+    on the pause and cut runs, new output from 2.8 s), and when the old output came after the handle (replayed pieces
+    came up to 1.84 s after it, a piece never replayed 2.37 s after it on the same clip, but a translation can follow its
+    source by 1.25 s, so no time cut separates them).
+    **Recorded runs** (`repeat-replay.ts`): the replacement's input first shares a run with the old input 13.5-14.6 s
+    after the switch on the probe pause, cut and drain runs (the paragraph comes back to words said before), 5.5 s on
+    the deadline run 14-20-44, after its replay was decided (its first new piece came at 5.0 s), and never on the idle
+    runs; so every recorded drop stands: repeat voice heard 4,296 ms, new voice cut 0 ms, either 4,193 ms heard and 0 cut,
+    as under R5. The two simulator rotations recorded no per-connection input and are unchanged.
+    **Attacked** (tests in `tests/swift`, `tests/kotlin/RotationCheck.kt`, `tools/live-probe/tests/rotationRepeat.test.ts`):
+    Sol's case in three batchings, and the same in the Chinese session (old heard "I will wash the dishes tonight.", said
+    我今晚洗碗。; replacement hears " I will wash", says 我今晚 + 洗碗。): delivered whole. The same pieces with the replacement
+    hearing other words (我们一起): still dropped. A sentence across the switch (the old connection heard 这个周末我们一起去
+    and said "This weekend, let's go"; the replacement heard 超市买菜吧。): the part said again is dropped, " to the
+    supermarket to buy groceries." heard. A new sentence with the same opening 3 s later (我今天早上 + 买了面包。 after
+    我今天早上买了牛奶和鸡蛋。): heard whole. A held possible repeat is released the moment the replacement hears words
+    again. **What it does not survive:** two units heard again by chance (的市 in 站旁边的市场) let a replay through (heard
+    twice, the least harm; on the recorded runs the first chance match came 5.5 s after the switch, after the replays);
+    a new sentence whose source shares no two units with the old input yet translates to five or more of the old words
+    in order (a paraphrase of what was just said) is still dropped; the same words written in another script by the two
+    connections (們 / 们) do not count as heard again. The rule depends on the replacement's input arriving before its
+    output, as measured; not checked live in R6 (no key).
   **Batching.** Tests in `tests/swift`, `tests/kotlin/RotationCheck.kt` and `tools/live-probe/tests/rotationRepeat.test.ts`
   split the same sentence at every piece boundary (16 splits of each English sentence, 512 and 4,096 of the Chinese
   ones), with the
@@ -297,6 +333,14 @@ for this round, so nothing below is a new live run; the Swift and Kotlin tests r
      until its first sentence ends or 4 s pass. Then the one line its length and question mark fit gets it (first
      sentences that ask agreed with their lines in 213 of 213 sentence pairs), and every owed line before that one is
      passed. If no single line fits, it goes on no line, the late line is passed, and its further pieces follow it there.
+     **Passing is per session (R6, council round 6 Sol 1).** A session's decision passes only lines in a language it
+     translates; a line in its own target language is the other session's, and only that session's output can retire
+     it. Before R6 a skip or stall decision of one session closed every older line without a translation, so in a
+     conversation in both languages the other session's late line was closed and its translation went one line down or
+     on no line (the Sol 1 timeline: an English line skipped by the Chinese session while the Chinese line before the next
+     English line is 16 s late; 144 constructed variants, 66 pass before, 144 after). The R5 test of run 1's replay had
+     this in it: the Chinese session's decision retired the Chinese line U4 and its English translation went on no line;
+     the test now checks that U4 keeps it.
   6. **Backlog or skip.** The first sentence after one placed on no line settles the rest. The skip reading: the held
      sentence was the oldest newer line it was on time for, and this one is the next owed line's, both at the
      connection's usual lag (its known lag, else the first of the two) within 1.25 s, and of a length that line allows;
@@ -305,22 +349,59 @@ for this round, so nothing below is a new live run; the Swift and Kotlin tests r
      least 1 s shorter than the late line's (the output running ahead of the speech, which only a stalled connection
      catching up does), it is the next line's translation (between two lines' translations with the second already said,
      the probe runs show gaps of at most 2.5 s, 15 cases). Else the skip reading.
-  7. **Read-backs.** A piece in the session's own target language that starts a sentence of its output and says back a
-     line spoken in that language (the whole line, or a run of two words or three Han characters of it, or all but one
-     of three or more units in order), a line the session has not passed and is on time for, goes on no line with its
-     voice silenced; the read-back continues while the next pieces are runs of the same line. The probe runs show such
-     read-backs often (the Chinese session saying back Chinese lines in ack-zh-spaced, "No." after "No."), and before R5
-     they went under the next owed line.
+  7. **Read-backs (rebuilt in R6, council round 6 UX-1 and Sol 2).** A read-back is a session saying a line back in that
+     line's own language; an answer is a translation of a different, newer line, and it often reuses the question's
+     words (你吃饭了吗？ then "I ate." gives 我吃了。; "I bought milk." then 我买了鸡蛋。 gives " I bought eggs."). Before R6 a
+     piece was a read-back when it matched recent same-language words (a run of two words or three Han characters, or all
+     but one in order) whatever else was owed, so both of those answers were silenced, and the line stayed owed and
+     blanked the next answer too. Now ownership decides first:
+     - **A line in the other language is owed, on time and fits the piece.** The piece is that line's translation unless
+       it is the whole of a line said before that owed line in the session's own language (comparing only the line's
+       words in that language) and asks if the line asked, states if it stated. A piece that is only the opening of such
+       a line is held off screen (its voice is heard) until its sentence ends, at most 4 s: a read-back if the whole
+       sentence is that line, or its opening of at least six words or eight Han characters; otherwise it goes where any
+       sentence goes. Evidence: in the nine labelled probe runs, every read-back that came while such a line was owed
+       was a whole short line said before it (" Yeah,", " No way.", " Definitely.", 没错。, " How much?", " When?");
+       read-backs of longer lines (none while a line was owed) opened with the line's first 4 words or 4-5 Han
+       characters, once 16. An answer can open the same way (明天上午 + 我不在。 after 明天上午你在家吗？), which is why the
+       opening is decided on the whole sentence, not its first piece.
+     - **Otherwise** the R5 rule: the whole line, a run of two words or three Han characters, or all but one of three or
+       more units in order, a line the session has not passed and is on time for.
+     - A read-back continues only while its sentence has not ended (before R6 any run of the same line within 3 s
+       continued it, so " Noodles." after the read-back " Do you want rice or noodles?" was silenced).
+     **Attacked** (`conversations.ts --echoes`: 25 question-and-answer pairs in both directions, with 了 and 吗, the same
+     verb, "Yes, …" answers, numbers said back, an answer that is a part of the question or opens like it; the answer
+     1.3, 1.8, 2.5 and 3.5 s after the question; lags 1.6, 2.4 and 3 s; the answer's translation as the model's pieces,
+     as one piece and split after every unit; the question not said back, said back whole, and said back in two pieces;
+     four ordinary lines after): 5,904 of 5,904 conversations end with every line's own translation (R5: 4,440). The
+     reviewer's probe (`run/council/r6-probes/p1`) now gives every line its own translation in both directions (R5: "I
+     ate.", "I'm home tomorrow." and 对，去商店。 empty, and the line after 对，去商店。 empty too). The recorded read-backs
+     are still caught (the recorded-run score below did not lose a line).
+     **What it does not survive:** an answer whose translation is the whole of the question said before it, with the
+     same question mark ("Okay." then 好的 gives " Okay.": silenced); an answer that opens with six or more words of the
+     question and says nothing else; a read-back of a line said after the owed line (taken as the owed line's
+     translation, a wrong translation under that line); and a read-back of a long line arriving while a line is owed whose
+     sentence is not the line's whole or its six-word opening (shown under the owed line). None of these is in a recording.
   **Constructed conversations** (`bun Modules/LiveInterpreter/tests/conversations.ts` writes
   `tests/fixtures/conversations.tsv`; replayed by `tests/swift/Conversations.swift` and `tests/kotlin/TrackerLateCheck.kt`):
-  23 conversations, 269 lines, each with one odd event: the reviewer's three timelines and their stall (probe d); a skip
+  36 conversations, 465 lines (R6; R5 had 23 and 269), each with one odd event: the reviewer's three timelines and their stall (probe d); a skip
   at the first line, in the middle, twice in a row, twice apart, with lines 3.5 s and 7 s apart; stalls of 6 s, 8.5 s
   (also with lines 3.5 s apart) and 25 s with the backlog after them; a rotation with no stall, a 6 s stall at a
   rotation, run 1's persistent 24.3 s lag after a rotation, a skip right after a rotation (no known lag); a skip before
   a question; short lines ("Okay.", "Yes.", "Really?") skipped or after a skipped long line; two languages with a skip
-  or a stall on one side. The check: every line except the event's line and the next on its side ends with exactly its
-  own translation (none for a skipped line), and no line shows any of another line's text. Swift and Kotlin pass all 23;
-  the 20a6ac8 tracker passes 8 (Swift and Kotlin alike), b809d0d 12.
+  or a stall on one side; and since R6 alternating conversations with an event on each side at once (Sol 1's timeline
+  and its neighbours), echoing answers in both directions, a question said back in two pieces while its answer is owed,
+  and recorded-style read-backs while the other side is owed. The check: every line except the event's line and the
+  next on its side ends with exactly its own translation (none for a skipped line), and no line shows any of another
+  line's text. Swift and Kotlin pass all 36; the R5 tracker (c095af6) passes 27. Read-backs in a conversation are
+  written as the session's output in its own language (`readBacks`).
+  **Two sides at once** (`conversations.ts --random-both <n> <seed> <file>`, R6: lines 2.5-7 s apart in either language
+  at even odds, echoing pairs and read-backs of short lines at random, an event on an English line and one on the
+  nearest Chinese line at once): 486 and 491 of 500 (seeds 1 and 2; R5: 419 and 407). The 23 left are the residuals
+  below (a skipped line showing the next line's translation when lines are under about 4 s apart, a long stall's backlog
+  landing on the next line). The single-event random suite (`--random 500`, seeds 1-6): 2,992 of 3,000 before and after
+  R6, the same 8 failing. Swift and Kotlin fail the same number on every suite (`tests/swift/conversations/run.sh`, and
+  `TrackerLateCheckKt <file> random` on the JVM).
   **Random conversations** (`conversations.ts --random <n> <seed> <file>`: 10-19 lines 3-8 s apart, a third of them
   short or Chinese, a lag of 1.6-2.7 s varying ±0.5 s line to line, never under the 1.6 s measured, one event: a skip,
   two skips, a stall of 6-26 s, a stall of 5-11 s at a rotation, or a skip at a rotation; judged as above): 2,894 of
@@ -349,12 +430,53 @@ for this round, so nothing below is a new live run; the Swift and Kotlin tests r
   | ack-questions | 6 / 0 / 0 / 8 | 6 / 0 / 0 / 8 | 7 / 1 / 1 / 5 |
   | **Total** | **27 / 5 / 1 / 32** | **27 / 5 / 2 / 31** | **37 / 7 / 4 / 17** |
 
-  Most of the R5 gain is read-backs no longer shown under the next line. The 17 wrong lines left are the replay's own
-  limits more than placement: the clips' parts are sentence fragments and 150-300 ms reactions (voice activity, with
-  its 600 ms hangover, would join most of them), so source text lands one part off and the model's pieces straddle two
-  parts. mix-words loses one own line to partial: a fragment part ("for dinner tonight.") whose translation the model
-  folded into the line before stays owed and makes the next translation undecided. The longest a translation waited off
-  screen in these runs was 989 ms. Run 1's recorded late translation (24 s late after a rotation) still goes to its own
+  Most of the R5 gain is read-backs no longer shown under the next line. The R5 text said the 17 wrong lines left were
+  the replay's cutting more than placement. R6 checked that and it is mostly not so:
+  **Segmented by the engine's own voice activity (R6).** `score.sh` now makes the lines the way the engine does:
+  `VoiceActivity` (600 ms hangover) over each clip's audio in 40 ms chunks, a start stamped at its first voiced frame
+  and reported 30 ms later, an end stamped at its last voiced frame and reported when the hangover runs out; a line is
+  scored against the clip parts its speech covers (`--parts` gives the R5 replay). The scorer also no longer counts a
+  piece labelled for no line as owed (R5 on the parts now reads 37 / 7 / 5 / 17).
+
+  | Run | lines (VAD) | R5, VAD: own / partial / none / wrong | R6, VAD | R6, parts |
+  |---|---|---|---|---|
+  | mix-words | 5 | 4 / 1 / 0 / 0 | 5 / 0 / 0 / 0 | 4 / 1 / 0 / 0 |
+  | mix-overlap | 1 | 1 / 0 / 0 / 0 | 1 / 0 / 0 / 0 | 0 / 1 / 0 / 1 |
+  | ack-zh-para | 1 | 1 / 0 / 0 / 0 | 1 / 0 / 0 / 0 | 3 / 1 / 1 / 2 |
+  | ack-en-para | 1 | 1 / 0 / 0 / 0 | 1 / 0 / 0 / 0 | 1 / 0 / 3 / 2 |
+  | ack-turns | 7 | 4 / 1 / 1 / 1 | 4 / 1 / 1 / 1 | 7 / 0 / 0 / 1 |
+  | ack-zh-spaced | 8 | 6 / 0 / 0 / 2 | 6 / 0 / 0 / 2 | 6 / 0 / 0 / 2 |
+  | ack-en-spaced | 8 | 4 / 2 / 0 / 2 | 4 / 2 / 0 / 2 | 4 / 2 / 0 / 2 |
+  | ack-short | 4 | 0 / 3 / 0 / 1 | 0 / 3 / 0 / 1 | 5 / 1 / 0 / 2 |
+  | ack-questions | 14 | 7 / 1 / 1 / 5 | 7 / 1 / 1 / 5 | 7 / 1 / 1 / 5 |
+  | **Total** | **49** | **28 / 8 / 2 / 11** | **29 / 7 / 2 / 11** | **37 / 7 / 5 / 17** |
+
+  Voice activity joins the paragraph clips (mix-overlap, ack-zh-para, ack-en-para: reactions said over or right after
+  the paragraph) into one line each, and in ack-short each reply into the line before it (turns 300 ms apart, under the
+  hangover): that is the engine's own segmentation, and one line carries one translation, so the second language's
+  translation of a joined line is not shown (ack-short's three partial lines, ack-turns' first). ack-zh-spaced,
+  ack-en-spaced and ack-questions segment exactly as their parts, and their wrong lines stay. The 11 wrong lines, one
+  by one:
+  - **A new line's first source piece goes to the line before (6):** a source piece goes to the newest line that began at
+    least 900 ms before it (`sourceLagMs`); here the first piece came 650-900 ms after its line began. ack-en-spaced U2
+    and U4 (the reactions 嗯 and 真的吗 were not transcribed in Ting's scripts; the next line's first words went to them
+    and the Chinese session's translation followed the words), ack-turns U6 (好 of 好啊 on the English line before, so the
+    read-back 好啊。 matched neither line), ack-questions U9 (" She" of line 10 on 谁啊's line, which was heard as
+    Vietnamese, and line 10's translation followed it), U13 (" The" of line 14 on 多少钱's line; the read-back " $20."
+    followed it).
+  - **Late read-backs, beyond the read-back horizon (3):** ack-zh-spaced U4 and U6 (the Chinese session said back the
+    long Chinese lines 4.5-7.7 s after them; the horizon is 4 s, or the lag plus 2.5 s), ack-questions U11 (the English
+    session said back English lines 8 and 10 nine seconds late).
+  - **A translation closed during a stall (1):** ack-questions U7: the English session's lag had grown to 10.7 s, it
+    paused 3.5 s after " It opens", the tracker closed line 5's translation after 2.5 s without a piece
+    (`translationSettleMs`), and the rest of it went under line 7.
+  - **A misheard reaction (1):** ack-questions U10: 谁啊 heard as Vietnamese left the English line after it marked as
+    another language, so the English session's late " We can go" went under it.
+  None is the replay's cutting; all are the tracker's source placement, read-back horizon or settle rule, which R6 did not
+  change (R6 changed passing and read-backs). mix-words gains an own line because a piece that was a read-back under R5
+  is now its line's translation. The longest a translation waited off screen in these runs was 989 ms on the parts and
+  0 ms on the voice-activity lines (no recorded piece was held as an opening). A held opening holds its text, not its
+  voice, until its sentence ends, at most 4 s. Run 1's recorded late translation (24 s late after a rotation) still goes to its own
   line and nothing to the newer one (tests in `tests/swift` and `tests/kotlin/TrackerLateCheck.kt`), as do the R4 cases A
   and B.
   Residual, by construction: a skipped line whose next line's translation arrives within 4 s of the skipped line's
@@ -363,7 +485,7 @@ for this round, so nothing below is a new live run; the Swift and Kotlin tests r
   the same timings as a skip and is read as one (its lines would show the previous line's translation) unless length or
   a question mark tells them apart. Neither has been seen in a recording (27 simulator runs, 144 utterances in the other
   language: the only line left without a translation while a later one got one is run 1's late line). Not run live: no
-  Gemini key this round.
+  Gemini key in rounds 5 and 6.
 
 **Not measured:** the real `goAway`. A probe connection held for 11.3 minutes (`idle-probe.ts`,
 680 s) received no `goAway`, so its `timeLeft` and the real lifetime are still unknown. The deadline
@@ -743,17 +865,19 @@ worst scheduler lateness. Each underrun, rate change and utterance timing is als
     paragraph is not cut in half by a short pause.
 - The voice whose waiting speech is oldest plays first; the other waits for it to finish.
 - Echo: while English plays, the ZH session hears silence, and while Chinese plays, the EN session
-  hears silence. Captions of the phone's own speech are dropped.
+  hears silence, unless someone talks over it (talk-over, below: the playing voice pauses and the
+  turn taking plays the rest after the turn). Captions of the phone's own speech are dropped by their
+  text (`EchoText`).
 - **Measured** (`SpeakerTurns.ios.harness.ts`, `clips/turns.wav`: four alternating sentences, 7 s
   apart, simulated echo on):
   - `auto` chose `speakerTurns` (`budsInEar: none`, not a guess).
   - All four sentences were translated correctly in both directions, in turn.
-- **Limitation, measured**: with only 1.5 s between speakers (`clips/conversation.wav`), the next
-  person started while the phone was still playing the previous translation. The echo gate then
+- **Limitation, measured before R6**: with only 1.5 s between speakers (`clips/conversation.wav`), the
+  next person started while the phone was still playing the previous translation. The echo gate then
   silenced the session that needed their first words, giving "You cook, what do you want to eat?"
   for "你好，今天晚上我们一起做饭吧，你想吃什么？".
-  - Turn-by-turn means letting the phone finish. The phone cannot tell a person from its own voice
-    while it is playing, without echo cancellation (only on some 2024+ iPhones).
+  - Since R6 the engine detects speech over its own voice by comparing the microphone with what it
+    plays (talk-over, §4 below); measured offline only, not on this clip (no key).
 
 ### `earsAndSpeaker`: three tiers, chosen at runtime
 
@@ -885,19 +1009,25 @@ and process the speech Gemini needs to hear.
 - `prefersEchoCancelledInput` is turned on where `isEchoCancelledInputAvailable` is true. Apple
   says "certain 2024 or later iPhone models", so probably not an iPhone 14.
   `AudioRouteInfo.isEchoCancelledInput` reports it.
-- **Echo gate.** The engine knows exactly when it plays speech from the speaker: the voiced span of
-  every scheduled chunk, plus output latency (in `switching`, the released backlog's span).
+- **Echo gate.** The engine knows when it plays speech from the speaker: the voiced span of every
+  chunk going to the player now, plus output latency (a held voice adds its window when released).
   `EchoGate` records those windows.
   - While a window plus a 300 ms tail overlaps a microphone chunk, the **EN session receives
-    silence** instead.
-  - The **ZH session keeps the real audio**, so the owner can keep talking. Its translation of the
-    owner continues, and its echo of Chinese stays silent, because Chinese is already its target.
-  - Chinese source captions arriving within 2.3 s of speaker playback are dropped (they are the
-    echo).
-  - Microphone voice-onsets inside a window do not start utterances.
-  - Cost: if the roommate talks over the phone's own Chinese, that overlap is not translated.
+    silence** instead, unless someone talks over the speaker (next section).
+  - The **ZH session keeps the real audio**, at once, so the owner can keep talking. Its translation
+    of the owner continues, and its echo of Chinese stays silent, because Chinese is already its target.
+  - The voice detector skips echo chunks: the phone's own voice neither starts nor ends an utterance.
+    Feeding it the echo merged separate sentences; feeding it silence split the owner's ongoing
+    sentence mid-word.
+- **Captions of the echo** are recognised by their text, not by a time window (`EchoText`): a source
+  caption is echo when it lines up with what the loudspeaker voice said in the last 8 s, in order
+  after the last echo fragment (one character in four may be missing; two and three characters
+  exactly; one character only as the very next played character; six characters or more anywhere).
+  Before R6 every Chinese caption arriving up to 3.3 s after playback was dropped as well, matching
+  or not.
 
-**Measured** on the simulator with `Modules/LiveInterpreter/tests/harness/EchoGate.ios.harness.ts`:
+**Measured** on the simulator with `Modules/LiveInterpreter/tests/harness/EchoGate.ios.harness.ts`
+(before R6; no key since, so not run again):
 - The input is English only (`clips/english.wav`, 37 s), so the EN session should stay silent; any
   English translation from it is echo coming back.
 - The debug echo simulator (`TingSimulateEchoGain 0.5`) mixes what the "loudspeaker" plays into the
@@ -907,22 +1037,149 @@ and process the speech Gemini needs to hear.
 
 | run | English re-translations of the phone's own Chinese | Chinese "source" captions of the echo |
 |---|---|---|
-| gate off | **10 events**, e.g. "morning. I bought milk and eggs to make a cake." | 7 |
+| gate off (the loop) | **10 events**, e.g. "morning. I bought milk and eggs to make a cake." | 7 |
 | gate on (timing only) | 0 | 4 (fragments arriving up to ~3 s after playback) |
-| **gate on (timing + text match, shipped)** | **0** | **0** |
+| gate on (timing + text match, before R6) | **0** | **0** |
 
-The text match: a source fragment of 2 or more characters that appears inside what the speaker played in
-the last 8 s is echo (`EchoText`).
-
-While the speaker plays, the on-device voice detector is **frozen**. Feeding it the echo merged
-separate sentences; feeding it silence split the owner's ongoing sentence mid-word. An utterance
-then ends when its captions stop for 3 s.
+The caption rule alone, replayed on those runs' recorded pieces (`tests/swift`, Swift and Kotlin): the
+five Chinese echo captions the ZH session produced (gate off and timing only) are all caught, one of
+them (然后也许我们晚上一起 for the played 然后也许我们可以晚上一起) only by the in-order alignment; an exact
+substring match would have shown it as a roommate's line.
 
 Seen once in four echo runs: the ZH session repeated its own sentence three times
 ("我今天早上买了牛奶和鸡蛋。…") while hearing its own Chinese at −6 dB. That is Gemini's
 same-session echo handling under a very loud echo. Gating the ZH session would cut off the owner's
 English, which is still being spoken while the Chinese plays, so it is not gated. **Check this on the
 device**; a real room's echo level is unknown.
+
+### Talk-over: a reply while the phone speaks (R6)
+
+In `earsAndSpeaker` the phone speaks the owner's line in Chinese for up to 4.6 s after the owner stops
+(`playback.json`), and a roommate often answers before it finishes. Before R6 the EN session heard
+silence until the phone stopped, the voice detector ignored the reply, and its Chinese captions within
+3.3 s of playback were dropped.
+
+**What it cost, measured** (`sh Modules/LiveInterpreter/tests/swift/talkover/run.sh`, the engine's own
+`CaptureGate` and `EchoGate`, replayed offline; detector off = the gate as it was). The phone's voice is
+Gemini's recorded Chinese (`tools/live-probe/results/*raw-zh-Hans.wav`, 38 recordings, 2,671 s); the
+roommate is 40 real Mandarin turns (1–6 s) and 20 reactions (< 0.8 s) from the ASCEND corpus
+(`tools/speaker-probe/data/ascend`), level-matched to the phone's voice; the reply's first sound lands
+0.5, 1, 2 or 3 s before the phone stops, over 57 sentence endings. Text kept is modelled: characters
+spread over the reply, each caption arriving 2 s after it was said (1.5–2.5 s in the `ack-zh-para` probe).
+
+| reply starts before the phone stops | 0.5 s | 1 s | 2 s | 3 s |
+|---|---|---|---|---|
+| first-word loss to the EN session, median (turns) | 820 ms | 1,320 ms | 1,640 ms | 1,100 ms (max 3,540) |
+| reply speech the EN session heard (turns) | 66% | 47% | 34% | 26% |
+| reply speech the EN session heard (reactions) | 12% | 6% | 33% | 15% |
+| reply caption characters kept (turns, model) | 36% | 25% | 9% | 1% |
+
+**What the gate protects against:** with it off the EN session translates the phone's Chinese back into
+the owner's ear (10 re-translations in 37 s, table above). Talk-over detection must never let pure
+playback through.
+
+**What the engine does now** (`TalkOverDetector`, `CaptureGate` in `ios/Core/TalkOver.swift`,
+`CaptureGate.swift`; Kotlin `core/TalkOver.kt`, `core/CaptureGate.kt`):
+- **It compares the microphone with what the phone is playing.** Every piece of audio a voice puts on
+  its player is reported with the time it plays (`TranslationVoice.onPlayerAudio`; Android
+  `onTrackAudio`, re-announced when a paused track resumes) and becomes the detector's reference.
+  - The echo's delay: the lag (−40…+270 ms) at which rises of the microphone's level line up with
+    rises of the played audio's, as a running score per lag that moves only on clear, repeated
+    evidence (a click after silence moved it before that rule).
+  - The echo path, per band of six (150 Hz–7 kHz): a normalised LMS filter over 160 ms of the played
+    audio's band amplitudes around that delay, learned only from frames that say something about it
+    (the microphone well above the noise there, or the played audio 50 dB over it).
+  - A frame is excess when the microphone is louder than the expected echo (the largest prediction
+    over the next 30 ms) plus the noise by more than the band's learned threshold (98th percentile of
+    echo-only frames + 3 dB, never under 6 dB), in two bands that decide. A band decides once it has
+    learned on 60 frames and predicts within 3 dB on average.
+  - Someone is talking over the speaker when 7 of the last 10 frames (100 ms) are excess. A frame
+    where any deciding band is excess teaches nothing (before that rule a male voice under a louder
+    female echo was learned as echo within 100 ms), and a deciding band's expected echo rises at most
+    20 dB a second. Clipped frames neither decide nor teach.
+  - The phone's volume changing, or earbuds connecting or disconnecting, makes the bands learn again
+    (`relearn`; the engine's own speaker/earbud switches do not).
+- **The sessions hear the talker from the first word.** While the loudspeaker is audible, the chunks
+  the EN session would get as silence wait up to 300 ms (`CaptureGate`; the ZH session gets them at
+  once, and nothing waits when the speaker is silent). When talk-over is decided, the waiting chunks
+  from 200 ms before its onset go out as the real microphone, and the voice detector runs on them, so
+  the reply's utterance starts at its first sound.
+- **The phone stops its voice, and keeps the rest.** The loudspeaker's voice is paused at once
+  (`TranslationVoice.pause`: what is on the player is taken back, from the start of its chunk, and
+  held; Android pauses its track). Why stop and not duck: a ducked voice is still echo in the
+  microphone the EN session now hears, so the phone's own Chinese would be translated back (the
+  loop); stopping removes it. Why keep the rest: the roommate interrupted, but the rest of the owner's
+  sentence may still matter to them, and losing a real sentence is the worst harm. It plays when the
+  microphone has had no speech for 1 s (`TurnTaking.windowMs`); in `speakerTurns` the turn taking
+  releases it, and in the `switching` tier the output switcher does once the output is back on the
+  speaker.
+
+**Measured** with the same tool, detector on. Echo paths: `harness` is the debug echo simulator
+exactly (gain, 30 ms late); `room` models a phone on a table (the speaker's band 300 Hz–6 kHz, a soft
+clip, a 350 ms reverberation tail, 12 ms late, the reference stamped 25 ms early as if the output
+latency were misjudged, room noise at −62 dBFS). Neither is an iPhone. Levels are the echo against the
+reply: −12, −6 and 0 dB (the harness's 0.5 gain is −6 dB), and +6 and +12 dB as a stress. Each case
+has the recording's 40 s before the sentence end as history (the detector lives for the whole run);
+"warm" means it had learned the path when the reply began.
+
+| | harness −12 / −6 / 0 dB | room −12 / −6 / 0 dB |
+|---|---|---|
+| onsets on pure playback (2,671 s each) | **0 / 0 / 0** | **0 / 0 / 0** |
+| closest echo-only frame to deciding, worst recording | −2.4 / −1.4 / −1.2 dB | 0.0 / 0.0 / −0.1 dB (one frame; deciding needs 7 of 10) |
+| learned after the phone first spoke, median | 4.5 / 4.2 / 3.9 s | 4.4 / 4.2 / 4.1 s |
+| turns detected, detector warm (0.5 / 1 / 2 / 3 s) | 97 / 97 / 97 / 92% · 91 / 97 / 90 / 93% · 91 / 94 / 90 / 85% | 93 / 97 / 90 / 92% · 88 / 97 / 83 / 85% · 85 / 81 / 67 / 85% |
+| detection delay, median | 96–496 ms | 106–376 ms |
+| first-word loss, median (all cases, warm or cold) | 0 ms (40–80 ms at 0 dB) | 0 ms (90–120 ms at 0 dB) |
+| reply speech the EN session heard (0.5 / 3 s) | 90 / 76% · 90 / 79% · 89 / 71% | 89 / 74% · 88 / 74% · 87 / 67% |
+| reactions detected, warm | 64–94% · 53–81% · 40–85% | 71–100% · 50–79% · 40–71% |
+
+Stress: at +6 dB no onset on pure playback on the harness path, 1 on the room path (of 2,671 s); at
++12 dB 0 and 1. At +6 dB warm detection is 57–93% for turns and 6–60% for reactions. Cold misses: a reply in the first ~4 s of the
+phone's speech in a run is never detected (the path is not learned yet), as before R6.
+
+**Captions** (`run.sh captions`): the rule above, on the phone's real Chinese output of 39 recorded
+runs, with its echo heard back as captions 2, 2.8 or 3.5 s later and a reply after the cut:
+- echo pieces caught: 1,422 of 1,422 at each lag (47 of them single characters such as 我, 样);
+- reply characters dropped as echo, ASCEND replies: 0 of 582;
+- replies that reuse the phone's words, arriving before the echo of those words: multi-character ones
+  kept in every case; a one-character reply equal to the phone's next unechoed character (是 after
+  是的。是的。) is dropped (34 of 34 such cases at 2.8 s lag, 19 of 34 at 3.5 s). The phone's own echo
+  after it is still caught. A reply repeating two or more of the phone's words verbatim before their
+  echo arrives (about 2.7 s in the recorded runs) also loses those words' caption (`tests/swift`
+  shows 去商店); its voice is translated, since the EN session hears it.
+
+**Not measured:** a live run (no Gemini key): what Gemini makes of the 200 ms pre-roll (which holds
+the end of the phone's echo), the translated voice of the replies, and the loop on the simulator with
+detection on (`TalkOver.ios.harness.ts` is ready: `CLIP=conversation`, gains 0.25 / 0.5 / 1, with and
+without `TingDisableTalkOver`). The real iPhone 14 echo path: below.
+
+#### On-device check: talk-over (iPhone 14, one AirPod)
+
+One run on the phone sets the numbers. Debug build, console filtered to `com.example.ting`, `auto`
+with one AirPod in (`earsAndSpeaker`), phone on the table between you, volume about 75 %.
+
+1. **Learn.** You say three English sentences, a few seconds apart; let the phone speak each one in
+   Chinese to the end, nobody talking over it. Open Settings › Latency and read `playback`:
+   `talkOverReadyBands` should be 2 or more, `talkOverEchoDelayMs` a steady value (expected 10–100 ms),
+   `talkOverFitDb` under 3, `talkOverClosestFalseDb` below 0, `talkOvers` 0. If `talkOverClippedFrames`
+   grows, the speaker saturates the microphone: lower the volume and note at which step it stops.
+2. **Pure playback.** Two more long English paragraphs, phone speaking to the end, silence around it.
+   `talkOvers` must stay 0 and the AirPod must stay silent (no English back). A `talk-over N:` console
+   line here is a false onset: write down its line (it carries the delay, gain, fit and threshold per band).
+3. **Reply over the phone.** You say an English sentence; the roommate answers in Mandarin while the
+   phone is still speaking, at four moments: right after the phone starts, in the middle, near its
+   end, and a short 嗯 or 对 only. Expect for each:
+   - the console line `talk-over N: speech over the loudspeaker since … ms ago, decided after … ms`
+     (decided within about 0.4 s) and the phone's Chinese stopping at once;
+   - the answer's English in the AirPod with its first words, and its Chinese caption on screen;
+   - `talk-over over: zh-Hans plays the … ms it kept` about 1 s after the roommate stops, and the rest
+     of the Chinese from the phone.
+4. **The loop.** During step 3 listen for the phone's own Chinese coming back in English in the AirPod,
+   and look for a line on screen that is the phone's Chinese shown as the roommate's. Either one means
+   the check failed; note the console lines around it.
+5. **Report** `getLatencySummary().playback` (all `talkOver*` fields), the console `talk-over` lines and
+   what was heard at steps 2–4. To tune: if pure playback fires, raise `marginDb` (6) or `fireFrames` (7
+   of 10) in `TalkOverDetector.Settings`; if replies are missed with a good fit, lower `marginDb`.
 
 ### `splitEars` (second priority)
 
@@ -974,7 +1231,8 @@ the console lines or from `getRoute()`.
    phone's Chinese. On screen, no new Chinese "source" line should appear for the phone's own
    playback. Listen too for the Chinese repeating itself (the risk noted in §4).
 8. **Back-and-forth and talk-over.** Alternate five sentences each, then start a second English
-   sentence while the Chinese is still playing.
+   sentence while the Chinese is still playing. Then run the talk-over check (§4, "On-device check:
+   talk-over") with the roommate.
    - Count the switches (in `switching`) and listen for clipped first words; there should be none.
    - Your second sentence should still come out in Chinese.
 9. **Ear detection.**
@@ -1809,7 +2067,7 @@ only in the socket URL, and never logged.
 | `ReactionEvent` | `asksQuestion?: boolean`: the run itself is a question, so it is a `turn` (4d, "Questions") |
 | new type | `SpeakerEvent` (4i); `LiveInterpreter.addOnSpeakerListener`; `src/live`: `LiveEngine.subscribeSpeakers?(listener)` and the `SpeakerEvent` re-export (not a `LiveEvent` member, so exhaustive switches over `LiveEvent` are unaffected) |
 | `TranscriptEvent`, `ReactionEvent` | `speakerId?`, `speakerStatus?`, `speakerConfidence?`, `isOwner?`: the utterance's latest speaker decision (4i) |
-| `PlaybackStats` | `rotations?` (connection rotations, §1), `heldDroppedMs?` (held audio past the 10-minute cap, §4.2), `speakerMutedMs?` and `speakerHoldMsMax?` (4i) |
+| `PlaybackStats` | `rotations?` (connection rotations, §1), `heldDroppedMs?` (held audio past the 10-minute cap, §4.2), `speakerMutedMs?` and `speakerHoldMsMax?` (4i); talk-over (§4): `talkOvers?`, `talkOverPausedMs?`, and the detector's numbers for tuning on a phone `talkOverReadyBands?`, `talkOverEchoDelayMs?`, `talkOverEchoGainDb?`, `talkOverFitDb?`, `talkOverClosestFalseDb?`, `talkOverDetectMs?`, `talkOverClippedFrames?` |
 | behaviour (not shape) | the microphone ring is kept on every run (speaker identity), not only with `enableClipSaving` |
 | behaviour (not shape) | `saveClip` paths are under Application Support / `noBackupFilesDir`, not Caches (§5 table) |
 | debug key (iOS) | `TingForceRotationAfterMs` (force a rotation) |
@@ -1925,9 +2183,10 @@ slow, or any capture that delivered nothing.
 | `GEMINI_API_KEY=… bun tools/live-probe/probe.ts [--chunk-ms 40] clip.wav …` | two live sessions, real-time streaming. Prints per-clip lag, texts, gaps and the jitter buffer needed; writes `results/*.json`, `.txt` and the raw WAVs. Without a key it exits 2 with a message |
 | `bun tools/live-probe/replay-policy.ts` | playback policies over the recorded timelines (the table in §3) |
 | `bun tools/live-probe/analyse-wav.ts file.wav …` | holes, abrupt cuts, clicks and repeats per channel |
-| `bun tools/live-probe/repeat-replay.ts` | every recorded rotation (both sessions) through the rotation repeat filter, the R3 rule and the current one, held items released at their deadline in time order: repeated voice heard and new voice cut in ms, the repeated text heard, how many new pieces were held and the longest any item waited (§1 table) |
-| `sh Modules/LiveInterpreter/tests/swift/tracker/score.sh [--verbose]` (`TRACKER=<file>` for another `UtteranceTracker.swift`) | the nine recorded conversations with clip timings through the tracker, scored against the hand labels in `tests/swift/tracker/oracle/` (one row per translation piece: the line it translates): lines with their own translation, part of it, none, or another line's (§1, R5 table) |
-| `bun Modules/LiveInterpreter/tests/conversations.ts [--random <n> <seed> <file>]` | writes `tests/fixtures/conversations.tsv`, the constructed conversations with one odd event each that `tests/swift` and `tests/kotlin/TrackerLateCheck.kt` replay (§1, R5); `--random` writes random ones for a wider run |
+| `bun tools/live-probe/repeat-replay.ts` | every recorded rotation (both sessions) through the rotation repeat filter, the R5 rule (old output only) and the current one (with the replacement's own transcript), held items released at their deadline in time order: repeated voice heard and new voice cut in ms, the repeated text heard, when the replacement's transcript first shares a run with the old one against the first new piece, how many new pieces were held and the longest any item waited (§1 table) |
+| `sh Modules/LiveInterpreter/tests/swift/tracker/score.sh [--verbose] [--parts]` (`TRACKER=<file>` for another `UtteranceTracker.swift`, `CORE=<dir>` for another `Core`) | the nine recorded conversations through the tracker, lines made by the engine's `VoiceActivity` over each clip's audio (`--parts`: the clip's parts), scored against the hand labels in `tests/swift/tracker/oracle/` (one row per translation piece: the line it translates): lines with their own translation, part of it, none, or another line's (§1, R6 table) |
+| `bun Modules/LiveInterpreter/tests/conversations.ts [--random <n> <seed> <file>] [--random-both <n> <seed> <file>] [--echoes <file>]` | writes `tests/fixtures/conversations.tsv`, the constructed conversations that `tests/swift` and `tests/kotlin/TrackerLateCheck.kt` replay (§1, R5 and R6); `--random` writes random ones with one event, `--random-both` random ones in both languages with an event on each side, echoing answers and read-backs, `--echoes` every echoing question-and-answer pair at every timing and split |
+| `sh Modules/LiveInterpreter/tests/swift/conversations/run.sh <file.tsv> [--all]` (`TRACKER=`, `CORE=` as above) | replays any conversations file through the Swift tracker: how many pass, and the failures |
 | `bun tools/live-probe/length-pairs.ts` | how long translations are against their source in the probe runs, per direction, whole and by sentence, and the first sentence against its line (the tracker's length bounds, §1) |
 | `sh Modules/LiveInterpreter/tests/swift/tracker/run.sh results/<run>.json clips/<clip>.json [--oracle <tsv>]` (`TRACKER=<file>` builds it with another `UtteranceTracker.swift`) | a recorded run with its clip's speech times through the Swift `UtteranceTracker`: where every translation piece was placed and each line's final source and translation (§1, R4) |
 | `bun test tools/live-probe/tests` | PCM framing, resampling, levels, stereo routing and mixing, protocol shapes, playback policy, stats, the demo engine timeline (with segments), and the probe's copy of the rotation repeat filter |
@@ -1952,6 +2211,8 @@ slow, or any capture that delivered nothing.
 | `CLIP=conversation bun tools/live-probe/harness-server.ts` and `bun run nitro-ui test --platform ios --device <udid> Meter` | the meter from the real engine on the simulator, and its main-thread cost next to streaming captions (4g) |
 | `GEMINI_API_KEY=… CLIP=long bun tools/live-probe/harness-server.ts` with `bun run nitro-ui test --platform ios --device <udid> LiveInterpreter` | the module inside the app on the simulator: loads, `noKey` error, then `startFromFile` through both live sessions with results posted back. The server serves the key and clip path on 127.0.0.1 only |
 | the same with `CLIP=english` and `EchoGate`; set `TingSimulateEchoGain` (and `TingDisableEchoGate` for the control) | echo handling in `earsAndSpeaker` (§4) |
+| the same with `CLIP=conversation` and `TalkOver`; `TingSimulateEchoGain` 0.25 / 0.5 / 1, and `TingDisableTalkOver` for the gate before R6 | replies that start while the phone speaks (§4, talk-over); not run yet (no key) |
+| `sh Modules/LiveInterpreter/tests/swift/talkover/run.sh [false\|replies\|captions]` | talk-over offline with the engine's own `CaptureGate`, `TalkOverDetector`, `EchoGate` and `EchoText`: onsets on pure playback (38 recordings), replies from ASCEND over the phone's voice today and now, the caption rule on the recorded output text (§4) |
 | the same with `CLIP=turns` and `SpeakerTurns` | `auto` without earbuds → `speakerTurns` |
 | the same with `CLIP=platform-echo` and `OwnPlayback` | words played by the Platform player while a session runs come back as nothing (4e); control with `TingDisableEchoGate` |
 | the same with `CLIP=ack-…` and `Reactions` (`GUARD_OFF=1` for the control) | reaction decisions, held/dropped/released voice and read-back drops on the real engine (4d) |
@@ -1962,6 +2223,12 @@ slow, or any capture that delivered nothing.
 - `earsAndSpeaker` on a real phone (tier chosen, switch time, speaker loudness, echo with a real
   room), the left/right split, AirPods latency and screen-locked listening are untested on a device.
   The simulator cannot show them; §4 has the procedure.
+- Talk-over (§4) is measured offline only, on two modelled echo paths; the iPhone 14's own
+  speaker-to-microphone echo is unknown until the on-device check in §4 runs. Not caught: a reply in
+  the first ~4 s of the phone's speech in a run (the path is not learned yet), and many replies under
+  an echo louder than the reply (+6 dB: 57–93% of turns detected). A one-character reply equal to the
+  phone's next word, or a reply repeating the phone's words before their echo arrives, loses that
+  caption (its voice is still translated).
 - The Android engine compiles (`bun run android --build-only`: BUILD SUCCESSFUL, last run in R3B-VOICE with
   `resolveReaction` and `deleteClip`) but has not been run; there was no emulator or device session.
 - Bud count: no public API on iOS or Android. `auto` guesses one bud when earbuds are connected and

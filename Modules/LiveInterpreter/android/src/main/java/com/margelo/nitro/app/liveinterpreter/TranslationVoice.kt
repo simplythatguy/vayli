@@ -46,6 +46,21 @@ internal class TranslationVoice(private val name: String, spillDirectory: File) 
 
   val routedDeviceType: Int? get() = track?.routedDevice?.type
 
+  /**
+   * Each piece of audio written to the track, with the monotonic ms it starts playing (before output latency)
+   * and its rate: what this voice really plays (the talk-over detector's reference, LiveEngine). Audio still on
+   * a paused track is announced again, at its new time, when the track resumes.
+   */
+  var onTrackAudio: ((pcm: ShortArray, startMs: Double, rate: Double) -> Unit)? = null
+  private class Written(val pcm: ShortArray, var startMs: Double, val rate: Double) {
+    val endMs get() = startMs + pcm.size * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE / rate
+  }
+  private val onTrack = ArrayDeque<Written>()
+  private var trackEndMs = 0.0
+
+  /** Audio waiting to be heard (on the track or held), ms. */
+  fun waitingMs(nowMs: Double): Double = maxOf(0.0, playheadMs - (if (isHeld) heldAtMs else nowMs))
+
   fun setGains(newGains: FloatArray) {
     gains = newGains
   }
@@ -86,6 +101,8 @@ internal class TranslationVoice(private val name: String, spillDirectory: File) 
     }
     track = null
     pending.removeAll()
+    onTrack.clear()
+    trackEndMs = 0.0
     playheadMs = 0.0
     speechEndsMs = 0.0
     isHeld = false
@@ -96,6 +113,8 @@ internal class TranslationVoice(private val name: String, spillDirectory: File) 
   /** Drops everything queued (stale after a pause); keeps the track and the hold state. */
   fun discard() {
     pending.removeAll()
+    onTrack.clear()
+    trackEndMs = 0.0
     track?.let {
       runCatching { it.pause() }
       runCatching { it.flush() }
@@ -126,6 +145,14 @@ internal class TranslationVoice(private val name: String, spillDirectory: File) 
     isHeld = false
     playheadMs = nowMs + waiting
     if (heldSpeech) speechEndsMs = maxOf(speechEndsMs, nowMs + waiting)
+    // What was still on the paused track plays from now on.
+    val shift = nowMs - heldAtMs
+    onTrack.removeAll { it.endMs <= heldAtMs }
+    for (written in onTrack) {
+      written.startMs += shift
+      onTrackAudio?.invoke(written.pcm, written.startMs, written.rate)
+    }
+    trackEndMs = if (onTrack.isEmpty()) 0.0 else trackEndMs + shift
     heldSpeech = false
     heldSpeechSinceMs = null
     runCatching { track?.play() }
@@ -159,6 +186,13 @@ internal class TranslationVoice(private val name: String, spillDirectory: File) 
   }
 
   private fun write(output: AudioTrack, item: HeldAudio.Item) {
+    val nowMs = MonotonicClock.nowMs()
+    val startMs = maxOf(nowMs, trackEndMs) + item.leadingSilenceSamples * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE / rate
+    val written = Written(item.pcm, startMs, rate)
+    trackEndMs = written.endMs
+    onTrack.removeAll { it.endMs <= nowMs }
+    onTrack.addLast(written)
+    onTrackAudio?.invoke(item.pcm, startMs, rate)
     if (item.leadingSilenceSamples > 0) {
       output.write(ShortArray(item.leadingSilenceSamples * 2), 0, item.leadingSilenceSamples * 2, AudioTrack.WRITE_NON_BLOCKING)
     }

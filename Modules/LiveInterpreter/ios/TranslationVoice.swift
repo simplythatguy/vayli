@@ -57,6 +57,12 @@ final class TranslationVoice {
   /// `.dataPlayedBack` on a device. An engine rendering offline (the macOS hold test) never plays
   /// back, so its test uses `.dataRendered`.
   static var completionType: AVAudioPlayerNodeCompletionCallbackType = .dataPlayedBack
+  /// Each piece of speech put on the player, with the monotonic ms it starts playing (before output latency) and
+  /// the rate it plays at: what this voice really plays, for the talk-over detector's reference and the debug
+  /// echo simulator.
+  var onPlayerAudio: ((_ pcm: [Int16], _ startMs: Double, _ rate: Double) -> Void)?
+  /// When everything now on the player will have played (player clock, before output latency).
+  private var playerEndMs = 0.0
 
   init(queue: DispatchQueue, name: String) {
     self.queue = queue
@@ -106,6 +112,7 @@ final class TranslationVoice {
     player.stop()
     outstanding = 0
     playheadMs = 0
+    playerEndMs = 0
     drainedAtMs = nil
     speechEndsMs = 0
     inFlight.removeAll()
@@ -147,6 +154,26 @@ final class TranslationVoice {
     return content
   }
 
+  /// Stops what is playing at once and keeps it (someone talks over the loudspeaker): the audio not played yet
+  /// goes back in front of what waits, from the start of its chunk, and the voice is held until `release`.
+  /// Returns the held content in ms.
+  @discardableResult
+  func pause() -> Double {
+    let taken = takeInFlight()
+    isHeld = true
+    pending.prepend(taken.items)
+    heldMs = pending.durationMs
+    let nowMs = MonotonicClock.nowMs()
+    if heldMs > 0 {
+      heldSpeech = true
+      heldSpeechSinceMs = heldSpeechSinceMs ?? nowMs
+    }
+    speechEndsMs = min(speechEndsMs, nowMs)
+    playheadMs = nowMs
+    if player.engine?.isRunning == true { player.play() }
+    return heldMs
+  }
+
   /// Held audio, ms (for the sustained-session measurement and logs).
   var heldContentMs: Double { heldMs }
   /// PCM bytes of waiting audio in memory, and spilled to the file.
@@ -162,6 +189,7 @@ final class TranslationVoice {
     player.stop()
     outstanding = 0
     onPlayerMs = 0
+    playerEndMs = 0
     drainedAtMs = nil
     let ms = Double(items.reduce(0) { $0 + $1.samples }) / Double(LiveProtocol.outputSampleRate) * 1000
     return (items, ms)
@@ -277,10 +305,16 @@ final class TranslationVoice {
         }
       }
     }
-    put(buffer, item: HeldAudio.Item(leadingSilenceSamples: 0, pcm: pcm, fadeIn: item.fadeIn))
+    let startMs = put(buffer, item: HeldAudio.Item(leadingSilenceSamples: 0, pcm: pcm, fadeIn: item.fadeIn))
+    onPlayerAudio?(pcm, startMs, rate)
   }
 
-  private func put(_ buffer: AVAudioPCMBuffer, item: HeldAudio.Item) {
+  /// Returns when the buffer starts playing (monotonic ms, before output latency).
+  @discardableResult
+  private func put(_ buffer: AVAudioPCMBuffer, item: HeldAudio.Item) -> Double {
+    let nowMs = MonotonicClock.nowMs()
+    let startMs = max(nowMs, playerEndMs)
+    playerEndMs = startMs + Double(item.samples) / Double(LiveProtocol.outputSampleRate) * 1000 / rate
     outstanding += 1
     serial += 1
     let id = serial
@@ -299,5 +333,6 @@ final class TranslationVoice {
         self.pump()
       }
     }
+    return startMs
   }
 }

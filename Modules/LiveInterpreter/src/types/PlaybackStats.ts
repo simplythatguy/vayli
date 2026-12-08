@@ -51,4 +51,28 @@ export interface PlaybackStats {
   speakerMutedMs?: number
   /** Longest wait of a translation for its speaker decision before it played or was dropped (E2), ms. */
   speakerHoldMsMax?: number
+  /**
+   * Talk-over (docs/live-engine.md §4): times someone spoke over the phone's loudspeaker and its voice was
+   * paused for them (the rest plays once they stop).
+   */
+  talkOvers?: number
+  /** Loudspeaker audio kept for later by those pauses, ms. */
+  talkOverPausedMs?: number
+  /**
+   * The talk-over detector's numbers, for tuning it on a phone (absent when it is off). Bands of the echo
+   * path learned well enough to decide, of 6 (deciding needs 2).
+   */
+  talkOverReadyBands?: number
+  /** The loudspeaker's echo delay at the microphone, found by correlation, ms (absent until found). */
+  talkOverEchoDelayMs?: number
+  /** Learned echo gain, loudest band, dB: how loud the phone's own voice is at its microphone. */
+  talkOverEchoGainDb?: number
+  /** How well the learned echo path predicts the echo: mean error over the measured bands, dB (small is good). */
+  talkOverFitDb?: number
+  /** Closest the phone's own voice alone came to being taken for a talker, dB above the threshold (below 0: never). */
+  talkOverClosestFalseDb?: number
+  /** Last talk-over: from the talker's first sound to the decision, ms. */
+  talkOverDetectMs?: number
+  /** 10 ms frames where the microphone clipped while the loudspeaker played (left out of deciding). */
+  talkOverClippedFrames?: number
 }

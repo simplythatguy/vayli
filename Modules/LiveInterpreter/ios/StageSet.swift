@@ -27,8 +27,25 @@ struct StageSet {
       routeSwitchMsMax: counters.switchMsMax, requeuedOnRestartMs: counters.requeuedMs,
       reactionDroppedMs: counters.reactionDroppedMs, repeatDroppedMs: counters.repeatDroppedMs,
       platformGatedMs: counters.platformGatedMs, pausedMs: counters.pausedMs, rotations: Double(counters.rotations),
-      heldDroppedMs: counters.heldDroppedMs, speakerMutedMs: counters.speakerMutedMs, speakerHoldMsMax: counters.speakerHoldMsMax)
+      heldDroppedMs: counters.heldDroppedMs, speakerMutedMs: counters.speakerMutedMs, speakerHoldMsMax: counters.speakerHoldMsMax,
+      talkOvers: Double(counters.talkOvers), talkOverPausedMs: counters.talkOverPausedMs,
+      talkOverReadyBands: counters.talkOver.map { Double($0.readyBands) },
+      talkOverEchoDelayMs: counters.talkOver?.delayMs,
+      talkOverEchoGainDb: counters.talkOver.flatMap { Self.finite($0.echoGainDb.max()) },
+      talkOverFitDb: counters.talkOver.flatMap { stats in Self.finite(Self.mean(stats.fitDb.filter { $0 < 99 })) },
+      talkOverClosestFalseDb: counters.talkOver.flatMap { Self.finite($0.closestFalseDb) },
+      talkOverDetectMs: counters.talkOver.flatMap { $0.onsets > 0 ? $0.lastDelayMs : nil },
+      talkOverClippedFrames: counters.talkOver.map { Double($0.clippedFrames) })
     return LatencySummary(samples: Double(lag.values.count), capture: stage(capture), model: stage(model),
                           playout: stage(playout), lag: stage(lag), playback: health)
+  }
+
+  static func finite(_ value: Float?) -> Double? {
+    guard let value, value.isFinite else { return nil }
+    return Double(value)
+  }
+
+  static func mean(_ values: [Float]) -> Float? {
+    values.isEmpty ? nil : values.reduce(0, +) / Float(values.count)
   }
 }

@@ -72,6 +72,14 @@ final class LiveEngine {
   private var replayOffline = false
   static let offlineReplayKey = "offline-replay"
   private var echoSimulator: EchoSimulator?
+  /// Talk-over (§4 "Talk-over"): someone speaking while the loudspeaker plays. The detector, the microphone
+  /// path's gate that uses it, and the loudspeaker voices paused for the talker until they stop.
+  private var talkOverEnabled = true
+  private var talkOver: TalkOverDetector?
+  private var captureGate = CaptureGate(detector: nil)
+  private var talkOverHeld: Set<String> = []
+  private var talkOverCount = 0
+  private var talkOverPausedMs = 0.0
   private var ticker: DispatchSourceTimer?
   private var startCompletion: (() -> Void)?
   private var usesMicrophone = true
@@ -133,6 +141,11 @@ final class LiveEngine {
     audioSession.onInterruptionEnded = { [weak self] shouldResume in self?.handlePause(.interruptionEnded(shouldResume: shouldResume)) }
     audioSession.onAppActive = { [weak self] in self?.handlePause(.appBecameActive) }
     audioSession.onMediaServicesReset = { [weak self] in self?.graph?.restart() }
+    audioSession.onVolumeChange = { [weak self] in
+      guard let self, let talkOver = self.talkOver else { return }
+      talkOver.relearn()
+      self.log.info("volume changed: talk-over learns the echo path again")
+    }
   }
 
   private func locked<T>(_ body: () -> T) -> T {
@@ -253,6 +266,11 @@ final class LiveEngine {
     if resolution.mode == .speakerTurns { enterSpeakerTurns() }
     followMotion(earbudsConnected: lastEarbudsConnected ?? false)
     configureDebugAids(replaying: filePath != nil)
+    talkOver = echoGateEnabled && talkOverEnabled ? TalkOverDetector() : nil
+    captureGate = CaptureGate(detector: talkOver)
+    talkOverHeld = []
+    talkOverCount = 0
+    talkOverPausedMs = 0
     applyPlan(ports: activation.ports, restart: false)
     setState(.connecting, .none, "Opening both sessions")
     if replayOffline {
@@ -315,6 +333,9 @@ final class LiveEngine {
     let owner = TranslationVoice(queue: queue, name: config.ownerLanguage.stringValue)
     let other = TranslationVoice(queue: queue, name: config.otherLanguage.stringValue)
     voices = [config.ownerLanguage.stringValue: owner, config.otherLanguage.stringValue: other]
+    for (target, voice) in voices {
+      voice.onPlayerAudio = { [weak self] pcm, startMs, rate in self?.loudspeakerPlays(pcm, target: target, startMs: startMs, rate: rate) }
+    }
     let graph = AudioGraph(queue: queue, ownerVoice: owner, otherVoice: other)
     if DebugAudioRecorder.isEnabled {
       let recorder = DebugAudioRecorder(runId: String(UUID().uuidString.prefix(8)))
@@ -363,13 +384,16 @@ final class LiveEngine {
   /// Debug builds: simulated room echo for replayed input, and an echo-gate switch, for measurements.
   private func configureDebugAids(replaying: Bool) {
     echoGateEnabled = true
+    talkOverEnabled = true
     echoSimulator = nil
     #if DEBUG
     let defaults = UserDefaults.standard
     echoGateEnabled = !defaults.bool(forKey: "TingDisableEchoGate")
+    // Measurement only: the gate as before talk-over detection (`defaults write com.example.ting TingDisableTalkOver -bool YES`).
+    talkOverEnabled = !defaults.bool(forKey: "TingDisableTalkOver")
     let gain = defaults.float(forKey: "TingSimulateEchoGain")
     if replaying && gain > 0 { echoSimulator = EchoSimulator(gain: gain) }
-    log.info("echo gate \(self.echoGateEnabled ? "on" : "off"), simulated echo gain \(gain)")
+    log.info("echo gate \(self.echoGateEnabled ? "on" : "off"), talk-over \(self.talkOverEnabled ? "on" : "off"), simulated echo gain \(gain)")
     #endif
   }
 
@@ -435,9 +459,11 @@ final class LiveEngine {
   private func updateSwitching() {
     guard tier == .switching, let graph else { return }
     let nowMs = MonotonicClock.nowMs()
+    // A voice paused for a talker waits for them, so it does not hold the output either.
+    let otherPaused = talkOverHeld.contains(config?.otherLanguage.stringValue ?? "")
     guard let target = switcher.update(nowMs: nowMs,
                                        earbudSpeech: graph.ownerVoice.hasPendingSpeech(nowMs: nowMs),
-                                       speakerSpeech: graph.otherVoice.hasPendingSpeech(nowMs: nowMs)) else { return }
+                                       speakerSpeech: graph.otherVoice.hasPendingSpeech(nowMs: nowMs) && !otherPaused) else { return }
     // The outgoing voice is idle; hold it so anything new waits for its turn.
     (target == .speaker ? graph.ownerVoice : graph.otherVoice).hold()
     switchRequest += 1
@@ -543,6 +569,8 @@ final class LiveEngine {
 
   private func stopEverything() {
     micHeld = false
+    _ = captureGate.flush()
+    talkOverHeld = []
     announceSession(false)
     if let platformObserver { NotificationCenter.default.removeObserver(platformObserver) }
     platformObserver = nil
@@ -615,7 +643,7 @@ final class LiveEngine {
         logUnplaced(session: session.target, connection: connection)
         voiceGuard.translation(target: session.target, usable: tracker.lastTranslationUsable, atMs: receivedMs)
       } else if kind == .input {
-        if echoGateEnabled, isCaptionEcho(text: text, language: language, atMs: receivedMs) {
+        if echoGateEnabled, isCaptionEcho(text: text, atMs: receivedMs) {
           return // our own loudspeaker playback, heard by the microphone
         }
         let update = tracker.source(text: text, language: language, sessionTarget: session.target, atMs: receivedMs, connection: connection)
@@ -667,13 +695,10 @@ final class LiveEngine {
     let voiced = AudioLevel.voicedSpan(pcm, sampleRate: LiveProtocol.outputSampleRate)
     let latency = route?.outputLatencyMs ?? 0
     guard let scheduled = voice.enqueue(pcm, voiced: voiced, outputLatencyMs: latency), let voiced else { return }
-    if isSpeakerVoice(target) {
+    // An echo window only for audio going to the player now: a held voice is not heard (its window is added
+    // when it is released), so it must not silence the microphone meanwhile.
+    if isSpeakerVoice(target), scheduled.chunkStartMs != nil {
       echoGates[target, default: EchoGate()].addPlayback(startMs: scheduled.voicedStartMs, endMs: scheduled.voicedEndMs)
-      if let echo = echoSimulator, let chunkStart = scheduled.chunkStartMs {
-        let floats = pcm.map { Float($0) / 32768 }
-        let at16k = StreamResampler(inputRate: Double(LiveProtocol.outputSampleRate), outputRate: Double(LiveProtocol.inputSampleRate)).process(floats)
-        echo.add(startMs: chunkStart + latency, samples: at16k)
-      }
     }
     updateSwitching()
     updateTurns()
@@ -869,6 +894,7 @@ final class LiveEngine {
         emitMeter(nowMs: MonotonicClock.nowMs(), silent: true)
         graph?.ownerVoice.stop()
         graph?.otherVoice.stop()
+        talkOverHeld = []
         graph?.engine.stop()
       } else {
         // Already paused for another app: stop the graph too, so the recorder can take the input.
@@ -914,6 +940,7 @@ final class LiveEngine {
     emitMeter(nowMs: MonotonicClock.nowMs(), silent: true)
     graph?.ownerVoice.stop()
     graph?.otherVoice.stop()
+    talkOverHeld = []
     graph?.engine.pause()
     announceSession(false)
     let detail = event == .interruptionBegan ? "Another app took the audio" : "Another app is playing sound"
@@ -957,63 +984,22 @@ final class LiveEngine {
     capturedSamples += Int64(samples.count)
     lastCaptureEndMs = endMs
     for chunk in chunker.append(samples) {
-      let message = LiveProtocol.audioMessage(chunk.samples)
       let fromMs = captureTime(of: chunk.start)
       let toMs = captureTime(of: chunk.start + Int64(chunk.samples.count))
       let audible = echoGateEnabled ? speakerPlayback(fromMs: fromMs, toMs: toMs) : []
       // A word Ting itself plays aloud is heard by every session as silence.
       let ownPlayback = echoGateEnabled && platformGate.overlapsPlayback(fromMs: fromMs, toMs: toMs)
-      let isEcho = !audible.isEmpty || ownPlayback
       if ownPlayback { platformGatedMs += chunkMs }
-      if isEcho {
-        speechKnownSinceMs = toMs
-        let range = chunk.start..<(chunk.start + Int64(chunk.samples.count))
-        if let last = echoRanges.last, last.upperBound == range.lowerBound {
-          echoRanges[echoRanges.count - 1] = last.lowerBound..<range.upperBound
-        } else {
-          echoRanges.append(range)
-        }
-        if let oldest = ring?.oldestSample { echoRanges.removeAll { $0.upperBound <= oldest } }
-      }
-      // While the loudspeaker plays, the detector is frozen: the phone's own voice neither starts
-      // nor ends an utterance (measured: feeding it silence split the owner's ongoing sentence,
-      // feeding it the echo merged separate ones).
-      let events = isEcho ? [] : vad.process(chunk.samples, startSample: chunk.start)
-      // A session would translate the loudspeaker's playback of the other language back (into the
-      // owner's ear, or out of the speaker again): while it is audible, that session hears silence
-      // instead. The session whose own language is playing keeps the real audio, so the person can
-      // keep talking; its translation of same-language echo is silent anyway.
-      let outgoing = sessions.map { session in
-        ownPlayback || audible.contains(where: { $0 != session.target })
-          ? LiveProtocol.audioMessage([Int16](repeating: 0, count: chunk.samples.count)) : message
-      }
-      let sentMs = MonotonicClock.nowMs()
-      send(outgoing)
       ring?.append(chunk.samples)
       inputLevel = AudioLevel.level(chunk.samples[...])
-      // Connection rotation opens and switches at quiet moments (RotationPlan).
-      let unvoicedMs = Double(vad.analysedEnd - vad.lastVoicedEnd) / Double(LiveProtocol.inputSampleRate) * 1000
-      sessions.forEach { $0.speech(unvoicedMs: unvoicedMs) }
-      if !isEcho && vad.isSpeaking {
-        turns.heardSpeech(atMs: toMs)
-        lastSpeechMs = toMs
-      }
-      for event in events {
-        switch event {
-        case .onset(let sample):
-          if !isEcho {
-            let utterance = tracker.speechStarted(atMs: captureTime(of: sample), sentAtMs: sentMs, sample: sample)
-            speakerGate.utteranceStarted(utterance.id, atMs: utterance.speechStartMs)
-            earlyPending += Self.earlySamples.map { (utterance.id, sample + $0) }
-          }
-        case .offset(let sample):
-          tracker.speechEnded(atMs: captureTime(of: sample), sample: sample)
-          if let ended = tracker.utterances.last(where: { $0.endSample == sample }) {
-            earlyPending.removeAll { $0.id == ended.id }
-            postSpeakerSegment(ended, isFinal: true)
-          }
-        }
-      }
+      let gated = CaptureGate.Chunk(samples: chunk.samples, start: chunk.start, fromMs: fromMs, toMs: toMs, audible: audible, ownPlayback: ownPlayback)
+      // A session whose own language is the one playing (or every session, when nothing plays) hears the chunk
+      // at once; a session that would translate the phone's voice back waits for the gate's decision (§4).
+      let message = LiveProtocol.audioMessage(chunk.samples)
+      for session in sessions where gated.isImmediate(for: session.target) { session.send(message) }
+      let step = captureGate.push(gated)
+      if let onset = step.onset { talkOverStarted(onset) }
+      for decided in step.decided { deliver(decided) }
     }
     // The early calls, while the person is still talking.
     while let first = earlyPending.first, capturedSamples >= first.endSample {
@@ -1024,9 +1010,113 @@ final class LiveEngine {
     emitLevel(force: false)
   }
 
-  /// One chunk's messages, one per session in `sessions` order.
-  private func send(_ outgoing: [String]) {
-    for (session, message) in zip(sessions, outgoing) { session.send(message) }
+  /// A chunk the capture gate has decided: the waiting sessions get it (or silence), and the voice detector,
+  /// turn taking and utterances see it unless it is the phone's own voice.
+  private func deliver(_ chunk: CaptureGate.Chunk) {
+    let silence = LiveProtocol.audioMessage([Int16](repeating: 0, count: chunk.samples.count))
+    let real = LiveProtocol.audioMessage(chunk.samples)
+    for session in sessions where !chunk.isImmediate(for: session.target) {
+      session.send(chunk.isSilenced(for: session.target) ? silence : real)
+    }
+    let sentMs = MonotonicClock.nowMs()
+    let isEcho = chunk.decision == .echo
+    if isEcho {
+      speechKnownSinceMs = chunk.toMs
+      let range = chunk.start..<(chunk.start + Int64(chunk.samples.count))
+      if let last = echoRanges.last, last.upperBound == range.lowerBound {
+        echoRanges[echoRanges.count - 1] = last.lowerBound..<range.upperBound
+      } else {
+        echoRanges.append(range)
+      }
+      if let oldest = ring?.oldestSample { echoRanges.removeAll { $0.upperBound <= oldest } }
+    }
+    // While the loudspeaker plays, the detector is frozen: the phone's own voice neither starts
+    // nor ends an utterance (measured: feeding it silence split the owner's ongoing sentence,
+    // feeding it the echo merged separate ones). Speech over the speaker (`talk`) is heard.
+    let events = isEcho ? [] : vad.process(chunk.samples, startSample: chunk.start)
+    // Connection rotation opens and switches at quiet moments (RotationPlan).
+    let unvoicedMs = Double(vad.analysedEnd - vad.lastVoicedEnd) / Double(LiveProtocol.inputSampleRate) * 1000
+    sessions.forEach { $0.speech(unvoicedMs: unvoicedMs) }
+    if !isEcho && vad.isSpeaking {
+      turns.heardSpeech(atMs: chunk.toMs)
+      lastSpeechMs = chunk.toMs
+    }
+    for event in events {
+      switch event {
+      case .onset(let sample):
+        let utterance = tracker.speechStarted(atMs: captureTime(of: sample), sentAtMs: sentMs, sample: sample)
+        speakerGate.utteranceStarted(utterance.id, atMs: utterance.speechStartMs)
+        earlyPending += Self.earlySamples.map { (utterance.id, sample + $0) }
+      case .offset(let sample):
+        tracker.speechEnded(atMs: captureTime(of: sample), sample: sample)
+        if let ended = tracker.utterances.last(where: { $0.endSample == sample }) {
+          earlyPending.removeAll { $0.id == ended.id }
+          postSpeakerSegment(ended, isFinal: true)
+        }
+      }
+    }
+  }
+
+  // MARK: Talk-over
+
+  /// What a voice puts on its player. When that voice is heard from the loudspeaker, the talk-over detector's
+  /// reference and the debug echo simulator get it at the time it plays (output latency included).
+  private func loudspeakerPlays(_ pcm: [Int16], target: String, startMs: Double, rate: Double) {
+    guard isSpeakerVoice(target), talkOver != nil || echoSimulator != nil else { return }
+    let floats = pcm.map { Float($0) / 32768 }
+    // Played faster than 1× (a backlog draining): the same sound in less time.
+    let at16k = StreamResampler(inputRate: Double(LiveProtocol.outputSampleRate) * rate, outputRate: Double(LiveProtocol.inputSampleRate)).process(floats)
+    let atMs = startMs + (route?.outputLatencyMs ?? 0)
+    talkOver?.reference.add(at16k, startMs: atMs)
+    echoSimulator?.add(startMs: atMs, samples: at16k)
+  }
+
+  /// Someone is talking over the loudspeaker: its voice stops at once and keeps what it had not played; the
+  /// sessions already hear the talker from just before their first word (`CaptureGate`). The rest plays when
+  /// the talker has stopped (`resumeAfterTalkOver`).
+  private func talkOverStarted(_ onset: TalkOverDetector.Onset) {
+    let nowMs = MonotonicClock.nowMs()
+    let stopMs = nowMs + (route?.outputLatencyMs ?? 0)
+    var paused: [String] = []
+    for (target, voice) in voices where isSpeakerVoice(target) && !talkOverHeld.contains(target) && !voice.isHeld {
+      let held = voice.pause()
+      echoGates[target]?.close(atMs: stopMs)
+      talkOverHeld.insert(target)
+      talkOverPausedMs += held
+      paused.append("\(target) (\(Int(held)) ms kept)")
+    }
+    talkOver?.reference.cut(afterMs: stopMs)
+    echoSimulator?.cut(afterMs: stopMs)
+    talkOverCount += 1
+    let detector = talkOver?.stats
+    log.info("talk-over \(self.talkOverCount): speech over the loudspeaker since \(Int(nowMs - onset.atMs)) ms ago, decided after \(Int(onset.decidedAtMs - onset.atMs)) ms by \(String(format: "%.1f", detector?.lastOnsetExcessDb ?? 0)) dB; paused \(paused.joined(separator: ", "), privacy: .public); \(Self.describe(detector), privacy: .public)")
+  }
+
+  /// The talker has stopped (no speech on the microphone for `TurnTaking.windowMs`): the paused voice plays
+  /// the rest. In speaker turns the turn taking releases it, and in the switching tier the output switcher
+  /// does once the output is back on the speaker.
+  private func resumeAfterTalkOver(nowMs: Double) {
+    guard !talkOverHeld.isEmpty, !vad.isSpeaking, nowMs - lastSpeechMs >= TurnTaking.windowMs else { return }
+    let latency = route?.outputLatencyMs ?? 0
+    for target in talkOverHeld {
+      guard let voice = voices[target] else { continue }
+      let leftToOthers = resolution.mode == .speakerTurns || (tier == .switching && !(switcher.current == .speaker && switcher.pending == nil))
+      if leftToOthers { continue }
+      let content = voice.release()
+      if content > 0 { echoGates[target, default: EchoGate()].addPlayback(startMs: nowMs + latency, endMs: nowMs + latency + content) }
+      log.info("talk-over over: \(target, privacy: .public) plays the \(Int(content)) ms it kept")
+    }
+    talkOverHeld = []
+  }
+
+  /// The detector's numbers in one line (the on-device check reads them).
+  static func describe(_ stats: TalkOverDetector.Stats?) -> String {
+    guard let stats else { return "detector off" }
+    func list(_ values: [Float]) -> String { values.map { $0.isFinite ? String(format: "%.1f", $0) : "-" }.joined(separator: " ") }
+    return "echo delay \(stats.delayMs.map { "\(Int($0)) ms" } ?? "not found") (correlation \(String(format: "%.2f", stats.delayCorrelation))), "
+      + "bands ready \(stats.readyBands)/6, gain dB [\(list(stats.echoGainDb))], fit dB [\(list(stats.fitDb))], "
+      + "threshold dB [\(list(stats.thresholdDb))], closest echo-only frame \(String(format: "%.1f", stats.closestFalseDb)) dB, "
+      + "clipped frames \(stats.clippedFrames), onsets \(stats.onsets)"
   }
 
   /// The listen control's meter: every 16 ms hop of what the microphone heard, muted while the phone
@@ -1077,13 +1167,10 @@ final class LiveEngine {
     }
   }
 
-  /// A source caption in the language the loudspeaker was just playing is the echo of it.
-  private func isCaptionEcho(text: String, language: String, atMs: Double) -> Bool {
-    let family = ScriptFamily.of(text).languageFamily ?? LanguageFamily.of(language)
-    if echoText.isEcho(text, atMs: atMs) { return true }
-    return echoGates.contains { target, gate in
-      isSpeakerVoice(target) && LanguageFamily.of(target) == family && gate.coversCaption(atMs: atMs)
-    }
+  /// A source caption whose text is what the loudspeaker voice said, heard back (`EchoText`). Not a time window:
+  /// a reply that starts while the phone speaks is someone else's speech and keeps its captions.
+  private func isCaptionEcho(text: String, atMs: Double) -> Bool {
+    echoText.isEcho(text, atMs: atMs)
   }
 
   // MARK: Output modes
@@ -1116,6 +1203,8 @@ final class LiveEngine {
     log.info("output mode \(String(describing: previous), privacy: .public) → \(String(describing: next.mode), privacy: .public): \(next.reason, privacy: .public)")
     graph.ownerVoice.hold()
     graph.otherVoice.hold()
+    // The new mode releases both voices by its own rules, a voice paused for a talker included.
+    talkOverHeld = []
     switcher = OutputSwitcher()
     try? audioSession.setSpeakerOverride(false)
     let activation: AudioSessionController.Activation
@@ -1204,12 +1293,14 @@ final class LiveEngine {
         pausedMs: self.pausedMs + (self.pausedSinceMs.map { nowMs - $0 } ?? 0),
         rotations: self.sessions.reduce(0) { $0 + $1.rotations },
         heldDroppedMs: self.voices.values.reduce(0) { $0 + $1.pendingDroppedMs },
-        speakerMutedMs: self.speakerGate.mutedMs.values.reduce(0, +), speakerHoldMsMax: self.speakerGate.holds.max() ?? 0)
+        speakerMutedMs: self.speakerGate.mutedMs.values.reduce(0, +), speakerHoldMsMax: self.speakerGate.holds.max() ?? 0,
+        talkOvers: self.talkOverCount, talkOverPausedMs: self.talkOverPausedMs, talkOver: self.talkOver?.stats)
       self.locked {
         self.playbackValue = total
         self.schedulerLateMaxMs = max(self.schedulerLateMaxMs, late)
         self.countersValue = counters
       }
+      self.resumeAfterTalkOver(nowMs: nowMs)
       self.updateSwitching()
       self.updateTurns()
       self.tracker.tick(nowMs: nowMs).forEach(self.publish)
@@ -1267,6 +1358,8 @@ final class LiveEngine {
     let connected = audioSession.earbudsConnected()
     if connected != lastEarbudsConnected {
       lastEarbudsConnected = connected
+      // Another route: the phone's echo path may not be the one learned (its own output switches keep it).
+      talkOver?.relearn()
       followMotion(earbudsConnected: connected)
       manualMode = nil
       let next = ModeResolver.resolve(requested: Self.requested(config.outputMode), manual: nil, earbudsConnected: connected)

@@ -28,6 +28,8 @@ final class AudioSessionController {
 
   private let queue: DispatchQueue
   private var observers: [NSObjectProtocol] = []
+  private var volumeObservation: NSKeyValueObservation?
+  var onVolumeChange: (() -> Void)?
   private(set) var isMonoAudioEnabled = false
 
   init(queue: DispatchQueue) {
@@ -140,6 +142,10 @@ final class AudioSessionController {
     observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
       self?.queue.async { self?.onAppActive?() }
     })
+    // The phone's volume changes how loud its own voice is at its microphone (talk-over re-learns the echo).
+    volumeObservation = session.observe(\.outputVolume, options: [.new]) { [weak self] _, _ in
+      self?.queue.async { self?.onVolumeChange?() }
+    }
     observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: nil) { [weak self] _ in
       self?.queue.async { self?.onMediaServicesReset?() }
     })
