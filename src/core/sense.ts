@@ -8,6 +8,7 @@
  */
 import type { AnnotatedToken } from './annotate'
 import type { Dictionary } from './dict/dictionary'
+import { AFTER_NAME, COMMON_SURNAMES, NOT_BEFORE_NAME } from './segment'
 
 /** Where a meaning came from: Gemini's refinement, a context rule, the translation, or the dictionary's first sense. */
 export type MeaningSource = 'gemini' | 'rule' | 'translation' | 'dictionary'
@@ -107,6 +108,14 @@ const FUNCTION_WORDS = new Set([
   'to', 'a', 'an', 'the', 'of', 'sb', 'sth', 'someone', 'something', 'one', 'oneself', 'etc', 'and', 'or', 'be', 'in', 'on', 'at',
   'for', 'with', 'by', 'from', 'up', 'out', 'as', 'that', 'this', 'it', 'used', 'usu', 'esp', 'e', 'g', 'i', 's', 'certain', 'some',
 ])
+
+/** Content-word stems of an English gloss, brackets left out: "to eat one's fill" → eat, fill. For comparing glosses. */
+export function contentStems(text: string): string[] {
+  return englishWords(text.replace(/\([^)]*\)/g, ' '))
+    .filter((word) => !FUNCTION_WORDS.has(word))
+    .map(stem)
+    .filter((word) => !FUNCTION_WORDS.has(word))
+}
 
 /** Senses that are not a meaning a learner wants under a word in conversation. */
 const UNUSABLE = /^(surname|variant of|old variant|abbr\.?|abbreviation|used in|see |cl:|taiwan pr|also pr|erhua variant|japanese|korean|\(tw\)|\(old\)|\(archaic\)|\(onom\.\))/i
@@ -355,31 +364,23 @@ const DEGREE_BEFORE = /^(很|太|好|这么|那么|挺|真|有点|有些|比较|
 // ---------------------------------------------------------------------------
 // Names: 小 or 老 + a surname is how housemates call each other (小林, 老王, 小李).
 
-/**
- * The most common surnames (the national surname ranking, top 100 or so): a character after 小 or 老 is a name only
- * when it is one of these and the dictionary gives it a surname reading. Rarer surnames that are also everyday words
- * (门, 车, 包) stay words: 开小门 is "open the small door".
- */
-const COMMON_SURNAMES = new Set(
-  '王 李 张 刘 陈 杨 黄 赵 吴 周 徐 孙 马 朱 胡 郭 何 林 高 罗 郑 梁 谢 宋 唐 许 韩 邓 冯 曹 彭 曾 肖 田 董 潘 袁 蔡 蒋 余 于 杜 叶 程 魏 苏 吕 丁 任 卢 姚 沈 钟 姜 崔 谭 陆 范 汪 廖 石 金 韦 贾 夏 付 傅 方 邹 熊 白 孟 秦 邱 侯 江 尹 薛 闫 段 雷 龙 黎 史 陶 贺 毛 郝 顾 龚 邵 万 覃 武 钱 戴 严 莫 孔 向 常 汤 康 易 乔 赖 文 施 洪 牛'.split(' '),
-)
 const NAME_PREFIX: Record<string, string> = { 小: 'Xiao', 老: 'Lao' }
-/** Before these 小 and 老 describe a thing (一小张纸, 这个老房子, 很小), so what follows is not a name. */
-const NOT_BEFORE_NAME = /^(一|个|这|那|这个|那个|哪|哪个|每|几|的|很|太|好|真|挺|最|更|有点|比较|不|没|多|这么|那么|特别|非常)$/
-
-/** One-character words that follow a name without being a thing it describes: 小刘不在, 老王也来, 小王家. */
-const AFTER_NAME = /^(不|没|也|都|就|还|又|才|刚|先|再|在|是|跟|和|与|给|把|被|让|对|帮|叫|家|们|今|这|那)$/
-
-/** "Lin" from the dictionary's "surname Lin" reading of a common surname. */
+/**
+ * "Lin" from the dictionary's "surname Lin" reading of a common surname. When the build's sense limit dropped that
+ * sense (韩 keeps only "Han, one of the Seven Hero States…" and "Korea…"), the proper-noun reading's syllable is the
+ * name: Han2 → "Han".
+ */
 function surname(dictionary: Dictionary, char: string): string | undefined {
   if (!COMMON_SURNAMES.has(char)) return undefined
-  for (const reading of dictionary.lookup(char)?.readings ?? []) {
+  const readings = dictionary.lookup(char)?.readings ?? []
+  for (const reading of readings) {
     for (const sense of reading.senses) {
       const match = /^surname ([A-Z][a-zü:]*)/.exec(sense)
       if (match !== undefined && match !== null) return match[1]
     }
   }
-  return undefined
+  const proper = readings.find((reading) => /^[A-Z][a-z:]*[1-5]$/.test(reading.numbered))
+  return proper === undefined ? undefined : proper.numbered.slice(0, -1).replace('u:', 'ü')
 }
 
 const previousWord = (tokens: readonly AnnotatedToken[], index: number) => {
@@ -435,6 +436,14 @@ function exaggeration(c: Context, list: readonly Alternative[]): string | undefi
 const RULES: Record<string, Rule> = {
   // 帮 is "to help" in 你帮我拿一下 even when the English says "for me".
   帮: () => 'to help',
+  // 倒垃圾, 倒水, 倒杯茶: pouring or emptying something out. Before a verb, or before a word that starts as a degree
+  // word or a negation does (这个倒不错, 倒挺好, 我倒觉得), it is "actually; though".
+  倒: (c) => {
+    if (c.token.numbered !== 'dao4') return undefined
+    const next = c.next
+    if (next !== undefined && next.learnable && !next.particle && (acts(next) || /^(是|不|没|也|还|挺|很|真|蛮|有点|太)/.test(next.text))) return 'actually; though'
+    return c.object !== undefined ? 'to pour out; to empty' : undefined
+  },
   // 我来洗碗, 我来吧: taking a job on, said right after 我. 我来了, 我马上就来, 我们下次再来, 他来洗碗 stay "to come".
   来: (c) => {
     const t = c.translation
@@ -524,6 +533,8 @@ const RULES: Record<string, Rule> = {
   },
   点: (c) => {
     const t = c.translation
+    // 买点菜, 喝点水, 多穿点: after a verb it is "a little" (去点菜 "go and order": 去 takes a verb).
+    if (c.attached && isVerb(c.prev) && !t.has(/ (order|orders|ordered|ordering) /)) return 'a little; some'
     if (t.has(/ (order|orders|ordered|ordering) /) || c.after.some((t2) => /^(菜|外卖|东西|饭|餐|单|一份)/.test(t2.text))) return 'to order'
     if (c.prev !== undefined && NUMERALS.test(c.prev.text)) return "o'clock"
     if (t.has(/ (bit|little|some) /)) return 'a bit'
@@ -675,7 +686,7 @@ const RULES: Record<string, Rule> = {
   菜: (c) => {
     const t = c.translation
     if (t.has(/ (vegetable|vegetables|greens|veggies) /)) return 'vegetables'
-    if (t.has(/ (grocery|groceries) /) || c.prev?.text === '买') return 'groceries'
+    if (t.has(/ (grocery|groceries) /) || c.prev?.text === '买' || (c.prev?.text === '点' && c.before.some((t2) => t2.text === '买'))) return 'groceries'
     return 'dish (of food)'
   },
   回: (c) => {

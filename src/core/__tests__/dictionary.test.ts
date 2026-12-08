@@ -119,6 +119,26 @@ describe('default reading of a character on its own', () => {
     expect(wrong).toEqual([])
   })
 
+  test('the 301st to 600th most heard words lead with their everyday sense (round 3B review)', () => {
+    const d = loadDictionary()
+    expect(d.lookup('穿')?.gloss).toBe('to wear')
+    expect(d.lookup('倒')?.readings[0]?.senses[0]).toMatch(/^to pour out/)
+    expect(d.lookup('话')?.gloss).toBe('words')
+    expect(d.lookup('妻子')?.readings[0]?.marked).toBe('qī zi')
+    expect(d.lookup('外面')?.gloss).toBe('outside')
+  })
+
+  test('no sense is a note on pronunciation ("outside for this sense)", "Beijing pr.")', () => {
+    const d = loadDictionary()
+    const notes: string[] = []
+    for (let id = 0; id < d.size; id++) {
+      for (const reading of d.entry(id).readings) {
+        for (const sense of reading.senses) if (/for this sense|^(\S+\.? )?pr\.$/.test(sense)) notes.push(`${d.wordOf(id)}: ${sense}`)
+      }
+    }
+    expect(notes).toEqual([])
+  })
+
   test('words keep their own reading of the character', () => {
     const d = loadDictionary()
     expect(d.lookup('下雨')?.readings[0]?.marked).toBe('xià yǔ')

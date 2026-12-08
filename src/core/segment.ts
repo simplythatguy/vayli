@@ -192,6 +192,9 @@ export class Segmenter {
     reverseFrom(out, firstIndex)
     mergeNumerals(out, firstIndex, dictionary)
     splitSuperlative(text, out, firstIndex, dictionary)
+    splitLittle(text, out, firstIndex, dictionary)
+    splitObjectFromVerb(text, out, firstIndex, dictionary)
+    splitName(text, out, firstIndex, dictionary)
   }
 
   /** The best path holds a one-clause word and some other word that is not a particle. */
@@ -270,6 +273,108 @@ function splitSuperlative(text: string, list: Token[], from: number, dictionary:
       { text: '最', start: token.start, end: token.start + 1, kind: 'word', entryId: dictionary.idAt(text, token.start, 1) },
       { text: text.slice(token.start + 1, next.end), start: token.start + 1, end: next.end, kind: 'word', entryId: adjective },
     )
+  }
+}
+
+/** A word whose everyday sense acts: "to buy", "to lock". */
+function acts(dictionary: Dictionary, token: Token | undefined): boolean {
+  return token !== undefined && token.entryId >= 0 && !dictionary.isParticle(token.entryId) && dictionary.entry(token.entryId).gloss.startsWith('to ')
+}
+
+/** The word before `index` that touches it (same run of characters), or undefined. Never changed, only read. */
+function touching(list: readonly Token[], index: number): Token | undefined {
+  const before = list[index - 1]
+  return before !== undefined && before.end === list[index]!.start && before.kind !== 'punct' && before.kind !== 'space' ? before : undefined
+}
+
+function wordToken(text: string, start: number, end: number, dictionary: Dictionary): Token | undefined {
+  const id = dictionary.idAt(text, start, end - start)
+  return id < 0 ? undefined : { text: text.slice(start, end), start, end, kind: 'word', entryId: id }
+}
+
+/** Verbs that take another verb after them (去点菜 "go and order", 想点菜 "want to order"), not a thing. */
+const TAKES_A_VERB = new Set('去 来 要 想 会 能 帮 给 让 叫 请 爱 敢 得 学 开始 继续 准备 打算 喜欢 需要 应该 可以 记得 忘 忘了 负责 帮忙'.split(' '))
+
+/**
+ * After a verb, 点 is "a little" and the noun after it is the verb's object: 买点菜 is 买 点 菜 "buy some groceries",
+ * 拿点钱 is 拿 点 钱, not 点菜 "to order dishes" or 点钱 "to count money". Only when the 点 word is itself a verb and
+ * object (its sense is "to …") and the rest is a word: 吃点心 keeps 点心 "snack", 去点菜 keeps 点菜 (go and order).
+ */
+function splitLittle(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = Math.max(from, 1); k < list.length; k++) {
+    const token = list[k]!
+    if (token.text.length < 2 || token.text.charAt(0) !== '点' || !acts(dictionary, token)) continue
+    const verb = touching(list, k)
+    if (verb === undefined || TAKES_A_VERB.has(verb.text) || !acts(dictionary, verb)) continue
+    const little = wordToken(text, token.start, token.start + 1, dictionary)
+    const thing = wordToken(text, token.start + 1, token.end, dictionary)
+    if (little === undefined || thing === undefined) continue
+    list.splice(k, 1, little, thing)
+  }
+}
+
+/** The words after `index` up to the end of the run: a 把 clause ends at punctuation. */
+function restOfRun(list: readonly Token[], index: number): Token[] {
+  const out: Token[] = []
+  for (let k = index + 1; k < list.length && list[k]!.start === list[k - 1]!.end && list[k]!.kind !== 'punct'; k++) out.push(list[k]!)
+  return out
+}
+
+/**
+ * After 把 come the object and then its verb (他把门锁上了: 把 门 锁上 了). When the best split leaves no verb after
+ * the object because the object took the verb's first character (门锁 "door lock" + 上), the object gives it back:
+ * its last character joins the next word when that makes a verb (锁上 "to lock"), or stands as the verb on its own.
+ * Not after a number or 这/那 (一把椅子: 把 is a measure).
+ */
+function splitObjectFromVerb(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = Math.max(from, 1); k < list.length; k++) {
+    const object = list[k]!
+    const ba = touching(list, k)
+    if (ba === undefined || ba.text !== '把' || object.text.length < 2 || object.kind !== 'word' || acts(dictionary, object)) continue
+    const measure = touching(list, k - 1)
+    if (measure !== undefined && (measure.kind === 'number' || /^[一二三四五六七八九十两几这那哪每]/.test(measure.text))) continue
+    const rest = restOfRun(list, k)
+    if (rest.some((token) => acts(dictionary, token))) continue
+    const head = wordToken(text, object.start, object.end - 1, dictionary)
+    if (head === undefined) continue
+    const next = rest[0]
+    const joined = next === undefined ? undefined : wordToken(text, object.end - 1, next.end, dictionary)
+    if (joined !== undefined && acts(dictionary, joined)) {
+      list.splice(k, 2, head, joined)
+      continue
+    }
+    const verb = wordToken(text, object.end - 1, object.end, dictionary)
+    if (verb !== undefined && acts(dictionary, verb)) list.splice(k, 1, head, verb)
+  }
+}
+
+/**
+ * The most common surnames (the national surname ranking, top 100 or so). After 小 or 老 one of them is a name
+ * (小林, 老王): `nameAt` in sense.ts. Rarer surnames that are also everyday words (门, 车, 包) stay words.
+ */
+export const COMMON_SURNAMES: ReadonlySet<string> = new Set(
+  '王 李 张 刘 陈 杨 黄 赵 吴 周 徐 孙 马 朱 胡 郭 何 林 高 罗 郑 梁 谢 宋 唐 许 韩 邓 冯 曹 彭 曾 肖 田 董 潘 袁 蔡 蒋 余 于 杜 叶 程 魏 苏 吕 丁 任 卢 姚 沈 钟 姜 崔 谭 陆 范 汪 廖 石 金 韦 贾 夏 付 傅 方 邹 熊 白 孟 秦 邱 侯 江 尹 薛 闫 段 雷 龙 黎 史 陶 贺 毛 郝 顾 龚 邵 万 覃 武 钱 戴 严 莫 孔 向 常 汤 康 易 乔 赖 文 施 洪 牛'.split(' '),
+)
+/** Before these 小 and 老 describe a thing (一小张纸, 这个老房子, 很小), so what follows is not a name. */
+export const NOT_BEFORE_NAME = /^(一|个|这|那|这个|那个|哪|哪个|每|几|的|很|太|好|真|挺|最|更|有点|比较|不|没|多|这么|那么|特别|非常)$/
+/** One-character words that follow a name without being a thing it describes: 小刘不在, 老王也来, 小王家. */
+export const AFTER_NAME = /^(不|没|也|都|就|还|又|才|刚|先|再|在|是|跟|和|与|给|把|被|让|对|帮|叫|家|们|今|这|那)$/
+
+/**
+ * 小 or 老 + a surname + 家/们/…: the surname is a name, not the start of a word (小王家 is 小 王 家 "Xiao Wang's
+ * home", not 小 + 王家 "princely").
+ */
+function splitName(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = Math.max(from, 1); k < list.length; k++) {
+    const word = list[k]!
+    const prefix = touching(list, k)
+    if (prefix === undefined || (prefix.text !== '小' && prefix.text !== '老') || word.text.length !== 2) continue
+    if (!COMMON_SURNAMES.has(word.text.charAt(0)) || !AFTER_NAME.test(word.text.charAt(1))) continue
+    const ahead = touching(list, k - 1)
+    if (ahead !== undefined && (ahead.kind === 'number' || NOT_BEFORE_NAME.test(ahead.text))) continue
+    const family = wordToken(text, word.start, word.start + 1, dictionary)
+    const after = wordToken(text, word.start + 1, word.end, dictionary)
+    if (family !== undefined && after !== undefined) list.splice(k, 1, family, after)
   }
 }
 

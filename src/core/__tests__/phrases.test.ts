@@ -54,6 +54,28 @@ describe('phrase bank', () => {
     expect(core.phraseMeaning('你吃饭了吗').literal).toBe('you have a meal (done) ?')
   })
 
+  test('a word\'s literal line reads as its parts\' own short meanings, once each, and is left out when it adds nothing', () => {
+    const { core } = createTestCore()
+    const literal = (word: string) => core.phraseMeaning(word).literal
+    // Was "eat eat till full": a word already said is not said again.
+    expect(literal('吃饱')).toBe('eat till full')
+    // Was "thank thank" in effect: a doubled character says its meaning once, and then it adds nothing over "thanks".
+    expect(literal('谢谢')).toBe('')
+    // Adds nothing over the meaning shown ("to drink tea", "and also; still have", "table").
+    expect(literal('喝茶')).toBe('')
+    expect(literal('还有')).toBe('')
+    expect(literal('桌子')).toBe('')
+    // The surprises stay: what the parts say is not what the word means.
+    expect(literal('你好')).toBe('you good')
+    expect(literal('加油')).toBe('add oil')
+    expect(literal('东西')).toBe('east west')
+    expect(literal('不客气')).toBe('not polite')
+    for (const word of ['吃饱', '饿死', '打碎', '用完', '敲门', '马上', '再见', '饺子', '一点儿', '小心']) {
+      const words = literal(word).toLowerCase().split(' ').filter((w) => w.length > 2)
+      expect(new Set(words).size).toBe(words.length)
+    }
+  })
+
   test('asks Gemini for meanings, usage and replies, and stores them', async () => {
     const calls: { body: string; url: string; key: string }[] = []
     const core = coreWithGemini(

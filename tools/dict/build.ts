@@ -75,6 +75,8 @@ const WORD_DEFAULTS: Record<string, string> = {
   教室: 'jiao4 shi4', 头发: 'tou2 fa5', 爱好: 'ai4 hao4', 重新: 'chong2 xin1', 应该: 'ying1 gai1', 空调: 'kong1 tiao2',
   有空: 'you3 kong4', 银行: 'yin2 hang2', 不行: 'bu4 xing2', 音乐: 'yin1 yue4', 快乐: 'kuai4 le4',
   疏散: 'shu1 san4', 当天: 'dang4 tian1', 当晚: 'dang4 wan3',
+  // 妻子 qīzi "wife", not qīzǐ "wife and children" (round 3B review of the 301st to 600th most heard words).
+  妻子: 'qi1 zi5',
   // 告诉 gào su "to tell", not gào sù "to press charges".
   告诉: 'gao4 su5',
 }
@@ -199,6 +201,32 @@ const SENSE_OVERRIDES: Record<string, string> = {
   '慢走 man4 zou3': 'take care; bye (to someone leaving)',
   '辛苦 xin1 ku3': 'hard; tiring; to work hard',
   '厉害 li4 hai5': 'amazing; formidable; severe',
+  // Round 3B (2026-12-08): the next 300 most heard words (rank 301 to 600 by cost), checked by hand the same way.
+  // 穿 led with "to bore through" and lost "to wear" to the four-sense limit; 倒 dào led with "to invert".
+  '穿 chuan1': 'to wear; to put on (clothes, shoes etc.)',
+  '倒 dao4': 'to pour out; to tip out; to dump',
+  '刚 gang1': 'just; only a short while ago',
+  '话 hua4': 'words; what someone said; speech',
+  '啥 sha2': 'what',
+  '挺 ting3': 'quite; very; straight',
+  '好好 hao3 hao3': 'well; thoroughly; carefully; properly',
+  '家伙 jia1 huo5': 'guy; chap',
+  '宝贝 bao3 bei4': 'darling; baby; treasure',
+  '太太 tai4 tai5': 'wife; Mrs.',
+  '根本 gen1 ben3': '(not) at all; simply; fundamental',
+  '确定 que4 ding4': 'sure; to make sure; definite',
+  '不管 bu4 guan3': 'no matter; regardless of',
+  '担心 dan1 xin1': 'to worry; worried',
+  '帮助 bang1 zhu4': 'to help; to assist',
+  '关于 guan1 yu2': 'about; concerning',
+  '愿意 yuan4 yi4': 'to be willing; to want to',
+  '拜托 bai4 tuo1': 'please!; to ask a favor',
+  '作为 zuo4 wei2': 'as (in the capacity of)',
+  '主意 zhu3 yi5': 'idea; plan',
+  '特别 te4 bie2': 'very; especially; particularly',
+  '大概 da4 gai4': 'probably; roughly; about',
+  '绝对 jue2 dui4': 'absolutely; absolute',
+  '由 you2': 'by; from; because of',
 }
 
 /** Spoken words CC-CEDICT lacks (each also one-clause-only, below). */
@@ -363,8 +391,13 @@ function isVariantOnly(senses: readonly string[]): boolean {
   return senses.every((sense) => /^(old |archaic |unofficial |Japanese |erroneous )?variant of /i.test(sense) || /^used in /.test(sense))
 }
 
+/** A sense that is only a note on how the word is said: "Beijing pr. [zhu2 yi5]", "coll. pr.", "ancient pr.". */
+const isPronunciationNote = (sense: string) => /^(\S+\.? )?pr\.$/.test(sense)
+
 function cleanSense(sense: string): string {
   return sense
+    // A whole bracketed note: "outside (also pr. [wai4 mian5] for this sense)" left "outside for this sense)".
+    .replace(/\((colloquial|Taiwan|also|Beijing) pr\.[^()]*\)/g, '')
     .replace(/\(?(colloquial|Taiwan|also) pr\.( \[[^\]]*\]( or \[[^\]]*\])?)?\)?/g, '')
     .replace(/[^\s|,;/()\[\]]+\|([^\s|,;/()\[\]]+)\[/g, '$1[')
     .replace(/\[[^\]]*\]/g, '')
@@ -379,7 +412,7 @@ const isMinorSense = (sense: string) => /^\((bound form|literary|archaic|old)\)/
 const isVariantSense = (sense: string) => /variant of /.test(sense)
 
 function cleanSenses(senses: readonly string[], maxSenses: number, maxChars: number): string[] {
-  const cleaned = senses.filter((sense) => !/^CL:/.test(sense)).map(cleanSense).filter((sense) => sense.length > 0)
+  const cleaned = senses.filter((sense) => !/^CL:/.test(sense)).map(cleanSense).filter((sense) => sense.length > 0 && !isPronunciationNote(sense))
   const real = cleaned.filter((sense) => !isVariantSense(sense))
   const pool = real.length > 0 ? real : cleaned
   // A word heard on its own is never a bound form, so those senses go last.

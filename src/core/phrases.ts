@@ -2,7 +2,9 @@ import type { Analyzer } from './analyzer'
 import type { AnnotatedToken } from './annotate'
 import { requestJson, type GeminiOptions } from './gemini'
 import type { Knowledge } from './knowledge'
+import { contentStems } from './sense'
 import type { KeyValueStorage } from './storage'
+import type { Dictionary } from './dict/dictionary'
 
 export interface Reply {
   readonly zh: string
@@ -88,6 +90,90 @@ function literalPiece(gloss: string): string {
   if (cut > 0) text = text.slice(0, cut)
   text = text.replace(/^to /, '').trim()
   return text.length > 0 ? text : gloss
+}
+
+/** Pieces of a sense that are not a meaning of the part: "surname Wang", "variant of …", "classifier for …". */
+const NOT_A_MEANING = /^(surname|variant|old variant|erhua variant|used in|classifier|abbr|see |also |CL:)/i
+
+/** A part's short meanings, in the dictionary's order: 碎 → "break into pieces", "shatter", "crumble", "broken"…. */
+function partMeanings(dictionary: Dictionary, part: string): string[] {
+  const particle = PARTICLE_LITERAL[part]
+  if (particle !== undefined) return [particle]
+  const entry = dictionary.lookup(part)
+  if (entry === undefined) return [part]
+  const out: string[] = []
+  for (const sense of entry.readings[0]?.senses ?? []) {
+    for (const raw of sense.split(';')) {
+      const piece = literalPiece(raw.trim())
+      if (piece.length > 0 && !NOT_A_MEANING.test(piece) && !out.includes(piece)) out.push(piece)
+    }
+  }
+  // 点儿 is only "erhua variant of 点": the meanings of 点.
+  if (out.length === 0 && part.length > 1 && part.endsWith('儿')) return partMeanings(dictionary, part.slice(0, -1))
+  return out.length > 0 ? out : [literalPiece(entry.gloss)]
+}
+
+/** The parts of a word: its characters, or for three characters and more the cheapest split into shorter words (不客气 → 不 客气). */
+function partsOf(dictionary: Dictionary, text: string): string[] {
+  const chars = [...text]
+  if (chars.length <= 2) return chars
+  const best: number[] = [0]
+  const back: number[] = [0]
+  for (let end = 1; end <= text.length; end++) {
+    best[end] = Infinity
+    for (let start = Math.max(0, end - text.length + 1); start < end; start++) {
+      if (best[start] === Infinity || end - start === text.length) continue
+      const id = dictionary.idAt(text, start, end - start)
+      const cost = id >= 0 ? dictionary.cost(id) : end - start === 1 ? dictionary.data.unknownCost : Infinity
+      if (best[start]! + cost < best[end]!) {
+        best[end] = best[start]! + cost
+        back[end] = start
+      }
+    }
+  }
+  const parts: string[] = []
+  for (let end = text.length; end > 0; end = back[end]!) parts.unshift(text.slice(back[end]!, end))
+  return parts
+}
+
+/** A last character that only makes a noun (椅子, 木头, 一点儿): it has a reading whose sense is a suffix. */
+function isSuffix(dictionary: Dictionary, part: string): boolean {
+  return dictionary.lookup(part)?.readings.some((reading) => reading.senses.some((sense) => /\bsuffix\b/.test(sense)) && /5$/.test(reading.numbered)) === true
+}
+
+/**
+ * What a word says part by part, in plain words (你好 "you good", 加油 "add oil", 吃饱 "eat till full"), or "" when that
+ * adds nothing over the meaning shown (喝茶 "drink tea" for "to drink tea"). A part one of the word's senses uses shows
+ * that sense, the shortest one (碎 in 打碎 "to shatter" is "shatter", not "break into pieces"); any other part shows its
+ * first. A word already said is not said again (饱 "eat till full" after 吃 "eat" is "till full"; 谢谢 is "thank"), and a
+ * noun suffix says nothing (饺子).
+ */
+function partsLiteral(dictionary: Dictionary, text: string, senses: readonly string[]): string {
+  const meant = new Set(senses.flatMap(contentStems))
+  const shown = new Set(contentStems(senses[0] ?? ''))
+  const said = new Set<string>()
+  const pieces: string[] = []
+  const parts = partsOf(dictionary, text)
+  for (const [index, part] of parts.entries()) {
+    if (index > 0 && (part === parts[index - 1] || (index === parts.length - 1 && isSuffix(dictionary, part)))) continue
+    const options = partMeanings(dictionary, part)
+    // The sense shown first (桌 in 桌子 "table" is "table", not "desk"), then the word's other senses, shortest first.
+    const rank = (option: string) => (contentStems(option).some((s) => shown.has(s)) ? 0 : 1)
+    const used = options.filter((option) => contentStems(option).some((s) => meant.has(s))).sort((a, b) => rank(a) - rank(b) || a.length - b.length)
+    let piece = ''
+    for (const option of [...used, ...options]) {
+      piece = option
+        .split(' ')
+        .filter((word) => { const stems = contentStems(word); return stems.length === 0 || !stems.every((s) => said.has(s)) })
+        .join(' ')
+      if (contentStems(piece).length > 0 || piece === option) break
+    }
+    if (piece.length === 0) continue
+    for (const s of contentStems(piece)) said.add(s)
+    pieces.push(piece)
+  }
+  const literal = pieces.join(' ')
+  return [...said].every((s) => shown.has(s)) ? '' : literal
 }
 
 /** Phrases worth remembering in one final utterance: each clause, and long set expressions. */
@@ -245,15 +331,10 @@ export class PhraseBank {
     let literal: string
     let meaning: string
     if (tokens.length === 1 && tokens[0]!.kind === 'word' && tokens[0]!.text.length > 1) {
-      // One dictionary word: literal is character by character (你好 → "you good").
       const word = tokens[0]!
-      literal = [...word.text]
-        .map((char) => {
-          const entry = dictionary.lookup(char)
-          return PARTICLE_LITERAL[char] ?? (entry === undefined ? char : literalPiece(entry.gloss))
-        })
-        .join(' ')
-      meaning = dictionary.entry(word.entryId).readings[0]?.senses[0] ?? word.gloss
+      const senses = (dictionary.entry(word.entryId).readings.find((reading) => reading.numbered === word.numbered) ?? dictionary.entry(word.entryId).readings[0])?.senses ?? []
+      meaning = senses[0] ?? word.gloss
+      literal = partsLiteral(dictionary, word.text, senses)
     } else {
       literal = tokens
         .map((token) => (token.particle ? (PARTICLE_LITERAL[token.text] ?? '') : token.gloss.length > 0 ? literalPiece(token.gloss) : token.text))

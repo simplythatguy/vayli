@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { loadDictionary, MAX_MEANING_LENGTH, meaningInSentence } from '../index'
 import { Analyzer } from '../analyzer'
 import { decideSpotlight } from '../calm'
-import { BLIND, BLIND2, BLIND3, BLIND4, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
+import { BLIND, BLIND2, BLIND3, BLIND4, BLIND5, DEV, GRAMMAR, TEST, type MeaningCase } from './fixtures/meanings'
 import { report } from './helpers'
 
 const dictionary = loadDictionary()
@@ -41,7 +41,8 @@ describe('meaning in this sentence', () => {
       ['round-1 cases and grammar uses (rules written against it)', GRAMMAR, 0.97],
       ['round-1 blind (written after the round-1 rules, untuned; measured 116/132 and 114/132 without, 2026-12-07)', BLIND2, 0.85],
       ['round-2 blind (70 household sentences written after the round-2 rules, untuned; measured 61/70 and 58/70 without, 2026-12-07; seven targets moved to the word the splitter keeps in round 3)', BLIND3, 0.85],
-      ['round-3 blind (78 household sentences written after the round-3 rules, untuned; measured 66/78 and 66/78 without, 2026-12-07)', BLIND4, 0.75],
+      ['round-3 blind (78 household sentences written after the round-3 rules, untuned; measured 66/78 and 66/78 without, 2026-12-07; eight targets moved to the word the splitter keeps in round 3B)', BLIND4, 0.75],
+      ['round-3B blind (80 household sentences written after the round-3B rules, untuned; measured 68/80 and 67/80 without, 2026-12-08)', BLIND5, 0.8],
     ] as const) {
       const offline = score(set, true)
       const bare = score(set, false)
@@ -141,6 +142,46 @@ describe('meaning in this sentence', () => {
     })
     expect(decision.spotlight?.word).not.toBe('王')
     expect(decision.rejected.filter((item) => item.because === 'name').map((item) => item.word)).toEqual(['老', '王'])
+  })
+
+  test('round-3B: the fourth blind set\'s errors and missed names, with no translation', () => {
+    const split = (zh: string) => analyzer.split(zh).map((t) => t.text)
+    const at = (zh: string, word: string) => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.findIndex((token) => token.text === word)
+      return index < 0 ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, '').meaning
+    }
+    // 倒 dào before a thing pours or empties it; before a verb or a negation it is "actually".
+    expect(at('今天轮到谁倒垃圾？', '倒')).toMatch(/pour|empty/)
+    expect(at('你帮我倒杯水。', '倒')).toMatch(/pour/)
+    expect(at('这个倒不错。', '倒')).toMatch(/actually/)
+    // 穿 is "to wear" (the build's first sense).
+    expect(at('天气冷了，多穿点。', '穿')).toMatch(/wear/)
+    // 还 before 了 or ending its clause is huán "to give back"; hái otherwise.
+    expect(analyzer.split('你借的书还了吗？').find((t) => t.text === '还')?.pinyin).toBe('huán')
+    expect(at('你借的书还了吗？', '还')).toMatch(/give back|return/)
+    expect(analyzer.split('什么时候还？').find((t) => t.text === '还')?.pinyin).toBe('huán')
+    expect(analyzer.split('你还没吃饭吗？').find((t) => t.text === '还')?.pinyin).toBe('hái')
+    expect(analyzer.split('我还要。').find((t) => t.text === '还')?.pinyin).toBe('hái')
+    // 点 after a verb and before a noun is "a little": 买 点 菜, not 买 点菜 "to order dishes".
+    expect(split('我去买点菜。')).toEqual(['我', '去', '买', '点', '菜', '。'])
+    expect(at('我去买点菜。', '点')).toMatch(/little|some|bit/)
+    expect(at('我去买点菜。', '菜')).toMatch(/grocer/)
+    expect(split('你拿点钱。')).toEqual(['你', '拿', '点', '钱', '。'])
+    expect(split('我去点菜。')).toContain('点菜')
+    expect(split('我们点菜吧。')).toContain('点菜')
+    expect(split('吃点心吧。')).toContain('点心')
+    // After 把 + the object comes its verb: 门 锁上, not 门锁 "door lock" + 上.
+    expect(split('他把门锁上了。')).toEqual(['他', '把', '门', '锁上', '了', '。'])
+    expect(split('把门锁好。')).toEqual(['把', '门', '锁', '好', '。'])
+    expect(split('给我一把椅子。')).toContain('椅子')
+    expect(split('你把手机充电。')).toEqual(['你', '把', '手机', '充电', '。'])
+    // Names: 小王家 is Xiao Wang's home, not 小 + 王家 "princely"; 小韩 is Xiao Han.
+    expect(split('小王家在哪？').slice(0, 3)).toEqual(['小', '王', '家'])
+    expect(at('小王家在哪？', '小')).toMatch(/Xiao Wang.*name/)
+    expect(at('小韩来了。', '小')).toMatch(/Xiao Han.*name/)
+    expect(at('小韩来了。', '韩')).toMatch(/Xiao Han.*name/)
+    expect(split('小时候我住在北京。')).toContain('小时候')
   })
 
   // The same 163 cases through Gemini (`refineLines`) run in gemini-live.test.ts, with the real key.

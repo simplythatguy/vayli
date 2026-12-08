@@ -76,6 +76,10 @@ function contextReading(char: string, { prev, next }: Context): string | undefin
       return 'chang2'
     case '还':
       if (n !== undefined && (['给', '钱', '书'].includes(n) || PRONOUNS.has(n))) return 'huan2'
+      // hái "still" always leads into something said; 还 right before 了, 完 or 清, or ending its clause, is the verb
+      // huán "to give back": 你借的书还了吗, 钱还完了, 什么时候还？
+      if (n !== undefined && ['了', '完', '清'].includes(n)) return 'huan2'
+      if (prev !== undefined && isHanWord(prev) && (next === undefined || next.kind === 'punct')) return 'huan2'
       return 'hai2'
     case '觉':
       if (p !== undefined && ['睡', '一', '个', '午'].includes(p)) return 'jiao4'
