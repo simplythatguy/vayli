@@ -30,6 +30,8 @@ final class AudioSessionController {
   private var observers: [NSObjectProtocol] = []
   private var volumeObservation: NSKeyValueObservation?
   var onVolumeChange: (() -> Void)?
+  /// The system output volume (0…1): with the route, the key the talk-over detector's learned echo path is kept under.
+  var outputVolume: Float { AVAudioSession.sharedInstance().outputVolume }
   private(set) var isMonoAudioEnabled = false
 
   init(queue: DispatchQueue) {

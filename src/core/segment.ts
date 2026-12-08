@@ -271,10 +271,13 @@ export class Segmenter {
     for (let k = from; k < tokens.length; k++) {
       const token = tokens[k]!
       if (token.start >= hold) break
-      if (token.end <= runStart || token.kind !== 'word') continue
+      if (token.end <= runStart) continue
       const next = tokens[k + 1]?.text ?? ''
+      // A number ending in 十 or 几 before 分 (一十 + 分 came from 十分, which the best split may take back whole): round 7.
+      if (token.kind === 'number' && /[几十]$/.test(token.text) && next.startsWith('分')) return token.start
+      if (token.kind !== 'word') continue
       if (/^(最好|得了|妈的|长得|几分|十分)$/.test(token.text)) return token.start
-      if ((token.text === '最' && next.startsWith('好')) || (token.text === '得' && next === '了') || (token.text === '妈' && next === '的') || (/^[几十]$/.test(token.text) && next === '分') || (token.text === '长' && next === '得')) return token.start
+      if ((token.text === '最' && next.startsWith('好')) || (token.text === '得' && next === '了') || (token.text === '妈' && next === '的') || (/^[零〇一二三四五六七八九十百千万两几]*[几十]$/.test(token.text) && next === '分') || (token.text === '长' && next === '得')) return token.start
       if (token.text === '把') return Math.min(hold, token.end)
       if ((token.text.length >= 2 && token.text.endsWith('好') && EASE_DEGREE.test(token.text.slice(0, -1))) || (EASE_DEGREE.test(token.text) && next.startsWith('好'))) {
         // From the first of the degree words before it (不 + 太 + 好: 不太好 may part into all three).

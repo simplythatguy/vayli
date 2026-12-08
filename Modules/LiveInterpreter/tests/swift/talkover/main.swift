@@ -3,9 +3,15 @@
 // Chinese voice, tools/live-probe/results/*raw-zh-Hans.wav) and what the microphone hears (that voice
 // through an echo path, plus a roommate's reply from the ASCEND corpus when present).
 //
-//   sh Modules/LiveInterpreter/tests/swift/talkover/run.sh            all measurements
-//   ... run.sh false     pure playback only (false onsets), every recording, every level and path
-//   ... run.sh replies   replies starting 0.5, 1, 2 and 3 s before the phone stops, today and with detection
+//   sh Modules/LiveInterpreter/tests/swift/talkover/run.sh            false onsets and replies
+//   ... run.sh false [levels]    pure playback only (false onsets), every recording, every level and path
+//   ... run.sh replies [levels]  turns and reactions starting 0.5, 1, 2 and 3 s before the phone stops, under the rule
+//                                before R7 (stop at the onset) and now (speak through a reaction, echo subtracted)
+//   ... run.sh erle [levels]     echo removed by the subtraction on pure playback
+//   ... run.sh cold [levels]     replies in the first 4 s, from nothing and from a stored path (right and wrong)
+//   ... run.sh resume            where a voice stopped for a talker resumes, on the recorded Chinese voice
+//   ... run.sh captions          the echo caption rule on real text
+// Levels are comma-separated dB (default -12,-6,0,6,12); `over=<dB>` overrides `subtractDb` (measurement only).
 //
 // Echo paths: `harness` is the engine's debug echo simulator (gain, 30 ms late, nothing else). `room` is a
 // model of a phone on a table: the speaker's band (high-pass 300 Hz, low-pass 6 kHz), a soft clip, a
@@ -153,6 +159,8 @@ struct Outcome {
   /// What the EN session heard, split into the phone's echo and the reply (the same per-bin gains applied to each).
   var echoHeard: [Float] = []
   var replyHeard: [Float] = []
+  /// What the detector had learned at the end (nil until it decides).
+  var snapshot: TalkOverDetector.Snapshot?
 }
 
 /// Plays `played` (16 kHz) from 0 ms through the loudspeaker; the microphone hears it through `echo`
@@ -160,9 +168,10 @@ struct Outcome {
 /// speaker when the gate says so, as LiveEngine does (20 ms later, the player's reaction).
 var trace: ((TalkOverDetector.Frame) -> Void)?
 
-func run(played: [Int16], reply: [Int16]?, replyAtMs: Double, echo: EchoPath, rule: Rule, settings: TalkOverDetector.Settings = harnessSettings, tailMs: Double = 1500) -> Outcome {
+func run(played: [Int16], reply: [Int16]?, replyAtMs: Double, echo: EchoPath, rule: Rule, settings: TalkOverDetector.Settings = harnessSettings, tailMs: Double = 1500, restore: TalkOverDetector.Snapshot? = nil) -> Outcome {
   let speaker = LoudspeakerReference()
   let detector = rule == .off ? nil : TalkOverDetector(settings: settings)
+  if let restore { detector?.restore(restore) }
   // The gains of each frame, by its first sample (capture time × 16 here).
   var gains: [Int64: [Float]] = [:]
   detector?.onFrame = { frame in
@@ -259,6 +268,7 @@ func run(played: [Int16], reply: [Int16]?, replyAtMs: Double, echo: EchoPath, ru
     }
   }
   outcome.stats = detector?.stats ?? TalkOverDetector.Stats()
+  outcome.snapshot = detector?.snapshot
   outcome.path = detector?.learnedPath ?? []
   outcome.lags = detector?.learnedLags ?? 0..<0
   return outcome
@@ -353,12 +363,11 @@ func falseOnsets() {
       var worstName = ""
       var readyMs: [Double] = []
       var neverReady = 0
-      var heardEcho = 0
       for (index, recording) in all.enumerated() {
         let echo = EchoPath(path: path, gainDb: level, seed: UInt64(index + 1))
         let outcome = run(played: recording.samples, reply: nil, replyAtMs: 0, echo: echo, rule: .now, tailMs: 500)
         onsets += outcome.onsets.count
-        heardEcho += outcome.echoHeard.contains { $0 != 0 } ? 1 : 0
+
         if outcome.stats.closestFalseDb > worst { worst = outcome.stats.closestFalseDb; worstName = recording.name }
         let firstSpeechMs = Double(frames(recording.samples).firstIndex(of: true) ?? 0) * 10
         if let ready = outcome.readyAtMs { readyMs.append(ready - firstSpeechMs) } else { neverReady += 1 }
@@ -366,7 +375,7 @@ func falseOnsets() {
       }
       readyMs.sort()
       let median = readyMs.isEmpty ? 0 : readyMs[readyMs.count / 2]
-      print("\(path.rawValue) echo \(Int(level)) dB\(named.contains(level) ? "" : " (stress)"): onsets \(onsets); recordings where the EN session heard any of the phone \(heardEcho); closest echo-only frame \(String(format: "%.1f", worst)) dB from deciding (\(worstName)); ready \(Int(median)) ms (median) after the phone first spoke, never in \(neverReady)")
+      print("\(path.rawValue) echo \(Int(level)) dB\(named.contains(level) ? "" : " (stress)"): onsets \(onsets); closest echo-only frame \(String(format: "%.1f", worst)) dB from deciding (\(worstName)); ready \(Int(median)) ms (median) after the phone first spoke, never in \(neverReady)")
     }
   }
 }
@@ -716,7 +725,65 @@ func resumePoints() {
   print("chunk start (R6): replayed p50/p90/max \(f(percentile(chunkRepeats, 0.5)))/\(f(percentile(chunkRepeats, 0.9)))/\(f(percentile(chunkRepeats, 1))) ms")
 }
 
+/// `cold`: the first seconds of the phone's speech, before the detector has learned (about 4 s), with a path stored
+/// for the same route and volume (learned on another recording, same echo model and level), and with a wrong one (the
+/// other echo model, learned 6 dB quieter than now). Replies start 1, 2 and 3 s after the phone first speaks; pure
+/// playback counts false onsets with each start.
+func coldStart() {
+  let all = recordings()
+  let turns = replies(limit: 40, short: false)
+  print("## Cold start: \(turns.count) replies in the first 4 s of the phone's speech; pure playback over \(all.count) recordings")
+  for path in Path.allCases {
+    for level in levels {
+      let other: Path = path == .harness ? .room : .harness
+      // Stored paths: learned on whole recordings (the previous one), as a session before this one would have.
+      func learned(_ index: Int, _ path: Path, _ level: Double) -> TalkOverDetector.Snapshot? {
+        let source = all[(index + 1) % all.count]
+        return run(played: source.samples, reply: nil, replyAtMs: 0, echo: EchoPath(path: path, gainDb: level, seed: UInt64(index + 50)), rule: .now, tailMs: 0).snapshot
+      }
+      var falseOnsets: [String: Int] = ["cold": 0, "stored": 0, "wrong": 0]
+      var readyMs: [String: [Double]] = [:]
+      var stored: [Int: TalkOverDetector.Snapshot?] = [:]
+      var wrong: [Int: TalkOverDetector.Snapshot?] = [:]
+      for (index, recording) in all.enumerated() {
+        stored[index] = learned(index, path, level)
+        wrong[index] = learned(index, other, level - 6)
+        let firstSpeechMs = Double(frames(recording.samples).firstIndex(of: true) ?? 0) * 10
+        for (name, snapshot) in [("cold", nil), ("stored", stored[index]!), ("wrong", wrong[index]!)] as [(String, TalkOverDetector.Snapshot?)] {
+          let outcome = run(played: recording.samples, reply: nil, replyAtMs: 0, echo: EchoPath(path: path, gainDb: level, seed: UInt64(index + 1)), rule: .now, tailMs: 500, restore: snapshot)
+          falseOnsets[name]! += outcome.onsets.count
+          if let ready = outcome.readyAtMs { readyMs[name, default: []].append(ready - firstSpeechMs) }
+        }
+      }
+      var caught: [String: [Int]] = [:]
+      var cases = 0
+      for (index, reply) in turns.enumerated() {
+        let recordingIndex = index % all.count
+        let recording = all[recordingIndex]
+        let firstSpeechMs = Double(frames(recording.samples).firstIndex(of: true) ?? 0) * 10
+        let played = Array(recording.samples.prefix(Int((firstSpeechMs + 8000) * 16)))
+        let lead = Double(frames(reply.samples).firstIndex(of: true) ?? 0) * 10
+        for (slot, afterMs) in [1000.0, 2000, 3000].enumerated() {
+          cases += slot == 0 ? 1 : 0
+          let atMs = firstSpeechMs + afterMs - lead
+          for (name, snapshot) in [("cold", nil), ("stored", stored[recordingIndex]!), ("wrong", wrong[recordingIndex]!)] as [(String, TalkOverDetector.Snapshot?)] {
+            let outcome = run(played: played, reply: reply.samples, replyAtMs: atMs, echo: EchoPath(path: path, gainDb: level, seed: UInt64(index + 3)), rule: .now, restore: snapshot)
+            let onsetMs = atMs + lead
+            let heard = outcome.onsets.contains { $0.atMs >= onsetMs - 300 && $0.atMs <= onsetMs + 1500 }
+            caught[name, default: [0, 0, 0]][slot] += heard ? 1 : 0
+          }
+        }
+      }
+      for name in ["cold", "stored", "wrong"] {
+        let ready = (readyMs[name] ?? []).sorted()
+        print("\(path.rawValue) \(Int(level)) dB, \(name): replies heard 1 / 2 / 3 s after the phone first spoke \(caught[name]!.map { "\($0)/\(cases)" }.joined(separator: " · ")); onsets on pure playback \(falseOnsets[name]!); ready p50 \(ready.isEmpty ? -1 : Int(ready[ready.count / 2])) ms after the phone first spoke")
+      }
+    }
+  }
+}
+
 switch mode {
+case "cold": coldStart()
 case "resume": resumePoints()
 case "erle": echoRemoved()
 case "captions":

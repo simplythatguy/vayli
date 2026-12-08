@@ -80,6 +80,8 @@ final class LiveEngine {
   private var talkOverHeld: Set<String> = []
   private var talkOverCount = 0
   private var talkOverReactions = 0
+  /// The route and volume the detector's echo path was learned under (`echoPathKey`).
+  private var talkOverKey = ""
   /// A talk-over stretch just ended under the loudspeaker: the voice detector hears the cleaned microphone until it
   /// has closed the talker's utterance (otherwise it would stay open, frozen, until the phone stops).
   private var talkClosing = false
@@ -146,9 +148,8 @@ final class LiveEngine {
     audioSession.onAppActive = { [weak self] in self?.handlePause(.appBecameActive) }
     audioSession.onMediaServicesReset = { [weak self] in self?.graph?.restart() }
     audioSession.onVolumeChange = { [weak self] in
-      guard let self, let talkOver = self.talkOver else { return }
-      talkOver.relearn()
-      self.log.info("volume changed: talk-over learns the echo path again")
+      guard let self, self.talkOver != nil else { return }
+      self.echoPathChanged("volume changed")
     }
   }
 
@@ -271,6 +272,11 @@ final class LiveEngine {
     followMotion(earbudsConnected: lastEarbudsConnected ?? false)
     configureDebugAids(replaying: filePath != nil)
     talkOver = echoGateEnabled && talkOverEnabled ? TalkOverDetector() : nil
+    talkOverKey = echoPathKey()
+    if let talkOver, let stored = Self.storedEchoPaths()[talkOverKey] {
+      talkOver.restore(stored)
+      log.info("talk-over starts from the echo path learned before for \(self.talkOverKey, privacy: .public); it decides once that path fits again")
+    }
     captureGate = CaptureGate(detector: talkOver)
     talkOverHeld = []
     talkOverCount = 0
@@ -575,6 +581,7 @@ final class LiveEngine {
 
   private func stopEverything() {
     micHeld = false
+    storeEchoPath()
     _ = captureGate.flush()
     talkOverHeld = []
     announceSession(false)
@@ -1119,6 +1126,46 @@ final class LiveEngine {
     }
   }
 
+  // MARK: The learned echo path, kept per route and volume
+
+  private static let echoPathsKey = "TingTalkOverEchoPaths"
+
+  /// Earbuds connected or not, and the volume in 1/32 steps: what changes the phone's echo at its microphone that
+  /// the engine can know (the room and where the phone lies it cannot).
+  private func echoPathKey() -> String {
+    "\(lastEarbudsConnected == true ? "earbuds" : "speaker") volume \(Int((audioSession.outputVolume * 32).rounded()))"
+  }
+
+  private static func storedEchoPaths() -> [String: TalkOverDetector.Snapshot] {
+    guard let data = UserDefaults.standard.data(forKey: echoPathsKey) else { return [:] }
+    return (try? JSONDecoder().decode([String: TalkOverDetector.Snapshot].self, from: data)) ?? [:]
+  }
+
+  /// Keeps what the detector has learned under the key it was learned for (only once it decides).
+  private func storeEchoPath() {
+    guard let snapshot = talkOver?.snapshot, !talkOverKey.isEmpty else { return }
+    var paths = Self.storedEchoPaths()
+    paths[talkOverKey] = snapshot
+    if let data = try? JSONEncoder().encode(paths) { UserDefaults.standard.set(data, forKey: Self.echoPathsKey) }
+  }
+
+  /// The volume or route changed: keep the path learned so far, start from the one learned before for the new
+  /// route and volume if there is one (validated before it decides), else learn again.
+  private func echoPathChanged(_ why: String) {
+    guard let talkOver else { return }
+    let key = echoPathKey()
+    guard key != talkOverKey else { return }
+    storeEchoPath()
+    talkOverKey = key
+    if let stored = Self.storedEchoPaths()[key] {
+      talkOver.restore(stored)
+      log.info("\(why, privacy: .public): talk-over starts from the echo path learned before for \(key, privacy: .public)")
+    } else {
+      talkOver.relearn()
+      log.info("\(why, privacy: .public): talk-over learns the echo path again for \(key, privacy: .public)")
+    }
+  }
+
   /// The talker has stopped (no speech on the microphone for `TurnTaking.windowMs`): the paused voice plays
   /// the rest. In speaker turns the turn taking releases it, and in the switching tier the output switcher
   /// does once the output is back on the speaker.
@@ -1387,7 +1434,7 @@ final class LiveEngine {
     if connected != lastEarbudsConnected {
       lastEarbudsConnected = connected
       // Another route: the phone's echo path may not be the one learned (its own output switches keep it).
-      talkOver?.relearn()
+      echoPathChanged("route changed")
       followMotion(earbudsConnected: connected)
       manualMode = nil
       let next = ModeResolver.resolve(requested: Self.requested(config.outputMode), manual: nil, earbudsConnected: connected)

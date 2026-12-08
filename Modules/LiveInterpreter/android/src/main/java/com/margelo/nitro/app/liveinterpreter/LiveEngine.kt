@@ -93,6 +93,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   private val talkOverHeld = HashSet<String>()
   private var talkOverCount = 0
   private var talkOverReactions = 0
+  /** The route and volume the detector's echo path was learned under (LiveEngine.swift `echoPathKey`). */
+  private var talkOverKey = ""
   /** A talk-over stretch just ended under the loudspeaker: the voice detector hears the cleaned microphone until it closes. */
   private var talkClosing = false
   private var talkOverPausedMs = 0.0
@@ -191,6 +193,11 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     echoGates.clear()
     echoText = EchoText()
     talkOver = TalkOverDetector()
+    talkOverKey = echoPathKey()
+    echoPaths().getString(talkOverKey, null)?.let(TalkOverDetector.Snapshot::decode)?.let { stored ->
+      talkOver?.restore(stored)
+      Log.i(TAG, "talk-over starts from the echo path learned before for $talkOverKey")
+    }
     captureGate = CaptureGate(talkOver)
     talkOverHeld.clear()
     talkOverCount = 0
@@ -443,6 +450,7 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
 
   private fun stopEverything() {
     ticking = false
+    storeEchoPath()
     captureGate.flush()
     talkOverHeld.clear()
     PlaybackNotice.remove(platformListener)
@@ -764,6 +772,22 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
         Log.i(TAG, "talk-over $talkOverCount: a reply, ${(nowMs - event.onset.atMs).toInt()} ms over the loudspeaker; paused ${paused.joinToString()}; echo delay ${stats?.delayMs} ms, bands ready ${stats?.readyBands}/6, closest echo-only frame ${stats?.closestFalseDb} dB")
       }
     }
+  }
+
+  private fun echoPaths() = context().getSharedPreferences("ting-talk-over", Context.MODE_PRIVATE)
+
+  /** Earbuds connected or not, and the media volume step (LiveEngine.swift). */
+  private fun echoPathKey(): String {
+    val audio = context().getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+    val earbuds = AudioRoutes.earbuds(context()) != null
+    return "${if (earbuds) "earbuds" else "speaker"} volume ${audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)}"
+  }
+
+  /** Keeps what the detector has learned under the key it was learned for (only once it decides). */
+  private fun storeEchoPath() {
+    val snapshot = talkOver?.snapshot ?: return
+    if (talkOverKey.isEmpty()) return
+    echoPaths().edit().putString(talkOverKey, snapshot.encode()).apply()
   }
 
   /** The talker stopped (no speech for TurnTaking.WINDOW_MS): the paused voice plays the rest; in speaker turns the turn taking does. */

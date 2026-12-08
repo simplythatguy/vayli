@@ -213,7 +213,7 @@ class TalkOverDetector(val settings: Settings = Settings()) {
     val delayCorrelation: Float = 0.3f, val delayHysteresis: Float = 0.1f, val noiseFloorMin: Float = 1e-4f,
     val stepSize: Float = 0.25f, val marginDb: Float = 6f, val headroomDb: Float = 3f, val quantile: Float = 0.98f,
     val quantileStepDb: Float = 0.25f, val excessBands: Int = 2, val windowFrames: Int = 10, val fireFrames: Int = 7,
-    val readyFrames: Int = 60, val readyFitDb: Float = 3f, val quietBeforeLearningMs: Double = 1000.0,
+    val readyFrames: Int = 60, val readyFitDb: Float = 3f, val quietBeforeLearningMs: Double = 1000.0, val validateFrames: Int = 20,
     val floorDb: Float = -30f, val subtractDb: Float = -3f,
   )
 
@@ -299,6 +299,44 @@ class TalkOverDetector(val settings: Settings = Settings()) {
   val cleanedEnd: Long get() = output.finalEnd
 
   private fun toShorts(values: FloatArray) = ShortArray(values.size) { (values[it] * 32768f).roundToInt().coerceIn(-32768, 32767).toShort() }
+
+  /** What the detector has learned about the echo path, kept per route and volume (TalkOver.swift `Snapshot`). */
+  class Snapshot(val delayLag: Int, val filter: Array<FloatArray>, val threshold: FloatArray, val spread: FloatArray) {
+    /** One line for a preference: the lag, then the threshold, the spread and each band's filter, `|`-separated. */
+    fun encode(): String = (listOf(delayLag.toString(), threshold.joinToString(","), spread.joinToString(",")) + filter.map { it.joinToString(",") }).joinToString("|")
+
+    companion object {
+      fun decode(text: String): Snapshot? = runCatching {
+        val parts = text.split("|")
+        fun floats(part: String) = part.split(",").map { it.toFloat() }.toFloatArray()
+        Snapshot(parts[0].toInt(), parts.drop(3).map(::floats).toTypedArray(), floats(parts[1]), floats(parts[2]))
+      }.getOrNull()
+    }
+  }
+
+  val snapshot: Snapshot?
+    get() {
+      val lag = delayLag ?: return null
+      if (!stats.isReady) return null
+      return Snapshot(lag, Array(bandCount) { filter[it].copyOf() }, threshold.copyOf(), spread.copyOf())
+    }
+
+  /** Starts from a path learned before for this route and volume; its bands decide only once it fits new echo (TalkOver.swift). */
+  fun restore(snapshot: Snapshot) {
+    if (snapshot.filter.size != bandCount || snapshot.filter.any { it.size != settings.taps } || snapshot.threshold.size != bandCount ||
+      snapshot.spread.size != bandCount || snapshot.delayLag !in 0 until settings.taps) return
+    filter = Array(bandCount) { snapshot.filter[it].copyOf() }
+    snapshot.threshold.copyInto(threshold)
+    snapshot.spread.copyInto(spread)
+    delayLag = snapshot.delayLag
+    stats.delayMs = (snapshot.delayLag - settings.leadFrames) * 10.0
+    bandFrames = IntArray(bandCount) { maxOf(0, settings.readyFrames - settings.validateFrames) }
+    stats.fitDb = FloatArray(bandCount) { 99f }
+    stats.learnedFrames = maxOf(stats.learnedFrames, settings.readyFrames)
+    stats.readyBands = 0
+    stats.isReady = false
+    stats.thresholdDb = threshold.copyOf()
+  }
 
   /** The echo path changed at once (volume, route): learn again before deciding; the delay is kept. */
   fun relearn() {
