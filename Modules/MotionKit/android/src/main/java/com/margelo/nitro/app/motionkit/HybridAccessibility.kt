@@ -1,6 +1,7 @@
 package com.margelo.nitro.app.motionkit
 
 import android.content.Context
+import android.graphics.Rect
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -41,6 +42,7 @@ class HybridAccessibility : HybridAccessibilitySpec() {
       if (props.live == AccessibilityLive.POLITE) View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
     val className = classNameOf(props.role)
     val hint = props.hint
+    val span = if (props.hidden == true) 1 else (props.span ?: 1.0).toInt().coerceAtLeast(1)
     target.accessibilityDelegate = object : View.AccessibilityDelegate() {
       override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(host, info)
@@ -52,6 +54,8 @@ class HybridAccessibility : HybridAccessibilitySpec() {
         }
         if (props.disabled == true) info.isEnabled = false
         if (hint != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) info.hintText = hint
+        // A word drawn one box per character is one node on its first box, as wide as the word.
+        if (span > 1) info.setBoundsInScreen(focusBox(host, span))
       }
     }
   }
@@ -90,6 +94,24 @@ class HybridAccessibility : HybridAccessibilitySpec() {
   }
 
   override fun describeTree(): String = ""
+
+  /** The view's bounds on screen joined with the next `span - 1` siblings' (the word's other character boxes). */
+  private fun focusBox(view: View, span: Int): Rect {
+    val box = screenRect(view)
+    val parent = view.parent as? ViewGroup ?: return box
+    val at = parent.indexOfChild(view)
+    for (i in (at + 1) until minOf(parent.childCount, at + span)) {
+      val sibling = parent.getChildAt(i)
+      if (sibling.visibility == View.VISIBLE) box.union(screenRect(sibling))
+    }
+    return box
+  }
+
+  private fun screenRect(view: View): Rect {
+    val at = IntArray(2)
+    view.getLocationOnScreen(at)
+    return Rect(at[0], at[1], at[0] + view.width, at[1] + view.height)
+  }
 
   private fun classNameOf(role: AccessibilityRole?): String? =
     when (role) {

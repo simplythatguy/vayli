@@ -227,12 +227,12 @@ function scriptOf(text: string): 'zh' | 'en' | undefined {
   return han * 2 >= latin ? 'zh' : 'en'
 }
 
-/** The language said, from one event (see `sideOf`). */
 /** Whether a line's text ends a sentence (。？！.?!…), past closing quotes and brackets. */
 function endsSentence(text: string): boolean {
   return /[。？！.?!…]$/u.test(text.replace(/[\s」』”"’）)]+$/u, ''))
 }
 
+/** The language said, from one event (see `sideOf`). */
 function spokenOf(event: TranscriptEvent): Spoken {
   return sideOf(event) === 'owner' ? 'en' : 'zh'
 }

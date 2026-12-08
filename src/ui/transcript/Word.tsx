@@ -157,6 +157,8 @@ interface CharBoxProps {
   readonly latest: { readonly current: LineWord }
   readonly arrival: ReturnType<typeof entranceOf> | undefined
   readonly label: string | undefined
+  /** With `label`: the word's character boxes, this one first; its focus box covers them all. */
+  readonly span: number
   /** The line reveals word by word (MotionReveal owns this box's visibility): no refocus of its own. */
   readonly steady: boolean
   /** Kept together with the next box on a wrap: its width reserved as a right margin (layout.ts). */
@@ -240,7 +242,7 @@ const CharBox = memo(function CharBox(props: CharBoxProps) {
         ...(props.joinRight > 0 ? { marginRight: props.joinRight } : {}),
         ...(props.joinLeft > 0 ? { marginLeft: -props.joinLeft } : {}),
       }}
-      {...a11yProps(props.label === undefined ? { hidden: true } : { label: props.label, role: 'button' })}
+      {...a11yProps(props.label === undefined ? { hidden: true } : { label: props.label, role: 'button', ...(props.span > 1 ? { span: props.span } : {}) })}
     >
       <Text fontSize={glyph.size} lineHeight={glyph.lineHeight} fontWeight={glyph.weight} color={c[ink]} numberOfLines={1} iosRenderer="core-text">
         {cell.glyph}
@@ -318,6 +320,7 @@ export const Word = memo(
             latest={latest}
             arrival={arrival}
             label={i === 0 ? label : undefined}
+            span={i === 0 ? cells.length : 1}
             steady={steady}
             joinRight={joins?.find((j) => j.index === i)?.right ?? 0}
             joinLeft={joins?.find((j) => j.index === i)?.left ?? 0}

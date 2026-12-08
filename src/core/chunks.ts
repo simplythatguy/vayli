@@ -337,7 +337,8 @@ export class Chunker {
       // Length: close before the word that would take the chunk past its cap.
       const cap = this.capReached(measure, token, language)
       if (cap) {
-        if (token.start > limit) break
+        // The cap is read from this word's width, so the word itself must be final, not only its start (下周 | 五 is 下 | 周五).
+        if (token.end > limit) break
         const at = language === 'zh' && CHUNK_RULES.preferClauseBreak ? preferredBreak(text, tokens, start, token.start, limit, committed) : token.start
         if (at > start) {
           close(at, 'length', language)

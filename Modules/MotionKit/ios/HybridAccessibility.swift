@@ -145,6 +145,49 @@ enum AccessibilityApplier {
       UIAccessibility.post(notification: .announcement, argument: label)
     }
     base.spokenLabel = props.label ?? ""
+    applySpan(props.hidden == true ? nil : props.span, to: view)
+  }
+
+  private static var spanKey: UInt8 = 0
+
+  /// How many sibling views, this one first, the view's focus box covers (`AccessibilityProps.span`); 1 when unset.
+  static func span(of view: UIView) -> Int {
+    (objc_getAssociatedObject(view, &spanKey) as? NSNumber)?.intValue ?? 1
+  }
+
+  /// A word drawn one box per character is one element on its first box: its focus box is the union of the word's boxes
+  /// (read when VoiceOver asks, so it follows scrolling and wrapping), and a double tap acts at the first box's centre,
+  /// which is on the word even when it wraps.
+  private static func applySpan(_ span: Double?, to view: UIView) {
+    let count = max(1, Int(span ?? 1))
+    guard count != Self.span(of: view) else { return }
+    objc_setAssociatedObject(view, &spanKey, count > 1 ? NSNumber(value: count) : nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    guard #available(iOS 17.0, *) else { return }
+    if count > 1 {
+      view.accessibilityFrameBlock = { [weak view] in
+        guard let view, let window = view.window else { return .zero }
+        return UIAccessibility.convertToScreenCoordinates(focusBox(of: view), in: window)
+      }
+      view.accessibilityActivationPointBlock = { [weak view] in
+        guard let view, let window = view.window else { return .zero }
+        let centre = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        return UIAccessibility.convertToScreenCoordinates(CGRect(origin: centre, size: .zero), in: window).origin
+      }
+    } else {
+      view.accessibilityFrameBlock = nil
+      view.accessibilityActivationPointBlock = nil
+    }
+  }
+
+  /// The view's focus box in its window's coordinates: its own frame, joined with the next `span - 1` siblings'.
+  static func focusBox(of view: UIView) -> CGRect {
+    var box = view.convert(view.bounds, to: nil)
+    let count = span(of: view)
+    guard count > 1, let siblings = view.superview?.subviews, let at = siblings.firstIndex(of: view) else { return box }
+    for sibling in siblings[(at + 1)..<min(siblings.count, at + count)] where !sibling.isHidden {
+      box = box.union(sibling.convert(sibling.bounds, to: nil))
+    }
+    return box
   }
 
   static func traits(of role: AccessibilityRole) -> UIAccessibilityTraits {
@@ -228,8 +271,10 @@ enum AccessibilityTreeDump {
       if let value = view.accessibilityValue, !value.isEmpty { line += " value=\"\(value)\"" }
       if !traits.isEmpty { line += " [\(traits)]" }
       if let hint = view.accessibilityHint, !hint.isEmpty { line += " hint=\"\(hint)\"" }
-      line += String(format: " @%.0f,%.0f %.0fx%.0f", frame.minX, frame.minY, frame.width, frame.height)
-      elements.append((frame, line))
+      // The focus box VoiceOver draws: a word's first box covers the whole word (`AccessibilityApplier.focusBox`).
+      let focus = AccessibilityApplier.span(of: view) > 1 ? AccessibilityApplier.focusBox(of: view) : frame
+      line += String(format: " @%.0f,%.0f %.0fx%.0f", focus.minX, focus.minY, focus.width, focus.height)
+      elements.append((focus, line))
       return true
     }
     // The siblings of a modal view are skipped, as VoiceOver skips them.

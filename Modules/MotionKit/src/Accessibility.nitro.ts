@@ -39,6 +39,11 @@ export interface AccessibilityProps {
   modal?: boolean
   /** `polite`: a new label is announced when it changes. */
   live?: AccessibilityLive
+  /**
+   * The element's focus box also covers the next `span - 1` sibling views: a word drawn one box per character is one
+   * element as wide as the word, its other boxes hidden. A double tap acts at this view.
+   */
+  span?: number
 }
 
 /**

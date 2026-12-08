@@ -182,4 +182,74 @@ describe('a streamed text ends with the words of the whole text', () => {
       expect(differing.slice(0, 10)).toEqual([])
     }, 60_000)
   }
+
+  /**
+   * The chunks too (round 7, P-1): a chunk closed while the text streams is shown and never changes, so it must never
+   * change, must end where a word it shows ends, and must be the chunk the whole text gives. The same texts and plans,
+   * Chinese said, ended with the final text; and runs past the length cap (the fixtures cut few chunks for length, and
+   * none at such a word) with a word that only its clause decides put across the cap: 把门锁上了 streamed is 把 门 锁上
+   * until 了 arrives, 下周五 is 下周 五 until 五 does. Those are streamed 1 and 3 characters at a time.
+   *
+   * A text whose streamed words end differently from the whole text's (a number rule that reads back further than the
+   * lookback: 三千五一个月 streamed keeps 一 | 个) is counted and listed, not compared chunk for chunk: its chunks are
+   * checked against the words it shows.
+   */
+  const capRuns = clauses.slice(0, 40).flatMap((_, i) => {
+    let run = ''
+    for (let j = i; run.length < 30; j = (j * 7 + 3) % n) run += clauses[(j * 7 + 3) % n]!
+    return [...RULE_WORDS, '把门锁上了', '下周五'].flatMap((word) => [14, 15, 16, 17, 18, 19, 20, 21].map((at) => run.slice(0, at) + word + run.slice(at)))
+  })
+  const capPlans = (text: string) => [1, 3].map((step) => Array.from({ length: Math.ceil(text.length / step) }, (_, i) => text.slice(0, Math.min(text.length, (i + 1) * step))))
+  test(`Chinese said, its chunks: ${base.length} fixture strings, ${pairs.length} pairs, ${triples.length} triples, ${joins.length} joins, ${capRuns.length} runs held at the cap`, () => {
+    const { core } = createTestCore()
+    const differing: string[] = []
+    const moved: string[] = []
+    const inside: string[] = []
+    const wordGap = new Set<string>()
+    let runs = 0
+    let lengthCuts = 0
+    let id = 0
+    const ranges = (chunks: readonly { start: number; end: number; closed: boolean }[]) => chunks.filter((chunk) => chunk.closed).map((chunk) => `${chunk.start}-${chunk.end}`)
+    const endsOf = (pieces: readonly string[]) => {
+      const ends = new Set<number>([0])
+      let position = 0
+      for (const piece of pieces) ends.add((position += piece.length))
+      return ends
+    }
+    const cases = [...all.map((text) => ({ text, plans: plans(text) })), ...capRuns.map((text) => ({ text, plans: capPlans(text) }))]
+    for (const { text, plans: textPlans } of cases) {
+      const wholeLine = core.createLiveLine(`chunks-whole-${id++}`)
+      wholeLine.update(text, { at: 100, final: true })
+      const expected = ranges(wholeLine.getSnapshot().chunks)
+      lengthCuts += wholeLine.getSnapshot().chunks.filter((chunk) => chunk.endsWith === 'length').length
+      wholeLine.dispose()
+      for (const steps of textPlans) {
+        const line = core.createLiveLine(`chunks-${id++}`)
+        let shown: string[] = []
+        const closedAt: string[] = []
+        steps.forEach((prefix, i) => {
+          line.update(prefix, { at: (i + 1) * 100 })
+          const now = ranges(line.getSnapshot().chunks)
+          if (shown.some((range, k) => now[k] !== range)) moved.push(`${text} at ${prefix}: ${shown.join(' ')} → ${now.join(' ')}`)
+          for (const range of now.slice(shown.length)) closedAt.push(`${range} at ${prefix}`)
+          shown = now
+        })
+        line.update(text, { at: (steps.length + 1) * 100, final: true })
+        runs++
+        const snapshot = line.getSnapshot()
+        const got = ranges(snapshot.chunks)
+        const shownWords = snapshot.words.map((word) => word.text)
+        line.dispose()
+        const ends = endsOf(shownWords)
+        for (const closed of closedAt) if (!ends.has(Number(closed.split(/[- ]/)[1]))) inside.push(`${text}: ${closed} ends inside a word (${shownWords.join('|')})`)
+        if (shownWords.join('|') !== whole(text)) wordGap.add(`${shownWords.join('|')} ≠ ${whole(text)}`)
+        else if (got.join(' ') !== expected.join(' ')) differing.push(`${text}: ${got.join(' ')} ≠ ${expected.join(' ')}`)
+      }
+    }
+    report(`streamed zh chunks: ${runs} runs over texts with ${lengthCuts} length cuts; ${differing.length} differing from the whole text, ${moved.length} closed chunks changed, ${inside.length} closed inside a shown word; ${wordGap.size} texts whose streamed words differ from the whole text's`)
+    for (const gap of [...wordGap].slice(0, 5)) report(`  words: ${gap}`)
+    expect(inside.slice(0, 10)).toEqual([])
+    expect(moved.slice(0, 10)).toEqual([])
+    expect(differing.slice(0, 10)).toEqual([])
+  }, 120_000)
 })

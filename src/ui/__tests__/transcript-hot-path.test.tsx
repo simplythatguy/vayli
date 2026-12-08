@@ -620,4 +620,42 @@ describe('chunk roles (owner, 2026-12-07): the translation leads, what was said 
     r.render(createElement(TranscriptTurn, { line, mode: 'soundItOut', view: types.transcriptView({ sound: false, marks: true, said: false }) }))
     expect(texts(r.root).some((t) => t.props.children === '牛')).toBe(false)
   })
+
+  // Round 7 (UX-3): the screen reader reads a chunk in the order it is drawn, the lead line first, on both sides.
+  const element = (root: Host): Host | undefined => {
+    if (root.props.accessible === true && typeof root.props.accessibilityLabel === 'string' && root.props.accessibilityRole === undefined) return root
+    for (const c of root.children) {
+      const found = element(c)
+      if (found !== undefined) return found
+    }
+    return undefined
+  }
+  const drawnOrder = (root: Host, lines: readonly string[]) => {
+    const shown = texts(root).map((t) => String(t.props.children)).join('')
+    return [...lines].sort((a, b) => shown.indexOf(a.replace(/ /g, '').slice(0, 2)) - shown.indexOf(b.replace(/ /g, '').slice(0, 2)))
+  }
+
+  for (const side of ['roommate', 'owner'] as const) {
+    test(`the screen reader reads ${side === 'owner' ? "the owner's" : "a roommate's"} chunk as drawn: the lead line, then what was said`, () => {
+      const r = makeRenderer()
+      const words = side === 'owner' ? YES : MILK
+      const english = side === 'owner' ? 'Yes, I am.' : 'Whose milk is it?'
+      r.render(createElement(TranscriptTurn, { line: turn(side, [chunk('c1', words, english)]), mode: 'soundItOut' }))
+      const chinese = words.map((x) => x.text + (x.trailing ?? '')).join('')
+      const label = element(r.root)?.props.accessibilityLabel as string
+      expect(drawnOrder(r.root, [chinese, english])).toEqual(side === 'owner' ? [chinese, english] : [english, chinese])
+      expect(label).toBe(drawnOrder(r.root, [chinese, english]).join(', '))
+    })
+  }
+
+  test("a word's focus box covers all its characters: the first box is the element and spans the word", () => {
+    const r = makeRenderer()
+    r.render(createElement(TranscriptTurn, { line: turn('roommate', [chunk('c1', MILK, 'Whose milk is it?')]), mode: 'soundItOut' }))
+    const [first, second] = wordBoxes(r.root, '牛奶')
+    expect(String(first!.props.accessibilityLabel).startsWith('牛奶')).toBe(true)
+    expect(first!.props.accessibilitySpan).toBe(2)
+    expect(second!.props.accessibilityElementsHidden).toBe(true)
+    const [one] = wordBoxes(r.root, '是')
+    expect(one!.props.accessibilitySpan).toBeUndefined()
+  })
 })

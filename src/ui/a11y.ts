@@ -30,6 +30,8 @@ export interface A11y {
   readonly modal?: boolean
   /** Announce changes politely (snackbar). Live transcript announcements stay off (section 12). */
   readonly live?: 'polite' | 'off'
+  /** The focus box also covers the next `span - 1` sibling views: a word drawn one box per character reads as one. */
+  readonly span?: number
 }
 
 export type A11yHostProps = AccessibilityHostProps
@@ -53,5 +55,6 @@ export function a11yProps(a11y: A11y | undefined): A11yHostProps {
     accessibilityHint: a11y.hint,
     accessibilityViewIsModal: a11y.modal,
     accessibilityLiveRegion: a11y.live,
+    accessibilitySpan: a11y.span,
   }
 }

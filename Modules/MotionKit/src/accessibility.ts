@@ -28,6 +28,8 @@ export interface AccessibilityHostProps {
   accessibilityElementsHidden?: boolean
   accessibilityViewIsModal?: boolean
   accessibilityLiveRegion?: AccessibilityLive
+  /** The element's focus box also covers the next `span - 1` sibling views (a word drawn one box per character). */
+  accessibilitySpan?: number
 }
 
 declare module 'nitro-ui-renderer' {
@@ -60,6 +62,7 @@ function nativeProps(props: AccessibilityHostProps): AccessibilityProps {
     hidden: props.accessibilityElementsHidden,
     modal: props.accessibilityViewIsModal,
     live: props.accessibilityLiveRegion,
+    span: props.accessibilitySpan,
   }
 }
 
@@ -109,6 +112,7 @@ export function installAccessibility(): void {
     accessibilityElementsHidden: setter('accessibilityElementsHidden'),
     accessibilityViewIsModal: setter('accessibilityViewIsModal'),
     accessibilityLiveRegion: setter('accessibilityLiveRegion'),
+    accessibilitySpan: setter('accessibilitySpan'),
   })
 }
 

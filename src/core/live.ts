@@ -568,7 +568,7 @@ export class LiveLine {
     const fresh = split === undefined ? [] : split.reactions.filter((item) => !this.acks.some((ack) => ack.id === item.id))
     if (!changed && final === this.said.final && fresh.length === 0) return this.snapshot
     this.said.final = final
-    this.chunker.update(this.said.text, this.said.tokens, final, this.said.text.length - STABLE_LOOKBACK)
+    this.chunker.update(this.said.text, this.said.tokens, final, this.said.stableEnd())
     if (fresh.length > 0) {
       // Each falls after the chunk holding the text said before it.
       const ranges = this.chunker.ranges()
@@ -926,7 +926,7 @@ export class LiveLine {
       const closed = range.endsWith !== 'open'
       // What was said: the chunk's slice; the tail of an open chunk is not final yet.
       const saidText = this.said.text.slice(range.start, range.end)
-      const stableAt = closed ? saidText.length : Math.max(0, this.said.text.length - STABLE_LOOKBACK - range.start)
+      const stableAt = closed ? saidText.length : Math.max(0, Math.min(saidText.length, this.said.stableEnd() - range.start))
       const priorSaid = previous === undefined ? undefined : previous.lead.said ? previous.lead : previous.secondary
       const saidWords = this.wordsIn(this.said.words, range.start, range.end, said === 'zh' ? priorSaid?.words : undefined)
       const saidSettled = closed ? saidText.length : Math.max(0, Math.min(stableAt, this.chunker.settledEnd() - range.start))
