@@ -421,6 +421,23 @@ do {
   check(finals.contains { $0.utteranceId == english.id && $0.role == .translation && $0.isFinal && $0.text == "嘿，你买完菜了吗？" }, "en translation final after settle")
 }
 
+// UtteranceTracker: two source pieces held between the same two lines are both kept, in arrival order, each decided by its
+// own arrival (council round 7, Sol: a second held piece replaced the first, text and time).
+do {
+  let tracker = UtteranceTracker(runId: "h")
+  let older = tracker.speechStarted(atMs: 0, sentAtMs: 40, sample: 0)
+  tracker.speechEnded(atMs: 1000, sample: 16000)
+  let newer = tracker.speechStarted(atMs: 1500, sentAtMs: 1540, sample: 24000)
+  check(tracker.source(text: " Hello.", language: "en", sessionTarget: "en", atMs: 2200).isEmpty, "the first piece is held (both lines qualify)")
+  check(tracker.source(text: " Please", language: "en", sessionTarget: "en", atMs: 2600).isEmpty, "the second piece is held too")
+  var firstDecidedMs: Double?
+  for at in stride(from: 2700.0, through: 4200, by: 100) where !tracker.tick(nowMs: at).isEmpty && firstDecidedMs == nil { firstDecidedMs = at }
+  check(firstDecidedMs == 3700, "the first piece is decided 1.5 s after its own arrival (\(String(describing: firstDecidedMs)))")
+  let shown = (older.sourceBySession["en"] ?? "") + "|" + (newer.sourceBySession["en"] ?? "")
+  check(shown.contains("Hello.") && shown.contains("Please") && shown.range(of: "Hello.")!.lowerBound < shown.range(of: "Please")!.lowerBound,
+        "no held piece is lost, and they keep their order (\(shown))")
+}
+
 // UtteranceTracker: consecutive same-language utterances hand the translation over at a sentence end, once the translating
 // session can have begun the newer line's translation: it began 850 ms before and the session has transcribed since its
 // first words could be heard (council round 7: the handover no longer waits 1.5 s after the newer line began).

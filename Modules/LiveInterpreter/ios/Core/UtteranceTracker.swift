@@ -179,9 +179,10 @@ final class UtteranceTracker {
   private var lastSource: [String: (id: String, atMs: Double)] = [:]
   /// Per session: when its latest source piece arrived, wherever it went (or while it is held).
   private var lastSourceArrivalMs: [String: Double] = [:]
-  /// Per session: a piece held off screen between a line this session has nothing on and a newer line whose language is
-  /// not known yet (`sourcePlacement`, step 4).
-  private var heldSources: [String: (text: String, language: String, atMs: Double, older: String, newer: String)] = [:]
+  /// Per session: the pieces held off screen between a line this session has nothing on and a newer line whose language is
+  /// not known yet (`sourcePlacement`, step 4), in arrival order, each with its own arrival time. None is ever dropped: a
+  /// second piece held while the first waits joins it (council round 7, Sol: it used to replace it).
+  private var heldSources: [String: [(text: String, language: String, atMs: Double, older: String, newer: String)]] = [:]
 
   /// Where a source piece goes is decided from the lag between speech and its source text, measured on every recorded
   /// probe run whose audio can be rebuilt (`tests/swift/sourcelag`: 46 runs, the engine's voice activity over the audio
@@ -220,7 +221,7 @@ final class UtteranceTracker {
     var next: (session: String, text: String, line: String)?
     switch sourcePlacement(text, session: sessionTarget, atMs: atMs) {
     case .held(let older, let newer):
-      heldSources[sessionTarget] = (text, language, atMs, older.id, newer.id)
+      heldSources[sessionTarget, default: []].append((text, language, atMs, older.id, newer.id))
     case .parts(let parts):
       for (target, part) in parts {
         updates += place(source: part, on: target, language: language, session: sessionTarget, arrivedMs: atMs, nowMs: atMs)
@@ -256,12 +257,17 @@ final class UtteranceTracker {
   ///   the older line when the held piece ended its sentence or the next begins a new one (" Can" + " Please we…");
   /// - language: to the newer line once that line's language is known and is the piece's, to the older line when it is
   ///   another (" When?" + 这个星期六…), or to the newer line when the older one turns out to be in another language;
-  /// - after `sourceHoldMs` with nothing to tell them apart, the newer line: a session transcribes in order, and a line it
-  ///   sent nothing for is usually one it heard nothing in (an untranscribed reaction).
+  /// - after `sourceHoldMs` from its own arrival with nothing to tell them apart, the newer line: a session transcribes in
+  ///   order, and a line it sent nothing for is usually one it heard nothing in (an untranscribed reaction).
+  /// A session's held pieces are decided oldest first, and one still undecided keeps the later ones waiting (their own
+  /// bound comes later), so they reach their lines in the order they were said.
   private func decideHeldSources(nowMs: Double, next: (session: String, text: String, line: String)? = nil) -> [TranscriptUpdate] {
     var updates: [TranscriptUpdate] = []
-    // In arrival order, so the result does not depend on how a dictionary is laid out.
-    for (session, held) in heldSources.sorted(by: { $0.value.atMs < $1.value.atMs }) {
+    // Sessions in the order of their oldest held piece, so the result does not depend on how a dictionary is laid out.
+    for (session, pieces) in heldSources.sorted(by: { ($0.value.first?.atMs ?? .infinity) < ($1.value.first?.atMs ?? .infinity) }) {
+     for (index, held) in pieces.enumerated() {
+      // Only the newest held piece is followed directly by the session's next piece.
+      let next = index == pieces.count - 1 ? next : nil
       let family = Self.family(of: held.text)
       let older = utterance(id: held.older), newer = utterance(id: held.newer)
       let target: Utterance?
@@ -278,8 +284,9 @@ final class UtteranceTracker {
       } else {
         target = nil
       }
-      guard let target else { continue }
-      heldSources[session] = nil
+      guard let target else { break }
+      heldSources[session]?.removeFirst()
+      if heldSources[session]?.isEmpty == true { heldSources[session] = nil }
       // Going to the older line, it splits as any piece does (`sourcePlacement`).
       if let older, let newer, target === older, let split = Self.split(held.text, older: older, newer: newer) {
         updates += place(source: split.head, on: older, language: held.language, session: session, arrivedMs: held.atMs, nowMs: nowMs)
@@ -287,8 +294,9 @@ final class UtteranceTracker {
       } else {
         updates += place(source: held.text, on: target, language: held.language, session: session, arrivedMs: held.atMs, nowMs: nowMs)
       }
-      // The session's translation that waited for it now goes where any would.
-      if let waiting = lanes[session]?.waiting {
+     }
+      // The session's translation that waited for its held pieces now goes where any would.
+      if heldSources[session] == nil, let waiting = lanes[session]?.waiting {
         lanes[session]?.waiting = nil
         let ends = waiting.text.contains { Self.sentenceEnds.contains($0) }
         updates += route(waiting.text, sessionTarget: session, firstMs: waiting.firstMs, atMs: nowMs, ends: ends, sinceLastMs: waiting.sinceLastMs)
@@ -1107,7 +1115,7 @@ final class UtteranceTracker {
         // piece after a finished sentence went on with the older line once a newer line in a language the session
         // translates had begun (59 first pieces; `tracker/score.sh --parts --lags`).
         passOver = (finishedSentence || ranLong) && canBegin(next, sessionTarget: sessionTarget, atMs: atMs)
-      } else if !owes(oldest, session: sessionTarget), heldSources[sessionTarget]?.older == oldest.id {
+      } else if !owes(oldest, session: sessionTarget), heldSources[sessionTarget]?.contains(where: { $0.older == oldest.id }) == true {
         return .waitForSource
       } else if !owes(oldest, session: sessionTarget) {
         // A session translates only what it transcribed, in order: once it has transcribed a newer line, it will not

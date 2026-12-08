@@ -276,7 +276,12 @@ export class Segmenter {
       if (/^(最好|得了|妈的|长得|几分|十分)$/.test(token.text)) return token.start
       if ((token.text === '最' && next.startsWith('好')) || (token.text === '得' && next === '了') || (token.text === '妈' && next === '的') || (/^[几十]$/.test(token.text) && next === '分') || (token.text === '长' && next === '得')) return token.start
       if (token.text === '把') return Math.min(hold, token.end)
-      if ((token.text.length >= 2 && token.text.endsWith('好') && EASE_DEGREE.test(token.text.slice(0, -1))) || (EASE_DEGREE.test(token.text) && next.startsWith('好'))) return token.start
+      if ((token.text.length >= 2 && token.text.endsWith('好') && EASE_DEGREE.test(token.text.slice(0, -1))) || (EASE_DEGREE.test(token.text) && next.startsWith('好'))) {
+        // From the first of the degree words before it (不 + 太 + 好: 不太好 may part into all three).
+        let first = k
+        while (first > from && tokens[first - 1]!.end === tokens[first]!.start && EASE_DEGREE.test(tokens[first - 1]!.text)) first--
+        return tokens[first]!.start
+      }
     }
     // Round 7: numerals still arriving may join one number with what comes (两三 + 百 is 两三百, 第二 + 十一 is 第二十一),
     // or stop being one (三千五 + 一个): the trailing run of numerals, and a 第 or money unit right before it, is open.

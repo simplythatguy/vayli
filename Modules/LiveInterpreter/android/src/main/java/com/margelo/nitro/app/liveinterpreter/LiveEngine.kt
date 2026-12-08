@@ -92,6 +92,9 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   private var captureGate = CaptureGate(null)
   private val talkOverHeld = HashSet<String>()
   private var talkOverCount = 0
+  private var talkOverReactions = 0
+  /** A talk-over stretch just ended under the loudspeaker: the voice detector hears the cleaned microphone until it closes. */
+  private var talkClosing = false
   private var talkOverPausedMs = 0.0
   private var deviceCallback: AudioDeviceCallback? = null
   private var capturedSamples = 0L
@@ -191,6 +194,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     captureGate = CaptureGate(talkOver)
     talkOverHeld.clear()
     talkOverCount = 0
+    talkOverReactions = 0
+    talkClosing = false
     talkOverPausedMs = 0.0
     turns = TurnTaking()
     manualMode = null
@@ -684,8 +689,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
       // a session that would translate the phone's voice back waits for the gate's decision (LiveEngine.swift).
       val message = LiveProtocol.audioMessage(chunk)
       sessions.filter { gated.isImmediate(it.target) }.forEach { it.send(message) }
-      val (decided, onset) = captureGate.push(gated)
-      onset?.let(::talkOverStarted)
+      val (decided, events) = captureGate.push(gated)
+      events.forEach(::talkOver)
       decided.forEach(::deliver)
     }
     measure(samples)
@@ -695,13 +700,18 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   /** A chunk the capture gate decided: the waiting sessions get it (or silence); the detector sees it unless it is echo. */
   private fun deliver(chunk: CaptureGate.Chunk) {
     val silence = LiveProtocol.audioMessage(ShortArray(chunk.samples.size))
-    val real = LiveProtocol.audioMessage(chunk.samples)
+    // A talker over the loudspeaker is heard with the phone's echo subtracted (CaptureGate.Chunk.heard).
+    val real = LiveProtocol.audioMessage(chunk.heard)
     sessions.filter { !chunk.isImmediate(it.target) }.forEach { it.send(if (chunk.isSilenced(it.target)) silence else real) }
     val sentMs = MonotonicClock.nowMs()
     val isEcho = chunk.decision == CaptureGate.Decision.ECHO
     if (isEcho) speechKnownSinceMs = chunk.toMs
     // The detector is frozen while the loudspeaker plays (see LiveEngine.swift); speech over it is heard.
-    val events = if (isEcho) emptyList() else vad.process(chunk.samples, chunk.start)
+    // After a talker over the speaker it runs on the cleaned microphone until their utterance closes (LiveEngine.swift).
+    if (chunk.decision == CaptureGate.Decision.TALK) talkClosing = true
+    else if (chunk.decision == CaptureGate.Decision.CLEAR || !vad.isSpeaking) talkClosing = false
+    val heard = if (isEcho) (if (talkClosing) chunk.cleaned else null) else chunk.heard
+    val events = heard?.let { vad.process(it, chunk.start) } ?: emptyList()
     // Connection rotation opens and switches at quiet moments (RotationPlan).
     val unvoicedMs = (vad.analysedEnd - vad.lastVoicedEnd) * 1000.0 / LiveProtocol.INPUT_SAMPLE_RATE
     sessions.forEach { it.speech(unvoicedMs) }
@@ -724,24 +734,36 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     detector.reference.add(com.margelo.nitro.app.liveinterpreter.core.Resample.to16k(pcm, rate), startMs + (route?.outputLatencyMs ?: 0.0))
   }
 
-  /** Someone talks over the loudspeaker: its voice pauses at once and keeps what it had not played (LiveEngine.swift). */
-  private fun talkOverStarted(onset: TalkOverDetector.Onset) {
+  /**
+   * Someone talking over the loudspeaker (CaptureGate, LiveEngine.swift): the phone keeps speaking through a reaction;
+   * a reply stops its voice, which keeps the rest from the start of the syllable it was saying.
+   */
+  private fun talkOver(event: CaptureGate.Event) {
     val nowMs = MonotonicClock.nowMs()
-    val stopMs = nowMs + (route?.outputLatencyMs ?: 0.0)
-    val paused = ArrayList<String>()
-    for ((target, voice) in voices) {
-      if (!isSpeakerVoice(target) || target in talkOverHeld || voice.isHeld) continue
-      val kept = voice.waitingMs(nowMs)
-      voice.hold()
-      echoGates[target]?.close(stopMs)
-      talkOverHeld.add(target)
-      talkOverPausedMs += kept
-      paused.add("$target (${kept.toInt()} ms kept)")
+    when (event) {
+      is CaptureGate.Event.Started ->
+        Log.i(TAG, "talk-over: speech over the loudspeaker since ${(nowMs - event.onset.atMs).toInt()} ms ago, decided after ${(event.onset.decidedAtMs - event.onset.atMs).toInt()} ms; the phone keeps speaking")
+      is CaptureGate.Event.Reaction -> {
+        talkOverReactions += 1
+        Log.i(TAG, "talk-over: a reaction (${event.lengthMs.toInt()} ms over the loudspeaker, $talkOverReactions so far); the phone spoke through it")
+      }
+      is CaptureGate.Event.Reply -> {
+        val stopMs = nowMs + (route?.outputLatencyMs ?: 0.0)
+        val paused = ArrayList<String>()
+        for ((target, voice) in voices) {
+          if (!isSpeakerVoice(target) || target in talkOverHeld || voice.isHeld) continue
+          val kept = voice.pauseForTalker()
+          echoGates[target]?.close(stopMs)
+          talkOverHeld.add(target)
+          talkOverPausedMs += kept
+          paused.add("$target (${kept.toInt()} ms kept, ${voice.lastResumeRepeatMs.toInt()} ms of it heard already)")
+        }
+        talkOver?.reference?.cut(stopMs)
+        talkOverCount += 1
+        val stats = talkOver?.stats
+        Log.i(TAG, "talk-over $talkOverCount: a reply, ${(nowMs - event.onset.atMs).toInt()} ms over the loudspeaker; paused ${paused.joinToString()}; echo delay ${stats?.delayMs} ms, bands ready ${stats?.readyBands}/6, closest echo-only frame ${stats?.closestFalseDb} dB")
+      }
     }
-    talkOver?.reference?.cut(stopMs)
-    talkOverCount += 1
-    val stats = talkOver?.stats
-    Log.i(TAG, "talk-over $talkOverCount: speech over the loudspeaker since ${(nowMs - onset.atMs).toInt()} ms ago, decided after ${(onset.decidedAtMs - onset.atMs).toInt()} ms; paused ${paused.joinToString()}; echo delay ${stats?.delayMs} ms, bands ready ${stats?.readyBands}/6, closest echo-only frame ${stats?.closestFalseDb} dB")
   }
 
   /** The talker stopped (no speech for TurnTaking.WINDOW_MS): the paused voice plays the rest; in speaker turns the turn taking does. */

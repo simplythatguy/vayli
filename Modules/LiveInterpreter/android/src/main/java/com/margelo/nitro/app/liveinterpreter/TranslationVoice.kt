@@ -10,6 +10,7 @@ import android.util.Log
 import com.margelo.nitro.app.liveinterpreter.core.HeldAudio
 import com.margelo.nitro.app.liveinterpreter.core.JitterBuffer
 import com.margelo.nitro.app.liveinterpreter.core.LiveProtocol
+import com.margelo.nitro.app.liveinterpreter.core.ResumePoint
 import com.margelo.nitro.app.liveinterpreter.core.VoiceStats
 import java.io.File
 
@@ -57,6 +58,11 @@ internal class TranslationVoice(private val name: String, spillDirectory: File) 
   }
   private val onTrack = ArrayDeque<Written>()
   private var trackEndMs = 0.0
+  /** What a pause for a talker took off the track, played before [pending] (from the start of the syllable it stopped in). */
+  private var resumeFirst: HeldAudio.Item? = null
+  /** Of the last pause for a talker: how much already heard plays again, ms. */
+  var lastResumeRepeatMs = 0.0
+    private set
 
   /** Audio waiting to be heard (on the track or held), ms. */
   fun waitingMs(nowMs: Double): Double = maxOf(0.0, playheadMs - (if (isHeld) heldAtMs else nowMs))
@@ -101,6 +107,7 @@ internal class TranslationVoice(private val name: String, spillDirectory: File) 
     }
     track = null
     pending.removeAll()
+    resumeFirst = null
     onTrack.clear()
     trackEndMs = 0.0
     playheadMs = 0.0
@@ -113,6 +120,7 @@ internal class TranslationVoice(private val name: String, spillDirectory: File) 
   /** Drops everything queued (stale after a pause); keeps the track and the hold state. */
   fun discard() {
     pending.removeAll()
+    resumeFirst = null
     onTrack.clear()
     trackEndMs = 0.0
     track?.let {
@@ -135,6 +143,46 @@ internal class TranslationVoice(private val name: String, spillDirectory: File) 
     isHeld = true
     heldAtMs = MonotonicClock.nowMs()
     runCatching { track?.pause() }
+  }
+
+  /**
+   * Stops at once for someone talking over the loudspeaker (TranslationVoice.swift `pause`): held, and what is on the
+   * track is taken off and plays again from the start of the syllable it stopped in ([ResumePoint]), not from where
+   * the track paused mid-syllable. Returns the waiting audio in ms.
+   */
+  fun pauseForTalker(): Double {
+    val nowMs = MonotonicClock.nowMs()
+    val output = track
+    if (isHeld || output == null) { hold(); return waitingMs(nowMs) }
+    runCatching { output.pause() }
+    // What was written, as one line of audio from up to 400 ms before now (gaps as zeros), and where now falls in it.
+    val recent = onTrack.filter { it.endMs > nowMs - 400 }
+    var audio = ShortArray(0)
+    var stop = 0
+    var lastEnd: Double? = null
+    for (written in recent) {
+      val perMs = LiveProtocol.OUTPUT_SAMPLE_RATE / 1000.0 * written.rate
+      val gap = lastEnd?.let { maxOf(0, ((written.startMs - it) * perMs).toInt()) } ?: 0
+      val start = audio.size + gap
+      audio = audio.copyOf(start) + written.pcm
+      if (nowMs >= written.startMs) stop = start + minOf(written.pcm.size, ((nowMs - written.startMs) * perMs).toInt())
+      lastEnd = written.endMs
+    }
+    val from = ResumePoint.sample(audio, stop, LiveProtocol.OUTPUT_SAMPLE_RATE)
+    lastResumeRepeatMs = (stop - from) * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE
+    runCatching { output.flush() }
+    onTrack.clear()
+    trackEndMs = 0.0
+    resumeFirst = if (from < audio.size) HeldAudio.Item(0, audio.copyOfRange(from, audio.size), true) else null
+    isHeld = true
+    heldAtMs = nowMs
+    playheadMs = maxOf(playheadMs, nowMs) + lastResumeRepeatMs
+    if (resumeFirst != null || !pending.isEmpty) {
+      heldSpeech = true
+      if (heldSpeechSinceMs == null) heldSpeechSinceMs = nowMs
+    }
+    speechEndsMs = minOf(speechEndsMs, nowMs)
+    return waitingMs(nowMs)
   }
 
   /** Resumes playback of everything written meanwhile. Returns the waiting audio in ms. */
@@ -169,15 +217,16 @@ internal class TranslationVoice(private val name: String, spillDirectory: File) 
   fun pump() {
     val output = track ?: return
     while (!isHeld) {
-      val pendingMs = pending.totalSamples * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE
+      val pendingMs = (pending.totalSamples + (resumeFirst?.samples ?: 0)) * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE
       val onTrackMs = maxOf(0.0, playheadMs - MonotonicClock.nowMs()) - pendingMs
       if (onTrackMs >= PUMP_AHEAD_MS) return
-      write(output, pending.popFirst() ?: return)
+      val next = resumeFirst?.also { resumeFirst = null } ?: pending.popFirst() ?: return
+      write(output, next)
     }
   }
 
   private fun add(output: AudioTrack, item: HeldAudio.Item) {
-    if (isHeld || !pending.isEmpty) {
+    if (isHeld || !pending.isEmpty || resumeFirst != null) {
       pending.append(item)
       if (!isHeld) pump()
     } else {

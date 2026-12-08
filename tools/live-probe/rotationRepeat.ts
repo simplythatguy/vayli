@@ -8,11 +8,11 @@
 // has waited `REPEAT_HOLD_MS`, everything held is delivered in order, so fresh words are heard whole however the model
 // batched them. The first piece that matches nothing ends the filter. Audio is cut only between dropped pieces, or after
 // a dropped piece that ends the run (less the last `VOICE_AHEAD_MS` of voice before the next piece, which may be the new
-// words' voice running ahead of their text). A run is confirmed only while the replacement's own input transcript
-// shares no run of two words or two Han characters with what the old connection heard (since `REPEAT_HEARD_LEAD_MS`
-// before the handle): a replay translates audio the replacement never transcribes, while new words that match the old
-// ones come from the speaker saying them again, which the replacement transcribes before it translates (council round 6,
-// Sol 3). Once it does, everything held is delivered and the filter ends.
+// words' voice running ahead of their text). A replay translates audio the replacement never transcribes, while new words
+// are transcribed by the replacement before they are translated (at least 103 ms before, 60 of 60 labelled lines; 221 of
+// 221 probe translation starts): so a run can be confirmed only from output that arrived before the replacement's first
+// input piece plus `REPEAT_INPUT_LEAD_MS`; output after that ends the filter and everything held is delivered (council
+// round 7, A-1). No word of the input is compared.
 
 export const REPEAT_WINDOW_MS = 10_000
 /** Output text arrives in batches about a second apart; the batch before the handle counts as said after it. */
@@ -28,8 +28,8 @@ export const REPEAT_HOLD_MS = 1500
 export const REPEAT_REACH_UNITS = 6
 /** Voice of a piece can start before its text: by up to 830 ms in the probe runs (13 of 277 onsets). */
 export const VOICE_AHEAD_MS = 850
-/** The old connection's input since this long before the handle is what its output since the handle translates (a translation piece came 1.25-2.5 s after its source piece on the recorded rotations). */
-export const REPEAT_HEARD_LEAD_MS = 4000
+/** Output this long after the replacement's first input piece can translate new words (measured minimum 103 ms). */
+export const REPEAT_INPUT_LEAD_MS = 100
 
 const HAN = /^[㐀-䶿一-鿿豈-﫿]$/
 
@@ -57,12 +57,6 @@ const isFarStart = (units: string[]) => atLeast(units, 2, 3)
 /** The least that starts a run near their end: a word, or two Han characters (one alone is too common). */
 const isStart = (units: string[]) => atLeast(units, 1, 2)
 
-/** `heard` contains a run of two units (two words or two Han characters) that `old` contains. */
-export function sharesRun(heard: string[], old: string[]): boolean {
-  const pairs = new Set(old.slice(1).map((unit, index) => `${old[index]} ${unit}`))
-  return heard.slice(1).some((unit, index) => pairs.has(`${heard[index]} ${unit}`))
-}
-
 export type ReplacementEvent = { kind: 'output'; text: string } | { kind: 'input'; text: string } | { kind: 'audio'; voicedMs: number } | { kind: 'other' }
 
 type Held<T> = { event: ReplacementEvent; item: T }
@@ -84,20 +78,11 @@ export class RotationRepeat<T = unknown> {
   private trailing: Held<T>[] | undefined
   private heldSince = Infinity
   private sawText = false
-  /** What the old connection heard and what the replacement has heard since the switch, as units. */
-  private heardOld: string[] = []
-  private heardNew: string[] = []
-  /** The replacement heard again words the old connection heard: nothing can be confirmed as a replay any more. */
-  heardAgain = false
+  /** When the replacement's first input piece with words arrived since the switch. */
+  firstInputAt: number | undefined
 
-  constructor(readonly switchedAt: number, oldSaid: string[], oldHeard: string[] = []) {
+  constructor(readonly switchedAt: number, oldSaid: string[]) {
     for (const text of oldSaid) this.oldSaid(text)
-    for (const text of oldHeard) this.oldHeard(text)
-  }
-
-  /** More input transcript from the old connection (it transcribes what it heard before the switch while it drains). */
-  oldHeard(text: string): void {
-    this.heardOld.push(...repeatUnits(text))
   }
 
   /** More output from the old connection (it keeps talking while it drains). */
@@ -130,12 +115,13 @@ export class RotationRepeat<T = unknown> {
     }
     if (this.state === 'done' || event.kind === 'other') return [...out, item]
     if (event.kind === 'input') {
-      this.heardNew.push(...repeatUnits(event.text))
-      if (sharesRun(this.heardNew, this.heardOld)) {
-        this.heardAgain = true
-        out.push(...this.releaseAll())
-        this.state = 'done'
-      }
+      if (this.firstInputAt === undefined && repeatUnits(event.text).length > 0) this.firstInputAt = receivedAt
+      return [...out, item]
+    }
+    if (event.kind === 'output' && this.firstInputAt !== undefined && receivedAt >= this.firstInputAt + REPEAT_INPUT_LEAD_MS) {
+      // The replacement has heard new speech and this can be its translation.
+      out.push(...this.releaseAll())
+      this.state = 'done'
       return [...out, item]
     }
     const held = { event, item }
@@ -178,7 +164,7 @@ export class RotationRepeat<T = unknown> {
       this.pending.push({ before: ahead, text: held, after: [] })
     }
     this.hold(at)
-    if (!this.heardAgain && isClear(this.runUnits) && (this.runEnds.includes(this.tail.length) || isLong(this.runUnits))) {
+    if (isClear(this.runUnits) && (this.runEnds.includes(this.tail.length) || isLong(this.runUnits))) {
       // The run reaches the end of what the old connection said, or is long: all of it is a replay. Its last piece's
       // audio waits for what comes next, at most `REPEAT_HOLD_MS` from now.
       const last = this.pending.pop()!

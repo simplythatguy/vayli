@@ -238,6 +238,8 @@ class TalkOverDetector(val settings: Settings = Settings()) {
   /** Capture time of the last frame where someone was over the speaker. */
   var lastExcessAtMs = Double.NEGATIVE_INFINITY
     private set
+  /** … of a run that decided an onset (learning pauses after it, TalkOver.swift). */
+  private var lastTalkAtMs = Double.NEGATIVE_INFINITY
   private val noise = FloatArray(bandCount) { settings.noiseFloorMin }
   private val threshold = FloatArray(bandCount) { settings.marginDb }
   private val spread = FloatArray(bandCount) { settings.marginDb - settings.headroomDb }
@@ -367,7 +369,7 @@ class TalkOverDetector(val settings: Settings = Settings()) {
     val isExcess = stats.isReady && !clipped && excessBands >= settings.excessBands
     var learned = false
     // A frame where any deciding band already looks like someone else teaches nothing (TalkOver.swift).
-    if (delayLag != null && excessBands == 0 && !fired && !clipped && startMs - lastExcessAtMs >= settings.quietBeforeLearningMs) {
+    if (delayLag != null && excessBands == 0 && !fired && !clipped && startMs - lastTalkAtMs >= settings.quietBeforeLearningMs) {
       val reach = settings.noiseFloorMin * settings.noiseFloorMin * lags.count()
       for (band in 0 until bandCount) {
         if (energy[band] <= reach) continue
@@ -403,6 +405,7 @@ class TalkOverDetector(val settings: Settings = Settings()) {
     stats.echoGainDb = FloatArray(bandCount) { band -> filter[band].sum().let { if (it > 0) 20 * log10(it) else Float.NEGATIVE_INFINITY } }
     val gains = if (stats.isReady) subtraction(BandAnalysis.magnitudes(micSpectrum), excessDb, lags, ahead) else null
     if (isExcess) lastExcessAtMs = startMs
+    if (isExcess && fired) lastTalkAtMs = startMs
     recent.addLast(Recent(isExcess, startSample, startMs))
     while (recent.size > settings.windowFrames) recent.removeFirst()
     val count = recent.count { it.excess }
@@ -413,6 +416,7 @@ class TalkOverDetector(val settings: Settings = Settings()) {
     if (!isExcess || count < settings.fireFrames) return null to gains
     val first = recent.first { it.excess }
     fired = true
+    lastTalkAtMs = startMs
     stats.onsets += 1
     stats.lastOnsetExcessDb = margin
     stats.lastDelayMs = endMs - first.atMs

@@ -1,7 +1,8 @@
 // Replays every recorded connection rotation through the rotation repeat filter, before (the R5 rule: words matched
-// against the old connection's output only) and now (rotationRepeat.ts: a run is confirmed only while the replacement's
-// own input transcript shares no two-unit run with what the old connection heard). Counts, in milliseconds of voice, the
-// repeat heard and the new words' voice cut.
+// against the old connection's output only, the replacement's input ignored) and now (rotationRepeat.ts, R7: a run is
+// confirmed only from output that arrived before the replacement's first input piece plus 100 ms). Counts, in
+// milliseconds of voice, the repeat heard and the new words' voice cut. (R6 compared the replacement's input words with
+// the old connection's input; its figures are in docs/live-engine.md.)
 //   bun tools/live-probe/repeat-replay.ts
 //
 // What is a repeat (the truth the counts use): the leading output pieces of the replacement that say again what the old
@@ -13,13 +14,12 @@
 // synthetic voice (each piece's words at the median pace measured on the probe runs, in 250 ms chunks after its text).
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { REPEAT_BATCH_MS, REPEAT_HEARD_LEAD_MS, RotationRepeat, repeatUnits, sharesRun, VOICE_AHEAD_MS, type ReplacementEvent } from './rotationRepeat'
+import { REPEAT_BATCH_MS, RotationRepeat, repeatUnits, VOICE_AHEAD_MS, type ReplacementEvent } from './rotationRepeat'
 
 const results = join(import.meta.dir, 'results')
 
 type Item = { event: ReplacementEvent; at: number; index: number }
-/** `oldHeard`: the old connection's input since `REPEAT_HEARD_LEAD_MS` before the handle (none recorded for the simulator runs). */
-type Case = { name: string; policy: string; oldSaid: string[]; oldHeard: string[]; switchedAt: number; items: Item[]; repeats: number }
+type Case = { name: string; policy: string; oldSaid: string[]; switchedAt: number; items: Item[]; repeats: number }
 
 /** Leading replacement output pieces that repeat the old connection, by hand from each run's text. */
 const RUNS: { file: string; target: string; repeats: number; note: string }[] = [
@@ -54,7 +54,6 @@ function probeCase(run: (typeof RUNS)[number]): Case {
   const old = session.events.filter((event) => (event.connection ?? 0) === 0)
   const handleAt = old.filter((event) => event.type === 'resumption' && event.resumable && event.t <= requestedAt).at(-1)?.t ?? -Infinity
   const oldSaid = old.filter((event) => event.type === 'transcript' && event.kind === 'output' && event.t >= handleAt - REPEAT_BATCH_MS).map((event) => event.text!)
-  const oldHeard = old.filter((event) => event.type === 'transcript' && event.kind === 'input' && event.t >= handleAt - REPEAT_HEARD_LEAD_MS).map((event) => event.text!)
   const items: Item[] = []
   for (const event of session.events.filter((event) => event.connection === 1)) {
     if (event.type === 'audio') {
@@ -66,7 +65,7 @@ function probeCase(run: (typeof RUNS)[number]): Case {
       items.push({ event: { kind: 'input', text: event.text ?? '' }, at: event.t, index: items.length })
     }
   }
-  return { name: `${run.file.slice(11, 19)} ${run.target === 'en' ? 'en' : 'zh'}`, policy: run.file.split('rotate-')[1]!, oldSaid, oldHeard, switchedAt, items, repeats: run.repeats }
+  return { name: `${run.file.slice(11, 19)} ${run.target === 'en' ? 'en' : 'zh'}`, policy: run.file.split('rotate-')[1]!, oldSaid, switchedAt, items, repeats: run.repeats }
 }
 
 /** Median voice per English word over the probe runs' English translations. */
@@ -94,7 +93,7 @@ function simulatorCase(name: string, oldSaid: string[], pieces: [number, string]
       voice -= 250
     }
   }
-  return { name, policy: 'idle (simulator, text only)', oldSaid, oldHeard: [], switchedAt: pieces[0]![0] - 5000, items, repeats }
+  return { name, policy: 'idle (simulator, text only)', oldSaid, switchedAt: pieces[0]![0] - 5000, items, repeats }
 }
 
 type Label = 'repeat' | 'fresh' | 'either'
@@ -145,7 +144,7 @@ function count(c: Case, delivered: Set<number>): Count {
 const deliveredAt = new Map<string, Map<number, number>>()
 
 function run(c: Case, withHeard: boolean): Set<number> {
-  const filter = new RotationRepeat<Item>(c.switchedAt, c.oldSaid, withHeard ? c.oldHeard : [])
+  const filter = new RotationRepeat<Item>(c.switchedAt, c.oldSaid)
   const kept: Item[] = []
   const when = new Map<number, number>()
   const take = (items: Item[], at: number) => {
@@ -157,7 +156,9 @@ function run(c: Case, withHeard: boolean): Set<number> {
       const at = filter.deadline
       take(filter.flush(at), at)
     }
-    take(filter.deliver(item.event, item, item.at), item.at)
+    // Before: the replacement's input is not shown to the filter (it is delivered as any other event).
+    const event: ReplacementEvent = !withHeard && item.event.kind === 'input' ? { kind: 'other' } : item.event
+    take(filter.deliver(event, item, item.at), item.at)
   }
   while (Number.isFinite(filter.deadline)) {
     const at = filter.deadline
@@ -187,13 +188,14 @@ const totals = { before: { repeat: 0, fresh: 0, either: 0, eitherCut: 0 }, now: 
 for (const c of cases) {
   const before = count(c, run(c, false))
   const now = count(c, run(c, true))
-  // When the replacement's own input first shares a two-unit run with what the old connection heard, against when its
-  // first new piece came (ms after the switch; '-' never, or no input recorded).
-  const heardNew: string[] = []
-  const shared = c.items.find((item) => item.event.kind === 'input' && (heardNew.push(...repeatUnits(item.event.text)), sharesRun(heardNew, c.oldHeard.flatMap(repeatUnits))))
-  const firstFresh = c.items.filter((item) => item.event.kind === 'output')[c.repeats]
+  // When the replacement's first input piece with words came, against its repeated pieces and its first new piece (ms
+  // after the switch; '-' never, or no input recorded).
+  const firstInput = c.items.find((item) => item.event.kind === 'input' && repeatUnits(item.event.text).length > 0)
+  const outputs = c.items.filter((item) => item.event.kind === 'output')
+  const lastRepeat = c.repeats > 0 ? outputs[c.repeats - 1] : undefined
+  const firstFresh = outputs[c.repeats]
   const after = (item: Item | undefined) => (item === undefined ? '-' : `${(item.at - c.switchedAt).toFixed(0)} ms`)
-  console.log(`${c.name.padEnd(25)} input shares a run with the old input from ${after(shared)}; first new piece ${after(firstFresh)}`)
+  console.log(`${c.name.padEnd(25)} first input ${after(firstInput)}; last repeated piece ${after(lastRepeat)}; first new piece ${after(firstFresh)}`)
   for (const [key, value] of [['before', before], ['now', now]] as const) {
     totals[key].repeat += value.repeatHeard
     totals[key].fresh += value.freshCut

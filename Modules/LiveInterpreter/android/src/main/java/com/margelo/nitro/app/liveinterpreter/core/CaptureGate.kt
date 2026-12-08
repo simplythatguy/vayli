@@ -58,11 +58,11 @@ class CaptureGate(
       if (open != null && from < detector.cleanedEnd) {
         detector.cleaned(from, (detector.cleanedEnd - from).toInt())?.let { cleaned ->
           var offset = 0
-          while (offset + VoiceActivity.FRAME_SIZE <= cleaned.size) {
-            if (AudioLevel.level(cleaned, offset, offset + VoiceActivity.FRAME_SIZE) >= VOICE_LEVEL) {
+          while (offset + VOICE_FRAME <= cleaned.size) {
+            if (AudioLevel.level(cleaned, offset, offset + VOICE_FRAME) >= VOICE_LEVEL) {
               voicedMs = chunk.fromMs + (from + offset - chunk.start) / 16.0
             }
-            offset += VoiceActivity.FRAME_SIZE
+            offset += VOICE_FRAME
           }
         }
       }
@@ -122,7 +122,8 @@ class CaptureGate(
     /** The app's short-line bound (ReactionSettings.maxSpeechMs in FloorTracker.kt). */
     const val REACTION_MAX_MS = 1200.0
     const val GAP_MS = 300.0
-    /** Speech in the cleaned microphone: VoiceActivity's level (−42 dBFS). */
+    /** Speech in the cleaned microphone: VoiceActivity's level (−42 dBFS) over its 10 ms frames. */
     const val VOICE_LEVEL = 0.3
+    private const val VOICE_FRAME = 160
   }
 }

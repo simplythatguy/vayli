@@ -251,9 +251,12 @@ final class TalkOverDetector {
     /// and how well it must predict them by then (average error, dB).
     var readyFrames = 60
     var readyFitDb: Float = 3
-    /// Nothing is learned this long after a frame where someone was over the speaker: the phone keeps speaking through
-    /// a reaction and up to `CaptureGate.reactionMaxMs` into a reply, and a talker's quieter frames must not teach.
+    /// Nothing is learned this long after the last excess frame of a run that decided an onset: the phone keeps speaking
+    /// through a reaction and up to `CaptureGate.reactionMaxMs` into a reply, and a talker's quieter frames must not
+    /// teach. (Any stray excess frame on echo alone pausing learning changed the learned path: 2 onsets on pure playback.)
     var quietBeforeLearningMs = 1000.0
+    /// A restored path (`restore`) decides once each band has predicted this many frames of new echo within `readyFitDb`.
+    var validateFrames = 20
     /// Echo subtraction (`cleaned`): the lowest gain a bin is turned down to, dB, and the margin against the band's
     /// threshold of the echo it takes off, dB (measured in tests/swift/talkover, `erle` and `replies`).
     var floorDb: Float = -30
@@ -326,6 +329,8 @@ final class TalkOverDetector {
   private var output = OverlapAdd()
   /// Capture time of the last frame that was excess (someone over the speaker); −infinity before any.
   private(set) var lastExcessAtMs = -Double.infinity
+  /// … of a run that decided an onset.
+  private var lastTalkAtMs = -Double.infinity
   private var noise: [Float]
   private var threshold: [Float]
   /// Per band: the running `quantile` of how far the microphone is above the expected echo on echo-only frames, dB.
@@ -472,7 +477,7 @@ final class TalkOverDetector {
     // any deciding band already looks like someone else (one band above its threshold) teaches nothing: a
     // talker who has not been caught yet must not be learned as echo.
     var learned = false
-    if delayLag != nil && excessBands == 0 && !fired && !clipped && startMs - lastExcessAtMs >= settings.quietBeforeLearningMs {
+    if delayLag != nil && excessBands == 0 && !fired && !clipped && startMs - lastTalkAtMs >= settings.quietBeforeLearningMs {
       // The path, per band, from frames that say something about it: the microphone well above the noise in
       // that band (how loud the echo is), or the played audio so loud there (50 dB over the noise) that a
       // microphone at the noise means the speaker cannot make that band. A frame whose echo would sink in the
@@ -524,6 +529,7 @@ final class TalkOverDetector {
                     isExcess: isExcess, gains: gains, isReady: stats.isReady, delayMs: stats.delayMs))
     }
     if isExcess { lastExcessAtMs = startMs }
+    if isExcess && fired { lastTalkAtMs = startMs }
     recent.append((isExcess, startSample, startMs))
     if recent.count > settings.windowFrames { recent.removeFirst(recent.count - settings.windowFrames) }
     let count = recent.filter(\.excess).count
@@ -533,6 +539,7 @@ final class TalkOverDetector {
     }
     guard isExcess, count >= settings.fireFrames, let first = recent.first(where: \.excess) else { return (nil, gains) }
     fired = true
+    lastTalkAtMs = startMs
     stats.onsets += 1
     stats.lastOnsetExcessDb = margin
     stats.lastDelayMs = endMs - first.atMs
@@ -567,6 +574,41 @@ final class TalkOverDetector {
       gains[bin] = excessDb[band] <= 0 ? floor : max(floor, 1 - scale[band] * bounds[bin] / mic[bin])
     }
     return gains
+  }
+
+  /// What the detector has learned about the echo path, kept per route and volume (the engine stores it across
+  /// sessions): nil until it decides.
+  struct Snapshot: Codable, Equatable {
+    var delayLag: Int
+    var filter: [[Float]]
+    var threshold: [Float]
+    var spread: [Float]
+  }
+
+  var snapshot: Snapshot? {
+    guard let delayLag, stats.isReady else { return nil }
+    return Snapshot(delayLag: delayLag, filter: filter, threshold: threshold, spread: spread)
+  }
+
+  /// Starts from a path learned before for this route and volume instead of from nothing. It is not trusted: each
+  /// band decides only once it has learned on `validateFrames` new frames and predicts them within `readyFitDb` (a
+  /// path from another room or volume fits worse and is relearned, as from nothing). Measured in tests/swift/talkover
+  /// (`cold`).
+  func restore(_ snapshot: Snapshot) {
+    guard snapshot.filter.count == bandCount, snapshot.filter.allSatisfy({ $0.count == settings.taps }),
+          snapshot.threshold.count == bandCount, snapshot.spread.count == bandCount,
+          (0..<settings.taps).contains(snapshot.delayLag) else { return }
+    filter = snapshot.filter
+    threshold = snapshot.threshold
+    spread = snapshot.spread
+    delayLag = snapshot.delayLag
+    stats.delayMs = Double(snapshot.delayLag - settings.leadFrames) * 10
+    bandFrames = Array(repeating: max(0, settings.readyFrames - settings.validateFrames), count: bandCount)
+    stats.fitDb = Array(repeating: 99, count: bandCount)
+    stats.learnedFrames = max(stats.learnedFrames, settings.readyFrames)
+    stats.readyBands = 0
+    stats.isReady = false
+    stats.thresholdDb = threshold
   }
 
   /// The echo path changed at once (the phone's volume, its route): the bands learn again from the next frames

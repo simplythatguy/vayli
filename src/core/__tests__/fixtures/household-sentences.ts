@@ -7,6 +7,7 @@
  * - Number + classifier split, except the lexicalised 一个 一下 一点 一些 每个 这个 那个.
  * - Chinese numeral runs with a unit (三百五十) and digit runs (3500) are one token.
  * - Every punctuation mark is its own token.
+ * - Round 7: a household bill (thing + 费) is one word; a degree word + 好 + a deed ending its clause splits off 好 (不 好 开).
  *
  * DEV is used to tune the build; TEST is held out and only measured.
  */
@@ -78,7 +79,7 @@ export const DEV: readonly string[] = [
   '我 用 微信 转给 你 。',
   '你 收到 钱 了 吗 ？',
   '收到 了 ， 谢谢 ！',
-  '网 费 一 年 一千 块 。',
+  '网费 一 年 一千 块 。', // round 7: a household bill is one word (the build adds 网费; was 网 费)
   '房东 说 下个月 要 涨 房租 。',
   // home appliances and problems
   'WiFi 又 断 了 。',
@@ -90,7 +91,7 @@ export const DEV: readonly string[] = [
   '他 说 明天 找 人 来 修 。',
   '灯泡 坏 了 ， 要 换 一个 新 的 。',
   '暖气 好像 不 太 热 。',
-  '门锁 有点 问题 ， 不好 开 。',
+  '门锁 有点 问题 ， 不 好 开 。', // round 7: degree word + 好 + a deed is how easy it is, 好 "easy to" (was 不好 开)
   // plans and scheduling
   '你 明天 几点 起床 ？',
   '我 七 点 半 就 得 出门 。',
