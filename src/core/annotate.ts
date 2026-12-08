@@ -238,9 +238,10 @@ function isDone(dictionary: Dictionary, tokens: readonly Token[], at: number): b
   const following = tokens[at + 1]
   if (following !== undefined && (following.text === '一下' || (following.text === '一' && tokens[at + 2]?.text === next.text))) return true
   // 盖好, 盖上, 拆开: a result right after it makes it something done.
-  if (following !== undefined && following.start === next.end && /^(好|完|掉|上|下|开|住|走|干净|起来|回去|回来|出来|进去)$/.test(following.text)) return true
+  const senses = dictionary.entry(next.entryId).readings[0]?.senses ?? []
+  if (following !== undefined && following.start === next.end && /^(好|完|掉|上|下|开|住|走|干净|起来|回去|回来|出来|进去)$/.test(following.text) && !DEGREE.has(next.text) && !['也', '都', '就', '还', '又', '才', '再', '没', '最', '更'].includes(next.text)) return true
   if (next.text === '还') return following === undefined || following.kind === 'punct' || following.text === '了'
-  return (dictionary.entry(next.entryId).readings[0]?.senses ?? []).slice(0, 2).some((sense) => /^to /.test(sense))
+  return senses.slice(0, 2).some((sense) => /^to /.test(sense))
 }
 
 /**

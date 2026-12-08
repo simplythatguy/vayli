@@ -302,6 +302,8 @@ const SENSE_OVERRIDES: Record<string, string> = {
   '出差 chu1 chai1': 'to go on a business trip',
   '半天 ban4 tian1': 'a long time; half of the day',
   '擦 ca1': 'to wipe; to rub',
+  // Seen while attacking it: 三号楼 is building number three (CC-CEDICT leads with "house with more than 1 story").
+  '楼 lou2': 'building; floor (story)',
 }
 
 /** Spoken words CC-CEDICT lacks. 好的 is also one-clause-only (below). */
@@ -350,7 +352,8 @@ const ALONE = new Set('好的 知道了 对了 有了 那是 是的 你好'.spli
 // two words they are made of (我去 "WTF" vs 我 去 "I go"; 坏了 "shoot!" vs 坏 了
 // "broke"). Splitting them is the safer default.
 // 不想 "unexpectedly" is 不 想 "don't want to" in speech; the others swallow an ordinary pair (你等一下 is not
-// 你等 "you all", 我跟人说 not 跟人 "to marry", 把门关上 not 把门 "to keep goal").
+// 你等 "you all", 我跟人说 not 跟人 "to marry", 把门关上 not 把门 "to keep goal"). Round 6: 你来得真早 is not 来得
+// "to emerge", 急得直哭 not 得直 "to win an appeal", 我来过三次 not 三次 "third".
 const PREFER_SPLIT = new Set('我去 家的 坏了 完了 水下 到家 个人 好多 放进 没了 到了 想睡 得很 穿着 不想 你我 了了 很是 走你 你等 我等 把门 跟人 给事 在教 到得 对地 来得 得直 三次 四次'.split(' '))
 const PREFER_SPLIT_PENALTY = 3
 

@@ -6,8 +6,8 @@ enrolled. A new voice becomes "Speaker N" after about 13 s of its speech. The ow
 being asked. Voices are kept on the phone as numbers only.
 
 `Modules/SpeakerId` (package `app-speakerid`) is a native module of its own. The live engine feeds it
-audio in-process. The app reads its decisions through `src/speakers`. Sections 7 and 8 list the
-integration steps for the engine and for the app.
+audio in-process. The app reads its decisions through `src/speakers`. Sections 7 and 8 describe what
+the engine and the app do with it (built on iOS, except 8.7).
 
 **Wired (iOS, 2026-12-07).** How it runs now:
 
@@ -296,7 +296,8 @@ Notes on these numbers:
   expected. It is reported, not tuned for.
 - **Unflagged overlap.** One embedding of two people at once mostly looks like the louder one. The
   module can only say "unknown" when the engine flags the overlap or when 2 s windows disagree. The
-  engine should flag every reaction run (§7).
+  engine flags reaction runs and short runs still pending (§7.3); two people talking over each other
+  in one language with no run of their own are not flagged.
 
 ## 6. Measured: the module on the simulator (`SpeakerId.ios.harness.ts`)
 
@@ -309,106 +310,90 @@ Run on "Ting iPhone 14" (simulator), Debug build:
   (SwiftPM resources).
 - **Cost.** §1, "Bundle and cost".
 
-## 7. Integration: the live engine (`Modules/LiveInterpreter`)
+## 7. The live engine's side (`Modules/LiveInterpreter`, iOS, built)
 
-The steps below are iOS. Android needs the same steps once speaker identity exists there (§9).
+Built and wired on iOS (read in `Modules/LiveInterpreter/ios/LiveEngine.swift` and
+`ios/Core/SpeakerGate.swift`, 2026-12-08); the full account, with what was measured on the simulator, is
+docs/live-engine.md §4i. Android has none of it (§9).
 
-1. **Keep the microphone ring on whenever identity is wanted.** Today it exists only with
-   `enableClipSaving`. It is `MicRingBuffer`, 2 minutes, Int16, 16 kHz.
-2. **Post segments from the engine's queue, never the audio thread.** Use
-   `NotificationCenter.default.post(name: "TingSpeakerSegment", userInfo:)` with these keys:
+1. **The microphone ring is kept on every run** (`MicRingBuffer`, 2 minutes, Int16, 16 kHz), not only
+   with `enableClipSaving`; `saveClip` still needs that flag.
+2. **Segments are posted from the engine's queue**, never the audio thread
+   (`NotificationCenter` `TingSpeakerSegment`, `postSpeakerSegment`), with these keys:
 
    | Key | Type | Value |
    |---|---|---|
-   | `pcm` | `Data` | Int16 little-endian samples from `ring.extract(start:end:)` |
+   | `pcm` | `Data` | Int16 little-endian samples from the ring |
    | `startMs`, `endMs` | `Double` | monotonic ms |
    | `utteranceId` | `String` | |
-   | `language` | `"en"` / `"zh"` | when known |
+   | `language` | `"en"` / `"zh"` | once a source text shows it |
    | `isFinal` | `Bool` | |
    | `overlap` | `Bool` | |
-   | `budsInEar` | `Bool` | `AudioRouteInfo.budsInEar` with good `budsConfidence` |
+   | `budsInEar` | `Bool` | `AudioRouteInfo.budsInEar` one or two, with `budsConfidence` ≥ 0.8 |
 
-   When to post:
-   - **Early:** 1.5 s after `tracker.speechStarted` for the utterance's first 1.5 s
-     (`startSample ..< startSample + 24000`), with `isFinal: false` and the language if a source
-     event has given it.
-   - **Final:** at `tracker.speechEnded` for `startSample ..< endSample`, with `isFinal: true` and
-     the utterance's spoken language.
-   - Skip echo-gated ranges and the Platform player's own playback (the ranges VoiceGuard and the
-     own-playback gate already know). The phone's own translated voice must never teach a voiceprint.
-3. **Flag overlap.** Set `overlap: true` for an utterance that holds a reaction run (4d, a run in
-   the other script by the side not holding the turn) or two scripts in the same second.
-4. **Sessions.** Nothing to do. The module already listens for `TingLiveSessionActive`
-   (`active: true`) and loads the model then, before anyone speaks.
-5. **Read decisions.** Observe `TingSpeakerDecision`, which is posted on the speaker queue; hop to
-   the engine queue. Its keys:
-   - `utteranceId`, `speakerId`, `likelySpeakerId`, `ownerId` (String, when known)
-   - `status`, `reason` (String)
-   - `confidence`, `ownerProbability`, `ownerConfidence`, `speechSeconds` (Double)
-   - `isOwner`, `isFinal`, `revisesEarlier` (Bool)
-   - `startMs`, `endMs` (Double)
-6. **E2: do not voice a translation back to its speaker.** This is `voicePolicy` in
-   `src/speakers/attribution.ts`; port the same rule. A decision only counts when all of these hold:
-   - `status == "confirmed"`
-   - `confidence ≥ 0.8`
-   - `ownerConfidence ≥ 0.8`
+   When:
+   - **Early:** at 1.5 s of an open utterance, its first 1.5 s, and again at 2.5 s, its first 2.5 s,
+     `isFinal: false`. The second call exists because the module caps confidence by length below 2 s,
+     so the 1.5 s call alone can never be sure (live-engine §4i).
+   - **Final:** at the voice detector's end of the utterance, the whole of it, `isFinal: true`.
+   - Every range the echo gates or the own-playback gate covered is zeroed in the segment, so the
+     phone's own translated voice never teaches a voiceprint.
+3. **Overlap.** `overlap: true` when the utterance holds a reaction run or a short run still pending
+   (a `ReactionBook` entry decided `reaction` or `pending`); not for a change of language between
+   people, and not for embedded English words.
+4. **Sessions.** The module listens for `TingLiveSessionActive` (`active: true`), which the engine
+   posts, and loads the model then, before anyone speaks.
+5. **Decisions.** The engine observes `TingSpeakerDecision` (posted on the speaker queue), hops to its
+   own queue, and passes each one to JavaScript as a `SpeakerEvent` (`addOnSpeakerListener`;
+   `LiveEngine.subscribeSpeakers` in `src/live`). Keys: `utteranceId`, `speakerId`, `likelySpeakerId`,
+   `ownerId` (String, when known); `status`, `reason` (String); `confidence`, `ownerProbability`,
+   `ownerConfidence`, `speechSeconds` (Double); `isOwner`, `isFinal`, `revisesEarlier` (Bool);
+   `startMs`, `endMs` (Double).
+6. **E2: a translation is not voiced back to its speaker** (`SpeakerGate`, the same rule as
+   `voicePolicy` in `src/speakers/attribution.ts`). A decision counts only when `status` is
+   `confirmed`, `confidence` ≥ 0.8 and `ownerConfidence` ≥ 0.8 (`muteSure`, `ownerKnown`). Then the
+   owner speaking Chinese loses the EN voice for that utterance (the English text stays), and a voice
+   other than `ownerId` speaking English loses the ZH voice; every other case plays as before. The
+   possibly-muted voice is held from its first translated chunk until a decision arrives, at most
+   `decisionWaitMs` (500 ms) after the latest call was posted; an unsure decision releases it at once,
+   unless it already points to a mute, which keeps it for the next call. Nothing is held while the
+   owner is unknown. A roommate must never lose a translation to an unsure guess; in the simulation
+   `isOwner` never fired on a roommate (0 of 5,211). The Swift test suite
+   (`Modules/LiveInterpreter/tests/swift`) checks the gate on constructed timelines.
+7. **Reactions (4d).** Each decision tells `FloorTracker` the utterance's sure voice (`confirmed`,
+   confidence ≥ 0.8) or that it is unsure. Two utterances with sure, different voices are two runs
+   even in one script, so a roommate's English reaction inside the owner's English, or the owner's
+   Chinese reaction inside a roommate's Chinese, is judged like a reaction in the other script; an
+   unsure voice adds no boundary (nothing is swallowed). It only catches a reaction said as its own
+   utterance of at least 0.6 s; one said over the speaker is inside the speaker's utterance and
+   decided `unknown/overlap`. A same-language reaction is decided for the screen only: the voice that
+   would translate it is also translating the turn-holder, in one stream, so its translation cannot be
+   muted separately and is heard (live-engine §4i). Tested on constructed timelines, not yet with
+   real voices.
+8. `TranscriptEvent` and `ReactionEvent` carry no `speakerId`: the app joins decisions to utterances
+   itself by `utteranceId` (§8).
 
-   When it counts:
-   - Owner (`isOwner`) and the spoken language is Chinese: drop the EN voice for that utterance and
-     keep the English text.
-   - A speaker other than `ownerId` and the spoken language is English: drop the ZH voice.
-   - In every other case, play as today.
+## 8. The app's side (`src/app`, `src/screens`, `src/speakers`, built except 8.7)
 
-   Use the existing hold: hold the possibly-muted voice from the first translated chunk until the
-   early decision arrives, for at most about 300 ms past the decision deadline. If no sure decision
-   has arrived, release it. A roommate must never lose a translation to an unsure guess; in the
-   simulation `isOwner` never fired on a roommate (0 of 5,211).
-7. **Reactions (4d). Built (R2).** Each decision tells `FloorTracker` the utterance's sure voice
-   (`confirmed`, confidence ≥ 0.8) or that it is unsure. Two utterances with sure, different voices are
-   two runs even in one script, so a roommate's English reaction inside the owner's English, or the
-   owner's Chinese reaction inside a roommate's Chinese, is judged like a reaction in the other
-   script; an unsure voice adds no boundary (nothing is swallowed). It only catches a reaction said
-   as its own utterance of at least 0.6 s; one said over the speaker is inside the speaker's
-   utterance and decided `unknown/overlap`. A same-language reaction is decided for the screen only:
-   the voice that would translate it is also translating the turn-holder, in one stream, so its
-   translation cannot be muted separately and is heard (live-engine §4i). The engine finalises a
-   reaction only when the line's own form makes it one; any other short line is a candidate the app's
-   core decides (live-engine §4d).
-8. **Optional:** add `speakerId?` to `TranscriptEvent` and `ReactionEvent`, from the latest decision
-   for the utterance. The app can do the same join itself (§8), so this is not required.
-
-## 8. Integration: the app (`src/app`, `src/screens`, `src/core`)
-
-1. **One instance.** Create `new SpeakerId()` from `src/speakers` and call `prepare()` at launch,
-   off the critical path. `isAvailable` is false on Android and under Bun; then keep today's
-   language rule everywhere.
-2. **Subscribe.**
-   - `addOnDecisionListener` → `turnSpeakers.addDecision(d)`.
-   - `addOnChangeListener` → `turnSpeakers.setSpeakers(speakerId.getSpeakers())`, then
-     `turnSpeakers.applyChange(change)`. Apply each returned `LabelUpdate` to the turn's speaker
-     line (§4).
-3. **Turn attribution** in the live feed, replacing "side by language":
-   - At a turn's first chunk, call `turnSpeakers.openTurn(turnId, utteranceId, spokenLanguage)`
-     and use `side`.
-   - Call `extendTurn` when another utterance joins the turn, and `closeTurn` when the turn ends.
-   - This gives calm-transcript `live-23` (Lin's English leads in English, with "Lin" on her
-     speaker line) and `live-25` (the owner's Chinese leads, no spotlight, recorded as "You said
-     it").
-4. **Speaker line.** Show `label` only: a name, or "Speaker N". The owner's own turns and
-   provisional voices show no name. Never show `likelySpeakerId`.
-5. **Speakers page** (it already has Merge and Forget):
-   - Merge → `merge(fromId, intoId)`.
-   - Forget → `forget(id)`.
-   - Rename (tap the name) → `rename(id, name)`.
-   - "This is me" → `setOwner(id)`.
-   - "Not me" on the inferred owner → `setOwner(undefined)`.
-
-   The list comes from `getSpeakers()`: number, name, status, `isOwner`, `ownerConfidence` and
-   seconds by language.
-6. **Settings → Data.** "Forget voices" calls `forgetAll()`. The privacy sentence must say that
-   voices are learned and kept on this iPhone as numbers, never sent (§11).
-7. **Learning core.** When a turn's final decision says the owner spoke Chinese, record its words
-   as productions (calm-transcript 11.6). Do this only from final decisions with `isOwner`.
+1. **One instance.** `src/app/services.ts` creates one `SpeakerId` and calls `prepare()` off the
+   critical path. `isAvailable` is false on Android and under Bun; there the language rule stays
+   everywhere (docs/app-shell.md).
+2. **Decisions and changes** go to `TurnSpeakers` (`src/speakers/turnSpeakers.ts`) through
+   `src/app/voices.ts`; each `LabelUpdate` re-labels the turn's speaker line (§4).
+3. **Turn attribution** in the live feed (`src/app/liveFeed.ts`): a sure decision at a turn's first
+   chunk gives its side; one that arrives before the first chunk is on screen still corrects the side,
+   and after that only the name changes (the text never moves). This gives calm-transcript `live-23`
+   (Lin's English leads in English, with "Lin" on her speaker line).
+4. **Speaker line.** It shows `label` only: a name, or "Speaker N". The owner's own turns and
+   provisional voices show no name; `likelySpeakerId` is never shown.
+5. **Speakers page** (`src/screens/settings/SpeakersScreen.tsx`): Rename (tap the name), Merge,
+   Forget, "This is me" (`setOwner(id)`) and "Not me" (`setOwner(undefined)`), from `getSpeakers()`.
+   While the owner is unknown, "This is me" is also offered on the live transcript (see the top of
+   this page).
+6. **Settings → Data** (`DataScreen.tsx`): "Forget voices" calls `forgetAll()`; the privacy sentence
+   says voices are learned and kept on this iPhone as numbers, never sent (§11).
+7. **Not built:** when a turn's final decision says the owner spoke Chinese, its words are not yet
+   recorded as productions ("You said it", calm-transcript 11.6, `live-25`).
 
 ## 9. Android
 
@@ -439,9 +424,10 @@ port.
   lowers the owner's confidence. This is safe, but slower; "this is me" settles it at once.
 - iPhone 14 load time, embedding time, memory and CPU next to two live sessions are not measured.
   The simulator figures are a Debug build on a Mac CPU.
-- E2's "never voiced to its speaker" and the hold timing exist only as rules here. They need the
-  engine work in §7 and a measurement of how often the owner's Chinese is still voiced to them, and
-  how often a roommate's translation is dropped (must be near zero).
+- E2's "never voiced to its speaker" and its hold are built in the engine (§7.6) and checked on
+  constructed timelines only. Not measured: how often the owner's Chinese is still voiced to them,
+  and how often a roommate's translation is dropped (must be near zero), with real voices on the
+  phone.
 - Whether the model's fp32 Core ML graph keeps identical results on the A15 CPU. The Mac and
   simulator matched to 1e-6.
 - Licence: the language means are statistics of a CC BY-SA 4.0 corpus. They are attributed in

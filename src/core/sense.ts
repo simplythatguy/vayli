@@ -414,8 +414,11 @@ function isVerbResult(dictionary: Dictionary, text: string): boolean {
   return dictionary.lookup(text.charAt(0))?.gloss.startsWith('to ') === true
 }
 
+/** Money talk in the clause: 再便宜一块吧, 贵了一块, 差一块. */
+const PRICE = /^(便宜|贵|钱|多少钱|差|找|付|给|涨|降|少|多|一共|总共|块|毛)$/
 function togetherOrPiece(c: Context): string | undefined {
   if (c.next !== undefined && (c.next.text === '钱' || /^(毛|角|多|半)$/.test(c.next.text) || c.next.kind === 'number' || /^[零〇一二三四五六七八九两\d]/.test(c.next.text))) return 'one yuan; a dollar'
+  if (c.clauseEnd && c.before.some((t2) => PRICE.test(t2.text))) return 'one yuan; a dollar'
   if (acts(c.next) || (c.clauseEnd && c.prev !== undefined)) return 'together'
   return undefined
 }
@@ -502,6 +505,8 @@ function exaggeration(c: Context, list: readonly Alternative[]): string | undefi
   return list.find((alternative) => !/\b(death|die|dies|died|dead|kill|killed)\b/.test(alternative.text))?.text
 }
 
+/** Words that say something of what comes before them, never a thing a measure counts: 很, 太, 不, 也, 多少 … */
+const SAID_OF = /^(很|太|真|挺|好|不|没|没有|别|也|都|就|还|又|才|再|是|在|有|多少|几|怎么|怎么样|什么|哪|谁|最|更|比较|特别|非常|有点|有些|这么|那么|不能|不会|可以|能|会|要|已经|一直|快|马上|刚|跟|和|给|被|把|比)$/
 /** Words that name a unit of something: the measure sense of a measure word (那双鞋 "pair", 一杯水 "cup"). */
 const UNIT = /^(a )?(pair|couple|cup|glass|bottle|bowl|plate|box|case|bag|pouch|sack|pack|packet|piece|slice|lump|chunk|sheet|strip|item|set|suit|kind|type|sort|layer|floor|story|row|portion|share|bunch|bundle|handful|mouthful|drop|head|meal|round|trip|page|copy|volume|section|stick|bar|loaf|pot|basket|bucket|spoonful|tablet|pill|grain)\b/
 /**
@@ -513,6 +518,9 @@ function measureMeaning(c: Context, list: readonly Alternative[]): string | unde
   if (!(c.prev.kind === 'number' || NUMERALS.test(c.prev.text) || /^[这那哪每几]$/.test(c.prev.text))) return undefined
   const next = c.next
   if (next !== undefined && !(next.learnable && !next.particle && !acts(next))) return undefined
+  // After 这/那 a measure counts the thing named next (这间房, 那管牙膏); before what is said of it, the word is that
+  // thing itself (这水太烫了, 这床很舒服, 这票多少钱: round 6, once measure senses were kept through the sense limit).
+  if (/^[这那]$/.test(c.prev.text) && (next === undefined || SAID_OF.test(next.text) || PRONOUNS.has(next.text))) return undefined
   const unit = list.find((alternative) => !alternative.marked && UNIT.test(alternative.text))
   if (unit !== undefined) return unit.text
   const counted = list.find((alternative) => alternative.classifier && /^classifier for /i.test(alternative.text))
@@ -543,8 +551,8 @@ function pieceOrMoney(c: Context): string | undefined {
   const t = c.translation
   if (next?.text === '钱' || (afterCount(c) && t.has(MONEY_ENGLISH))) return 'yuan; kuai (money)'
   if (t.has(/ (piece|pieces|slice|slices|chunk|chunks|lump|lumps|bar|bars|cube|cubes|block|blocks) /)) return 'piece'
-  // 这块蛋糕, 那块地, 这块: a piece (of land, cloth, cake).
-  if (!afterCount(c)) return next === undefined || next.particle || !acts(next) ? 'piece' : undefined
+  // 这块蛋糕, 那块地, 那块给他: a piece (of land, cloth, cake).
+  if (!afterCount(c)) return 'piece'
   if (c.before.some((t2) => INTO_PIECES.test(t2.text))) return 'piece'
   if (next === undefined || next.particle || /^(毛|角|分|多|半|左右|一个|一斤|一份|一位)$/.test(next.text) || next.kind === 'number' || NUMERALS.test(next.text)) return 'yuan; kuai (money)'
   return next.learnable && !acts(next) ? 'piece' : 'yuan; kuai (money)'
@@ -624,6 +632,14 @@ const RULES: Record<string, Rule> = {
   一道: (c) => dishOrQuestion(c),
   // The round-6 blind set, scored once, then fixed. 一岁, 三岁: years old.
   岁: (c) => (afterCount(c) ? 'years old' : undefined),
+  // 三号楼, 今天几号？: a number or the day of the month (its measure sense, kept in round 6, reads "numbered people or items").
+  号: (c) => (c.token.numbered === 'hao4' && afterCount(c) ? 'number; day of the month' : undefined),
+  // 就差一块钱, 还差三毛: short of an amount.
+  差: (c) => (c.token.numbered === 'cha4' && c.next !== undefined && (c.next.kind === 'number' || NUMERALS.test(c.next.text) || /^[一二两三四五六七八九十几半]/.test(c.next.text) || /^(点|一点|多少)$/.test(c.next.text)) ? 'to be short (of); to lack' : undefined),
+  // 急得要命, 饿得要死: terribly.
+  要命: (c) => (c.prev?.text === '得' || c.clauseEnd ? 'terribly; extremely' : undefined),
+  // 他气得扔了手机, 别气了: angry (CC-CEDICT leads with "gas; air").
+  气: (c) => (c.next?.text === '得' && c.next.numbered === 'de5') || (c.prev !== undefined && /^(别|生|很|太|真|好)$/.test(c.prev.text) && c.clauseEnd) ? 'angry; to get angry' : undefined,
   // 小一号, 大一号: a size (not "first day of the month").
   一号: (c) => (c.prev !== undefined && c.attached && /^(大|小|加)$/.test(c.prev.text) ? '(one) size' : undefined),
   // 你比我大一岁, 他比我小两岁: older, younger.
