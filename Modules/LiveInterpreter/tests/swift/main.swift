@@ -126,26 +126,139 @@ do {
   check(!echo.isEcho("我买了牛奶", atMs: 38_000), "older than 8 s")
 }
 
-// OutputSwitcher: first come, first served, with a hangover.
+// EchoText on the recorded echo runs (simulator, 2026-12-07 05:35 gate off and 05:36 timing only): the pieces the
+// loudspeaker voice said and the ZH session's echo captions, in the order received. Every echo caption is found;
+// 然后也许我们晚上一起 only by the in-order alignment (the phone said 然后也许我们可以晚上一起).
 do {
-  var switcher = OutputSwitcher()
-  check(switcher.update(nowMs: 0, earbudSpeech: true, speakerSpeech: false) == nil, "earbud keeps the output while it speaks")
-  check(switcher.update(nowMs: 100, earbudSpeech: true, speakerSpeech: true) == nil, "both: the playing voice keeps it")
-  check(switcher.update(nowMs: 300, earbudSpeech: false, speakerSpeech: true) == nil, "hangover after the earbud finished")
-  check(switcher.update(nowMs: 600, earbudSpeech: false, speakerSpeech: true) == .speaker, "switch to the speaker after 400 ms")
-  check(switcher.update(nowMs: 650, earbudSpeech: true, speakerSpeech: true) == nil, "no second request while switching")
-  check(switcher.confirm(nowMs: 850) == 250 && switcher.current == .speaker, "switch took 250 ms")
-  check(switcher.update(nowMs: 900, earbudSpeech: true, speakerSpeech: true) == nil, "speaker keeps it while Chinese plays")
-  check(switcher.update(nowMs: 1400, earbudSpeech: true, speakerSpeech: false) == .earbud, "back to the earbud")
+  let gateOff: [(Double, Bool, String)] = [
+    (0, true, "那么，这就是"), (1023, true, "周末"), (1964, true, "的计划。周六"), (3052, true, "早上，我想"), (4024, true, "打扫厨房"),
+    (5022, true, "和客厅，"), (6012, true, "因为地板"), (6976, true, "真的很脏"), (8053, true, "了。之后，"), (9046, true, "我们可以步行"),
+    (10009, true, "去车站"), (11004, true, "附近的市场，"), (11981, true, "买一周的水果。"), (13082, true, "下午，"), (13992, true, "我同事要"),
+    (15042, true, "过来。所以"), (15956, true, "请不要把鞋子"), (16964, true, "留在走廊"), (17966, true, "里。周日，"), (18997, true, "我可能会"),
+    (19997, true, "睡个懒觉，"), (20999, true, "然后也许我们可以"), (21971, true, "晚上一起"), (23013, true, "看电影。"),
+    (24790, false, "然后也许我们晚上一起"),
+    (27037, true, " we can watch a movie together in the evening. I bought我买了牛奶"), (28017, true, " milk and eggs this和鸡蛋。"),
+    (29863, false, "我买了牛奶"), (30857, false, "和鸡蛋。"),
+  ]
+  let timingOnly: [(Double, Bool, String)] = [
+    (19963, true, "睡个懒觉，然后"), (21047, true, "也许我们可以"), (22008, true, "晚上一起"), (22947, true, "看电影。"),
+    (26948, true, "我买了牛奶"), (27952, true, "和鸡蛋，今天"), (29042, true, "早上。"), (29800, false, "我买了牛奶"),
+    (33025, true, "来碗"), (33993, true, "蔬菜"), (34972, true, "面怎么样？"), (35713, false, "来碗"), (35952, true, "来碗"),
+    (37762, false, "蔬菜面怎么"), (37948, true, "蔬菜面怎么"), (38934, true, "样？来碗"),
+  ]
+  for (name, run) in [("gate off", gateOff), ("timing only", timingOnly)] {
+    var echo = EchoText()
+    for (atMs, played, text) in run {
+      if played { echo.played(text, atMs: atMs) } else { check(echo.isEcho(text, atMs: atMs), "\(name): echo caption \(text) found") }
+    }
+  }
 }
 
-// EchoSimulator: playback lands in the input at its play time, attenuated.
+// EchoText: a reply that reuses words the phone said is kept once the echo has run past them; a new sentence is
+// kept; the echo of the phone's sentence in order is caught even when it drops a word.
+do {
+  var echo = EchoText()
+  echo.played("你今天晚上想吃饺子还是面条？", atMs: 0)
+  check(echo.isEcho("你今天晚上想", atMs: 1500), "echo, in order")
+  check(echo.isEcho("吃饺子面条", atMs: 2500), "echo dropping a word (one in four may be missing)")
+  check(!echo.isEcho("饺子", atMs: 3200), "a reply naming a word the echo has passed is kept")
+  check(!echo.isEcho("我想吃面", atMs: 3400), "a new sentence is kept")
+  check(!echo.isEcho("面条吧", atMs: 3600), "a reply starting with the phone's word, three characters, not in order: kept")
+  check(echo.isEcho("你今天晚上想吃饺子", atMs: 4000), "six characters or more of the phone's sentence anywhere: echo")
+  var short = EchoText()
+  short.played("好的，明天见。", atMs: 0)
+  check(short.isEcho("好的", atMs: 1200), "two characters at the echo's place: echo (the phone's own 好的)")
+  check(!short.isEcho("好的", atMs: 2400), "the same two characters again, behind the echo: kept (the roommate's 好的)")
+}
+
+// LoudspeakerReference: placed in time, summed, cut when a voice pauses.
+do {
+  let reference = LoudspeakerReference()
+  reference.add([Int16](repeating: 16384, count: 160), startMs: 1000)
+  reference.add([Int16](repeating: 16384, count: 160), startMs: 1005)
+  let window = reference.window(endMs: 1020, count: 320)
+  check(window[0] == 0.5 && window[80] == 1.0 && window[160] == 0.5 && window[240] == 0, "placed at 1000 and 1005 ms, overlap summed")
+  reference.cut(afterMs: 1008)
+  let after = reference.window(endMs: 1020, count: 320)
+  check(after[0] == 0.5 && after[80] == 1.0 && after[127] == 1.0 && after[128] == 0 && after[200] == 0, "nothing after the cut")
+}
+
+// CaptureGate: no waiting while nothing plays; the phone's voice waits up to the lookahead for the gated session;
+// a talk-over marks the waiting chunks from the pre-roll on; Ting's own words are never talk-over.
+do {
+  func chunk(_ index: Int, audible: Bool, own: Bool = false) -> CaptureGate.Chunk {
+    CaptureGate.Chunk(samples: [Int16](repeating: 0, count: 640), start: Int64(index * 640), fromMs: Double(index * 40),
+                      toMs: Double(index * 40 + 40), audible: audible ? ["zh-Hans"] : [], ownPlayback: own)
+  }
+  let plain = CaptureGate(detector: TalkOverDetector())
+  let clear = plain.push(chunk(0, audible: false))
+  check(clear.decided.count == 1 && clear.decided[0].decision == .clear && clear.decided[0].isImmediate(for: "en"), "clear: decided at once, everyone hears it")
+  let first = plain.push(chunk(1, audible: true))
+  check(first.decided.isEmpty && !first.decided.contains { _ in true }, "echo: waits")
+  var decided: [CaptureGate.Chunk] = []
+  for index in 2...9 { decided += plain.push(chunk(index, audible: true)).decided }
+  check(decided.first?.start == 640 && decided.first?.decision == .echo && decided.first?.isSilenced(for: "en") == true
+        && decided.first?.isSilenced(for: "zh-Hans") == false && decided.first?.isImmediate(for: "zh-Hans") == true,
+        "echo decided after the lookahead: EN silenced, ZH heard at once")
+  check(decided.count == 1, "the first echo chunk waited until 300 ms of newer audio had come: \(decided.count)")
+  let off = CaptureGate(detector: nil)
+  check(off.push(chunk(0, audible: true)).decided.first?.decision == .echo, "detector off: decided at once, as before talk-over")
+  let own = CaptureGate(detector: TalkOverDetector())
+  let ownStep = own.push(chunk(0, audible: false, own: true))
+  check(ownStep.decided.first?.isSilenced(for: "zh-Hans") == true && ownStep.decided.first?.isSilenced(for: "en") == true, "Ting's own word: every session silenced, at once")
+}
+
+// TalkOverDetector on recorded speech (probe clips): the phone plays zh-paragraph, its echo reaches the microphone
+// 30 ms late at −6 dB in a room at −65 dBFS. Echo alone never decides; the male voice of zh-male starting over it at
+// 20 s does, from close to its first sound.
+do {
+  let clips = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../tools/live-probe/clips").standardized
+  if let played = try? WavDecoder.decode(Data(contentsOf: clips.appendingPathComponent("zh-paragraph.wav"))).samples,
+     let talker = try? WavDecoder.decode(Data(contentsOf: clips.appendingPathComponent("zh-male.wav"))).samples {
+    let room = MeterRoom.noise(count: played.count, dbfs: -65)
+    let talkerFirst = Int64((0..<(talker.count / 160)).first { AudioLevel.level(talker[($0 * 160)..<($0 * 160 + 160)]) >= AudioLevel.voiceThreshold } ?? 0) * 160
+    func feed(talkerAtMs: Double?) -> (onsets: [TalkOverDetector.Onset], stats: TalkOverDetector.Stats) {
+      let detector = TalkOverDetector()
+      detector.reference.add(played, startMs: 0)
+      var onsets: [TalkOverDetector.Onset] = []
+      for start in stride(from: 0, to: played.count - 640, by: 640) {
+        let mic = (0..<640).map { index -> Int16 in
+          let at = start + index
+          var value = (at >= 480 ? Double(played[at - 480]) * 0.5 : 0) + room[at] * 32768
+          if let talkerAtMs {
+            let t = at - Int(talkerAtMs * 16)
+            if t >= 0 && t < talker.count { value += Double(talker[t]) }
+          }
+          return Int16(max(-32767, min(32767, value)))
+        }
+        if let onset = detector.process(mic, startSample: Int64(start), startMs: Double(start) / 16) { onsets.append(onset) }
+      }
+      return (onsets, detector.stats)
+    }
+    let alone = feed(talkerAtMs: nil)
+    check(alone.onsets.isEmpty, "echo alone: no onset (\(alone.onsets.map { Int($0.atMs) }))")
+    check(alone.stats.isReady && alone.stats.delayMs == 30, "the echo path is learned, 30 ms late: \(alone.stats.delayMs ?? -1) ms, \(alone.stats.readyBands) bands ready")
+    let over = feed(talkerAtMs: 20_000)
+    let firstSound = 20_000 + Double(talkerFirst) / 16
+    check(over.onsets.count >= 1 && abs(over.onsets[0].atMs - firstSound) <= 250 && over.onsets[0].decidedAtMs - firstSound <= 400,
+          "a talker over the phone: onset near their first sound \(Int(firstSound)) ms: \(over.onsets.map { (Int($0.atMs), Int($0.decidedAtMs)) })")
+  } else {
+    check(false, "clips zh-paragraph and zh-male missing (sh tools/live-probe/make-clips.sh)")
+  }
+}
+
+// EchoSimulator: playback lands in the input at its play time, attenuated; a paused voice is no longer heard.
 do {
   let echo = EchoSimulator(gain: 0.5, delayMs: 0)
   echo.add(startMs: 1010, samples: [Int16](repeating: 1000, count: 160))
   var input = [Int16](repeating: 0, count: 640) // covers 1000..<1040 ms
   echo.mix(into: &input, endMs: 1040)
   check(input[159] == 0 && input[160] == 500 && input[319] == 500 && input[320] == 0, "echo at 10–20 ms, half level")
+  echo.add(startMs: 1050, samples: [Int16](repeating: 1000, count: 320))
+  echo.cut(afterMs: 1055)
+  var later = [Int16](repeating: 0, count: 640) // 1040..<1080 ms
+  echo.mix(into: &later, endMs: 1080)
+  check(later[160] == 500 && later[239] == 500 && later[240] == 0, "cut at 1055 ms: 5 ms heard, then nothing")
 }
 
 // ModeResolver: auto follows the route; manual wins.
@@ -353,13 +466,17 @@ do {
   check(run1.tracker.utterance(id: u3)?.translation == "嘿，你买完菜了吗？我今天早上买了牛奶和鸡蛋。" && run1.tracker.utterance(id: u3)?.isTranslationFinal == true, "and it closes there (\(run1.tracker.utterance(id: u3)?.translation ?? "-"))")
   // The other order of events the model can produce: it never translated U3 (it skipped it), and U5's own translation
   // came on time. Until round 4 the connection's known lag decided it was U5's; timing cannot tell this from a stall
-  // (case A below), and here neither length nor a question mark tells the two lines apart, so it goes on no line, never
-  // under U3 (its voice is heard).
+  // (case A below), so it is held, and U3's question mark (the held sentence states) places it on U5, never under U3.
+  // The Chinese session's decision passes only the lines it owes: U4, the Chinese line between, keeps the English
+  // session's translation that comes at 70.3 s (until round 6 it was retired with U3 and that translation went on no
+  // line: council round 6, Sol 1).
   let onTime: [(Double, Step)] = [(69_200, "当然，"), (70_100, "我今晚可以做饭。")].map { ($0.0, .translation("zh-Hans", $0.1, 2)) }
   let known: [(Double, Step)] = [(53_000, .start("U2")), (53_800, .source("zh-Hans", "Okay.", 2)), (54_000, .end), (54_900, .translation("zh-Hans", "好的。", 2))]
   let skipped = replay(before + known + lines.filter { $0.0 < 73_000 } + onTime)
   let placedOnTime = skipped.placed.filter { $0.1.contains("当然") }
-  check(placedOnTime.allSatisfy { $0.0 == skipped.ids["U5"]! } && skipped.tracker.unplacedTranslations == 1, "a skipped line does not capture the newer line's translation; undecided, it goes on no line (\(placedOnTime.map(\.0)))")
+  check(!placedOnTime.isEmpty && placedOnTime.allSatisfy { $0.0 == skipped.ids["U5"]! }, "a skipped line does not capture the newer line's translation; its question mark places it (\(placedOnTime.map(\.0)))")
+  check(skipped.tracker.utterance(id: skipped.ids["U4"]!)?.translation.hasPrefix("Hello, tonight") == true && skipped.tracker.unplacedTranslations == 0,
+        "the other session's line keeps its translation (\(skipped.tracker.utterance(id: skipped.ids["U4"]!)?.translation ?? "-"), \(skipped.tracker.unplacedTranslations) unplaced)")
 
   // Council round 4 (Sol A1, Opus P2): timing alone cannot tell a stalled connection from a skipped line.
   // Case A: a connection with a known lag (U2 translated 1.9 s after its speech) stalls; U3's translation comes 9.9 s
@@ -468,7 +585,6 @@ do {
   check(!gate.overlapsPlayback(fromMs: 900, toMs: 1000), "before playback open")
   check(gate.overlapsPlayback(fromMs: 2700, toMs: 2740), "tail closed")
   check(!gate.overlapsPlayback(fromMs: 2800, toMs: 2840), "after tail open")
-  check(gate.coversCaption(atMs: 5700) && !gate.coversCaption(atMs: 5900), "captions ignored 3.3 s after playback")
 }
 
 // EchoGate.close: a word played from the phone ended early.
@@ -1370,6 +1486,45 @@ do {
   check(far.deliver(out("我们", "zh"), item: "fresh", receivedMs: 1, atMs: 1) == ["fresh"], "a two-character piece far from the end is delivered at once")
   var near = RotationRepeat<String>(switchedMs: 0, oldSaid: ["我们先吃饭，然后再打扫厨房，最后一起看电影。"])
   check(near.deliver(out("电影。", "zh"), item: "held", receivedMs: 1, atMs: 1).isEmpty, "near the end it may start a run")
+  // Council round 6 (Sol 3): matching words cannot tell a replay from new words that begin the same way; the replacement's
+  // own transcript can. A replay translates audio the replacement never heard; new words are heard (input) first.
+  func heard(_ text: String, _ language: String = "zh") -> ServerEvent { .transcript(kind: .input, text: text, language: language) }
+  // Sol's case: old "I will wash the dishes tonight." (it heard 我今晚洗碗。); after the switch the speaker says 我明天洗碗。.
+  for pieces in [["I will wash the dishes", " tomorrow."], ["I", " will", " wash", " the", " dishes", " tomorrow."], ["I will wash the dishes tomorrow."]] {
+    var again = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."], oldHeard: ["我今晚", "洗碗。"])
+    let said: [(String, ServerEvent, Double)] = pieces.enumerated().flatMap { index, piece -> [(String, ServerEvent, Double)] in
+      [(piece, out(piece), 2400 + Double(index) * 300), ("\(piece)~", voice(), 2450 + Double(index) * 300)]
+    }
+    let events: [(String, ServerEvent, Double)] = [("i1", heard("我明天"), 1000), ("i2", heard("洗碗。"), 1900)] + said
+    let kept = replay(&again, events)
+    check(kept == events.map(\.0) && again.droppedPieces == 0, "new words said again are heard whole (\(pieces)): \(kept)")
+  }
+  // The other direction: the Chinese session heard "I will wash the dishes tonight." and said 我今晚洗碗。
+  var againZh = RotationRepeat<String>(switchedMs: 0, oldSaid: ["我今晚洗碗。"], oldHeard: [" I will wash the", " dishes tonight."])
+  let againZhKept = replay(&againZh, [("i1", heard(" I will wash", "en"), 1000), ("t1", out("我今晚", "zh"), 2000), ("t2", out("洗碗。", "zh"), 2300)])
+  check(againZhKept == ["i1", "t1", "t2"], "the same in Chinese (\(againZhKept))")
+  // A replay with nothing heard again is still dropped: the same pieces, the replacement hearing other words.
+  var replayed = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."], oldHeard: ["我今晚", "洗碗。"])
+  let replayedKept = replay(&replayed, [("i1", heard("我们一起"), 1000), ("t1", out("I will wash the dishes"), 2400), ("t2", out(" tonight."), 2700), ("t3", out(" Then we can go"), 3700)])
+  check(replayedKept == ["i1", "t3"] && replayed.droppedText == "I will wash the dishes tonight.", "a replay is still dropped (\(replayedKept))")
+  // A sentence that straddles the switch: begun before it (the old connection heard 这个周末我们一起去), finished after
+  // (超市买菜吧。). The replacement says the first part again, then the new part: the first is dropped, the second heard.
+  var straddle = RotationRepeat<String>(switchedMs: 0, oldSaid: ["This weekend, let's go"], oldHeard: ["这个周末", "我们一起去"])
+  let straddleKept = replay(&straddle, [("i1", heard("超市买菜吧。"), 1100), ("t1", out("This weekend, let's go"), 2200), ("t2", out(" to the supermarket to buy groceries."), 2600)])
+  check(straddleKept == ["i1", "t2"], "a sentence across the switch: the said-again part dropped, the new part heard (\(straddleKept))")
+  // A new sentence with the same opening a few seconds later: heard again, delivered whole.
+  var sameOpening = RotationRepeat<String>(switchedMs: 0, oldSaid: [" I bought milk and eggs this morning."], oldHeard: ["我今天早上", "买了牛奶和鸡蛋。"])
+  let sameOpeningKept = replay(&sameOpening, [("i1", heard("我今天早上"), 3000), ("i2", heard("买了面包。"), 4000), ("t1", out("I bought"), 4400), ("t2", out(" bread this morning."), 5300)])
+  check(sameOpeningKept == ["i1", "i2", "t1", "t2"], "the same opening said again is heard whole (\(sameOpeningKept))")
+  // What is held when the replacement hears words again is delivered at once, in order, and the filter ends.
+  var held = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."], oldHeard: ["我今晚洗碗。"])
+  check(held.deliver(out("I will"), item: "t1", receivedMs: 1000, atMs: 1000).isEmpty && held.deliver(heard("洗碗"), item: "i1", receivedMs: 1100, atMs: 1100) == ["t1", "i1"]
+        && held.state == .done && held.heardAgain, "held words are delivered when words are heard again")
+  // Two characters heard again by chance (的市) end the filter too: a replay after it is heard (a repeat, the least harm).
+  var chance = RotationRepeat<String>(switchedMs: 0, oldSaid: ["the kitchen and living room,"], oldHeard: ["站旁边的市场"])
+  check(replay(&chance, [("i1", heard("我们去的市"), 900), ("t1", out("the kitchen and"), 1000), ("t2", out(" living room,"), 1300)]) == ["i1", "t1", "t2"], "a chance two-character match lets a replay through")
+  check(RotationRepeatRule.sharesRun(RotationRepeatRule.units("我明天洗碗"), RotationRepeatRule.units("我今晚洗碗")) && !RotationRepeatRule.sharesRun(RotationRepeatRule.units("我明天刷碗"), RotationRepeatRule.units("我今晚洗碗")),
+        "a shared run is two units in a row")
 }
 
 // RotationPlan.owesOutput: what keeps a drain open.

@@ -3471,6 +3471,287 @@ step	62400	source	zh-Hans	zh-Hans	1	-1	楼下新开了一家火锅店。
 step	63780	end			0	-1	
 step	63800	translation	en		1	-1	 A new hot pot place
 step	64800	translation	en		1	-1	 opened downstairs.
+conversation	echoing answers: 了, 吗, the same verb, "Yes, …", numbers said back, an answer that opens like its question		
+line	zh	 Did you wash the dishes?
+line	en	我洗了碗。
+line	zh	 Do you want tea?
+line	en	好，请给我茶。
+line	zh	 How many eggs did you buy?
+line	en	我买了十二个鸡蛋。
+line	zh	 Are you leaving tomorrow?
+line	en	是的，我明天走。
+line	zh	 Is the rent three thousand five hundred?
+line	en	三千五百块。
+line	zh	 Are you home tomorrow morning?
+line	en	明天上午我不在。
+line	en	房租是三千五百吗？
+line	zh	 Three thousand five hundred.
+line	en	你能帮他开门吗？
+line	zh	 Open the door for him.
+line	en	你吃了吗？
+line	zh	 I ate.
+line	en	你想要米饭还是面条？
+line	zh	 Noodles.
+line	en	你累了吗？
+line	zh	 Yes, I am tired.
+line	en	真的吗？
+line	zh	 Really.
+line	en	我们明天也应该打扫厨房。
+line	zh	 I just got off work, so tired.
+line	en	你买完菜了吗？
+line	zh	 The rent is due next Monday.
+step	0	start			0	0	
+step	1000	source	en	zh-Hans	1	-1	你洗碗了吗？
+step	1000	source	zh-Hans	zh-Hans	1	-1	你洗碗了吗？
+step	1400	end			0	-1	
+step	1800	start			0	1	
+step	2800	translation	en		1	-1	 Did you wash
+step	2800	source	en	en	1	-1	I washed the 
+step	2800	source	zh-Hans	en	1	-1	I washed the 
+step	3400	end			0	-1	
+step	3500	source	en	en	1	-1	dishes.
+step	3500	source	zh-Hans	en	1	-1	dishes.
+step	3800	translation	en		1	-1	 the dishes?
+step	4600	translation	zh-Hans		1	-1	我洗了碗。
+step	5800	start			0	2	
+step	6800	source	en	zh-Hans	1	-1	你要喝茶吗？
+step	6800	source	zh-Hans	zh-Hans	1	-1	你要喝茶吗？
+step	7200	end			0	-1	
+step	7600	start			0	3	
+step	8600	translation	en		1	-1	 Do you want tea?
+step	8600	source	en	en	1	-1	Yes, tea 
+step	8600	source	zh-Hans	en	1	-1	Yes, tea 
+step	8900	end			0	-1	
+step	9000	source	en	en	1	-1	please.
+step	9000	source	zh-Hans	en	1	-1	please.
+step	10400	translation	zh-Hans		1	-1	好，请给我茶。
+step	11600	start			0	4	
+step	12600	source	en	zh-Hans	1	-1	你买了几个鸡蛋？
+step	12600	source	zh-Hans	zh-Hans	1	-1	你买了几个鸡蛋？
+step	13000	end			0	-1	
+step	13400	start			0	5	
+step	14400	translation	en		1	-1	 How many eggs
+step	14400	source	en	en	1	-1	I bought twelve 
+step	14400	source	zh-Hans	en	1	-1	I bought twelve 
+step	15000	end			0	-1	
+step	15100	source	en	en	1	-1	eggs.
+step	15100	source	zh-Hans	en	1	-1	eggs.
+step	15400	translation	en		1	-1	 did you buy?
+step	16200	translation	zh-Hans		1	-1	我买了十二个鸡蛋。
+step	17400	start			0	6	
+step	18400	source	en	zh-Hans	1	-1	你是不是明天走？
+step	18400	source	zh-Hans	zh-Hans	1	-1	你是不是明天走？
+step	18800	end			0	-1	
+step	19200	start			0	7	
+step	20200	translation	en		1	-1	 Are you leaving tomorrow?
+step	20200	source	en	en	1	-1	Yes, I'm leaving 
+step	20200	source	zh-Hans	en	1	-1	Yes, I'm leaving 
+step	20800	end			0	-1	
+step	20900	source	en	en	1	-1	tomorrow.
+step	20900	source	zh-Hans	en	1	-1	tomorrow.
+step	22000	translation	zh-Hans		1	-1	是的，我明天走。
+step	23200	start			0	8	
+step	24200	source	en	zh-Hans	1	-1	房租是三千五百块吗？
+step	24200	source	zh-Hans	zh-Hans	1	-1	房租是三千五百块吗？
+step	24600	end			0	-1	
+step	25000	start			0	9	
+step	26000	translation	en		1	-1	 Is the rent
+step	26000	source	en	en	1	-1	Three thousand 
+step	26000	source	zh-Hans	en	1	-1	Three thousand 
+step	26600	end			0	-1	
+step	26700	source	en	en	1	-1	five hundred.
+step	26700	source	zh-Hans	en	1	-1	five hundred.
+step	27000	translation	en		1	-1	 three thousand five hundred?
+step	27800	translation	zh-Hans		1	-1	三千五百块。
+step	29000	start			0	10	
+step	30000	source	en	zh-Hans	1	-1	明天上午你在家吗？
+step	30000	source	zh-Hans	zh-Hans	1	-1	明天上午你在家吗？
+step	30400	end			0	-1	
+step	30800	start			0	11	
+step	31800	translation	en		1	-1	 Are you home
+step	31800	source	en	en	1	-1	Tomorrow morning 
+step	31800	source	zh-Hans	en	1	-1	Tomorrow morning 
+step	32700	end			0	-1	
+step	32800	translation	en		1	-1	 tomorrow morning?
+step	32800	source	en	en	1	-1	I am out.
+step	32800	source	zh-Hans	en	1	-1	I am out.
+step	33600	translation	zh-Hans		1	-1	明天上午
+step	34600	translation	zh-Hans		1	-1	我不在。
+step	34800	start			0	12	
+step	35800	source	en	en	1	-1	Is the rent three thousand 
+step	35800	source	zh-Hans	en	1	-1	Is the rent three thousand 
+step	36200	end			0	-1	
+step	36300	source	en	en	1	-1	five hundred?
+step	36300	source	zh-Hans	en	1	-1	five hundred?
+step	36600	start			0	13	
+step	37600	translation	zh-Hans		1	-1	房租是
+step	37600	source	en	zh-Hans	1	-1	三千五百。
+step	37600	source	zh-Hans	zh-Hans	1	-1	三千五百。
+step	37900	end			0	-1	
+step	38600	translation	zh-Hans		1	-1	三千五百吗？
+step	39400	translation	en		1	-1	 Three thousand
+step	40400	translation	en		1	-1	 five hundred.
+step	40600	start			0	14	
+step	41600	source	en	en	1	-1	Can you open the 
+step	41600	source	zh-Hans	en	1	-1	Can you open the 
+step	42000	end			0	-1	
+step	42100	source	en	en	1	-1	door for him?
+step	42100	source	zh-Hans	en	1	-1	door for him?
+step	42400	start			0	15	
+step	43400	translation	zh-Hans		1	-1	你能
+step	43400	source	en	zh-Hans	1	-1	帮他开门。
+step	43400	source	zh-Hans	zh-Hans	1	-1	帮他开门。
+step	43700	end			0	-1	
+step	44400	translation	zh-Hans		1	-1	帮他开门吗？
+step	45200	translation	en		1	-1	 Open the door for him.
+step	46400	start			0	16	
+step	47400	source	en	en	1	-1	Did you 
+step	47400	source	zh-Hans	en	1	-1	Did you 
+step	47700	end			0	-1	
+step	47800	source	en	en	1	-1	eat?
+step	47800	source	zh-Hans	en	1	-1	eat?
+step	48200	start			0	17	
+step	49140	end			0	-1	
+step	49200	translation	zh-Hans		1	-1	你吃了吗？
+step	49200	source	en	zh-Hans	1	-1	吃了。
+step	49200	source	zh-Hans	zh-Hans	1	-1	吃了。
+step	51000	translation	en		1	-1	 I ate.
+step	52200	start			0	18	
+step	53200	source	en	en	1	-1	Do you want rice 
+step	53200	source	zh-Hans	en	1	-1	Do you want rice 
+step	53600	end			0	-1	
+step	53700	source	en	en	1	-1	or noodles?
+step	53700	source	zh-Hans	en	1	-1	or noodles?
+step	54000	start			0	19	
+step	54940	end			0	-1	
+step	55000	translation	zh-Hans		1	-1	你想要
+step	55000	source	en	zh-Hans	1	-1	面条。
+step	55000	source	zh-Hans	zh-Hans	1	-1	面条。
+step	56000	translation	zh-Hans		1	-1	米饭还是面条？
+step	56800	translation	en		1	-1	 Noodles.
+step	58000	start			0	20	
+step	59000	source	en	en	1	-1	Are you 
+step	59000	source	zh-Hans	en	1	-1	Are you 
+step	59300	end			0	-1	
+step	59400	source	en	en	1	-1	tired?
+step	59400	source	zh-Hans	en	1	-1	tired?
+step	59800	start			0	21	
+step	60800	translation	zh-Hans		1	-1	你累了吗？
+step	60800	source	en	zh-Hans	1	-1	是的，我很累。
+step	60800	source	zh-Hans	zh-Hans	1	-1	是的，我很累。
+step	61460	end			0	-1	
+step	62600	translation	en		1	-1	 Yes, I am tired.
+step	63800	start			0	22	
+step	64500	end			0	-1	
+step	64800	source	en	en	1	-1	Really?
+step	64800	source	zh-Hans	en	1	-1	Really?
+step	65600	start			0	23	
+step	66540	end			0	-1	
+step	66600	translation	zh-Hans		1	-1	真的吗？
+step	66600	source	en	zh-Hans	1	-1	真的。
+step	66600	source	zh-Hans	zh-Hans	1	-1	真的。
+step	68400	translation	en		1	-1	 Really.
+step	69600	start			0	24	
+step	70600	source	en	en	1	-1	We should also clean the 
+step	70600	source	zh-Hans	en	1	-1	We should also clean the 
+step	72100	end			0	-1	
+step	72200	source	en	en	1	-1	kitchen tomorrow.
+step	72200	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	72400	translation	zh-Hans		1	-1	我们明天也
+step	73400	translation	zh-Hans		1	-1	应该打扫厨房。
+step	73600	start			0	25	
+step	74600	source	en	zh-Hans	1	-1	我刚下班，太累了。
+step	74600	source	zh-Hans	zh-Hans	1	-1	我刚下班，太累了。
+step	75620	end			0	-1	
+step	76400	translation	en		1	-1	 I just got off work,
+step	77400	translation	en		1	-1	 so tired.
+step	77600	start			0	26	
+step	78600	source	en	en	1	-1	Did you finish the 
+step	78600	source	zh-Hans	en	1	-1	Did you finish the 
+step	79500	end			0	-1	
+step	79600	source	en	en	1	-1	groceries?
+step	79600	source	zh-Hans	en	1	-1	groceries?
+step	80400	translation	zh-Hans		1	-1	你买完
+step	81400	translation	zh-Hans		1	-1	菜了吗？
+step	81600	start			0	27	
+step	82600	source	en	zh-Hans	1	-1	房租下周一交。
+step	82600	source	zh-Hans	zh-Hans	1	-1	房租下周一交。
+step	83260	end			0	-1	
+step	84400	translation	en		1	-1	 The rent is due
+step	85400	translation	en		1	-1	 next Monday.
+conversation	a question said back in two pieces while its answer is owed (你吃饭了 + 吗？), then the answer		
+line	en	我今晚饭后洗碗。
+line	zh	 Have you eaten?
+line	en	我吃了。
+line	zh	 Are you home tomorrow?
+line	en	我明天在家。
+line	en	林说她会带些水果回家。
+line	zh	 A new hot pot place opened downstairs.
+line	en	我们明天也应该打扫厨房。
+line	zh	 I just got off work, so tired.
+step	0	start			0	0	
+step	1000	source	en	en	1	-1	I will wash the dishes 
+step	1000	source	zh-Hans	en	1	-1	I will wash the dishes 
+step	2800	end			0	-1	
+step	2900	source	en	en	1	-1	after dinner tonight.
+step	2900	source	zh-Hans	en	1	-1	after dinner tonight.
+step	3000	translation	zh-Hans		1	-1	我今晚饭后
+step	4000	translation	zh-Hans		1	-1	洗碗。
+step	4000	start			0	1	
+step	4900	end			0	-1	
+step	5000	source	en	zh-Hans	1	-1	你吃饭了吗？
+step	5000	source	zh-Hans	zh-Hans	1	-1	你吃饭了吗？
+step	5300	start			0	2	
+step	6300	source	en	en	1	-1	I ate.
+step	6300	source	zh-Hans	en	1	-1	I ate.
+step	6300	end			0	-1	
+step	7000	translation	zh-Hans		1	-1	你吃饭了
+step	7000	translation	en		1	-1	 Have you eaten?
+step	8000	translation	zh-Hans		1	-1	吗？
+step	9000	translation	zh-Hans		1	-1	我吃了。
+step	9300	start			0	3	
+step	10200	end			0	-1	
+step	10300	source	en	zh-Hans	1	-1	你明天在家吗？
+step	10300	source	zh-Hans	zh-Hans	1	-1	你明天在家吗？
+step	10600	start			0	4	
+step	11600	source	en	en	1	-1	I'm home 
+step	11600	source	zh-Hans	en	1	-1	I'm home 
+step	11900	end			0	-1	
+step	12000	source	en	en	1	-1	tomorrow.
+step	12000	source	zh-Hans	en	1	-1	tomorrow.
+step	12300	translation	zh-Hans		1	-1	你明天
+step	12300	translation	en		1	-1	 Are you home
+step	13300	translation	zh-Hans		1	-1	在家吗？
+step	13300	translation	en		1	-1	 tomorrow?
+step	14300	translation	zh-Hans		1	-1	我明天在家。
+step	14600	start			0	5	
+step	15600	source	en	en	1	-1	Lin said she will bring 
+step	15600	source	zh-Hans	en	1	-1	Lin said she will bring 
+step	17400	end			0	-1	
+step	17500	source	en	en	1	-1	some fruit home.
+step	17500	source	zh-Hans	en	1	-1	some fruit home.
+step	17600	translation	zh-Hans		1	-1	林说她会
+step	18600	translation	zh-Hans		1	-1	带些水果回家。
+step	18600	start			0	6	
+step	19600	source	en	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	19600	source	zh-Hans	zh-Hans	1	-1	楼下新开了一家火锅店。
+step	20980	end			0	-1	
+step	21600	translation	en		1	-1	 A new hot pot place
+step	22600	translation	en		1	-1	 opened downstairs.
+step	22600	start			0	7	
+step	23600	source	en	en	1	-1	We should also clean the 
+step	23600	source	zh-Hans	en	1	-1	We should also clean the 
+step	25100	end			0	-1	
+step	25200	source	en	en	1	-1	kitchen tomorrow.
+step	25200	source	zh-Hans	en	1	-1	kitchen tomorrow.
+step	25600	translation	zh-Hans		1	-1	我们明天也
+step	26600	translation	zh-Hans		1	-1	应该打扫厨房。
+step	26600	start			0	8	
+step	27600	source	en	zh-Hans	1	-1	我刚下班，太累了。
+step	27600	source	zh-Hans	zh-Hans	1	-1	我刚下班，太累了。
+step	28620	end			0	-1	
+step	29600	translation	en		1	-1	 I just got off work,
+step	30600	translation	en		1	-1	 so tired.
 conversation	read-backs of short lines and questions while the other side is owed		
 line	zh	 Are you home tomorrow morning?
 line	en	不。

@@ -1,6 +1,6 @@
-// Replays every recorded connection rotation through the rotation repeat filter, before (the R3 rule: a matched
-// piece is dropped at once and owns the voice its words take at 250 ms a word) and now (rotationRepeat.ts: a matched
-// piece waits for what follows; audio is cut only between dropped pieces). Counts, in milliseconds of voice, the
+// Replays every recorded connection rotation through the rotation repeat filter, before (the R5 rule: words matched
+// against the old connection's output only) and now (rotationRepeat.ts: a run is confirmed only while the replacement's
+// own input transcript shares no two-unit run with what the old connection heard). Counts, in milliseconds of voice, the
 // repeat heard and the new words' voice cut.
 //   bun tools/live-probe/repeat-replay.ts
 //
@@ -13,12 +13,13 @@
 // synthetic voice (each piece's words at the median pace measured on the probe runs, in 250 ms chunks after its text).
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { REPEAT_BATCH_MS, RotationRepeat, repeatUnits, VOICE_AHEAD_MS, type ReplacementEvent } from './rotationRepeat'
+import { REPEAT_BATCH_MS, REPEAT_HEARD_LEAD_MS, RotationRepeat, repeatUnits, sharesRun, VOICE_AHEAD_MS, type ReplacementEvent } from './rotationRepeat'
 
 const results = join(import.meta.dir, 'results')
 
 type Item = { event: ReplacementEvent; at: number; index: number }
-type Case = { name: string; policy: string; oldSaid: string[]; switchedAt: number; items: Item[]; repeats: number }
+/** `oldHeard`: the old connection's input since `REPEAT_HEARD_LEAD_MS` before the handle (none recorded for the simulator runs). */
+type Case = { name: string; policy: string; oldSaid: string[]; oldHeard: string[]; switchedAt: number; items: Item[]; repeats: number }
 
 /** Leading replacement output pieces that repeat the old connection, by hand from each run's text. */
 const RUNS: { file: string; target: string; repeats: number; note: string }[] = [
@@ -53,6 +54,7 @@ function probeCase(run: (typeof RUNS)[number]): Case {
   const old = session.events.filter((event) => (event.connection ?? 0) === 0)
   const handleAt = old.filter((event) => event.type === 'resumption' && event.resumable && event.t <= requestedAt).at(-1)?.t ?? -Infinity
   const oldSaid = old.filter((event) => event.type === 'transcript' && event.kind === 'output' && event.t >= handleAt - REPEAT_BATCH_MS).map((event) => event.text!)
+  const oldHeard = old.filter((event) => event.type === 'transcript' && event.kind === 'input' && event.t >= handleAt - REPEAT_HEARD_LEAD_MS).map((event) => event.text!)
   const items: Item[] = []
   for (const event of session.events.filter((event) => event.connection === 1)) {
     if (event.type === 'audio') {
@@ -61,10 +63,10 @@ function probeCase(run: (typeof RUNS)[number]): Case {
     } else if (event.type === 'transcript' && event.kind === 'output') {
       items.push({ event: { kind: 'output', text: event.text! }, at: event.t, index: items.length })
     } else if (event.type === 'transcript') {
-      items.push({ event: { kind: 'other' }, at: event.t, index: items.length })
+      items.push({ event: { kind: 'input', text: event.text ?? '' }, at: event.t, index: items.length })
     }
   }
-  return { name: `${run.file.slice(11, 19)} ${run.target === 'en' ? 'en' : 'zh'}`, policy: run.file.split('rotate-')[1]!, oldSaid, switchedAt, items, repeats: run.repeats }
+  return { name: `${run.file.slice(11, 19)} ${run.target === 'en' ? 'en' : 'zh'}`, policy: run.file.split('rotate-')[1]!, oldSaid, oldHeard, switchedAt, items, repeats: run.repeats }
 }
 
 /** Median voice per English word over the probe runs' English translations. */
@@ -92,7 +94,7 @@ function simulatorCase(name: string, oldSaid: string[], pieces: [number, string]
       voice -= 250
     }
   }
-  return { name, policy: 'idle (simulator, text only)', oldSaid, switchedAt: pieces[0]![0] - 5000, items, repeats }
+  return { name, policy: 'idle (simulator, text only)', oldSaid, oldHeard: [], switchedAt: pieces[0]![0] - 5000, items, repeats }
 }
 
 type Label = 'repeat' | 'fresh' | 'either'
@@ -107,67 +109,12 @@ function labels(c: Case): Label[] {
   for (let index = Math.min(firstFresh, c.items.length) - 1; index >= 0; index--) {
     const event = c.items[index]!.event
     if (event.kind === 'output') break
-    if (event.kind === 'other') continue
+    if (event.kind !== 'audio' && event.kind !== 'output') continue
     if (ahead + event.voicedMs > VOICE_AHEAD_MS) break
     ahead += event.voicedMs
     out[index] = 'either'
   }
   return out
-}
-
-/** The R3 rule, as shipped before this change (git show b809d0d:tools/live-probe/rotationRepeat.ts). */
-class R3Filter {
-  state: 'undecided' | 'repeating' | 'done' = 'undecided'
-  private tail: string[] = []
-  private runEnds: number[] = []
-  private runUnits: string[] = []
-  private budget = 0
-  private played = 0
-  constructor(readonly switchedAt: number, oldSaid: string[]) {
-    for (const text of oldSaid) this.tail.push(...repeatUnits(text))
-  }
-  deliver(event: ReplacementEvent, at: number): boolean {
-    if (this.state !== 'done' && at - this.switchedAt > 10_000) this.state = 'done'
-    if (this.state === 'done') return true
-    if (event.kind === 'audio') {
-      if (event.voicedMs === 0) return true
-      if (event.voicedMs <= this.budget) {
-        this.budget -= event.voicedMs
-        return false
-      }
-      this.budget = 0
-      this.played += event.voicedMs
-      return true
-    }
-    if (event.kind !== 'output') return true
-    const units = repeatUnits(event.text)
-    if (units.length === 0) return this.state !== 'repeating'
-    const played = this.played
-    this.played = 0
-    const at0 = (index: number) => units.every((unit, offset) => this.tail[index + offset] === unit)
-    const continued = this.runEnds.filter((end) => at0(end))
-    if (continued.length > 0) {
-      this.runEnds = continued.map((end) => end + units.length)
-      this.runUnits.push(...units)
-    } else {
-      const starts = this.tail.map((_, index) => index).filter((index) => index + units.length <= this.tail.length && at0(index))
-      if (starts.length === 0) {
-        this.state = 'done'
-        return true
-      }
-      this.runEnds = starts.map((start) => start + units.length)
-      this.runUnits = [...units]
-    }
-    const han = this.runUnits.filter((unit) => /^[㐀-䶿一-鿿豈-﫿]$/.test(unit)).length
-    if ((this.runUnits.length - han) / 3 + han / 4 < 1) {
-      this.budget = 0
-      return true
-    }
-    this.state = 'repeating'
-    const hanHere = units.filter((unit) => /^[㐀-䶿一-鿿豈-﫿]$/.test(unit)).length
-    this.budget = Math.max(0, (units.length - hanHere) * 250 + hanHere * 150 - played)
-    return false
-  }
 }
 
 type Count = { repeatHeard: number; freshCut: number; eitherHeard: number; eitherCut: number; repeatText: string[]; freshTextCut: string[] }
@@ -194,16 +141,11 @@ function count(c: Case, delivered: Set<number>): Count {
   return result
 }
 
-function runR3(c: Case): Set<number> {
-  const filter = new R3Filter(c.switchedAt, c.oldSaid)
-  return new Set(c.items.filter((item) => filter.deliver(item.event, item.at)).map((item) => item.index))
-}
-
 /** When each delivered item was delivered (the filter releases held items at its deadline, in time order). */
 const deliveredAt = new Map<string, Map<number, number>>()
 
-function runNow(c: Case): Set<number> {
-  const filter = new RotationRepeat<Item>(c.switchedAt, c.oldSaid)
+function run(c: Case, withHeard: boolean): Set<number> {
+  const filter = new RotationRepeat<Item>(c.switchedAt, c.oldSaid, withHeard ? c.oldHeard : [])
   const kept: Item[] = []
   const when = new Map<number, number>()
   const take = (items: Item[], at: number) => {
@@ -221,10 +163,10 @@ function runNow(c: Case): Set<number> {
     const at = filter.deadline
     take(filter.flush(at), at)
   }
-  deliveredAt.set(c.name, when)
+  if (withHeard) deliveredAt.set(c.name, when)
   const all = kept.map((item) => item.index)
   // Input transcripts and other events pass at once; output text and audio keep their order.
-  const order = kept.filter((item) => item.event.kind !== 'other').map((item) => item.index)
+  const order = kept.filter((item) => item.event.kind === 'output' || item.event.kind === 'audio').map((item) => item.index)
   if (order.some((index, position) => position > 0 && index < order[position - 1]!)) throw new Error(`${c.name}: delivered out of order`)
   return new Set(all)
 }
@@ -243,8 +185,15 @@ console.log(`median voice per English word on the probe runs: ${msPerWord.toFixe
 console.log('run                       policy                       | before: repeat heard  new cut  either heard/cut | now: repeat heard  new cut  either heard/cut')
 const totals = { before: { repeat: 0, fresh: 0, either: 0, eitherCut: 0 }, now: { repeat: 0, fresh: 0, either: 0, eitherCut: 0 } }
 for (const c of cases) {
-  const before = count(c, runR3(c))
-  const now = count(c, runNow(c))
+  const before = count(c, run(c, false))
+  const now = count(c, run(c, true))
+  // When the replacement's own input first shares a two-unit run with what the old connection heard, against when its
+  // first new piece came (ms after the switch; '-' never, or no input recorded).
+  const heardNew: string[] = []
+  const shared = c.items.find((item) => item.event.kind === 'input' && (heardNew.push(...repeatUnits(item.event.text)), sharesRun(heardNew, c.oldHeard.flatMap(repeatUnits))))
+  const firstFresh = c.items.filter((item) => item.event.kind === 'output')[c.repeats]
+  const after = (item: Item | undefined) => (item === undefined ? '-' : `${(item.at - c.switchedAt).toFixed(0)} ms`)
+  console.log(`${c.name.padEnd(25)} input shares a run with the old input from ${after(shared)}; first new piece ${after(firstFresh)}`)
   for (const [key, value] of [['before', before], ['now', now]] as const) {
     totals[key].repeat += value.repeatHeard
     totals[key].fresh += value.freshCut
@@ -268,7 +217,7 @@ for (const c of cases) {
     if (at === undefined) continue
     const wait = at - item.at
     longestWait = Math.max(longestWait, wait)
-    if (truth[item.index] === 'fresh' && wait > 0 && item.event.kind !== 'other') {
+    if (truth[item.index] === 'fresh' && wait > 0 && (item.event.kind === 'output' || item.event.kind === 'audio')) {
       heldFresh += 1
       if (item.event.kind === 'output') heldFreshText += 1
       longestFreshWait = Math.max(longestFreshWait, wait)

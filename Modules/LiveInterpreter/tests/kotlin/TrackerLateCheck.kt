@@ -64,7 +64,10 @@ fun main(args: Array<String>) {
   val known = listOf(53_000.0 to Step.Start("U2"), 53_800.0 to src("zh-Hans", "Okay."), 54_000.0 to Step.End, 54_900.0 to Step.Translation("zh-Hans", "好的。", 2))
   val skipped = replay(before + known + lines.filter { it.first < 73_000.0 } + onTime)
   val placedOnTime = skipped.third.filter { it.second.contains("当然") }
-  check(placedOnTime.all { it.first == skipped.second["U5"] } && skipped.first.unplacedTranslations == 1, "a skipped line does not capture the newer line's translation; undecided, it goes on no line (${placedOnTime.map { it.first }})")
+  check(placedOnTime.isNotEmpty() && placedOnTime.all { it.first == skipped.second["U5"] }, "a skipped line does not capture the newer line's translation; its question mark places it (${placedOnTime.map { it.first }})")
+  // The Chinese session's decision passes only the lines it owes: U4 keeps the English session's translation (council round 6, Sol 1).
+  check(skipped.first.utterance(skipped.second["U4"]!!)?.translation?.startsWith("Hello, tonight") == true && skipped.first.unplacedTranslations == 0,
+    "the other session's line keeps its translation (${skipped.first.utterance(skipped.second["U4"]!!)?.translation}, ${skipped.first.unplacedTranslations} unplaced)")
 
   // Case A: a connection with a known lag stalls; U3's translation comes 9.9 s after U3 began, 4 s after U5 began.
   val stalledLines = listOf(
@@ -110,7 +113,7 @@ fun main(args: Array<String>) {
       else -> conversations.last().steps.add(cells.drop(1))
     }
   }
-  check(conversations.size >= 23, "conversations loaded (${conversations.size})")
+  check(conversations.size >= 36 || args.size > 1, "conversations loaded (${conversations.size})")
   for (conversation in conversations) {
     val tracker = UtteranceTracker("c")
     val ids = HashMap<Int, String>()

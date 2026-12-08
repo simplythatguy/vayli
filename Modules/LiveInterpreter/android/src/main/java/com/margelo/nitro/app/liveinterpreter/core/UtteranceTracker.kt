@@ -23,12 +23,16 @@ class UtteranceTracker(private val runId: String) {
     var backlog: Backlog? = null
     /** A read-back in progress: the line whose words the session is saying back, and when its last piece came. */
     var readBack: Pair<String, Double>? = null
+    /** A sentence that began with the opening of a line said in the session's own language while a line in the other
+     * language was owed: a read-back or that line's translation, decided at its sentence end (UtteranceTracker.swift). */
+    var opening: Opening? = null
     var lastPieceMs = Double.NEGATIVE_INFINITY
     /** The session's last piece left a sentence open (text after its last sentence end). */
     var midSentence = false
   }
   class Undecided(var text: String, val firstMs: Double, var lastMs: Double, val late: String, val next: String, val onTime: List<String>)
   class Nowhere(val voiced: Boolean, val lastMs: Double)
+  class Opening(var text: String, val firstMs: Double, var lastMs: Double, val sinceLastMs: Double, val line: String)
   /** [through]: the line the sentence translated if the model skipped the late line, with the lag that reading gives. */
   class Backlog(val late: String, val lateLagMs: Double, val next: String, val through: String, val throughLagMs: Double)
   val lanes = HashMap<String, Lane>()
@@ -93,9 +97,10 @@ class UtteranceTracker(private val runId: String) {
   }
 
   /**
-   * In order (UtteranceTracker.swift): a piece of a held sentence joins it, a piece of a sentence on no line goes there too;
-   * a read-back of a line said in the session's own language goes nowhere with its voice silenced; the first sentence
-   * after an undecided one placed on no line is the late line's backlog or not; otherwise [translationTarget] decides.
+   * In order (UtteranceTracker.swift): a piece of a held sentence or a held opening joins it, a piece of a sentence on no
+   * line goes there too; a read-back of a line said in the session's own language goes nowhere with its voice silenced, a
+   * piece that only opens like one while a line in the other language is owed is held to its sentence end; the first
+   * sentence after an undecided one placed on no line is the late line's backlog or not; otherwise [translationTarget].
    */
   fun translation(raw: String, language: String, sessionTarget: String, atMs: Double, connection: Int = 0): List<TranscriptUpdate> {
     val text = SpokenLanguage.cleanTranslation(raw)
@@ -111,12 +116,17 @@ class UtteranceTracker(private val runId: String) {
     lane.lastPieceMs = atMs
     lane.midSentence = text.lastOrNull()?.let { it !in SENTENCE_ENDS } ?: false
     val ends = text.any { it in SENTENCE_ENDS }
-    val updates = ArrayList<TranscriptUpdate>()
     lane.undecided?.let { held ->
       held.text += text
       held.lastMs = atMs
       lastTranslationUsable = true
       return decideUndecided(sessionTarget, atMs, timedOut = false)
+    }
+    lane.opening?.let { held ->
+      held.text += text
+      held.lastMs = atMs
+      lastTranslationUsable = true
+      return decideOpening(sessionTarget, atMs, timedOut = false)
     }
     val nowhere = lane.nowhere
     if (nowhere != null && sinceLastMs <= CONTINUATION_GAP_MS) {
@@ -125,14 +135,33 @@ class UtteranceTracker(private val runId: String) {
       return emptyList()
     }
     lane.nowhere = null
-    readBack(text, sessionTarget, atMs, startsSentence)?.let { line ->
-      lane.readBack = Pair(line.id, atMs)
-      voicing.remove(sessionTarget)
-      lastTranslationUsable = false
-      lastUnplaced = "read-back of a line said in the session's own language; voice silenced"
-      return emptyList()
+    when (val found = readBack(text, sessionTarget, atMs, startsSentence)) {
+      is ReadBack.Line -> {
+        lane.readBack = Pair(found.utterance.id, atMs)
+        voicing.remove(sessionTarget)
+        lastTranslationUsable = false
+        lastUnplaced = "read-back of a line said in the session's own language; voice silenced"
+        return emptyList()
+      }
+      is ReadBack.Opening -> {
+        lane.readBack = null
+        lane.opening = Opening(text, atMs, atMs, sinceLastMs, found.utterance.id)
+        voicing.remove(sessionTarget)
+        lastTranslationUsable = true
+        return decideOpening(sessionTarget, atMs, timedOut = false)
+      }
+      null -> {
+        lane.readBack = null
+        return route(text, sessionTarget, atMs, atMs, ends, sinceLastMs)
+      }
     }
-    lane.readBack = null
+  }
+
+  /** Where a sentence that is not a read-back goes: the backlog question, then [translationTarget]. [firstMs]: when its
+   * first piece came (UtteranceTracker.swift `route`). */
+  private fun route(text: String, sessionTarget: String, firstMs: Double, atMs: Double, ends: Boolean, sinceLastMs: Double): List<TranscriptUpdate> {
+    val updates = ArrayList<TranscriptUpdate>()
+    val lane = lanes.getOrPut(sessionTarget) { Lane() }
     lane.backlog?.let { backlog ->
       lane.backlog = null
       val next = utterance(backlog.next)
@@ -146,18 +175,18 @@ class UtteranceTracker(private val runId: String) {
         // Both lags of that reading must be the connection's usual one (its known lag, else the first of them).
         val usual = lane.lagMs ?: backlog.throughLagMs
         val skipFits = skipped <= MAX_SKIPPED_LINES && Math.abs(backlog.throughLagMs - usual) <= LAG_SLACK_MS / 2 && afterThrough != null &&
-          atMs - afterThrough.speechStartMs >= MINIMUM_MODEL_LATENCY_MS &&
-          Math.abs((atMs - afterThrough.speechStartMs) - usual) <= LAG_SLACK_MS / 2 && fits(afterThrough, text)
+          firstMs - afterThrough.speechStartMs >= MINIMUM_MODEL_LATENCY_MS &&
+          Math.abs((firstMs - afterThrough.speechStartMs) - usual) <= LAG_SLACK_MS / 2 && fits(afterThrough, text)
         // The stall reading: the output runs ahead of the speech, which only a stalled connection catching up does.
         if (!skipFits && next.translation.isEmpty() && (!next.isTranslationFinal || next.id in awaiting) &&
-          sinceLastMs <= BACKLOG_GAP_MS && atMs - next.speechStartMs < backlog.lateLagMs - 1000 && fits(next, text)
+          sinceLastMs <= BACKLOG_GAP_MS && firstMs - next.speechStartMs < backlog.lateLagMs - 1000 && fits(next, text)
         ) {
-          return passBefore(next, atMs) + place(text, next, sessionTarget, atMs, atMs, ends)
+          return passBefore(next, sessionTarget, atMs) + place(text, next, sessionTarget, firstMs, atMs, ends)
         }
-        updates.addAll(passThrough(through, atMs))
+        updates.addAll(passThrough(through, sessionTarget, atMs))
       }
     }
-    when (val placement = translationTarget(text, sessionTarget, atMs, updates)) {
+    when (val placement = translationTarget(text, sessionTarget, firstMs, updates)) {
       is Placement.None -> {
         lastTranslationUsable = false
         unplacedTranslations += 1
@@ -165,7 +194,7 @@ class UtteranceTracker(private val runId: String) {
         if (!ends) lane.nowhere = Nowhere(false, atMs)
       }
       is Placement.Held -> {
-        lane.undecided = Undecided(text, atMs, atMs, placement.late.id, placement.next.id, placement.onTime.map { it.id })
+        lane.undecided = Undecided(text, firstMs, atMs, placement.late.id, placement.next.id, placement.onTime.map { it.id })
         voicing.remove(sessionTarget)
         lastTranslationUsable = true
         updates.addAll(decideUndecided(sessionTarget, atMs, timedOut = false))
@@ -174,9 +203,9 @@ class UtteranceTracker(private val runId: String) {
         val target = placement.utterance
         // A first piece placed by order while a newer owed line was on time too says nothing sure about the lag.
         val sure = target.translation.isNotEmpty() || utterances.none {
-          it.speechStartMs > target.speechStartMs && it.translation.isEmpty() && owes(it, sessionTarget) && isOnTime(it, sessionTarget, atMs)
+          it.speechStartMs > target.speechStartMs && it.translation.isEmpty() && owes(it, sessionTarget) && isOnTime(it, sessionTarget, firstMs)
         }
-        updates.addAll(place(text, target, sessionTarget, atMs, atMs, ends, learnsLag = sure))
+        updates.addAll(place(text, target, sessionTarget, firstMs, atMs, ends, learnsLag = sure))
       }
     }
     return updates
@@ -207,13 +236,14 @@ class UtteranceTracker(private val runId: String) {
     return listOfNotNull(update(target, isSource = false, isFinal = false, atMs = atMs))
   }
 
-  /** Owed lines no longer owed: older than [line], or up to and including it. Closed and no longer awaited. */
-  private fun passBefore(line: Utterance, atMs: Double) = pass(atMs) { it.speechStartMs < line.speechStartMs && it !== line }
-  private fun passThrough(line: Utterance, atMs: Double) = pass(atMs) { it.speechStartMs <= line.speechStartMs }
-  private fun pass(atMs: Double, older: (Utterance) -> Boolean): List<TranscriptUpdate> {
+  /** Lines the session no longer owes: every line it translates older than [line], or up to and including it. Closed and
+   * no longer awaited. A line in the session's own target language is the other session's (council round 6, Sol 1). */
+  private fun passBefore(line: Utterance, session: String, atMs: Double) = pass(session, atMs) { it.speechStartMs < line.speechStartMs && it !== line }
+  private fun passThrough(line: Utterance, session: String, atMs: Double) = pass(session, atMs) { it.speechStartMs <= line.speechStartMs }
+  private fun pass(session: String, atMs: Double, older: (Utterance) -> Boolean): List<TranscriptUpdate> {
     val updates = ArrayList<TranscriptUpdate>()
     for (utterance in utterances) {
-      if (!older(utterance) || utterance.translation.isNotEmpty() || (utterance.isTranslationFinal && utterance.id !in awaiting)) continue
+      if (!older(utterance) || !translates(utterance, session) || utterance.translation.isNotEmpty() || (utterance.isTranslationFinal && utterance.id !in awaiting)) continue
       awaiting.remove(utterance.id)
       if (!utterance.isTranslationFinal) updates.addAll(closeTranslation(utterance, atMs))
     }
@@ -236,14 +266,14 @@ class UtteranceTracker(private val runId: String) {
     val agreeing = fitting.filter { agreesOnQuestion(it.source, held.text) != false }
     if (agreeing.size == 1) fitting = agreeing
     fitting.singleOrNull()?.let { target ->
-      return passBefore(target, atMs) + place(held.text, target, sessionTarget, held.firstMs, atMs, true)
+      return passBefore(target, sessionTarget, atMs) + place(held.text, target, sessionTarget, held.firstMs, atMs, true)
     }
     unplacedTranslations += 1
     lastUnplaced = "${candidates.size} lines fit equally (a skipped line or a stalled connection); placed on none, voice heard"
     if (!ends) lane.nowhere = Nowhere(true, held.lastMs)
     val updates = ArrayList<TranscriptUpdate>()
     utterance(held.late)?.let { late ->
-      updates.addAll(passThrough(late, atMs))
+      updates.addAll(passThrough(late, sessionTarget, atMs))
       val next = utterance(held.next)
       val through = held.onTime.firstOrNull()?.let(::utterance)
       if (next != null && through != null) {
@@ -251,6 +281,32 @@ class UtteranceTracker(private val runId: String) {
       }
     }
     return updates
+  }
+
+  /**
+   * Decides a held opening at its first sentence end or after [UNDECIDED_HOLD_MS]: a read-back if the sentence is the whole
+   * of the line it began like (and asks if the line asked), or its opening of at least six words or eight Han characters;
+   * otherwise it goes where any sentence goes (UtteranceTracker.swift `decideOpening`).
+   */
+  private fun decideOpening(sessionTarget: String, atMs: Double, timedOut: Boolean): List<TranscriptUpdate> {
+    val lane = lanes[sessionTarget] ?: return emptyList()
+    val held = lane.opening ?: return emptyList()
+    val end = held.text.indexOfFirst { it in SENTENCE_ENDS }
+    if (end < 0 && !timedOut && atMs - held.firstMs < UNDECIDED_HOLD_MS) return emptyList()
+    lane.opening = null
+    val sentence = units(if (end >= 0) held.text.substring(0, end + 1) else held.text)
+    utterance(held.line)?.let { line ->
+      val words = units(line.source, LanguageFamily.of(sessionTarget))
+      val whole = sentence == words && agreesOnQuestion(line.source, held.text) != false
+      if (whole || (words.size >= sentence.size && words.subList(0, sentence.size) == sentence && atLeast(sentence, 6.0, 8.0))) {
+        if (end < 0) lane.readBack = Pair(line.id, atMs)
+        lastTranslationUsable = false
+        lastUnplaced = "read-back of a line said in the session's own language (decided at its sentence end)"
+        return emptyList()
+      }
+    }
+    lastTranslationUsable = true
+    return route(held.text, sessionTarget, held.firstMs, atMs, end >= 0, held.sinceLastMs)
   }
 
   /**
@@ -276,8 +332,26 @@ class UtteranceTracker(private val runId: String) {
   private fun isOnTime(utterance: Utterance, sessionTarget: String, atMs: Double): Boolean =
     atMs - utterance.speechStartMs <= horizon(sessionTarget) && atMs - utterance.speechStartMs >= MINIMUM_MODEL_LATENCY_MS
 
-  /** The line a piece says back (UtteranceTracker.swift `readBack`). */
-  private fun readBack(text: String, sessionTarget: String, atMs: Double, startsSentence: Boolean): Utterance? {
+  /** The oldest line in another language this session owes with no translation yet, that a piece at [atMs] is on time
+   * for and fits by length (UtteranceTracker.swift `owedOnTime`). */
+  private fun owedOnTime(text: String, sessionTarget: String, atMs: Double): Utterance? = utterances.firstOrNull {
+    translates(it, sessionTarget) && owes(it, sessionTarget) && it.translation.isEmpty() &&
+      (!it.isTranslationFinal || it.id in awaiting) && isOnTime(it, sessionTarget, atMs) && fits(it, text)
+  }
+
+  private sealed class ReadBack {
+    class Line(val utterance: Utterance) : ReadBack()
+    /** The piece opens a line said before the owed one: decided at its sentence end ([Lane.opening]). */
+    class Opening(val utterance: Utterance) : ReadBack()
+  }
+
+  /**
+   * The line a piece says back (UtteranceTracker.swift `readBack`): a read-back's sentence continues with any run of its
+   * line; a new one is decided by ownership first. While a line in the other language is owed, on time and fits, only the
+   * whole of a line said before it (agreeing on the question mark) is a read-back, and a piece that is the opening of one
+   * is held to its sentence end; otherwise the whole line, a run of two words or three Han characters, or all but one in order.
+   */
+  private fun readBack(text: String, sessionTarget: String, atMs: Double, startsSentence: Boolean): ReadBack? {
     val family = LanguageFamily.of(sessionTarget)
     val piece = units(text)
     if (piece.isEmpty() || SpokenLanguage.family(text) != family) return null
@@ -287,15 +361,20 @@ class UtteranceTracker(private val runId: String) {
       it.spokenFamily == family && it.speechStartMs > frontier && it.speechStartMs <= atMs - 300 && atMs - it.speechStartMs <= horizon
     }
     val run = lanes[sessionTarget]?.readBack
-    if (run != null && atMs - run.second <= CONTINUATION_GAP_MS) {
-      utterance(run.first)?.let { line -> if (contains(units(line.source), piece)) return line }
+    if (!startsSentence && run != null) {
+      utterance(run.first)?.let { line -> if (contains(units(line.source), piece)) return ReadBack.Line(line) }
     }
     if (!startsSentence) return null
+    owedOnTime(text, sessionTarget, atMs)?.let { owed ->
+      val earlier = lines.filter { it.speechStartMs < owed.speechStartMs }
+      earlier.lastOrNull { units(it.source, family) == piece && agreesOnQuestion(it.source, text) != false }?.let { return ReadBack.Line(it) }
+      return earlier.lastOrNull { val words = units(it.source, family); words.size > piece.size && words.subList(0, piece.size) == piece }?.let { ReadBack.Opening(it) }
+    }
     val shortest = if (family == "zh") 3 else 2
     return lines.lastOrNull { line ->
       val words = units(line.source)
       piece == words || (piece.size >= shortest && contains(words, piece)) || (piece.size >= 3 && inOrder(piece, words) >= piece.size - 1)
-    }
+    }?.let { ReadBack.Line(it) }
   }
 
   fun translationAudio(sessionTarget: String, receivedMs: Double, playedMs: Double): TimingRecord? {
@@ -313,6 +392,9 @@ class UtteranceTracker(private val runId: String) {
     val updates = ArrayList<TranscriptUpdate>()
     for (session in lanes.filterValues { lane -> lane.undecided?.let { nowMs - it.firstMs >= UNDECIDED_HOLD_MS } ?: false }.keys) {
       updates.addAll(decideUndecided(session, nowMs, timedOut = true))
+    }
+    for (session in lanes.filterValues { lane -> lane.opening?.let { nowMs - it.firstMs >= UNDECIDED_HOLD_MS } ?: false }.keys) {
+      updates.addAll(decideOpening(session, nowMs, timedOut = true))
     }
     val discarded = HashSet<String>()
     for (utterance in utterances) {
@@ -345,6 +427,9 @@ class UtteranceTracker(private val runId: String) {
     return updates
   }
 
+  /** The line is in a language the session translates (not its target's): its candidate, as in [translationTarget]. */
+  private fun translates(utterance: Utterance, session: String) = (utterance.language?.let(LanguageFamily::of) ?: "") != LanguageFamily.of(session)
+
   /** The session transcribed it in a language it translates: it heard it and owes its translation, in order. */
   private fun owes(utterance: Utterance, session: String): Boolean {
     val heard = SpokenLanguage.family(utterance.sourceBySession[session] ?: "") ?: return false
@@ -363,10 +448,7 @@ class UtteranceTracker(private val runId: String) {
    * [Placement.None]: it belongs to no open utterance.
    */
   private fun translationTarget(text: String, sessionTarget: String, atMs: Double, updates: MutableList<TranscriptUpdate>): Placement {
-    val targetFamily = LanguageFamily.of(sessionTarget)
-    val candidates = utterances.filter {
-      (!it.isTranslationFinal || it.id in awaiting) && (it.language?.let(LanguageFamily::of) ?: "") != targetFamily
-    }.toMutableList()
+    val candidates = utterances.filter { (!it.isTranslationFinal || it.id in awaiting) && translates(it, sessionTarget) }.toMutableList()
     fun onTime(utterance: Utterance) = isOnTime(utterance, sessionTarget, atMs)
     while (candidates.size > 1) {
       val oldest = candidates[0]
@@ -484,6 +566,15 @@ class UtteranceTracker(private val runId: String) {
     }
 
     fun lengthUnits(text: String): Int = units(text).size
+
+    /** The units of what a line said in one language (UtteranceTracker.swift `units(_:in:)`). */
+    fun units(text: String, family: String): List<String> = ScriptRuns.split(text).filter { it.family == family }.flatMap { units(it.text) }
+
+    /** At least [words] words or [han] Han characters, or the same share of a mix (RotationRepeat.atLeast). */
+    fun atLeast(units: List<String>, words: Double, han: Double): Boolean {
+      val count = units.count { it.codePointCount(0, it.length) == 1 && ScriptRuns.isHan(it.codePointAt(0)) }
+      return (units.size - count) / words + count / han >= 1
+    }
     const val LATE_TRANSLATION_MS = 45_000.0
     const val CAPTION_SILENCE_END_MS = 3000.0
     const val RETAINED = 200

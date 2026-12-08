@@ -78,6 +78,9 @@ final class UtteranceTracker {
     var backlog: Backlog?
     /// A read-back in progress: the line whose words the session is saying back.
     var readBack: (id: String, lastMs: Double)?
+    /// A sentence that began with the opening of a line said in the session's own language while a line in the other
+    /// language was owed: a read-back or that line's translation, decided when the sentence ends (`Opening`).
+    var opening: Opening?
     var lastPieceMs = -Double.infinity
     /// The session's last piece left a sentence open (text after its last sentence end).
     var midSentence = false
@@ -89,6 +92,15 @@ final class UtteranceTracker {
     let late: String
     let next: String
     let onTime: [String]
+  }
+  struct Opening {
+    var text: String
+    let firstMs: Double
+    var lastMs: Double
+    /// Since the piece before its first, for the backlog question if it is a translation.
+    let sinceLastMs: Double
+    /// The line it may say back.
+    let line: String
   }
   struct Backlog {
     let late: String
@@ -193,12 +205,17 @@ final class UtteranceTracker {
     lane.midSentence = text.last.map { !Self.sentenceEnds.contains($0) } ?? false
     lanes[sessionTarget] = lane
     let ends = text.contains { Self.sentenceEnds.contains($0) }
-    var updates: [TranscriptUpdate] = []
     if lanes[sessionTarget]?.undecided != nil {
       lanes[sessionTarget]?.undecided?.text += text
       lanes[sessionTarget]?.undecided?.lastMs = atMs
       lastTranslationUsable = true
       return decideUndecided(sessionTarget: sessionTarget, atMs: atMs, timedOut: false)
+    }
+    if lanes[sessionTarget]?.opening != nil {
+      lanes[sessionTarget]?.opening?.text += text
+      lanes[sessionTarget]?.opening?.lastMs = atMs
+      lastTranslationUsable = true
+      return decideOpening(sessionTarget: sessionTarget, atMs: atMs, timedOut: false)
     }
     if let nowhere = lane.nowhere, sinceLastMs <= Self.continuationGapMs {
       lanes[sessionTarget]?.nowhere = ends ? nil : (nowhere.voiced, atMs)
@@ -206,14 +223,30 @@ final class UtteranceTracker {
       return []
     }
     lanes[sessionTarget]?.nowhere = nil
-    if let line = readBack(text, sessionTarget: sessionTarget, atMs: atMs, startsSentence: startsSentence) {
+    switch readBack(text, sessionTarget: sessionTarget, atMs: atMs, startsSentence: startsSentence) {
+    case .line(let line):
       lanes[sessionTarget]?.readBack = (line.id, atMs)
       voicing[sessionTarget] = nil
       lastTranslationUsable = false
       lastUnplaced = "read-back of a line said in the session's own language; voice silenced"
       return []
+    case .opening(let line):
+      lanes[sessionTarget]?.readBack = nil
+      lanes[sessionTarget]?.opening = Opening(text: text, firstMs: atMs, lastMs: atMs, sinceLastMs: sinceLastMs, line: line.id)
+      voicing[sessionTarget] = nil
+      lastTranslationUsable = true
+      return decideOpening(sessionTarget: sessionTarget, atMs: atMs, timedOut: false)
+    case nil:
+      lanes[sessionTarget]?.readBack = nil
+      return route(text, sessionTarget: sessionTarget, firstMs: atMs, atMs: atMs, ends: ends, sinceLastMs: sinceLastMs)
     }
-    lanes[sessionTarget]?.readBack = nil
+  }
+
+  /// Where a sentence that is not a read-back goes: the backlog question first (`Lane.backlog`), then `translationTarget`.
+  /// `firstMs`: when its first piece came (a held sentence's is earlier than `atMs`).
+  private func route(_ text: String, sessionTarget: String, firstMs: Double, atMs: Double, ends: Bool, sinceLastMs: Double) -> [TranscriptUpdate] {
+    var updates: [TranscriptUpdate] = []
+    let lane = lanes[sessionTarget] ?? Lane()
     if let backlog = lane.backlog {
       lanes[sessionTarget]?.backlog = nil
       if let next = utterance(id: backlog.next), let through = utterance(id: backlog.through) {
@@ -229,20 +262,20 @@ final class UtteranceTracker {
         // Both lags of that reading must be the connection's usual one (its known lag, else the first of them).
         let usual = lane.lagMs ?? backlog.throughLagMs
         let skipFits = skipped <= Self.maxSkippedLines && abs(backlog.throughLagMs - usual) <= Self.lagSlackMs / 2 && afterThrough.map {
-          atMs - $0.speechStartMs >= Self.minimumModelLatencyMs && abs((atMs - $0.speechStartMs) - usual) <= Self.lagSlackMs / 2
+          firstMs - $0.speechStartMs >= Self.minimumModelLatencyMs && abs((firstMs - $0.speechStartMs) - usual) <= Self.lagSlackMs / 2
             && fits($0, translation: text)
         } ?? false
         // The stall reading: the output runs ahead of the speech (its lag on the next line is shorter than on the late
         // one), which only a stalled connection catching up does.
         if !skipFits, next.translation.isEmpty, !next.isTranslationFinal || awaiting.contains(next.id),
-           sinceLastMs <= Self.backlogGapMs, atMs - next.speechStartMs < backlog.lateLagMs - 1000, fits(next, translation: text) {
-          return pass(before: next, session: sessionTarget, atMs: atMs) + place(text, on: next, sessionTarget: sessionTarget, firstMs: atMs, atMs: atMs, ends: ends)
+           sinceLastMs <= Self.backlogGapMs, firstMs - next.speechStartMs < backlog.lateLagMs - 1000, fits(next, translation: text) {
+          return pass(before: next, session: sessionTarget, atMs: atMs) + place(text, on: next, sessionTarget: sessionTarget, firstMs: firstMs, atMs: atMs, ends: ends)
         }
         // Otherwise the model skipped the late line and the held sentence was `through`'s.
         updates += pass(through: through, session: sessionTarget, atMs: atMs)
       }
     }
-    switch translationTarget(text: text, sessionTarget: sessionTarget, atMs: atMs, closing: &updates) {
+    switch translationTarget(text: text, sessionTarget: sessionTarget, atMs: firstMs, closing: &updates) {
     case .none:
       lastTranslationUsable = false
       unplacedTranslations += 1
@@ -250,7 +283,7 @@ final class UtteranceTracker {
       if !ends { lanes[sessionTarget]?.nowhere = (false, atMs) }
       return updates
     case .undecided(let late, let next, let onTime):
-      lanes[sessionTarget]?.undecided = Undecided(text: text, firstMs: atMs, lastMs: atMs, late: late.id, next: next.id, onTime: onTime.map(\.id))
+      lanes[sessionTarget]?.undecided = Undecided(text: text, firstMs: firstMs, lastMs: atMs, late: late.id, next: next.id, onTime: onTime.map(\.id))
       voicing[sessionTarget] = nil
       lastTranslationUsable = true
       updates += decideUndecided(sessionTarget: sessionTarget, atMs: atMs, timedOut: false)
@@ -258,9 +291,9 @@ final class UtteranceTracker {
     case .line(let target):
       // A first piece placed by order while a newer owed line was on time too says nothing sure about the lag.
       let sure = !target.translation.isEmpty || !utterances.contains {
-        $0.speechStartMs > target.speechStartMs && $0.translation.isEmpty && owes($0, session: sessionTarget) && isOnTime($0, sessionTarget, atMs)
+        $0.speechStartMs > target.speechStartMs && $0.translation.isEmpty && owes($0, session: sessionTarget) && isOnTime($0, sessionTarget, firstMs)
       }
-      updates += place(text, on: target, sessionTarget: sessionTarget, firstMs: atMs, atMs: atMs, ends: ends, learnsLag: sure)
+      updates += place(text, on: target, sessionTarget: sessionTarget, firstMs: firstMs, atMs: atMs, ends: ends, learnsLag: sure)
       return updates
     }
   }
@@ -342,6 +375,29 @@ final class UtteranceTracker {
     return updates
   }
 
+  /// Decides a held opening once its first sentence is complete (or it waited `undecidedHoldMs`): a read-back if that
+  /// sentence is the whole of the line it began like (and asks if the line asked), or its opening of at least six words
+  /// or eight Han characters; otherwise it goes where any sentence goes. Its voice was heard meanwhile.
+  private func decideOpening(sessionTarget: String, atMs: Double, timedOut: Bool) -> [TranscriptUpdate] {
+    guard let held = lanes[sessionTarget]?.opening else { return [] }
+    let end = held.text.firstIndex { Self.sentenceEnds.contains($0) }
+    guard end != nil || timedOut || atMs - held.firstMs >= Self.undecidedHoldMs else { return [] }
+    lanes[sessionTarget]?.opening = nil
+    let sentence = RotationRepeatRule.units(end.map { String(held.text[...$0]) } ?? held.text)
+    if let line = utterance(id: held.line) {
+      let words = Self.units(line.source, in: LanguageFamily.of(sessionTarget))
+      let whole = sentence == words && Self.agreesOnQuestion(line.source, held.text) != false
+      if whole || (words.starts(with: sentence) && RotationRepeatRule.atLeast(sentence, words: 6, han: 8)) {
+        if end == nil { lanes[sessionTarget]?.readBack = (line.id, atMs) }
+        lastTranslationUsable = false
+        lastUnplaced = "read-back of a line said in the session's own language (decided at its sentence end)"
+        return []
+      }
+    }
+    lastTranslationUsable = true
+    return route(held.text, sessionTarget: sessionTarget, firstMs: held.firstMs, atMs: atMs, ends: end != nil, sinceLastMs: held.sinceLastMs)
+  }
+
   static let sentenceEnds: Set<Character> = ["。", "！", "？", ".", "!", "?"]
 
   /// Whether a translation's first sentence and the line's first sentence both ask or both state (213 of 213 sentence
@@ -377,15 +433,23 @@ final class UtteranceTracker {
   /// new read-back starts a sentence of the session's output, and what it needs depends on ownership first:
   /// - When a line in the other language is owed by this session, on time and fits the piece (`owedOnTime`), the piece is
   ///   that line's translation unless it is the whole of a line said before that owed line (and asks if the line asked,
-  ///   states if it stated), or a contiguous run of at least four words or four Han characters of one with nothing else
-  ///   (council round 6, UX-1 and Sol 2: an answer reuses its question's words, "I ate." after 你吃饭了吗？). In the probe
-  ///   runs every read-back that came while such a line was owed was a whole short line (" Yeah,", " No way.",
-  ///   " Definitely.", 没错。, " How much?", " When?", each said before the owed line); read-backs of long lines began with a
-  ///   run of 4 words or 4-5 Han characters and nothing else (" My cousin is coming", 我刚下班，, 他说明天, 你明天上午). An answer's
-  ///   translation adds what the question did not say (" Yes,", "I", 我, 对).
+  ///   states if it stated), or the opening of one, at least six words or eight Han characters, with nothing else (council
+  ///   round 6, UX-1 and Sol 2: an answer reuses its question's words, "I ate." after 你吃饭了吗？). In the probe runs every
+  ///   read-back that came while such a line was owed was a whole short line (" Yeah,", " No way.", " Definitely.", 没错。,
+  ///   " How much?", " When?", each said before the owed line). Read-backs of longer lines (none of them while a line was
+  ///   owed) began with the line's opening: 4 words or 4-5 Han characters (" My cousin is coming", 我刚下班，, 他说明天,
+  ///   你明天上午), once 16 characters. An answer can begin with the question's opening just as well (明天上午 + 我不在。 after
+  ///   明天上午你在家吗？), so only an opening longer than both is taken as a read-back here. An answer's translation adds
+  ///   what the question did not say (" Yes,", "I", 我, 对) or repeats a part from inside it (a number).
   /// - Otherwise: the whole line, or a run of two words or three Han characters, or all but one of three or more units in
   ///   order (a contraction).
-  private func readBack(_ text: String, sessionTarget: String, atMs: Double, startsSentence: Bool) -> Utterance? {
+  enum ReadBack {
+    case line(Utterance)
+    /// The piece opens a line said before the owed one: decided at its sentence end (`Lane.opening`).
+    case opening(Utterance)
+  }
+
+  private func readBack(_ text: String, sessionTarget: String, atMs: Double, startsSentence: Bool) -> ReadBack? {
     let family = LanguageFamily.of(sessionTarget)
     let piece = RotationRepeatRule.units(text)
     guard !piece.isEmpty, SpokenLanguage.family(of: text) == family else { return nil }
@@ -394,18 +458,19 @@ final class UtteranceTracker {
     let lines = utterances.filter {
       $0.spokenFamily == family && $0.speechStartMs > frontier && $0.speechStartMs <= atMs - 300 && atMs - $0.speechStartMs <= horizon
     }
-    if let run = lanes[sessionTarget]?.readBack, atMs - run.lastMs <= Self.continuationGapMs,
-       let line = utterance(id: run.id), Self.contains(RotationRepeatRule.units(line.source), piece) {
-      return line
+    // A read-back's sentence goes on while it has not ended; once it has, the next sentence is decided afresh (an answer
+    // can follow the question said back: " Noodles." after " Do you want rice or noodles?").
+    if !startsSentence, let run = lanes[sessionTarget]?.readBack, let line = utterance(id: run.id),
+       Self.contains(RotationRepeatRule.units(line.source), piece) {
+      return .line(line)
     }
     guard startsSentence else { return nil }
     if let owed = owedOnTime(text, sessionTarget: sessionTarget, atMs: atMs) {
-      return lines.last { line in
-        let words = RotationRepeatRule.units(line.source)
-        guard line.speechStartMs < owed.speechStartMs else { return false }
-        if piece == words { return Self.agreesOnQuestion(line.source, text) != false }
-        return RotationRepeatRule.atLeast(piece, words: 4, han: 4) && Self.contains(words, piece)
+      let earlier = lines.filter { $0.speechStartMs < owed.speechStartMs }
+      if let line = earlier.last(where: { Self.units($0.source, in: family) == piece && Self.agreesOnQuestion($0.source, text) != false }) {
+        return .line(line)
       }
+      return earlier.last { let words = Self.units($0.source, in: family); return words.count > piece.count && words.starts(with: piece) }.map { .opening($0) }
     }
     let shortest = family == "zh" ? 3 : 2
     return lines.last { line in
@@ -413,7 +478,7 @@ final class UtteranceTracker {
       if piece == words { return true }
       if piece.count >= shortest, Self.contains(words, piece) { return true }
       return piece.count >= 3 && Self.inOrder(piece, within: words) >= piece.count - 1
-    }
+    }.map { .line($0) }
   }
 
   /// The oldest line in another language that this session owes and has no translation for yet, that a piece at `atMs` is
@@ -434,6 +499,12 @@ final class UtteranceTracker {
   /// A piece at `atMs` can be the line's first: within `horizon` of its speech, and not before the model could have heard it.
   private func isOnTime(_ utterance: Utterance, _ sessionTarget: String, _ atMs: Double) -> Bool {
     atMs - utterance.speechStartMs <= horizon(sessionTarget) && atMs - utterance.speechStartMs >= Self.minimumModelLatencyMs
+  }
+
+  /// The units of a line said in one language: a read-back says back only what was said in the session's own language (a
+  /// line's text can begin with the end of the line before it, or mix languages).
+  static func units(_ text: String, in family: String) -> [String] {
+    ScriptRuns.split(text).filter { $0.family == family }.flatMap { RotationRepeatRule.units($0.text) }
   }
 
   static func contains(_ words: [String], _ run: [String]) -> Bool {
@@ -471,6 +542,9 @@ final class UtteranceTracker {
     var updates: [TranscriptUpdate] = []
     for (session, lane) in lanes where lane.undecided.map({ nowMs - $0.firstMs >= Self.undecidedHoldMs }) ?? false {
       updates += decideUndecided(sessionTarget: session, atMs: nowMs, timedOut: true)
+    }
+    for (session, lane) in lanes where lane.opening.map({ nowMs - $0.firstMs >= Self.undecidedHoldMs }) ?? false {
+      updates += decideOpening(sessionTarget: session, atMs: nowMs, timedOut: true)
     }
     var discarded: Set<String> = []
     for utterance in utterances {

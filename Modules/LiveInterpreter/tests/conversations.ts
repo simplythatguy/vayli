@@ -66,6 +66,19 @@ const echoes: { question: [string, string[]]; answer: [string, string[]]; asks: 
   { asks: 'en', question: ['Do you want some tea?', ['你要喝点茶吗？']], answer: ['我要喝茶。', [' I want some tea.']] },
   { asks: 'en', question: ['Can you open the door for him in the morning?', ['你早上能', '帮他开门吗？']], answer: ['可以，我早上帮他开门。', [' Yes, I can open the door', ' for him in the morning.']] },
   { asks: 'en', question: ['Did you buy twenty eggs?', ['你买了', '二十个鸡蛋吗？']], answer: ['买了二十个。', [' I bought twenty.']] },
+  // More neighbours: 了 and 吗 reused, the same verb, "Yes, …", numbers said back, an answer that is a part of the question.
+  { asks: 'zh', question: ['你洗碗了吗？', [' Did you wash', ' the dishes?']], answer: ['I washed the dishes.', ['我洗了碗。']] },
+  { asks: 'zh', question: ['你要喝茶吗？', [' Do you want tea?']], answer: ['Yes, tea please.', ['好，请给我茶。']] },
+  { asks: 'zh', question: ['你买了几个鸡蛋？', [' How many eggs', ' did you buy?']], answer: ['I bought twelve eggs.', ['我买了十二个鸡蛋。']] },
+  { asks: 'zh', question: ['你是不是明天走？', [' Are you leaving tomorrow?']], answer: ["Yes, I'm leaving tomorrow.", ['是的，我明天走。']] },
+  { asks: 'zh', question: ['房租是三千五百块吗？', [' Is the rent', ' three thousand five hundred?']], answer: ['Three thousand five hundred.', ['三千五百块。']] },
+  { asks: 'zh', question: ['明天上午你在家吗？', [' Are you home', ' tomorrow morning?']], answer: ['Tomorrow morning I am out.', ['明天上午', '我不在。']] },
+  { asks: 'en', question: ['Is the rent three thousand five hundred?', ['房租是', '三千五百吗？']], answer: ['三千五百。', [' Three thousand', ' five hundred.']] },
+  { asks: 'en', question: ['Can you open the door for him?', ['你能', '帮他开门吗？']], answer: ['帮他开门。', [' Open the door for him.']] },
+  { asks: 'en', question: ['Did you eat?', ['你吃了吗？']], answer: ['吃了。', [' I ate.']] },
+  { asks: 'en', question: ['Do you want rice or noodles?', ['你想要', '米饭还是面条？']], answer: ['面条。', [' Noodles.']] },
+  { asks: 'en', question: ['Are you tired?', ['你累了吗？']], answer: ['是的，我很累。', [' Yes, I am tired.']] },
+  { asks: 'en', question: ['Really?', ['真的吗？']], answer: ['真的。', [' Really.']] },
 ]
 const echoPair = (k: number): Line[] => {
   const pair = echoes[k % echoes.length]
@@ -212,6 +225,8 @@ const specs: Spec[] = [
   { name: 'echoing answers: roommate asks, owner answers', lines: [...[0, 1, 2, 3, 4, 5, 6].flatMap(echoPair), ...alternating(4)], spacingMs: [2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 4000, 4000, 4000, 4000], events: {}, touched: [] },
   { name: 'echoing answers: owner asks, roommate answers', lines: [...[7, 8, 9, 10, 11, 12, 13].flatMap(echoPair), ...alternating(4, 2)], spacingMs: [2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 2500, 4000, 4000, 4000, 4000, 4000], events: {}, touched: [] },
   { name: 'echoing answers said 1.8 s after the question', lines: [...[0, 7, 1, 8, 2, 9, 3, 10].flatMap(echoPair), ...alternating(4, 1)], spacingMs: [1800, 4000, 1800, 4000, 1800, 4000, 1800, 4000, 1800, 4000, 1800, 4000, 1800, 4000, 1800, 4000], events: {}, touched: [] },
+  { name: 'echoing answers: 了, 吗, the same verb, "Yes, …", numbers said back, an answer that opens like its question', lines: [...[14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25].flatMap(echoPair), ...alternating(4, 3)], spacingMs: [...Array.from({ length: 12 }, () => [1800, 4000]).flat(), 4000, 4000, 4000, 4000], lagMs: 2800, events: {}, touched: [] },
+  { name: 'a question said back in two pieces while its answer is owed (你吃饭了 + 吗？), then the answer', lines: [asLine(english[0], 'en'), ...echoPair(0), ...echoPair(1), ...alternating(4, 2)], spacingMs: [4000, 1300, 4000, 1300, 4000, 4000, 4000, 4000], lagMs: 3000, events: {}, touched: [], readBacks: { 1: ['你吃饭了', '吗？'], 3: ['你明天', '在家吗？'] } },
   // The recorded read-backs (probe runs: a session saying back a short line or a question in its own language) are still
   // caught, also while a line in the other language is owed and on time.
   { name: 'read-backs of short lines and questions while the other side is owed', lines: [asLine(chinese[0], 'zh'), asLine(['No.', ['不。']], 'en'), asLine(chinese[1], 'zh'), asLine(['How much?', ['多少钱？']], 'en'), asLine(chinese[2], 'zh'), asLine(['几点？', [' What time?']], 'zh'), asLine(['Really?', ['真的吗？']], 'en'), ...alternating(4, 3)], spacingMs: [3000, 1300, 3500, 1300, 3500, 1500, 4000, 4000, 4000, 4000, 4000], events: {}, touched: [], readBacks: { 1: [' No.'], 3: [' How much?'], 5: ['几点？'], 6: [' Really?'] } },
@@ -306,10 +321,45 @@ function randomBothSpecs(count: number, seed: number): Spec[] {
   })
 }
 
+/** `--echoes`: every echo pair with the answer 1.3-3.5 s after the question, at three lags, with the answer's translation
+ * as the model's pieces, as one piece and split after each unit; with and without the question said back by the session
+ * in its own language (whole, or its opening and then the rest); then four ordinary lines. Every line must end with
+ * exactly its own translation. */
+function echoSpecs(): Spec[] {
+  const specs: Spec[] = []
+  const splits = (pieces: string[]): string[][] => {
+    const whole = pieces.join('')
+    const units = whole.match(/[\u4e00-\u9fff]|[^\u4e00-\u9fff\s]+\s*|\s+[^\u4e00-\u9fff\s]+\s*/g) ?? [whole]
+    const cuts = Array.from({ length: units.length - 1 }, (_, k) => [units.slice(0, k + 1).join(''), units.slice(k + 1).join('')])
+    return [pieces, [whole], ...cuts]
+  }
+  echoes.forEach((pair, k) => {
+    const other = pair.asks === 'zh' ? 'en' : 'zh'
+    const question = pair.question[0]
+    const readBacks = [undefined, [` ${question}`.replace(/^ (?=[\u4e00-\u9fff])/, '')], (() => {
+      const text = ` ${question}`.replace(/^ (?=[\u4e00-\u9fff])/, '')
+      const cut = pair.asks === 'zh' ? 4 : text.split(' ', 5).join(' ').length
+      return [text.slice(0, cut), text.slice(cut)]
+    })()]
+    for (const gap of [1300, 1800, 2500, 3500]) {
+      for (const lagMs of [1600, 2400, 3000]) {
+        splits(pair.answer[1]).forEach((answerPieces, s) => {
+          readBacks.forEach((readBack, r) => {
+            const lines = [asLine(english[k % english.length], 'en'), asLine(pair.question, pair.asks), asLine([pair.answer[0], answerPieces], other), ...alternating(4, k)]
+            specs.push({ name: `echo ${k} gap ${gap} lag ${lagMs} split ${s} read-back ${r}`, lines, spacingMs: [4000, gap, 4000, 4000, 4000, 4000], lagMs, events: {}, touched: [], readBacks: readBack ? { 1: readBack } : undefined })
+          })
+        })
+      }
+    }
+  })
+  return specs
+}
+
+const echoesAt = process.argv.indexOf('--echoes')
 const randomAt = process.argv.indexOf('--random')
 const bothAt = process.argv.indexOf('--random-both')
-const random = randomAt > 0 || bothAt > 0
-const fixture = (bothAt > 0 ? randomBothSpecs(Number(process.argv[bothAt + 1]), Number(process.argv[bothAt + 2])) : randomAt > 0 ? randomSpecs(Number(process.argv[randomAt + 1]), Number(process.argv[randomAt + 2])) : specs).map(build)
+const random = randomAt > 0 || bothAt > 0 || echoesAt > 0
+const fixture = (echoesAt > 0 ? echoSpecs() : bothAt > 0 ? randomBothSpecs(Number(process.argv[bothAt + 1]), Number(process.argv[bothAt + 2])) : randomAt > 0 ? randomSpecs(Number(process.argv[randomAt + 1]), Number(process.argv[randomAt + 2])) : specs).map(build)
 const rows: string[] = []
 for (const conversation of fixture) {
   rows.push(['conversation', conversation.name, conversation.touched.join(','), conversation.skipped.join(',')].join('\t'))
@@ -323,6 +373,6 @@ for (const conversation of fixture) {
     rows.push(['step', step.at, step.kind, session, language, connection, line, text].join('\t'))
   }
 }
-const path = random ? process.argv[(bothAt > 0 ? bothAt : randomAt) + 3] : join(import.meta.dir, 'fixtures', 'conversations.tsv')
+const path = echoesAt > 0 ? process.argv[echoesAt + 1] : random ? process.argv[(bothAt > 0 ? bothAt : randomAt) + 3] : join(import.meta.dir, 'fixtures', 'conversations.tsv')
 writeFileSync(path, `${rows.join('\n')}\n`)
 console.log(`${fixture.length} conversations, ${fixture.reduce((n, c) => n + c.lines.length, 0)} lines -> ${path}`)

@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { MAX_TAIL_UNITS, REPEAT_HOLD_MS, RotationRepeat, type ReplacementEvent } from '../rotationRepeat'
+import { MAX_TAIL_UNITS, REPEAT_HOLD_MS, RotationRepeat, repeatUnits, sharesRun, type ReplacementEvent } from '../rotationRepeat'
 
 // The same cases as RotationRepeat in Modules/LiveInterpreter/tests/swift/main.swift and tests/kotlin/RotationCheck.kt.
 const out = (text: string): ReplacementEvent => ({ kind: 'output', text })
 const voice = (ms = 250): ReplacementEvent => ({ kind: 'audio', voicedMs: ms })
+const heard = (text: string): ReplacementEvent => ({ kind: 'input', text })
 
 /** Feeds events (label, event, received at) and returns the labels delivered, in order, after a final flush. */
 function replay(filter: RotationRepeat<string>, events: [string, ReplacementEvent, number][]): string[] {
@@ -120,6 +121,39 @@ describe('RotationRepeat (probe copy)', () => {
     expect(filter.deliver(out('我们'), 'fresh', 1)).toEqual(['fresh'])
     // Near the end the same length may start a run: 电影 is the old words' last two characters.
     expect(new RotationRepeat<string>(0, ['我们先吃饭，然后再打扫厨房，最后一起看电影。']).deliver(out('电影。'), 'held', 1)).toEqual([])
+  })
+  // Council round 6 (Sol 3): matching words cannot tell a replay from new words that begin the same way; the
+  // replacement's own transcript can. A replay translates audio the replacement never heard; new words are heard first.
+  test("new words said again are heard whole however they are batched (Sol's case)", () => {
+    for (const pieces of [['I will wash the dishes', ' tomorrow.'], ['I', ' will', ' wash', ' the', ' dishes', ' tomorrow.'], ['I will wash the dishes tomorrow.']]) {
+      const filter = new RotationRepeat<string>(0, ['I will wash the dishes tonight.'], ['我今晚', '洗碗。'])
+      const events: [string, ReplacementEvent, number][] = [['i1', heard('我明天'), 1000], ['i2', heard('洗碗。'), 1900], ...pieces.flatMap((piece, index): [string, ReplacementEvent, number][] => [[piece, out(piece), 2400 + index * 300], [`${piece}~`, voice(), 2450 + index * 300]])]
+      expect(replay(filter, events)).toEqual(events.map(([label]) => label))
+    }
+    const zh = new RotationRepeat<string>(0, ['我今晚洗碗。'], [' I will wash the', ' dishes tonight.'])
+    expect(replay(zh, [['i1', heard(' I will wash'), 1000], ['t1', out('我今晚'), 2000], ['t2', out('洗碗。'), 2300]])).toEqual(['i1', 't1', 't2'])
+  })
+  test('a replay with nothing heard again is still dropped', () => {
+    const filter = new RotationRepeat<string>(0, ['I will wash the dishes tonight.'], ['我今晚', '洗碗。'])
+    expect(replay(filter, [['i1', heard('我们一起'), 1000], ['t1', out('I will wash the dishes'), 2400], ['t2', out(' tonight.'), 2700], ['t3', out(' Then we can go'), 3700]])).toEqual(['i1', 't3'])
+  })
+  test('a sentence across the switch: the part said again is dropped, the new part heard', () => {
+    const filter = new RotationRepeat<string>(0, ["This weekend, let's go"], ['这个周末', '我们一起去'])
+    expect(replay(filter, [['i1', heard('超市买菜吧。'), 1100], ['t1', out("This weekend, let's go"), 2200], ['t2', out(' to the supermarket to buy groceries.'), 2600]])).toEqual(['i1', 't2'])
+  })
+  test('a new sentence with the same opening a few seconds later is heard whole', () => {
+    const filter = new RotationRepeat<string>(0, [' I bought milk and eggs this morning.'], ['我今天早上', '买了牛奶和鸡蛋。'])
+    expect(replay(filter, [['i1', heard('我今天早上'), 3000], ['i2', heard('买了面包。'), 4000], ['t1', out('I bought'), 4400], ['t2', out(' bread this morning.'), 5300]])).toEqual(['i1', 'i2', 't1', 't2'])
+  })
+  test('what is held is delivered when words are heard again; a chance two-character match lets a replay through', () => {
+    const held = new RotationRepeat<string>(0, ['I will wash the dishes tonight.'], ['我今晚洗碗。'])
+    expect(held.deliver(out('I will'), 't1', 1000)).toEqual([])
+    expect(held.deliver(heard('洗碗'), 'i1', 1100)).toEqual(['t1', 'i1'])
+    expect(held.state).toBe('done')
+    const chance = new RotationRepeat<string>(0, ['the kitchen and living room,'], ['站旁边的市场'])
+    expect(replay(chance, [['i1', heard('我们去的市'), 900], ['t1', out('the kitchen and'), 1000], ['t2', out(' living room,'), 1300]])).toEqual(['i1', 't1', 't2'])
+    expect(sharesRun(repeatUnits('我明天洗碗'), repeatUnits('我今晚洗碗'))).toBe(true)
+    expect(sharesRun(repeatUnits('我明天刷碗'), repeatUnits('我今晚洗碗'))).toBe(false)
   })
   test('the tail is bounded and the window ends the filter', () => {
     const tail = Array.from({ length: MAX_TAIL_UNITS }, (_, index) => ` w${index}`)
