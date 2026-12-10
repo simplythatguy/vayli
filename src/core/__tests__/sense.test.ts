@@ -752,6 +752,45 @@ describe('meaning in this sentence', () => {
     expect(at('坐车来。', '来')).toMatch(/come/)
   })
 
+  test("round 8: the reviewers' meanings (council round 8), with the translation and without", () => {
+    const at = (zh: string, word: string, en = '', nth = 0) => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.flatMap((token, i) => (token.text === word ? [i] : []))[nth]
+      return index === undefined ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, en).meaning
+    }
+    // Wrong even with the translation (the word sheet keeps these).
+    for (const en of ['', 'My phone is fully charged.']) expect(at('我手机充好电了。', '充好', en)).toBe('to charge fully')
+    for (const en of ['', 'Please charge it fully.']) expect(at('请把电充好。', '充好', en)).toBe('to charge fully')
+    for (const en of ['', 'I have already booked the tickets.']) expect(at('我已经订好票了。', '订', en)).toMatch(/book/)
+    expect(at('我订了个房间。', '订')).toMatch(/book/)
+    for (const en of ['', 'Turn the switch on your side.']) expect(at('你转你那边的开关。', '转', en)).toMatch(/turn/)
+    expect(at('我转你五十。', '转')).toMatch(/transfer/)
+    expect(at('微信转你了。', '转')).toMatch(/transfer/)
+    for (const en of ['', 'The food at this restaurant is very good.']) expect(at('这家店的菜很好吃。', '店', en)).toMatch(/shop|restaurant/)
+    expect(at('店的东西都很贵。', '店')).toMatch(/shop/)
+    for (const en of ['', 'Did you see that message?']) expect(at('那条消息你看了吗？', '条', en)).toMatch(/measure/)
+    expect(at('一条鱼', '条')).toMatch(/measure/)
+    expect(at('这条路不好走。', '条')).toMatch(/measure/)
+    for (const en of ['', 'He nodded.']) expect(at('他点了点头。', '点', en)).toMatch(/nod/)
+    expect(at('他点了点头。', '点头')).toBe('to nod')
+    expect(at('他看了看我。', '看')).toBe('to look at (briefly)')
+    expect(at('他看了看我。', '看', '', 1)).toBe('to look at (briefly)')
+    expect(at('我想了想。', '想')).toBe('to think (briefly)')
+    expect(at('你试了试吗？', '试')).toBe('to try (briefly)')
+    expect(at('走了走了。', '走')).not.toMatch(/briefly/)
+    // Wrong without a translation.
+    expect(at('他好能吃啊。', '好')).toMatch(/so/)
+    expect(at('你好会说话。', '好')).toMatch(/so/)
+    expect(at('把盘子洗一下。', '盘子')).toMatch(/plate/)
+    expect(at('明天要下雨。', '要')).toMatch(/going to/)
+    expect(at('我要喝水。', '要')).toBe('to want')
+    expect(at('你的爱好是什么？', '爱好')).toMatch(/hobby/)
+    expect(at('他爱好音乐。', '爱好')).toMatch(/like/)
+    expect(at('你把这个转发给我。', '转发')).toMatch(/forward/)
+    expect(at('车停在楼下了。', '停')).toMatch(/park/)
+    expect(at('雨停了。', '停')).toMatch(/stop/)
+  })
+
   test('round 7: the round-7 families and blind set by group, no translation', () => {
     const lines: string[] = []
     for (const [name, cases] of [...R7_FAMILIES, ...BLIND10_GROUPS]) {

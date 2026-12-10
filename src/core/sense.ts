@@ -774,6 +774,45 @@ function broughtHither(c: Context): boolean {
   return verbAt >= 0 && verbAt < c.before.length - 1 && !c.before.slice(verbAt + 1).some((t2) => /^(来|去)$/.test(t2.text))
 }
 
+// Round 8 (council round 8): the reviewers' everyday neighbours.
+/** Electricity or a device that is charged: 手机充好电了. */
+const CHARGED = /^(电|手机|电池|电脑|平板|充电宝|耳机|手表|电动车|电车|车)$/
+/** What is booked: a ticket, a room, a table or an order (订好票, 订个房间, 订餐). */
+const BOOKED = /^(票|机票|车票|火车票|高铁票|电影票|门票|房|房间|酒店|宾馆|民宿|桌|桌子|位|位子|座|座位|餐|外卖|单|订单|蛋糕)$/
+/** What 条 counts as an item rather than a long, thin thing: 那条消息. */
+const MESSAGE = /^(消息|短信|信息|新闻|微信|评论|留言|建议|意见|规定|理由|好消息|坏消息|语音)$/
+/** A car or a parking space: 停 is parking with one in its clause. */
+const PARKED = /^(车|汽车|电动车|自行车|摩托车|车位|停车位|停车场|车库)$/
+/** Weather that is going to happen (明天要下雨). */
+const WEATHER = /^(下雨|下雪|刮风|打雷|降温|升温|变天|起风|雨|雪|大雨|小雨|暴雨|大雪|下大雨|下小雨|下暴雨|下大雪)$/
+/** A time ahead (明天, 下周): 要 after it, with no person, is "going to". */
+const AHEAD = /^(明天|后天|大后天|今晚|明早|明晚|下午|晚上|待会|待会儿|等会|等会儿|一会儿|下周|下星期|下个月|下个星期|明年|周末|这周末|以后|将来|过几天|下次)$/
+/** What a verb said twice around 了 means: 想了想 is thinking, 试了试 trying. */
+const BRIEF_SENSE: Record<string, string> = { 想: 'to think', 试: 'to try', 看: 'to look at' }
+
+/**
+ * Verb 了 verb (看了看, 想了想, 试了试, 点了点头): one brief action. Both one-character verbs show the verb and
+ * "(briefly)"; a longer second word (点头 in 点了点头) keeps its own meaning and gives the first one its sense.
+ */
+function briefAction(c: Context): string | undefined {
+  const { tokens, index, token } = c
+  if (token.text.length !== 1) return undefined
+  const next = tokens[index + 1]
+  const after = tokens[index + 2]
+  const prev = tokens[index - 1]
+  const before = tokens[index - 2]
+  let sense: string | undefined
+  // 走了走了 "let's go, let's go" says it twice; it is not one brief action.
+  if (next?.text === '了' && next.start === token.end && after !== undefined && after.start === next.end && after.learnable && after.text.startsWith(token.text) && tokens[index + 3]?.text !== '了') {
+    sense = after.text.length > 1 ? after.gloss : (BRIEF_SENSE[token.text] ?? token.gloss)
+  } else if (prev?.text === '了' && prev.end === token.start && before !== undefined && before.end === prev.start && before.text === token.text && next?.text !== '了') {
+    sense = BRIEF_SENSE[token.text] ?? token.gloss
+  }
+  if (sense === undefined || !sense.startsWith('to ') || (AUXILIARY.has(token.text) && BRIEF_SENSE[token.text] === undefined)) return undefined
+  const shown = `${sense} (briefly)`
+  return shown.length <= MAX_MEANING_LENGTH ? shown : sense
+}
+
 const RULES: Record<string, Rule> = {
   块: (c) => pieceOrMoney(c),
   // Round 7: 划算 is a quality (the build leads with "worth it"); 挤 after a degree word is crowded (地铁里好挤).
@@ -854,6 +893,24 @@ const RULES: Record<string, Rule> = {
   花: (c) => (c.token.numbered === 'hua1' && ((c.next !== undefined && (/^(了|钱|多少|时间|不少|太多|完|光|掉|这么|那么)$/.test(c.next.text) || c.next.kind === 'number' || NUMERALS.test(c.next.text))) || c.before.some((t2) => t2.text === '钱')) ? 'to spend' : undefined),
   // 充钱, 充电, 充值, 去充一下: topping up, charging.
   充: (c) => (/^(钱|电|值|话费|卡|满|一下|好)/.test(c.next?.text ?? '') || /^(钱|电|值|话费)/.test(c.object?.text ?? '') ? 'to top up; to charge' : undefined),
+  // Round 8 (council round 8): 我手机充好电了, 请把电充好: 充 + 好 (done), which the dictionary keeps as 充好 "to
+  // substitute shoddy goods", is charging finished when electricity or a device is in the clause.
+  充好: (c) => ([...c.before, ...c.after].some((t2) => CHARGED.test(t2.text)) || c.translation.has(/ (charge|charged|charging|battery) /) ? 'to charge fully' : undefined),
+  // 我已经订好票了, 订个房间, 订餐: booking a ticket, a room, a table or an order (CC-CEDICT leads 订 with "to agree").
+  订: (c) => ([...c.before, ...c.after].some((t2) => BOOKED.test(t2.text)) || c.translation.has(/ (book|books|booked|booking|reserve|reserved|reservation) /) ? 'to book; to order' : undefined),
+  // 这家店的菜很好吃, 那家店, 店的东西: a shop or a restaurant (CC-CEDICT leads 店 with "inn; old-style hotel").
+  店: (c) => ((c.prev !== undefined && c.attached && /家$/.test(c.prev.text)) || (c.next?.text === '的' && /^(菜|东西|饭|面|衣服|老板|服务)$/.test(c.after[1]?.text ?? '')) ? 'shop; restaurant' : undefined),
+  // 那条消息, 一条短信: the measure word for messages; 一条鱼, 这条路, 那条裤子: for long, thin things (its "strip" sense
+  // matched the unit list).
+  条: (c) => (afterMeasureLead(c) ? (MESSAGE.test(c.next?.text ?? '') ? '(measure: messages, items)' : '(measure: long, thin things)') : undefined),
+  // 车停在楼下, 车停好了, 你车停哪了: parking (a car or a parking space in the clause). 雨停了 and 车停了 stay "to stop".
+  停: (c) => {
+    if (c.translation.has(/ (park|parks|parked|parking) /)) return 'to park (a car)'
+    if (![...c.before, ...c.after].some((t2) => PARKED.test(t2.text))) return undefined
+    return c.after.every((t2) => t2.particle) && !c.before.some((t2) => t2.text === '把') ? undefined : 'to park (a car)'
+  },
+  // 你的爱好是什么, 我没什么爱好: a hobby. 他爱好音乐 (a thing right after it, a person before): to like.
+  爱好: (c) => (c.next !== undefined && c.next.learnable && !c.next.particle && !SAID_OF.test(c.next.text) && c.prev !== undefined && !/^(的|个|一个|有|没有|没|什么|些|这个|那个|新)$/.test(c.prev.text) ? undefined : 'hobby; interest'),
   // 有股味儿, 一股味道: a smell.
   味儿: (c) => smellOrTaste(c),
   味: (c) => smellOrTaste(c),
@@ -887,8 +944,9 @@ const RULES: Record<string, Rule> = {
   // 打完折, 打了八折: 打折 said in two parts. 折 alone after 打 is the discount.
   折: (c) => (c.before.some((t2, i) => t2.text === '打' && i >= c.before.length - 3) || /^[一二三四五六七八九几]$/.test(c.prev?.text ?? '') ? 'discount (打折)' : undefined),
   // 我给你转了五十块, 转钱, 转账: sending money.
-  // Round 7: with WeChat or Alipay, an amount, or a person right after it (我转你五十, 微信转你了).
-  转: (c) => (c.token.numbered === 'zhuan3' && (talksMoney(c) || (c.next !== undefined && c.next.start === c.token.end && PRONOUN.test(c.next.text) && c.next.text !== '自己') || c.translation.has(/ (transfer|transferred|sent|send) /)) ? 'to transfer (money)' : undefined),
+  // Round 7: with WeChat or Alipay or an amount (我转你五十, 微信转你了). Round 8: a person right after it is not enough
+  // (你转你那边的开关 turns a switch); without money in the clause it is "to turn".
+  转: (c) => (c.token.numbered === 'zhuan3' && (talksMoney(c) || c.translation.has(/ (transfer|transferred|sent|send) /)) ? 'to transfer (money)' : undefined),
   // 这次我来, 三次, 每次: a time (the build's first sense; CC-CEDICT's measure sense reads "enumerated events: time").
   次: (c) => (afterMeasureLead(c) ? 'time; occasion' : undefined),
   // 我属狗, 你属什么？: the year one was born in (the build's first sense); before anything else, belonging.
@@ -1007,6 +1065,9 @@ const RULES: Record<string, Rule> = {
     // 你要早点睡, 要小心: advice.
     if (c.next !== undefined && /^(早|早点|多|少|小心|注意|记得|好好)/.test(c.next.text)) return 'need to; should'
     if (c.after.some((t2) => t2.text === '了')) return 'about to'
+    // Round 8: 明天要下雨, 快递明天要到: what is going to happen, weather, or a time ahead with no person said before it.
+    if (c.after.slice(0, 2).some((t2) => WEATHER.test(t2.text))) return 'going to; will'
+    if (acts(c.next) && c.before.some((t2) => AHEAD.test(t2.text)) && !c.before.some((t2) => PRONOUNS.has(t2.text) || (t2.text.length > 1 && isAddressWord(t2.text)))) return 'going to; will'
     return 'to want'
   },
   会: (c) => {
@@ -1136,6 +1197,8 @@ const RULES: Record<string, Rule> = {
     if (c.before.length === 1 && c.prev !== undefined && c.prev.learnable && !acts(c.prev) && !DEGREE_BEFORE.test(c.prev.text) && c.next?.text === '了' && c.after.every((t2) => t2.particle)) return 'ready; done'
     // 好多人, 好少: "so many", "so few".
     if (c.next !== undefined && /^(多|少)$/.test(c.next.text)) return 'so (many; much)'
+    // Round 8: 他好能吃啊, 你好会说话, 我好想去: 好 before can, know how or want to and a verb is "so".
+    if (c.next !== undefined && c.next.start === c.token.end && /^(能|会|想)$/.test(c.next.text) && acts(c.after[1]) && (c.prev === undefined || (!ATTRIBUTIVE.test(c.prev.text) && !isVerb(c.prev)))) return 'so; very'
     if (isDegree(c)) return 'so; very'
     if (c.next !== undefined && c.next.learnable && t.has(/ (so|very|really|such|quite) /)) return 'so; very'
     // 好漂亮的花！, 好大的雨: an exclamation about a thing.
@@ -1532,6 +1595,8 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
   // 三块五, 十块零五: the next unit down after a money unit.
   const tail = NUMERALS.test(token.text) ? moneyTail(context) : undefined
   if (tail !== undefined) return { meaning: tail, source: 'rule' }
+  const brief = briefAction(context)
+  if (brief !== undefined) return { meaning: brief, source: 'rule' }
   const rule = RULES[token.text]
   if (rule !== undefined) {
     const meaning = rule(context)

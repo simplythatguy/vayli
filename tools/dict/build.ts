@@ -353,6 +353,10 @@ const SENSE_OVERRIDES: Record<string, string> = {
   '语音 yu3 yin1': 'voice message; voice',
   '咸 xian2': 'salty',
   '回老家 hui2 lao3 jia1': "to go back to one's hometown",
+  // Round 8 (council round 8): 把盘子洗一下 washes the plates (盘子 led with "tray"); 转发给我 forwards a message (转发 led
+  // with "to transmit").
+  '盘子 pan2 zi5': 'plate; dish',
+  '转发 zhuan3 fa1': 'to forward (a message)',
 }
 
 /** Spoken words CC-CEDICT lacks. 好的 is also one-clause-only (below). */
