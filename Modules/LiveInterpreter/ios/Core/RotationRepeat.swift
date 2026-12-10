@@ -26,8 +26,14 @@ import Foundation
 /// translation starts of the probe runs; on the nine hand-labelled runs every line's first translation piece came at
 /// least 103 ms after the session's first transcript piece that could hold the line, 60 of 60). So a replay can be
 /// confirmed only from output that arrived before the replacement's first input piece since the switch plus
-/// `inputLeadMs`: once output arrives later than that, everything held is delivered and the filter ends. The owner may
-/// hear a repeat, never lose new words to one. No word of the input is compared.
+/// `inputLeadMs`: once output arrives later than that, everything held is delivered and the filter ends. No word of the
+/// input is compared.
+///
+/// The absence of an input transcript is not proof that output is old (council round 8, Sol Accuracy 1: fresh "Please
+/// leave the door open" with its input 300 ms later). A run confirmed while the replacement has heard nothing is held,
+/// text and voice, with everything after it, for `inputGraceMs` from the piece that confirmed it: an input piece with words
+/// in that time delivers everything in order and ends the filter (a repeat may be heard); otherwise the run is dropped as a
+/// replay and what came after it is decided as before.
 ///
 /// Audio is cut only where it is positively a repeat's: between two dropped pieces, or after a dropped piece that ends
 /// the run, less the last `voiceAheadMs` of voice before the next piece (a piece's voice can start before its text).
@@ -69,6 +75,11 @@ struct RotationRepeat<Item> {
   private var trailing: [Held]?
   private var heldSinceMs = Double.infinity
   private var sawText = false
+  /// A run confirmed as a replay before the replacement's first input: when it was confirmed (as the filter saw it, and
+  /// as the piece arrived), and the events that came after it, kept unprocessed until it is decided.
+  private var unheard: (atMs: Double, receivedMs: Double, queued: [(event: ServerEvent, item: Item, receivedMs: Double, atMs: Double)])?
+  /// The end (by arrival) of the last grace that passed with no input: what arrived before it was decided with that run.
+  private var graceEndedMs = -Double.infinity
 
   init(switchedMs: Double, oldSaid pieces: [String]) {
     self.switchedMs = switchedMs
@@ -77,8 +88,9 @@ struct RotationRepeat<Item> {
 
   var isHolding: Bool { !pending.isEmpty || trailing != nil }
 
-  /// When what is held must be decided at the latest: `holdMs` after the oldest item held.
-  var deadlineMs: Double { isHolding ? heldSinceMs + Rule.holdMs : .infinity }
+  /// When what is held must be decided at the latest: `holdMs` after the oldest item held, or `inputGraceMs` after a run
+  /// confirmed before any input.
+  var deadlineMs: Double { unheard.map { $0.atMs + Rule.inputGraceMs } ?? (isHolding ? heldSinceMs + Rule.holdMs : .infinity) }
 
   /// More output from the old connection (it keeps talking while it drains).
   mutating func oldSaid(_ text: String) {
@@ -93,6 +105,25 @@ struct RotationRepeat<Item> {
   /// (held-back events are seen when the drain ends). Returns the items to deliver now, in order.
   mutating func deliver(_ event: ServerEvent, item: Item, receivedMs: Double, atMs: Double) -> [Item] {
     var out = flush(atMs: atMs)
+    if let waiting = unheard {
+      switch event {
+      case .transcript(let kind, let text, _) where kind != .output && !Rule.units(text).isEmpty:
+        if receivedMs - waiting.receivedMs <= Rule.inputGraceMs {
+          // New speech heard in time: the run may be its translation. Everything held, in order, then the input.
+          unheard = nil
+          firstInputMs = receivedMs
+          out += releaseAll() + waiting.queued.map(\.item)
+          state = .done
+          return out + [item]
+        }
+        out += dropUnheard()
+      case .audio, .transcript(.output, _, _):
+        unheard?.queued.append((event, item, receivedMs, atMs))
+        return out
+      default:
+        return out + [item]
+      }
+    }
     if state != .done, receivedMs - switchedMs > Rule.windowMs {
       out += releaseAll()
       state = .done
@@ -109,7 +140,7 @@ struct RotationRepeat<Item> {
         state = .done
         return out + [item]
       }
-      return out + output(text, item: item, atMs: atMs)
+      return out + output(text, item: item, receivedMs: receivedMs, atMs: atMs)
     case .transcript(.input, let text, _), .transcript(.interimInput, let text, _):
       if firstInputMs == nil, !Rule.units(text).isEmpty { firstInputMs = receivedMs }
       return out + [item]
@@ -118,9 +149,11 @@ struct RotationRepeat<Item> {
     }
   }
 
-  /// Delivers what has waited `holdMs` with nothing following it.
+  /// Delivers what has waited `holdMs` with nothing following it; drops a run confirmed before any input once its grace has
+  /// passed with no input.
   mutating func flush(atMs: Double) -> [Item] {
     guard isHolding, atMs >= deadlineMs else { return [] }
+    if unheard != nil { return dropUnheard() + flush(atMs: atMs) }
     let out = releaseAll()
     runEnds = []
     runUnits = []
@@ -145,7 +178,31 @@ struct RotationRepeat<Item> {
     if heldSinceMs == .infinity { heldSinceMs = atMs }
   }
 
-  private mutating func output(_ text: String, item: Item, atMs: Double) -> [Item] {
+  /// The run confirmed before any input is a replay after all: dropped as it would have been at once, and the events that
+  /// waited behind it go through the filter in order.
+  private mutating func dropUnheard() -> [Item] {
+    guard let waiting = unheard else { return [] }
+    unheard = nil
+    graceEndedMs = waiting.receivedMs + Rule.inputGraceMs
+    dropRun(atMs: waiting.atMs)
+    var out: [Item] = []
+    for queued in waiting.queued { out += deliver(queued.event, item: queued.item, receivedMs: queued.receivedMs, atMs: queued.atMs) }
+    return out
+  }
+
+  /// Drops the current run: all its pieces and the voice between them; its last piece's audio waits for what comes next,
+  /// at most `holdMs` from `atMs`.
+  private mutating func dropRun(atMs: Double) {
+    var last = pending.removeLast()
+    let after = last.after
+    last.after = []
+    drop(pending + [last])
+    pending = []
+    trailing = after
+    heldSinceMs = atMs
+  }
+
+  private mutating func output(_ text: String, item: Item, receivedMs: Double, atMs: Double) -> [Item] {
     let units = Rule.units(text)
     if units.isEmpty {
       if trailing != nil { trailing!.append(Held(item: item, voicedMs: 0)) } else if !pending.isEmpty { addAudio(Held(item: item, voicedMs: 0)) } else { return [item] }
@@ -175,15 +232,13 @@ struct RotationRepeat<Item> {
     }
     hold(atMs)
     if Rule.isClear(runUnits), runEnds.contains(tail.count) || Rule.isLong(runUnits) {
-      // The run reaches the end of what the old connection said, or is long: all of it is a replay. Its last piece's
-      // audio waits for what comes next, at most `holdMs` from now.
-      var last = pending.removeLast()
-      let after = last.after
-      last.after = []
-      drop(pending + [last])
-      pending = []
-      trailing = after
-      heldSinceMs = atMs
+      // The run reaches the end of what the old connection said, or is long: all of it is a replay, unless the replacement
+      // has heard nothing yet and hears new words within the grace.
+      if firstInputMs == nil, receivedMs > graceEndedMs {
+        unheard = (atMs, receivedMs, [])
+      } else {
+        dropRun(atMs: atMs)
+      }
     }
     return out
   }
@@ -279,6 +334,12 @@ enum RotationRepeatRule {
   /// of the nine hand-labelled runs, `tracker/score.sh --parts --lags`; p50 about 1.3 s), and never before it (also 221 of
   /// 221 translation starts of the probe runs).
   static let inputLeadMs = 100.0
+  /// How long a run confirmed before the replacement's first input waits for that input (council round 8, Sol Accuracy 1):
+  /// output before its own input was never recorded (0 of 60 lines, 0 of 221 starts), so its input would be in the
+  /// session's next input piece, and input pieces during speech came 1,001 ms apart at p50 and 1,200 ms at p95 (2,425 gaps
+  /// under 3 s in the probe runs). Under `holdMs`. Every recorded replay came after its replacement's first input or in the
+  /// same released batch behind it, so this changes none of them.
+  static let inputGraceMs = 1200.0
 
   static func isHan(_ unit: String) -> Bool {
     unit.unicodeScalars.count == 1 && ScriptRuns.isHan(unit.unicodeScalars.first!)

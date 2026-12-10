@@ -584,6 +584,86 @@ do {
   }
 }
 
+// UtteranceTracker, council round 8: a reply in the same words as an earlier line is held as the owed line's possible
+// translation with its voice heard, also while the owed line is still being spoken (Sol UX 1, Opus 1), shown at its sentence
+// end when nothing else can own it (Opus 3); a line the model never translates no longer costs the next line its text
+// (Opus 2). The same cases as the reviewers' probes in run/council/r8-probes and tests/kotlin/TrackerLateCheck.kt.
+do {
+  /// Owner "Good night." (en, 0-800 ms, translated 晚安。 at 2,100 ms), then a Chinese reply `reply` from `replyAt` for
+  /// `replyMs`, its source 600 ms in; the English session's pieces `pieces` (time, text); the reply's line.
+  func goodNight(reply: String, replyAt: Double, replyMs: Double, pieces: [(Double, String)], tracker t: UtteranceTracker,
+                 voiced: inout [Bool], shownAt: inout Double?) -> Utterance {
+    var clock = 0.0
+    var reply_: Utterance?
+    var events: [(Double, () -> Void)] = [
+      (0, { _ = t.speechStarted(atMs: 0, sentAtMs: 40, sample: 0) }), (800, { t.speechEnded(atMs: 800, sample: 12800) }),
+      (900, { for session in ["en", "zh-Hans"] { _ = t.source(text: "Good night.", language: "en", sessionTarget: session, atMs: 900) } }),
+      (2100, { _ = t.translation(text: "晚安。", language: "zh", sessionTarget: "zh-Hans", atMs: 2100) }),
+      (replyAt, { reply_ = t.speechStarted(atMs: replyAt, sentAtMs: replyAt + 40, sample: Int64(replyAt * 16)) }),
+      (replyAt + 600, { for session in ["en", "zh-Hans"] { _ = t.source(text: reply, language: "zh", sessionTarget: session, atMs: replyAt + 600) } }),
+      (replyAt + replyMs, { t.speechEnded(atMs: replyAt + replyMs, sample: Int64((replyAt + replyMs) * 16)) }),
+    ]
+    var heard: [Bool] = []
+    for (at, text) in pieces { events.append((at, { _ = t.translation(text: text, language: "en", sessionTarget: "en", atMs: at); heard.append(t.lastTranslationUsable) })) }
+    for (at, event) in events.sorted(by: { $0.0 < $1.0 }) {
+      while clock + 50 < at { clock += 50; _ = t.tick(nowMs: clock); if shownAt == nil, reply_?.translation.isEmpty == false { shownAt = clock } }
+      event()
+      if shownAt == nil, reply_?.translation.isEmpty == false { shownAt = at }
+    }
+    voiced = heard
+    return reply_!
+  }
+  // Sol UX 1: 晚安，明天见，记得带上钥匙。, " Good night." while it is still being said, then the rest.
+  let sol = UtteranceTracker(runId: "r8a")
+  var solVoiced: [Bool] = [], solShown: Double?
+  let solReply = goodNight(reply: "晚安，明天见，记得带上钥匙。", replyAt: 1400, replyMs: 3600,
+                           pieces: [(3000, " Good night."), (4000, " See you tomorrow, remember your keys.")], tracker: sol, voiced: &solVoiced, shownAt: &solShown)
+  for at in stride(from: 5100.0, through: 15000.0, by: 100.0) { _ = sol.tick(nowMs: at) }
+  check(solVoiced == [true, true] && solReply.translation == " Good night. See you tomorrow, remember your keys.",
+        "a longer reply that opens with the earlier line's words keeps its opening, voice and text (\(solVoiced) \(solReply.translation.debugDescription))")
+  // Opus 1: 晚安。 said for 1.4 s, " Good night." 900 ms after it began (speech still open); then the next line.
+  let fast = UtteranceTracker(runId: "r8b")
+  var fastVoiced: [Bool] = [], fastShown: Double?
+  let fastReply = goodNight(reply: "晚安。", replyAt: 2600, replyMs: 1400, pieces: [(3500, " Good night.")], tracker: fast, voiced: &fastVoiced, shownAt: &fastShown)
+  let next = fast.speechStarted(atMs: 9000, sentAtMs: 9040, sample: 144000)
+  for at in stride(from: 3600.0, through: 9600.0, by: 100.0) { _ = fast.tick(nowMs: at) }
+  for session in ["en", "zh-Hans"] { _ = fast.source(text: "垃圾我倒了。", language: "zh", sessionTarget: session, atMs: 9600) }
+  fast.speechEnded(atMs: 10200, sample: 163200)
+  for at in stride(from: 9700.0, through: 11000.0, by: 100.0) { _ = fast.tick(nowMs: at) }
+  _ = fast.translation(text: " I took out the trash.", language: "en", sessionTarget: "en", atMs: 11000)
+  for at in stride(from: 11100.0, through: 30000.0, by: 100.0) { _ = fast.tick(nowMs: at) }
+  check(fastVoiced == [true] && fastReply.translation == " Good night." && next.translation == " I took out the trash.",
+        "a fast reply while its line is still said is heard and placed, and the next line keeps its text (\(fastReply.translation.debugDescription) \(next.translation.debugDescription))")
+  // Opus 3: 晚安。 ended, " Good night." 1.3 s after it began: shown with its voice, not at the horizon.
+  let timely = UtteranceTracker(runId: "r8c")
+  var timelyVoiced: [Bool] = [], timelyShown: Double?
+  let timelyReply = goodNight(reply: "晚安。", replyAt: 2600, replyMs: 700, pieces: [(3900, " Good night.")], tracker: timely, voiced: &timelyVoiced, shownAt: &timelyShown)
+  check(timelyReply.translation == " Good night." && timelyShown == 3900, "a reply in the same words is shown at its sentence end (\(String(describing: timelyShown)))")
+  // Opus 2: 晚安。 never translated; a statement 15 s later and the line after it each get their own text.
+  let skipped = UtteranceTracker(runId: "r8d")
+  var clock = 0.0
+  func until(_ at: Double) { while clock + 100 <= at { clock += 100; _ = skipped.tick(nowMs: clock) } }
+  func line(_ start: Double, _ text: String, _ language: String, _ ms: Double) -> Utterance {
+    until(start)
+    let made = skipped.speechStarted(atMs: start, sentAtMs: start + 40, sample: Int64(start * 16))
+    until(start + 600)
+    for session in ["en", "zh-Hans"] { _ = skipped.source(text: text, language: language, sessionTarget: session, atMs: start + 600) }
+    until(start + ms)
+    skipped.speechEnded(atMs: start + ms, sample: Int64((start + ms) * 16))
+    return made
+  }
+  _ = line(0, "Good night.", "en", 900)
+  until(2000); _ = skipped.translation(text: "晚安。", language: "zh", sessionTarget: "zh-Hans", atMs: 2000)
+  let never = line(2600, "晚安。", "zh", 800)
+  let statement = line(15000, "垃圾我倒了。", "zh", 1200)
+  until(17000); _ = skipped.translation(text: " I took out the trash.", language: "en", sessionTarget: "en", atMs: 17000)
+  let after = line(19000, "你吃饭了吗？", "zh", 1200)
+  until(21000); _ = skipped.translation(text: " Have you eaten?", language: "en", sessionTarget: "en", atMs: 21000)
+  until(80000)
+  check(never.translation.isEmpty && statement.translation == " I took out the trash." && after.translation == " Have you eaten?",
+        "a line never translated does not cost the next line its text (\(statement.translation.debugDescription) \(after.translation.debugDescription))")
+}
+
 // UtteranceTracker: with voice activity frozen (loudspeaker playing), caption silence ends the utterance.
 do {
   let tracker = UtteranceTracker(runId: "c")
@@ -1556,29 +1636,53 @@ do {
   var quick = RotationRepeat<String>(switchedMs: 0, oldSaid: [" I will wash the dishes tonight."])
   check(replay(&quick, [("in", heard("碗明天再刷吧"), 3000), ("out1", out(" I will wash the dishes"), 3100), ("out2", out(" tomorrow."), 3600)]) == ["in", "out1", "out2"],
         "output from the minimum lead after the first input is heard")
-  // The reviewer's late input (round 7): the first output piece 300 ms before the input that it translates. Output before
-  // its input was never recorded (0 of 60 lines, 221 of 221 translation starts), so the piece is taken as a replay and
-  // dropped; what comes after the input is heard. (This is what the rule does not survive.)
+  // The reviewer's late input (round 7, Sol round 8): the first output piece 300 ms before the input that it translates.
+  // Absence of input is not proof of a replay: the confirmed run waits `inputGraceMs` (1,200 ms) with its voice, the input
+  // comes in time, and everything is heard whole, in order.
   var lateInput = RotationRepeat<String>(switchedMs: 0, oldSaid: [" I will wash the dishes tonight."])
-  let lateKept = replay(&lateInput, [("out1", out(" I will wash the dishes"), 2500), ("in", heard("我明天会洗碗"), 2800), ("out2", out(" tomorrow."), 3500)])
-  check(lateKept == ["in", "out2"], "output before any new input is decided by the words (\(lateKept))")
+  let lateKept = replay(&lateInput, [("out1", out(" I will wash the dishes"), 2500), ("out1~", voice(500), 2550), ("in", heard("我明天会洗碗"), 2800), ("out2", out(" tomorrow."), 3500)])
+  check(lateKept == ["out1", "out1~", "in", "out2"] && lateInput.droppedPieces == 0, "output 300 ms before its input is heard whole, voice first (\(lateKept))")
+  // Sol's round 8 case: old "Please leave the door open tonight.", fresh "Please leave the door open", voice before text, its
+  // input 300 ms later: heard whole.
+  var doorOpen = RotationRepeat<String>(switchedMs: 0, oldSaid: [" Please leave the door open tonight."])
+  let doorKept = replay(&doorOpen, [("v", voice(500), 2400), ("t", out(" Please leave the door open"), 2500), ("in", heard("请让门开着"), 2800)])
+  check(doorKept == ["v", "t", "in"], "Sol's fresh words before their input are heard, voice and text (\(doorKept))")
+  // The grace is counted from the piece that confirmed the run: input 1,300 ms later is too late, and the run is dropped.
+  var tooLate = RotationRepeat<String>(switchedMs: 0, oldSaid: [" Please leave the door open tonight."])
+  let tooLateKept = replay(&tooLate, [("t", out(" Please leave the door open"), 2500), ("in", heard("请让门开着"), 3800), ("next", out(" for the cat."), 4500)])
+  check(tooLateKept == ["in", "next"] && tooLate.droppedText == " Please leave the door open", "input after the grace: the run is a replay (\(tooLateKept))")
+  // What arrives behind a run waiting for its input waits with it, in order, and is decided as before once the grace ends.
+  var behind = RotationRepeat<String>(switchedMs: 0, oldSaid: [" Please leave the door open tonight."])
+  check(behind.deliver(out(" Please leave the door open"), item: "t", receivedMs: 2500, atMs: 2500).isEmpty
+        && behind.deliver(out(" for the cat."), item: "cat", receivedMs: 2900, atMs: 2900).isEmpty
+        && behind.deadlineMs == 2500 + RotationRepeatRule.inputGraceMs
+        && behind.flush(atMs: 2500 + RotationRepeatRule.inputGraceMs) == ["cat"] && behind.droppedText == " Please leave the door open",
+        "pieces behind a run that waits for its input wait with it; at the grace's end the run is dropped and they are delivered")
   // The other direction: the Chinese session heard "I will wash the dishes tonight." and said 我今晚洗碗。
   var againZh = RotationRepeat<String>(switchedMs: 0, oldSaid: ["我今晚洗碗。"])
   let againZhKept = replay(&againZh, [("i1", heard(" I will wash", "en"), 1000), ("t1", out("我今晚", "zh"), 2000), ("t2", out("洗碗。", "zh"), 2300)])
   check(againZhKept == ["i1", "t1", "t2"], "the same in Chinese (\(againZhKept))")
-  // A replay before the replacement has heard anything is dropped; what follows its first input is heard.
+  // A replay before the replacement has heard anything, with no input within the grace, is dropped; what follows its first
+  // input is heard. With the input 600 ms after it, inside the grace, the replay is heard (a repeat, the least harm).
   var replayed = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."])
-  let replayedKept = replay(&replayed, [("t1", out("I will wash the dishes"), 2400), ("t2", out(" tonight."), 2700), ("i1", heard("我们一起"), 3000), ("t3", out(" Then we can go"), 3700)])
+  let replayedKept = replay(&replayed, [("t1", out("I will wash the dishes"), 2400), ("t2", out(" tonight."), 2700), ("i1", heard("我们一起"), 3700), ("t3", out(" Then we can go"), 4400)])
   check(replayedKept == ["i1", "t3"] && replayed.droppedText == "I will wash the dishes tonight.", "a replay is still dropped (\(replayedKept))")
+  var replayedSoon = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."])
+  let replayedSoonKept = replay(&replayedSoon, [("t1", out("I will wash the dishes"), 2400), ("t2", out(" tonight."), 2700), ("i1", heard("我们一起"), 3000), ("t3", out(" Then we can go"), 3700)])
+  check(replayedSoonKept == ["t1", "t2", "i1", "t3"], "a replay followed by new input within the grace is heard (\(replayedSoonKept))")
   // The same replay after the replacement has heard new words: heard (a repeat, the least harm).
   var replayLate = RotationRepeat<String>(switchedMs: 0, oldSaid: ["I will wash the dishes tonight."])
   let replayLateKept = replay(&replayLate, [("i1", heard("我们一起"), 1000), ("t1", out("I will wash the dishes"), 2400), ("t2", out(" tonight."), 2700)])
   check(replayLateKept == ["i1", "t1", "t2"], "a replay after the first new input is heard (\(replayLateKept))")
   // A sentence that straddles the switch: begun before it (the old connection said "This weekend, let's go"), finished after
-  // (超市买菜吧。). The part said again before the replacement's input is dropped; the new part heard.
+  // (超市买菜吧。). The part said again is heard twice when the replacement's input comes within the grace (100 ms after it:
+  // it could have been new words), dropped when the input comes later; the new part is heard either way.
   var straddle = RotationRepeat<String>(switchedMs: 0, oldSaid: ["This weekend, let's go"])
   let straddleKept = replay(&straddle, [("t1", out("This weekend, let's go"), 2200), ("i1", heard("超市买菜吧。"), 2300), ("t2", out(" to the supermarket to buy groceries."), 2600)])
-  check(straddleKept == ["i1", "t2"], "a sentence across the switch: the said-again part dropped, the new part heard (\(straddleKept))")
+  check(straddleKept == ["t1", "i1", "t2"], "a sentence across the switch, input within the grace: all heard (\(straddleKept))")
+  var straddleLate = RotationRepeat<String>(switchedMs: 0, oldSaid: ["This weekend, let's go"])
+  let straddleLateKept = replay(&straddleLate, [("t1", out("This weekend, let's go"), 2200), ("i1", heard("超市买菜吧。"), 3500), ("t2", out(" to the supermarket to buy groceries."), 3800)])
+  check(straddleLateKept == ["i1", "t2"], "a sentence across the switch, input after the grace: the said-again part dropped (\(straddleLateKept))")
   // A new sentence with the same opening a few seconds later: delivered whole.
   var sameOpening = RotationRepeat<String>(switchedMs: 0, oldSaid: [" I bought milk and eggs this morning."])
   let sameOpeningKept = replay(&sameOpening, [("i1", heard("我今天早上"), 3000), ("i2", heard("买了面包。"), 4000), ("t1", out("I bought"), 4400), ("t2", out(" bread this morning."), 5300)])

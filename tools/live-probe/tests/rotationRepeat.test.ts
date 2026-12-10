@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { MAX_TAIL_UNITS, REPEAT_HOLD_MS, RotationRepeat, type ReplacementEvent } from '../rotationRepeat'
+import { MAX_TAIL_UNITS, REPEAT_HOLD_MS, REPEAT_INPUT_GRACE_MS, RotationRepeat, type ReplacementEvent } from '../rotationRepeat'
 
 // The same cases as RotationRepeat in Modules/LiveInterpreter/tests/swift/main.swift and tests/kotlin/RotationCheck.kt.
 const out = (text: string): ReplacementEvent => ({ kind: 'output', text })
@@ -133,21 +133,43 @@ describe('RotationRepeat (probe copy)', () => {
     const zh = new RotationRepeat<string>(0, ['我今晚洗碗。'])
     expect(replay(zh, [['i1', heard(' I will wash'), 1000], ['t1', out('我今晚'), 2000], ['t2', out('洗碗。'), 2300]])).toEqual(['i1', 't1', 't2'])
   })
-  test("the reviewer's paraphrase is heard whole; output before any new input is decided by its words (round 7)", () => {
+  test("the reviewer's paraphrase is heard whole; output 300 ms before its input is heard whole too (rounds 7 and 8)", () => {
     const paraphrase = new RotationRepeat<string>(0, [' I will wash the dishes tonight.'])
     expect(replay(paraphrase, [['in', heard('碗明天再刷吧'), 3000], ['out1', out(' I will wash the dishes'), 4500], ['out2', out(' tomorrow.'), 5500]])).toEqual(['in', 'out1', 'out2'])
+    // Absence of input is not proof of a replay: the confirmed run waits the grace with its voice, and the input comes.
     const late = new RotationRepeat<string>(0, [' I will wash the dishes tonight.'])
-    expect(replay(late, [['out1', out(' I will wash the dishes'), 2500], ['in', heard('我明天会洗碗'), 2800], ['out2', out(' tomorrow.'), 3500]])).toEqual(['in', 'out2'])
+    expect(replay(late, [['out1', out(' I will wash the dishes'), 2500], ['out1~', voice(500), 2550], ['in', heard('我明天会洗碗'), 2800], ['out2', out(' tomorrow.'), 3500]]))
+      .toEqual(['out1', 'out1~', 'in', 'out2'])
+    expect(late.dropped).toEqual([])
+    // Sol's round 8 case: voice before text, its input 300 ms later.
+    const door = new RotationRepeat<string>(0, [' Please leave the door open tonight.'])
+    expect(replay(door, [['v', voice(500), 2400], ['t', out(' Please leave the door open'), 2500], ['in', heard('请让门开着'), 2800]])).toEqual(['v', 't', 'in'])
+    // Input after the grace (counted from the piece that confirmed the run): a replay.
+    const tooLate = new RotationRepeat<string>(0, [' Please leave the door open tonight.'])
+    expect(replay(tooLate, [['t', out(' Please leave the door open'), 2500], ['in', heard('请让门开着'), 3800], ['next', out(' for the cat.'), 4500]])).toEqual(['in', 'next'])
+    expect(tooLate.dropped).toEqual([' Please leave the door open'])
+    // What arrives behind a run that waits for its input waits with it, and is decided as before at the grace's end.
+    const behind = new RotationRepeat<string>(0, [' Please leave the door open tonight.'])
+    expect(behind.deliver(out(' Please leave the door open'), 't', 2500)).toEqual([])
+    expect(behind.deliver(out(' for the cat.'), 'cat', 2900)).toEqual([])
+    expect(behind.deadline).toBe(2500 + REPEAT_INPUT_GRACE_MS)
+    expect(behind.flush(2500 + REPEAT_INPUT_GRACE_MS)).toEqual(['cat'])
+    expect(behind.dropped).toEqual([' Please leave the door open'])
   })
-  test('a replay before the replacement hears anything is dropped; after it, heard', () => {
+  test('a replay before the replacement hears anything is dropped when no input comes within the grace; after it, heard', () => {
     const before = new RotationRepeat<string>(0, ['I will wash the dishes tonight.'])
-    expect(replay(before, [['t1', out('I will wash the dishes'), 2400], ['t2', out(' tonight.'), 2700], ['i1', heard('我们一起'), 3000], ['t3', out(' Then we can go'), 3700]])).toEqual(['i1', 't3'])
+    expect(replay(before, [['t1', out('I will wash the dishes'), 2400], ['t2', out(' tonight.'), 2700], ['i1', heard('我们一起'), 3700], ['t3', out(' Then we can go'), 4400]])).toEqual(['i1', 't3'])
+    // The input 600 ms after it, within the grace: the replay is heard (a repeat, the least harm).
+    const soon = new RotationRepeat<string>(0, ['I will wash the dishes tonight.'])
+    expect(replay(soon, [['t1', out('I will wash the dishes'), 2400], ['t2', out(' tonight.'), 2700], ['i1', heard('我们一起'), 3000], ['t3', out(' Then we can go'), 3700]])).toEqual(['t1', 't2', 'i1', 't3'])
     const after = new RotationRepeat<string>(0, ['I will wash the dishes tonight.'])
     expect(replay(after, [['i1', heard('我们一起'), 1000], ['t1', out('I will wash the dishes'), 2400], ['t2', out(' tonight.'), 2700]])).toEqual(['i1', 't1', 't2'])
   })
-  test('a sentence across the switch: the part said again is dropped, the new part heard', () => {
+  test('a sentence across the switch: the part said again is heard twice with the input within the grace, dropped after it', () => {
     const filter = new RotationRepeat<string>(0, ["This weekend, let's go"])
-    expect(replay(filter, [['t1', out("This weekend, let's go"), 2200], ['i1', heard('超市买菜吧。'), 2300], ['t2', out(' to the supermarket to buy groceries.'), 2600]])).toEqual(['i1', 't2'])
+    expect(replay(filter, [['t1', out("This weekend, let's go"), 2200], ['i1', heard('超市买菜吧。'), 2300], ['t2', out(' to the supermarket to buy groceries.'), 2600]])).toEqual(['t1', 'i1', 't2'])
+    const late = new RotationRepeat<string>(0, ["This weekend, let's go"])
+    expect(replay(late, [['t1', out("This weekend, let's go"), 2200], ['i1', heard('超市买菜吧。'), 3500], ['t2', out(' to the supermarket to buy groceries.'), 3800]])).toEqual(['i1', 't2'])
   })
   test('what is held is delivered with the first output after the replacement hears new words', () => {
     const held = new RotationRepeat<string>(0, ['I will wash the dishes tonight.'])

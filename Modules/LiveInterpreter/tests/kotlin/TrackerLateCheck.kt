@@ -205,6 +205,89 @@ fun main(args: Array<String>) {
     val shown = (older.sourceBySession["en"] ?: "") + "|" + (newer.sourceBySession["en"] ?: "")
     check(shown.contains("Hello.") && shown.contains("Please") && shown.indexOf("Hello.") < shown.indexOf("Please"), "no held piece lost, order kept ($shown)")
   }
+  // Council round 8 (main.swift): a reply in the same words is held with its voice heard while its line is still said, shown
+  // at its sentence end when nothing else can own it; a line never translated does not cost the next line its text.
+  run {
+    // Members are qualified with `this`: a local of main with the same name would shadow a member.
+    class Run(val subject: UtteranceTracker) {
+      var clock = 0.0
+      val voiced = ArrayList<Boolean>()
+      var shownAt: Double? = null
+      var watch: String? = null
+      fun until(at: Double) {
+        while (clock + 50 < at) {
+          clock += 50
+          this.subject.tick(clock)
+          if (shownAt == null && watch?.let { this.subject.utterance(it)?.translation?.isNotEmpty() } == true) shownAt = clock
+        }
+      }
+      fun line(start: Double, text: String, language: String, ms: Double, sourceAt: Double = start + 600): String {
+        until(start)
+        val id = this.subject.speechStarted(start, start + 40, (start * 16).toLong()).id
+        until(sourceAt)
+        for (session in listOf("en", "zh-Hans")) this.subject.source(text, language, session, sourceAt)
+        until(start + ms)
+        this.subject.speechEnded(start + ms, ((start + ms) * 16).toLong())
+        return id
+      }
+      fun said(at: Double, text: String, session: String = "en") {
+        until(at)
+        this.subject.translation(text, session, session, at)
+        if (session == "en") voiced += this.subject.lastTranslationUsable
+        if (shownAt == null && watch?.let { this.subject.utterance(it)?.translation?.isNotEmpty() } == true) shownAt = at
+      }
+    }
+    // Sol UX 1: " Good night." while 晚安，明天见，记得带上钥匙。 is still said, then the rest.
+    val sol = Run(UtteranceTracker("r8a"))
+    sol.line(0.0, "Good night.", "en", 800.0, sourceAt = 900.0)
+    sol.said(2100.0, "晚安。", "zh-Hans")
+    sol.until(1400.0)
+    val solReply = sol.subject.speechStarted(1400.0, 1440.0, 22400).id
+    sol.until(2000.0)
+    for (session in listOf("en", "zh-Hans")) sol.subject.source("晚安，明天见，记得带上钥匙。", "zh", session, 2000.0)
+    sol.said(3000.0, " Good night.")
+    sol.said(4000.0, " See you tomorrow, remember your keys.")
+    sol.until(5000.0)
+    sol.subject.speechEnded(5000.0, 80000)
+    sol.until(15000.0)
+    val solText = sol.subject.utterance(solReply)?.translation
+    check(sol.voiced == listOf(true, true) && solText == " Good night. See you tomorrow, remember your keys.", "a longer reply keeps its opening, voice and text (${sol.voiced} $solText)")
+    // Opus 1: " Good night." 900 ms after 晚安。 began, its speech still open (it ends at 4,000 ms); then the next line.
+    val fastAgain = Run(UtteranceTracker("r8b"))
+    fastAgain.line(0.0, "Good night.", "en", 800.0, sourceAt = 900.0)
+    fastAgain.said(2100.0, "晚安。", "zh-Hans")
+    fastAgain.until(2600.0)
+    val reply = fastAgain.subject.speechStarted(2600.0, 2640.0, 41600).id
+    fastAgain.until(3200.0)
+    for (session in listOf("en", "zh-Hans")) fastAgain.subject.source("晚安。", "zh", session, 3200.0)
+    fastAgain.said(3500.0, " Good night.")
+    fastAgain.until(4000.0)
+    fastAgain.subject.speechEnded(4000.0, 64000)
+    val next = fastAgain.line(9000.0, "垃圾我倒了。", "zh", 1200.0)
+    fastAgain.said(11000.0, " I took out the trash.")
+    fastAgain.until(30000.0)
+    check(fastAgain.voiced.first() && fastAgain.subject.utterance(reply)?.translation == " Good night." &&
+      fastAgain.subject.utterance(next)?.translation == " I took out the trash.", "a fast reply while its line is still said is heard and placed; the next line keeps its text")
+    // Opus 3: 晚安。 ended, " Good night." 1.3 s after it began: shown at once.
+    val timely = Run(UtteranceTracker("r8c"))
+    timely.line(0.0, "Good night.", "en", 800.0, sourceAt = 900.0)
+    timely.said(2100.0, "晚安。", "zh-Hans")
+    timely.watch = timely.line(2600.0, "晚安。", "zh", 700.0)
+    timely.said(3900.0, " Good night.")
+    check(timely.shownAt == 3900.0, "a reply in the same words is shown at its sentence end (${timely.shownAt})")
+    // Opus 2: 晚安。 never translated; a statement 15 s later and the line after it each get their own text.
+    val skipped = Run(UtteranceTracker("r8d"))
+    skipped.line(0.0, "Good night.", "en", 900.0)
+    skipped.said(2000.0, "晚安。", "zh-Hans")
+    val never = skipped.line(2600.0, "晚安。", "zh", 800.0)
+    val statement = skipped.line(15000.0, "垃圾我倒了。", "zh", 1200.0)
+    skipped.said(17000.0, " I took out the trash.")
+    val after = skipped.line(19000.0, "你吃饭了吗？", "zh", 1200.0)
+    skipped.said(21000.0, " Have you eaten?")
+    skipped.until(80000.0)
+    check(skipped.subject.utterance(never)?.translation == "" && skipped.subject.utterance(statement)?.translation == " I took out the trash." &&
+      skipped.subject.utterance(after)?.translation == " Have you eaten?", "a line never translated does not cost the next line its text")
+  }
   println("UtteranceTracker late translation and conversations (Kotlin): $passes passed, $failures failed")
   if (failures > 0) kotlin.system.exitProcess(1)
 }

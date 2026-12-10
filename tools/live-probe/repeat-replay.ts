@@ -1,6 +1,7 @@
 // Replays every recorded connection rotation through the rotation repeat filter, before (the R5 rule: words matched
 // against the old connection's output only, the replacement's input ignored) and now (rotationRepeat.ts, R7: a run is
-// confirmed only from output that arrived before the replacement's first input piece plus 100 ms). Counts, in
+// confirmed only from output that arrived before the replacement's first input piece plus 100 ms; R8: a run confirmed
+// before any input waits 1,200 ms for one, and is heard if it comes). Counts, in
 // milliseconds of voice, the repeat heard and the new words' voice cut. (R6 compared the replacement's input words with
 // the old connection's input; its figures are in docs/live-engine.md.)
 //   bun tools/live-probe/repeat-replay.ts

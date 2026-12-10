@@ -187,7 +187,8 @@ session"):
     source piece). Once it does, everything held is delivered at once, in order, and the filter ends: the owner may hear
     a repeat rather than lose new words to one. That is the intent, not a guarantee: what was measured is 0 ms of new
     voice cut on the recorded rotations, and two constructed cases still lose words under R7 (below): an output piece
-    that arrives before its own input transcript (the reviewer's input 300 ms late: " I will wash the dishes" dropped),
+    that arrives before its own input transcript (the reviewer's input 300 ms late: " I will wash the dishes" dropped; heard
+    since R8, below),
     and words said again that the replacement translates before its first input piece (taken as a replay; never
     recorded: 0 of 60 lines and 0 of 221 starts had output before input). Word matching stays as the supporting evidence (a run must still match the
     old output to be dropped). What did not decide: the time the output arrives (replays came 2.1-2.9 s after the switch
@@ -235,9 +236,33 @@ session"):
     the first input: heard; a replay before any input: dropped; the same replay after the first input: heard (a repeat);
     a sentence across the switch, said-again part before the replacement's input: dropped, new part heard; an input with no
     words (a lone mark) starts nothing. **What it does not survive:** the reviewer's late input (the first output piece
-    300 ms before the input it translates): that piece is taken as a replay and dropped, " tomorrow." heard. Output before
+    300 ms before the input it translates): that piece is taken as a replay and dropped, " tomorrow." heard (R8: heard
+    whole, next bullet). Output before
     its own input was never recorded (0 of 60 lines, 0 of 221 starts); the test keeps the case to show the behaviour. A
     replay that comes after the speaker has begun again is heard twice (the least harm), as in 14-11-18.
+  - **R8 (council round 8, Sol Accuracy 1): no input yet is not proof of a replay.** R7 still dropped output that came
+    before the replacement's first input (Sol: old "Please leave the door open tonight.", fresh "Please leave the door
+    open" with its input 300 ms later: the prefix dropped, and all 500 ms of its voice when the voice came first). Now a
+    run confirmed as a replay while the replacement has heard nothing is held, text and voice, with everything after it,
+    for `inputGraceMs` = **1,200 ms** from the piece that confirmed it. An input piece with words in that time delivers
+    everything held, in order, and ends the filter (a repeat may be heard); otherwise the run is dropped as before and
+    what waited behind it goes through the filter as it would have. Why 1,200 ms: output before its own input was never
+    recorded, so its input would be in the session's next input piece, and a session's input pieces during speech came
+    1,001 ms apart at p50 and 1,200 ms at p95 (2,425 gaps under 3 s in the probe runs); it stays under the 1.5 s hold. A
+    piece of a run that arrived before a grace that passed with no input is decided with that run (a continuation does not
+    start a grace of its own). Swift, Kotlin and the probe copy; the tests that expected the loss now expect the words
+    heard: the late input (with voice), Sol's case (voice before text), a replay with input 600 ms after it (heard, a
+    repeat) and 1,300 ms after it (dropped), the sentence across the switch with its input 100 ms later (the said-again
+    part heard twice) and 1,300 ms later (dropped).
+    **Recorded rotations** (`bun tools/live-probe/repeat-replay.ts`): every recorded replay came after its replacement's
+    first input or in the same released batch behind it, so nothing changes: repeat voice heard 5,296 ms before and after,
+    new voice cut 0 ms before and after, either 4,193 ms heard and 0 cut; 0 of 335 new text pieces held. The longest any
+    item waited rises from 444 to 1,200 ms: the simulator run 15-10-51 recorded no input at all, so its replay now waits
+    the grace before it is dropped (voice not heard either way). **What it costs:** a replay before any input that is
+    followed within 1.2 s by the replacement hearing new speech is heard twice; a fresh sentence whose output precedes its
+    input by more than 1.2 s is still dropped; and anything after a run that waits is held up to 1.2 s more (at most
+    about 2.7 s from the run's first piece). The phone run must show whether output ever precedes its own input after a
+    rotation (`input|output <target> connection <n>` log lines) and by how much.
   **Batching.** Tests in `tests/swift`, `tests/kotlin/RotationCheck.kt` and `tools/live-probe/tests/rotationRepeat.test.ts`
   split the same sentence at every piece boundary (16 splits of each English sentence, 512 and 4,096 of the Chinese
   ones), with the
@@ -629,8 +654,9 @@ for this round, so nothing below is a new live run; the Swift and Kotlin tests r
   Gemini key in rounds 5, 6 and R6B; every R6B figure is from recordings replayed offline and constructed cases.
 
 **R7: replies in the same words, the hand-over, the held opening, held source pieces** (council round 7: UX-1, item 3 of
-the fix brief, S-1, and Sol's held-source finding; Swift and Kotlin; no Gemini key, so every figure below is from recorded
-runs replayed offline or constructed conversations).
+the fix brief, S-1, and Sol's held-source finding; Swift and Kotlin, but in R7 only the 64-conversation fixture ran in
+Kotlin: every larger suite below ran in Swift only (R8 ran them all in both); no Gemini key, so every figure below is from
+recorded runs replayed offline or constructed conversations).
 
 - **A reply in the same words is a translation (UX-1).** "Good night." then 晚安。: the English session's " Good night." is
   the whole of the earlier English line, so R6 took it as a read-back while 晚安。 was owed, silenced it, and left 晚安。 owed
@@ -657,10 +683,11 @@ runs replayed offline or constructed conversations).
     reply) replace the held copy. A sentence going on in other words is the owed line's translation with the reply first
     while it still fits by length (晚安，明天见。 as " Good night," + " see you tomorrow.").
   - **Horizon.** If nothing has decided it by the owed line's horizon (4 s after the owed line's speech began, or the
-    connection's known lag plus 2.5 s when that is longer: `horizon`), the reply goes on the owed line. So the owed line
-    is never left owed by a reply: it ends at its horizon with the reply's text, not 45 s later. (`awaiting` still keeps a
-    line closed without any translation for 45 s, for run 1's 24 s late translation.) The same words arriving again after
-    the reply was placed are not added a second time.
+    connection's known lag plus 2.5 s when that is longer: `horizon`), the reply goes on the owed line. R7 said the owed
+    line was then never left owed by a reply; council round 8 showed otherwise (a reply 0.9 s after its line began found
+    no line on time, was silenced as a read-back and left the line owed, and the next line blank; see R8 below, which
+    also changes this step). (`awaiting` still keeps a line closed without any translation for 45 s, for run 1's 24 s late
+    translation.) The same words arriving again after the reply was placed are not added a second time.
   **Recorded read-backs, after:** all 52 pieces labelled as read-backs end on the same line or on none as before, in both
   segmentations (`tracker/main.swift --readbacks`, compared with 645ce91's tracker).
   **Constructed** (`conversations.ts`; fixture rows written to `tests/fixtures/conversations.tsv`): the two probes and the
@@ -715,6 +742,83 @@ runs replayed offline or constructed conversations).
 By run (R7, voice activity): mix-words 4/1/0/0, mix-overlap 1/0/0/0, ack-zh-para 1/0/0/0, ack-en-para 1/0/0/0, ack-turns
 5/0/2/0, ack-zh-spaced 7/0/0/1, ack-en-spaced 6/0/0/0, ack-short 0/4/0/0 (was 0/3/0/1), ack-questions 11/1/0/1 (was
 9/1/1/2). Parts: mix-words 5/0/0/0 (was 3/1/0/1), ack-questions 11/1/0/1, ack-zh-para 3/0/1/2, the rest as before.
+
+**R8: replies in the same words held with their voice, shown at their sentence end; a line never translated** (council
+round 8: Sol UX 1, Opus 1, 2 and 3; Swift and Kotlin, every suite below run in both; no Gemini key, so every figure is from
+recorded runs replayed offline, constructed conversations and the reviewers' probes in `run/council/r8-probes`).
+
+- **A reply that opens with, or is, an earlier line's words is held, its voice heard, while the line it translates is
+  being spoken or just spoken** (Sol UX 1: 晚安，明天见，记得带上钥匙。 lost " Good night." and its voice; Opus 1: 15 of 75 fast
+  same-word replies silenced, the next line blank). Two causes, both changed: the on-time test (`isOnTime`) began at the
+  1.2 s `minimumModelLatencyMs` although first pieces came from 885 ms, so a reply 0.9 s after its line began found no
+  owed line and was silenced; it now uses `translationHeadMinMs` (850 ms). And a whole match of an earlier line was a
+  reply only if `fitsWhole` accepted it, which needs the owed line's speech to have ended; now any whole match while a
+  line in the other language is owed and on time (and agrees on the question mark) is held (`Lane.saidAgain`). Its voice
+  is never silenced on a match alone. It is taken back as a read-back only if the owed line then gets its own, different
+  translation: the session's next sentence, when it is not a newer line's (`canGoPast`), is the rest of the reply when the
+  owed line opens with the words the earlier line was given in that language (晚安，明天见… after "Good night." was given as
+  晚安。, `opensWith`) and the sentence does not begin with the earlier line's words again (`goesOn`); otherwise it is the
+  line's own translation and the held copy was a read-back. The same test decides a sentence that goes on in other words.
+  A new sentence that only begins with the earlier line's words is held as an opening and decided at its sentence end
+  (before, a one-word prefix counted as "the same words again": " I" + " bought eggs." lost its " I"). At the owed line's
+  horizon a reply still held is decided once that line's speech has ended, and shown only if it can be its whole
+  translation (`fitsWhole`: " When?" for a 12-character line is not).
+- **Its text is shown at its sentence end** (Opus 3: about 3 s after its voice) when nothing else can own it: the owed
+  line's speech has ended and so has the sentence of this session's transcript of it (the recorded read-back 没错。 came
+  131 ms after " Could you let…" ended, with only " Could you let" transcribed, and was briefly shown until this was
+  added), it can be the line's whole translation, and no newer line is owed (`holdReply`). It is removed only if the
+  session's next sentence is the owed line's own translation (`Lane.provisional`, `takeBack`; the line is reopened if it
+  had closed); a next sentence that re-opens with the same words (" Good night," + " see you tomorrow.") replaces it.
+- **A line the model never translates no longer costs the next line its text** (Opus 2: an untranslated 晚安。 or 好的。 left a
+  statement 7-30 s later without text). The sentence held between the overdue line and a newer one and placed on no line
+  is now kept with the backlog question (`Backlog.text`): when the next sentence confirms the skip reading, or none comes
+  within `backlogGapMs` (3 s; a stalled connection catching up sends its backlog within that, which the stall reading
+  needs), it goes on the line the skip reading gives (`through`), at the usual lag and with at most two lines skipped;
+  when the stall reading is confirmed, it goes on the late line, which receives its late translation. The rule the brief
+  also named, placing the piece on the newer line at once when the connection's lag is known, its lag fits that line
+  within 1.25 s and the old line is 1.25 s past its horizon, was built and measured: it put a stalled line's late
+  translation under the next line whenever the stall was about as long as the gap between the lines, **229 more lines
+  showing another line's text** over the 3,000 random and 1,000 two-sided conversations, and it is not needed for the
+  probes (the backlog rule gives the newer line its text one sentence or 3 s later). It is not shipped.
+- **Probes** (`run/council/r8-probes`, before → after): Sol's longer reply: " Good night." silenced and the line " See you
+  tomorrow, remember your keys." → both pieces heard, the line " Good night. See you tomorrow, remember your keys.";
+  Opus q1: 15 of 75 failing → 0 of 75; Opus q5: the reply's text 4.4-4.5 s after the reply began with its voice at
+  1.3-1.8 s → with its voice; Opus q2: the statement empty at 5, 7, 9, 15 and 30 s gaps (and the reply " Good night." 900
+  ms in silenced) → every line its own text. Opus q3 is not on disk; the same case with the lag known (好的。 or 晚安。
+  untranslated, lags 1.6-2.6 s, gaps 5-30 s): 30 of 30 statements empty → 0 of 30. The four cases are tests in
+  `tests/swift/main.swift` and `tests/kotlin/TrackerLateCheck.kt`.
+- **Recorded read-backs** (`bun tools/live-probe/readbacks.ts`, `tracker/main.swift --readbacks`, now printing whether each
+  piece's voice was let through): all 52 labelled read-back pieces end on the same line or on none as before, in both
+  segmentations, and none is shown on a line at any moment where it was not before (checked on every translation
+  change). Of the 31 read-backs listed by `readbacks.ts`, the first piece's voice is now heard in **19** (voice-activity
+  lines; 11 before) and **17** (parts; 8 before): heard once, not shown, the lesser harm.
+
+| Suite (Swift; Kotlin fails the same conversations) | before (cadeb72) | R8 |
+|---|---|---|
+| fixture (`conversations.tsv`) | 64 of 64 (15 touched lines empty) | 64 of 64 (every one of 608 lines its own text) |
+| `--echoes` | 5,904 of 5,904 | 5,904 of 5,904 |
+| `--reciprocal` | 8,416 of 8,448 | 8,448 of 8,448 |
+| `--reciprocal --longer` | 4,559 of 4,992 (386 lines showing other text) | 4,773 of 4,992 (308) |
+| `--random 500`, seeds 1-6 | 499, 498, 497, 500, 499, 499 | the same |
+| `--random-both 500`, seeds 1-2 | 487, 493 | 487, 491 |
+| lines empty / showing another line's text, random (3,000) | 1,270 / 7 | 15 / 12 |
+| the same, two-sided (1,000) | 755 / 21 | 40 / 24 |
+| recorded `score.sh`, voice-activity lines | 36 / 6 / 2 / 2 | 37 / 6 / 1 / 2 (ack-turns 6/0/1/0) |
+| recorded, parts | 50 / 2 / 3 / 7 | the same |
+
+**Worse, and why:** `--longer` fails 94 conversations it passed (and passes 308 it failed): all are the variant with the
+first line said back first; the line ends with the same words and the rest after a period (" Good night. see you
+tomorrow."), the R7 residual (2), now also reached when the said-back copy is shown at the horizon, no words lost.
+`--random-both` seed 2 fails 2 it passed: a stalled line's backlog piece came 1,010 ms after a newer line began, which the
+850 ms on-time bound now counts as on time, so it is held instead of placed by order and a later short read-back (" Yes.")
+lands in front of a line's own translation; and one skip reading that misread a stall and now also places the held
+sentence. The 850 ms bound also leaves 17 stalled lines empty in the random suites and 14 in the two-sided ones that the
+1.2 s bound gave their late translation, all on the event's own line (the backlog rule then fills them or the next line).
+The recorded ack-turns line that gained its text waited 3,041 ms off screen (the backlog question settling by time). **The
+phone run must show** how soon a same-word reply's translation comes after its line begins (the 850 ms bound rests on 3 of
+59 first pieces under 1.2 s), whether the model leaves short lines untranslated and how often (the backlog rule assumes a
+skipped line is more common than a stall as long as the gap between two lines), and whether a read-back's voice heard
+once bothers the owner.
 
 **Not measured:** the real `goAway`. A probe connection held for 11.3 minutes (`idle-probe.ts`,
 680 s) received no `goAway`, so its `timeLeft` and the real lifetime are still unknown. The deadline
@@ -1308,7 +1412,8 @@ the owner's ear (10 re-translations in 37 s, table above). Talk-over detection m
 playback through.
 
 **What the engine does now** (`TalkOverDetector`, `CaptureGate` in `ios/Core/TalkOver.swift`,
-`CaptureGate.swift`; Kotlin `core/TalkOver.kt`, `core/CaptureGate.kt`):
+`CaptureGate.swift`; Kotlin `core/TalkOver.kt`, `core/CaptureGate.kt`, checked by `tests/kotlin/TalkOverCheck.kt` on the
+probe clips (29 checks); every harness figure in this section is from the Swift replay, not run in Kotlin):
 - **It compares the microphone with what the phone is playing.** Every piece of audio a voice puts on
   its player is reported with the time it plays (`TranslationVoice.onPlayerAudio`; Android
   `onTrackAudio`, re-announced when a paused track resumes) and becomes the detector's reference.
@@ -1328,7 +1433,11 @@ playback through.
     20 dB a second. Clipped frames neither decide nor teach.
   - The phone's volume changing, or earbuds connecting or disconnecting, makes the bands learn again
     (`relearn`; the engine's own speaker/earbud switches do not).
-- **The sessions hear the talker from the first word, without the phone's echo (R7).** While the
+- **The EN session hears the talker from close to the first word, with most of the phone's echo subtracted, once the
+  echo path is learned (R7; qualified in R8).** Only on the warm path: a reply in the first seconds of the phone's speech
+  in a run, or after a new room position invalidates a stored path, is not protected (cold misses below). The
+  subtraction also removes part of the talker (turn frames within 6 dB of their level: 55–95%; reactions 19–81%), and
+  residual echo stays 9–23 dB under the reply; what Gemini makes of either is not measured. While the
   loudspeaker is audible, the chunks the EN session would get as silence wait up to 300 ms (`CaptureGate`;
   the ZH session gets them at once, and nothing waits when the speaker is silent). When talk-over is
   decided, the waiting chunks from 200 ms before its onset go out, and the voice detector runs on them, so
@@ -1413,6 +1522,10 @@ of onsets is unchanged; these are what follows an onset. Offline models, not an 
 | first-word loss of turns, p50 per placement, before R7 → now | 0 → 0–10 · 0 → 10–30 ms · 0–40 → 20–210 ms | 0 → 0–10 · 0 → 20–40 · 0–80 → 20–190 ms |
 | turn frames reaching the EN session within 6 dB of their level, before R7 → now | 97–99 → 87–95% · 94–98 → 72–88% · 83–93 → 59–84% | 97–99 → 88–95% · 90–95 → 73–87% · 77–91 → 55–83% |
 | reaction frames within 6 dB, before R7 → now | 87–96 → 69–70% · 80–88 → 46–57% · 63–87 → 26–43% | 92–100 → 70–81% · 67–85 → 42–58% · 44–77 → 19–42% |
+
+Summed over both models and the three levels, **141 of 187 long replies stop the phone in the harness, so 46 of 187 do
+not** (164 of 187 stopped it before R7). The earlier text and the coordinator's notes said 23, which is only the increase
+(164 − 141).
 
 - **The echo the EN session hears** (the loop): on pure playback the subtraction removes 22 / 26 / 30 dB of the
   echo's energy (harness −12 / −6 / 0) and 21 / 25 / 26 dB (room); 10 ms frames of echo at the voice detector's

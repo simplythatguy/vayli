@@ -81,6 +81,8 @@ var heardAt: [String: Double] = [:]
 /// Per session: when each of its input pieces arrived.
 var inputArrivals: [String: [Double]] = [:]
 var pieceState: [[(line: Int, startMs: Double, heardMs: Double?)]] = []
+/// Per piece (same index as `pieces`): whether its voice was let through (`lastTranslationUsable` right after it).
+var pieceVoiced: [Bool] = []
 func say(_ line: String) { if !summaryOnly { print(line) } }
 /// Attributes what each line's translation gained to the earliest run of unplaced pieces of that session that spells it.
 func attribute(since before: [String: String], atMs: Double) {
@@ -139,6 +141,7 @@ for (at, item) in items {
       tracker.utterance(id: id).map { (index + 1, $0.speechStartMs, heardAt["\(session) \(id)"]) }
     })
     _ = tracker.translation(text: text, language: language, sessionTarget: session, atMs: at)
+    pieceVoiced.append(tracker.lastTranslationUsable)
     attribute(since: before, atMs: at)
     let grew = tracker.utterances.filter { $0.translation != (before[$0.id] ?? "") }.map { index($0.id) }
     say(String(format: "%7.0f %@ %@ -> %@", at, session, text.debugDescription, grew.isEmpty ? "-" : grew.joined(separator: ",")))
@@ -166,10 +169,11 @@ if let oraclePath {
     return found
   }
   if arguments.contains("--readbacks") {
-    // Where every piece labelled as a possible read-back ended up: on no line (silenced or dropped), or on which line.
-    for piece in pieces where label(piece).readBack {
-      print(String(format: "readback %@ %@ %.0f %@ -> %@", URL(fileURLWithPath: arguments[2]).deletingPathExtension().lastPathComponent,
-                   piece.session, piece.at, piece.text.debugDescription, piece.placedOn.map(index) ?? "none"))
+    // Where every piece labelled as a possible read-back ended up: on no line (silenced or dropped), or on which line; and
+    // whether its voice was heard.
+    for (k, piece) in pieces.enumerated() where label(piece).readBack {
+      print(String(format: "readback %@ %@ %.0f %@ -> %@ voice %@", URL(fileURLWithPath: arguments[2]).deletingPathExtension().lastPathComponent,
+                   piece.session, piece.at, piece.text.debugDescription, piece.placedOn.map(index) ?? "none", pieceVoiced[k] ? "heard" : "silenced"))
     }
   }
   if lagsMode {

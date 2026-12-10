@@ -14,7 +14,10 @@ package com.margelo.nitro.app.liveinterpreter.core
  * other event pass. A replay translates audio the replacement never transcribes, while new words are transcribed before
  * they are translated (at least 103 ms before, 60 of 60 labelled lines): a run can be confirmed only from output that
  * arrived before the replacement's first input piece plus [INPUT_LEAD_MS]; later output ends the filter and everything
- * held is delivered (council round 7, A-1). No word of the input is compared. Pure.
+ * held is delivered (council round 7, A-1). No word of the input is compared. A run confirmed before the replacement has
+ * heard anything is held, text and voice, with everything after it, for [INPUT_GRACE_MS] from the piece that confirmed
+ * it: an input piece with words in that time delivers everything in order and ends the filter; otherwise the run is
+ * dropped and what came after it is decided as before (council round 8, Sol Accuracy 1). Pure.
  */
 class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
   enum class State { UNDECIDED, REPEATING, DONE }
@@ -50,14 +53,24 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
   var firstInputMs: Double? = null
     private set
 
+  /** An event that came behind a run waiting for the replacement's first input. */
+  private class Queued<T>(val event: ServerEvent, val item: T, val receivedMs: Double, val atMs: Double)
+  /** A run confirmed as a replay before the replacement's first input: when it was confirmed (as the filter saw it, and as
+   * the piece arrived), and the events that came after it, kept unprocessed until it is decided. */
+  private class Unheard<T>(val atMs: Double, val receivedMs: Double, val queued: MutableList<Queued<T>> = ArrayList())
+  private var unheard: Unheard<T>? = null
+  /** The end (by arrival) of the last grace that passed with no input: what arrived before it was decided with that run. */
+  private var graceEndedMs = Double.NEGATIVE_INFINITY
+
   init {
     oldSaid.forEach(::oldSaid)
   }
 
   val isHolding: Boolean get() = pending.isNotEmpty() || trailing != null
 
-  /** When what is held must be decided at the latest: [HOLD_MS] after the oldest item held. */
-  val deadlineMs: Double get() = if (isHolding) heldSinceMs + HOLD_MS else Double.POSITIVE_INFINITY
+  /** When what is held must be decided at the latest: [HOLD_MS] after the oldest item held, or [INPUT_GRACE_MS] after a
+   * run confirmed before any input. */
+  val deadlineMs: Double get() = unheard?.let { it.atMs + INPUT_GRACE_MS } ?: if (isHolding) heldSinceMs + HOLD_MS else Double.POSITIVE_INFINITY
 
   /** More output from the old connection (it keeps talking while it drains). */
   fun oldSaid(text: String) {
@@ -74,6 +87,29 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
    */
   fun deliver(event: ServerEvent, item: T, receivedMs: Double, atMs: Double): List<T> {
     val out = ArrayList(flush(atMs))
+    val waiting = unheard
+    if (waiting != null) {
+      val isOutput = event is ServerEvent.Transcript && event.kind == ServerEvent.TranscriptKind.OUTPUT
+      when {
+        event is ServerEvent.Transcript && !isOutput && units(event.text).isNotEmpty() -> {
+          if (receivedMs - waiting.receivedMs <= INPUT_GRACE_MS) {
+            // New speech heard in time: the run may be its translation. Everything held, in order, then the input.
+            unheard = null
+            firstInputMs = receivedMs
+            out += releaseAll()
+            out += waiting.queued.map { it.item }
+            state = State.DONE
+            return out + item
+          }
+          out += dropUnheard()
+        }
+        event is ServerEvent.Audio || isOutput -> {
+          waiting.queued.add(Queued(event, item, receivedMs, atMs))
+          return out
+        }
+        else -> return out + item
+      }
+    }
     if (state != State.DONE && receivedMs - switchedMs > WINDOW_MS) {
       out += releaseAll()
       state = State.DONE
@@ -93,7 +129,7 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
           state = State.DONE
           out + item
         } else {
-          out + output(event.text, item, atMs)
+          out + output(event.text, item, receivedMs, atMs)
         }
       }
       event is ServerEvent.Transcript -> {
@@ -104,9 +140,11 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
     }
   }
 
-  /** Delivers what has waited [HOLD_MS] with nothing following it. */
+  /** Delivers what has waited [HOLD_MS] with nothing following it; drops a run confirmed before any input once its grace
+   * has passed with no input. */
   fun flush(atMs: Double): List<T> {
     if (!isHolding || atMs < deadlineMs) return emptyList()
+    if (unheard != null) return dropUnheard() + flush(atMs)
     val out = releaseAll()
     runEnds = emptyList()
     runUnits = emptyList()
@@ -129,7 +167,26 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
     if (heldSinceMs == Double.POSITIVE_INFINITY) heldSinceMs = atMs
   }
 
-  private fun output(text: String, item: T, atMs: Double): List<T> {
+  /** The run confirmed before any input is a replay after all: dropped, and the events that waited behind it go through
+   * the filter in order. */
+  private fun dropUnheard(): List<T> {
+    val waiting = unheard ?: return emptyList()
+    unheard = null
+    graceEndedMs = waiting.receivedMs + INPUT_GRACE_MS
+    dropRun(waiting.atMs)
+    return waiting.queued.flatMap { deliver(it.event, it.item, it.receivedMs, it.atMs) }
+  }
+
+  /** Drops the current run; its last piece's audio waits for what comes next, at most [HOLD_MS] from [atMs]. */
+  private fun dropRun(atMs: Double) {
+    val last = pending.removeAt(pending.size - 1)
+    drop(pending + Piece(before = last.before, text = last.text))
+    pending = ArrayList()
+    trailing = last.after
+    heldSinceMs = atMs
+  }
+
+  private fun output(text: String, item: T, receivedMs: Double, atMs: Double): List<T> {
     val units = units(text)
     if (units.isEmpty()) {
       val trail = trailing
@@ -163,13 +220,9 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
     }
     hold(atMs)
     if (isClear(runUnits) && (runEnds.contains(tail.size) || isLong(runUnits))) {
-      // The run reaches the end of what the old connection said, or is long: all of it is a replay. Its last piece's
-      // audio waits for what comes next, at most [HOLD_MS] from now.
-      val last = pending.removeAt(pending.size - 1)
-      drop(pending + Piece(before = last.before, text = last.text))
-      pending = ArrayList()
-      trailing = last.after
-      heldSinceMs = atMs
+      // The run reaches the end of what the old connection said, or is long: all of it is a replay, unless the replacement
+      // has heard nothing yet and hears new words within the grace.
+      if (firstInputMs == null && receivedMs > graceEndedMs) unheard = Unheard(atMs, receivedMs) else dropRun(atMs)
     }
     return out
   }
@@ -254,6 +307,10 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
     const val VOICE_AHEAD_MS = 850.0
     /** Output this long after the replacement's first input piece can translate new words (measured minimum 103 ms). */
     const val INPUT_LEAD_MS = 100.0
+    /** How long a run confirmed before the replacement's first input waits for that input (council round 8, Sol Accuracy 1):
+     * output before its own input was never recorded, so its input would be in the session's next input piece, and input
+     * pieces during speech came 1,001 ms apart at p50 and 1,200 ms at p95 (2,425 gaps under 3 s in the probe runs). */
+    const val INPUT_GRACE_MS = 1200.0
 
     fun isHan(unit: String): Boolean = unit.codePointCount(0, unit.length) == 1 && ScriptRuns.isHan(unit.codePointAt(0))
 

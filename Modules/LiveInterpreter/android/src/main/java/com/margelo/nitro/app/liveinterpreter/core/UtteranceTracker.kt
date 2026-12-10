@@ -32,6 +32,9 @@ class UtteranceTracker(private val runId: String) {
     var saidAgain: SaidAgain? = null
     /** The last reply in the same words placed on its line: (the line said before, the line it went on). */
     var replied: Pair<String, String>? = null
+    /** A reply in the same words shown at its sentence end before anything else came for its line ([holdReply]): taken back
+     * if the session's next sentence is that line's own, different translation (UtteranceTracker.swift `Lane.provisional`). */
+    var provisional: Provisional? = null
     /** A translation whose line depends on where this session's held source piece goes ([heldSources]); routed once that
      * piece is placed (UtteranceTracker.swift `Lane.waiting`). */
     var waiting: Waiting? = null
@@ -48,8 +51,14 @@ class UtteranceTracker(private val runId: String) {
    * `SaidAgain`). [shown]: the same words again after the reply was placed, run to their sentence end. */
   class SaidAgain(var text: String, val firstMs: Double, var lastMs: Double, val sinceLastMs: Double, val line: String, val owed: String, val shown: Boolean = false)
   class Waiting(var text: String, val firstMs: Double, var lastMs: Double, val sinceLastMs: Double)
-  /** [through]: the line the sentence translated if the model skipped the late line, with the lag that reading gives. */
-  class Backlog(val late: String, val lateLagMs: Double, val next: String, val through: String, val throughLagMs: Double)
+  /** [text]: the owed line's translation when the reply was shown. */
+  class Provisional(val owed: String, val line: String, val text: String)
+  /** [through]: the line the sentence translated if the model skipped the late line, with the lag that reading gives. [text]:
+   * the sentence placed on no line, kept for the line the reading gives it (UtteranceTracker.swift `Backlog`). */
+  class Backlog(
+    val late: String, val lateLagMs: Double, val next: String, val through: String, val throughLagMs: Double,
+    var text: String, val firstMs: Double, var lastMs: Double,
+  )
   val lanes = HashMap<String, Lane>()
   /** Translations placed on no line, and why the last one was not (null when it was): the engine logs both. */
   var unplacedTranslations = 0
@@ -310,8 +319,22 @@ class UtteranceTracker(private val runId: String) {
       val owed = utterance(replied.second)
       if (owed != null && words.isNotEmpty() && readBackUnits(owed.translation) == words && startsWith(words, readBackUnits(text))) {
         lane.saidAgain = if (ends) null else SaidAgain(text, atMs, atMs, sinceLastMs, replied.first, replied.second, shown = true)
+        if (ends) lane.provisional = null
         lastTranslationUsable = true
         return emptyList()
+      }
+    }
+    val shown = lane.provisional
+    if (startsSentence && lane.saidAgain == null && shown != null) {
+      lane.provisional = null
+      // A reply shown early; a new sentence that is neither a newer line's nor the rest of the reply is the owed line's own
+      // translation: the reply was the earlier line said back and is taken off the line (UtteranceTracker.swift).
+      val owed = utterance(shown.owed)
+      val line = utterance(shown.line)
+      if (owed != null && line != null && owed.translation == shown.text && !canGoPast(owed, text, sessionTarget, atMs) &&
+        !goesOn(owed, line, text, sessionTarget)
+      ) {
+        takeBack(owed, sessionTarget)
       }
     }
     lane.saidAgain?.let { held ->
@@ -321,35 +344,63 @@ class UtteranceTracker(private val runId: String) {
         if (startsWith(words, readBackUnits(held.text + text))) {
           held.text += text
           held.lastMs = atMs
-          if (held.shown && ends) lane.saidAgain = null
-          lastTranslationUsable = true
-          return emptyList()
+          if (held.shown) {
+            if (ends) {
+              lane.saidAgain = null
+              lane.provisional = null
+            }
+            lastTranslationUsable = true
+            return emptyList()
+          }
+          return holdReply(held, sessionTarget, atMs)
         }
-        // It goes on in other words: the owed line's translation, the reply first when the whole still fits it by length.
+        // It goes on in other words: the owed line's translation, the reply first when the owed line opens with the earlier
+        // line's words and the whole still fits it by length (UtteranceTracker.swift).
         lane.saidAgain = null
         val owed = utterance(held.owed)
         if (held.shown && owed != null) {
           lastTranslationUsable = true
+          val provisional = lane.provisional
+          lane.provisional = null
+          // A reply shown early is replaced by this whole sentence, the line's own translation with its opening.
+          if (provisional != null && provisional.owed == owed.id && owed.translation == provisional.text) {
+            takeBack(owed, sessionTarget)
+            return place(held.text + text, owed, sessionTarget, held.firstMs, atMs, ends)
+          }
           return place(text, owed, sessionTarget, atMs, atMs, ends)
         }
-        if (owed != null && lengthUnits(held.text + text) <= MAX_LENGTH_RATIO * lengthUnits(owed.source) + LENGTH_SLACK_UNITS) {
+        val line = utterance(held.line)
+        if (owed != null && line != null && opensWith(owed, line) &&
+          lengthUnits(held.text + text) <= MAX_LENGTH_RATIO * lengthUnits(owed.source) + LENGTH_SLACK_UNITS
+        ) {
           updates.addAll(placeReply(held, owed, sessionTarget, atMs))
         }
-      } else if (words.isNotEmpty() && startsWith(words, readBackUnits(text))) {
+      } else if (words.isNotEmpty() && words == readBackUnits(text)) {
         // The same words again: the first was the line said back, this is the reply. Held in its place, from now.
-        lane.saidAgain = SaidAgain(text, atMs, atMs, sinceLastMs, held.line, held.owed)
+        return holdReply(SaidAgain(text, atMs, atMs, sinceLastMs, held.line, held.owed), sessionTarget, atMs)
+      } else if (words.isNotEmpty() && startsWith(words, readBackUnits(text))) {
+        // Their opening: the same words again in pieces, or an answer that opens like the line; decided at its sentence end.
+        lane.saidAgain = null
+        lane.opening = Opening(text, atMs, atMs, sinceLastMs, held.line, held.owed)
+        voicing.remove(sessionTarget)
         lastTranslationUsable = true
-        return emptyList()
+        return decideOpening(sessionTarget, atMs, timedOut = false)
       } else if (readBack(text, sessionTarget, atMs, startsSentence = true) == null) {
-        // A new sentence that is not a read-back decides it: the reply is the owed line's when this can be a newer line's.
+        // A new sentence that is not a read-back decides it: the reply is the owed line's when this can be a newer line's, or
+        // is the rest of the reply (the owed line opens with the earlier line's words); otherwise it was a read-back.
         lane.saidAgain = null
         val owed = utterance(held.owed)
-        if (owed != null && canGoPast(owed, text, sessionTarget, atMs)) updates.addAll(placeReply(held, owed, sessionTarget, atMs))
+        val line = utterance(held.line)
+        if (owed != null && (canGoPast(owed, text, sessionTarget, atMs) || (line != null && goesOn(owed, line, text, sessionTarget)))) {
+          updates.addAll(placeReply(held, owed, sessionTarget, atMs))
+        }
       }
     }
     val nowhere = lane.nowhere
     if (nowhere != null && sinceLastMs <= CONTINUATION_GAP_MS) {
       lane.nowhere = if (ends) null else Nowhere(nowhere.voiced, atMs)
+      // The rest of a sentence the backlog question keeps ([Backlog.text]).
+      lane.backlog?.let { if (nowhere.voiced) { it.text += text; it.lastMs = atMs } }
       lastTranslationUsable = nowhere.voiced
       return updates
     }
@@ -364,10 +415,8 @@ class UtteranceTracker(private val runId: String) {
       }
       is ReadBack.Said -> {
         lane.readBack = null
-        lane.saidAgain = SaidAgain(text, atMs, atMs, sinceLastMs, found.utterance.id, found.owed.id)
         voicing.remove(sessionTarget)
-        lastTranslationUsable = true
-        return updates
+        return updates + holdReply(SaidAgain(text, atMs, atMs, sinceLastMs, found.utterance.id, found.owed.id), sessionTarget, atMs)
       }
       is ReadBack.Opening -> {
         lane.readBack = null
@@ -393,6 +442,49 @@ class UtteranceTracker(private val runId: String) {
     }
     return place(held.text, owed, sessionTarget, held.firstMs, atMs, held.text.any { it in SENTENCE_ENDS })
   }
+
+  /** Holds a reply in the same words ([Lane.saidAgain]), or shows it at once when nothing else can own it: its sentence has
+   * ended, the owed line's speech and this session's transcript sentence of it have ended, it can be that line's whole
+   * translation, and no newer line is owed (UtteranceTracker.swift `holdReply`, council round 8). */
+  private fun holdReply(held: SaidAgain, sessionTarget: String, atMs: Double): List<TranscriptUpdate> {
+    lastTranslationUsable = true
+    val lane = lanes[sessionTarget] ?: return emptyList()
+    val owed = utterance(held.owed)
+    val transcribed = (owed?.sourceBySession?.get(sessionTarget) ?: "").trim().lastOrNull()?.let { it in SENTENCE_ENDS } ?: false
+    if (held.shown || held.text.none { it in SENTENCE_ENDS } || owed == null || owed.translation.isNotEmpty() || !transcribed ||
+      !fitsWhole(owed, held.text) ||
+      utterances.any { it.speechStartMs > owed.speechStartMs && translates(it, sessionTarget) && owes(it, sessionTarget) && it.translation.isEmpty() }
+    ) {
+      lane.saidAgain = held
+      return emptyList()
+    }
+    lane.saidAgain = null
+    val updates = placeReply(held, owed, sessionTarget, atMs)
+    lane.provisional = Provisional(owed.id, held.line, owed.translation)
+    return updates
+  }
+
+  /** Takes a reply shown early off its line and reopens the line for its own translation (UtteranceTracker.swift). */
+  private fun takeBack(owed: Utterance, sessionTarget: String) {
+    owed.translation = ""
+    owed.translationSession = ""
+    owed.translationLanguage = ""
+    owed.translationFirstMs = null
+    owed.isTranslationFinal = false
+    if (voicing[sessionTarget] == owed.id) voicing.remove(sessionTarget)
+  }
+
+  /** The owed line opens with the words the earlier line was given in its language (UtteranceTracker.swift `opensWith`). */
+  private fun opensWith(owed: Utterance, line: Utterance): Boolean {
+    val family = owed.spokenFamily ?: return false
+    val heard = units(line.translation, family)
+    return heard.isNotEmpty() && startsWith(units(owed.source, family), heard)
+  }
+
+  /** A new sentence is the rest of a reply in the earlier line's words: the owed line opens with them, and the sentence does
+   * not begin with them again (UtteranceTracker.swift `goesOn`). */
+  private fun goesOn(owed: Utterance, line: Utterance, sentence: String, sessionTarget: String): Boolean =
+    opensWith(owed, line) && !startsWith(readBackUnits(sentence), units(line.source, LanguageFamily.of(sessionTarget)))
 
   /** A new sentence can go past [owed] to a newer line it owes, has no translation for, fits, and can have begun. */
   private fun canGoPast(owed: Utterance, text: String, sessionTarget: String, atMs: Double): Boolean = utterances.any {
@@ -447,8 +539,16 @@ class UtteranceTracker(private val runId: String) {
         if (!skipFits && next.translation.isEmpty() && (!next.isTranslationFinal || next.id in awaiting) &&
           sinceLastMs <= BACKLOG_GAP_MS && firstMs - next.speechStartMs < backlog.lateLagMs - 1000 && fits(next, text)
         ) {
-          return passBefore(next, sessionTarget, atMs) + place(text, next, sessionTarget, firstMs, atMs, ends)
+          // The held sentence was the late line's own, late: it goes there (a closed line, closed again).
+          val late = utterance(backlog.late)
+          if (late != null && late.translation.isEmpty() && translates(late, sessionTarget)) {
+            updates.addAll(place(backlog.text, late, sessionTarget, backlog.firstMs, atMs, true, learnsLag = false))
+            if (late.isTranslationFinal) updates.addAll(closeTranslation(late, atMs))
+          }
+          return updates + passBefore(next, sessionTarget, atMs) + place(text, next, sessionTarget, firstMs, atMs, ends)
         }
+        // Otherwise the skip reading: confirmed by this sentence, the held sentence goes on [through].
+        if (skipFits) updates.addAll(placeSkipped(backlog, through, sessionTarget, atMs))
         updates.addAll(passThrough(through, sessionTarget, atMs))
       }
     }
@@ -480,6 +580,26 @@ class UtteranceTracker(private val runId: String) {
       }
     }
     return updates
+  }
+
+  /** The sentence the backlog question kept, on the line the skip reading gives it, when that line still waits for it. */
+  private fun placeSkipped(backlog: Backlog, through: Utterance, sessionTarget: String, atMs: Double): List<TranscriptUpdate> {
+    if (through.translation.isNotEmpty() || (through.isTranslationFinal && through.id !in awaiting)) return emptyList()
+    return place(backlog.text, through, sessionTarget, backlog.firstMs, atMs, backlog.text.any { it in SENTENCE_ENDS }, learnsLag = false)
+  }
+
+  /** The backlog question with no next sentence within [BACKLOG_GAP_MS]: the skip reading, at the usual lag and with at most
+   * [MAX_SKIPPED_LINES] skipped (UtteranceTracker.swift `settleBacklog`). */
+  private fun settleBacklog(sessionTarget: String, nowMs: Double): List<TranscriptUpdate> {
+    val lane = lanes[sessionTarget] ?: return emptyList()
+    val backlog = lane.backlog ?: return emptyList()
+    if (lane.nowhere != null || lane.undecided != null || nowMs - backlog.lastMs <= BACKLOG_GAP_MS) return emptyList()
+    lane.backlog = null
+    val through = utterance(backlog.through) ?: return emptyList()
+    val lateStart = utterance(backlog.late)?.speechStartMs ?: Double.POSITIVE_INFINITY
+    val skipped = utterances.count { it.speechStartMs >= lateStart && it.speechStartMs < through.speechStartMs && owes(it, sessionTarget) }
+    if (skipped > MAX_SKIPPED_LINES || Math.abs(backlog.throughLagMs - (lane.lagMs ?: backlog.throughLagMs)) > LAG_SLACK_MS / 2) return emptyList()
+    return placeSkipped(backlog, through, sessionTarget, nowMs)
   }
 
   /** One translation per utterance, into the language not spoken; the first piece of a line sets the lag (UtteranceTracker.swift). */
@@ -548,7 +668,8 @@ class UtteranceTracker(private val runId: String) {
       val next = utterance(held.next)
       val through = held.onTime.firstOrNull()?.let(::utterance)
       if (next != null && through != null) {
-        lane.backlog = Backlog(late.id, held.firstMs - late.speechStartMs, next.id, through.id, held.firstMs - through.speechStartMs)
+        lane.backlog = Backlog(late.id, held.firstMs - late.speechStartMs, next.id, through.id, held.firstMs - through.speechStartMs,
+          held.text, held.firstMs, held.lastMs)
       }
     }
     return updates
@@ -572,10 +693,8 @@ class UtteranceTracker(private val runId: String) {
       val whole = sentence == words && agreesOnQuestion(line.source, held.text) != false
       // The whole of a line, while a line is owed that it can be the whole translation of: decided by what comes next.
       val owed = held.owed?.let(::utterance)
-      if (whole && owed != null && owed.translation.isEmpty() && agreesOnQuestion(owed.source, held.text) != false && fitsWhole(owed, held.text)) {
-        lane.saidAgain = SaidAgain(held.text, held.firstMs, held.lastMs, held.sinceLastMs, line.id, owed.id)
-        lastTranslationUsable = true
-        return emptyList()
+      if (whole && owed != null && owed.translation.isEmpty() && agreesOnQuestion(owed.source, held.text) != false) {
+        return holdReply(SaidAgain(held.text, held.firstMs, held.lastMs, held.sinceLastMs, line.id, owed.id), sessionTarget, atMs)
       }
       val readBack = if (held.owed != null) {
         whole || (words.size >= sentence.size && words.subList(0, sentence.size) == sentence && atLeast(sentence, 6.0, 8.0))
@@ -613,9 +732,10 @@ class UtteranceTracker(private val runId: String) {
   /** How long after a line's speech a piece can still be its first: [ON_TIME_MS], or the known lag plus [LAG_SLACK_MS]. */
   private fun horizon(sessionTarget: String): Double = lanes[sessionTarget]?.lagMs?.let { maxOf(ON_TIME_MS, it + LAG_SLACK_MS) } ?: ON_TIME_MS
 
-  /** A piece at [atMs] can be the line's first: within [horizon] of its speech, and not before the model could hear it. */
+  /** A piece at [atMs] can be the line's first: within [horizon] of its speech, and not before the model could hear it
+   * ([TRANSLATION_HEAD_MIN_MS], the earliest first piece measured; R8). */
   private fun isOnTime(utterance: Utterance, sessionTarget: String, atMs: Double): Boolean =
-    atMs - utterance.speechStartMs <= horizon(sessionTarget) && atMs - utterance.speechStartMs >= MINIMUM_MODEL_LATENCY_MS
+    atMs - utterance.speechStartMs <= horizon(sessionTarget) && atMs - utterance.speechStartMs >= TRANSLATION_HEAD_MIN_MS
 
   /** The oldest line in another language this session owes with no translation yet, that a piece at [atMs] is on time
    * for and fits by length (UtteranceTracker.swift `owedOnTime`). */
@@ -662,7 +782,7 @@ class UtteranceTracker(private val runId: String) {
       // Lines said before the owed line, and long lines said after it.
       val earlier = (late + lines).filter { it.speechStartMs < owed.speechStartMs || atLeast(units(it.source, family), 4.0, 5.0) }
       earlier.lastOrNull { units(it.source, family) == piece && agreesOnQuestion(it.source, text) != false }?.let {
-        return if (agreesOnQuestion(owed.source, text) != false && fitsWhole(owed, text)) ReadBack.Said(it, owed) else ReadBack.Line(it)
+        return if (agreesOnQuestion(owed.source, text) != false) ReadBack.Said(it, owed) else ReadBack.Line(it)
       }
       // A late line's opening needs two units: one Han character (我, 你) opens too many lines to hold a translation for.
       return earlier.lastOrNull { line ->
@@ -707,7 +827,9 @@ class UtteranceTracker(private val runId: String) {
     }.keys.sorted()) {
       updates.addAll(decideOpening(session, nowMs, timedOut = true))
     }
-    // A reply in the same words nothing decided by the owed line's horizon is that line's translation.
+    for (session in lanes.keys.sorted()) updates.addAll(settleBacklog(session, nowMs))
+    // A reply in the same words nothing decided by the owed line's horizon is that line's translation, decided once the owed
+    // line's speech has ended and shown only if it can be its whole translation (UtteranceTracker.swift).
     for (session in lanes.keys.sorted()) {
       val lane = lanes[session] ?: continue
       val held = lane.saidAgain ?: continue
@@ -716,8 +838,14 @@ class UtteranceTracker(private val runId: String) {
         continue
       }
       if (nowMs < (owedDeadline(held.owed, session) ?: Double.NEGATIVE_INFINITY)) continue
+      val owed = utterance(held.owed)
+      if (owed == null) {
+        lane.saidAgain = null
+        continue
+      }
+      if (owed.speechEndMs == null) continue
       lane.saidAgain = null
-      utterance(held.owed)?.let { updates.addAll(placeReply(held, it, session, nowMs)) }
+      if (fitsWhole(owed, held.text)) updates.addAll(placeReply(held, owed, session, nowMs))
     }
     val discarded = HashSet<String>()
     for (utterance in utterances) {
