@@ -11,7 +11,7 @@ final class LiveEngine {
   static let connectTimeoutSeconds = 10.0
 
   let events: EngineEvents
-  private let log = Logger(subsystem: "com.example.ting", category: "engine")
+  private let log = Logger(subsystem: "com.simplythatguy.vayli", category: "engine")
   /// Guards the values JS reads synchronously: state, stats and route.
   private let snapshotLock = NSLock()
   private var stateValue: LiveState = .idle
@@ -305,7 +305,7 @@ final class LiveEngine {
     }
     sessions.forEach { $0.connect() }
     #if DEBUG
-    // Measurement only: `defaults write com.example.ting TingForceRotationAfterMs 14000` replaces both
+    // Measurement only: `defaults write com.simplythatguy.vayli TingForceRotationAfterMs 14000` replaces both
     // connections that long after start, as the server's goAway does about every 10 minutes.
     let rotateAfterMs = UserDefaults.standard.integer(forKey: "TingForceRotationAfterMs")
     if rotateAfterMs > 0 {
@@ -401,7 +401,7 @@ final class LiveEngine {
     #if DEBUG
     let defaults = UserDefaults.standard
     echoGateEnabled = !defaults.bool(forKey: "TingDisableEchoGate")
-    // Measurement only: the gate as before talk-over detection (`defaults write com.example.ting TingDisableTalkOver -bool YES`).
+    // Measurement only: the gate as before talk-over detection (`defaults write com.simplythatguy.vayli TingDisableTalkOver -bool YES`).
     talkOverEnabled = !defaults.bool(forKey: "TingDisableTalkOver")
     let gain = defaults.float(forKey: "TingSimulateEchoGain")
     if replaying && gain > 0 { echoSimulator = EchoSimulator(gain: gain) }

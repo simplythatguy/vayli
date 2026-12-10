@@ -5,13 +5,13 @@
 # The band (x 5-95 %, y 62-88 %) is plain page background on the first-run and Live screens.
 set -u
 U=$1; MODE=$2; D=$3; L=$4; mkdir -p $D
-xcrun simctl terminate $U com.example.ting >/dev/null 2>&1
+xcrun simctl terminate $U com.simplythatguy.vayli >/dev/null 2>&1
 xcrun simctl ui $U appearance $MODE
 sleep 1.5
 xcrun simctl io $U recordVideo --codec h264 --force $D/$L.mp4 >/dev/null 2>&1 &
 REC=$!
 sleep 1.2
-xcrun simctl launch $U com.example.ting >/dev/null
+xcrun simctl launch $U com.simplythatguy.vayli >/dev/null
 sleep 4.5
 kill -INT $REC; wait $REC
 for K in full band; do

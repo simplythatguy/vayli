@@ -309,7 +309,7 @@ session"):
   rotation step with connection numbers (category `session`), so a late or misplaced line can be traced
   to the connection and utterance it came from.
 - `PlaybackStats.rotations` counts rotations. Debug builds can force one:
-  `defaults write com.example.ting TingForceRotationAfterMs 14000`.
+  `defaults write com.simplythatguy.vayli TingForceRotationAfterMs 14000`.
 
 **On the simulator** (the real engine, `LiveInterpreter.ios.harness.ts`, `CLIP=long`, real key,
 `TingForceRotationAfterMs 14000`, two runs, 2026-12-07; the session log category `session` now logs
@@ -1058,7 +1058,7 @@ The owner heard choppy speech in the first simulator builds. The check is object
 - A debug build records what the engine sends to the output device (`output.wav`, tapped at the
   main mixer, so after the jitter buffer, time-stretch and the mixer's 24 kHz → 48 kHz conversion).
   It also records the raw Gemini audio per session (`raw-<language>.wav`). Turn it on with
-  `xcrun simctl spawn <udid> defaults write com.example.ting TingRecordAudio -bool YES`; files go
+  `xcrun simctl spawn <udid> defaults write com.simplythatguy.vayli TingRecordAudio -bool YES`; files go
   to `Library/Caches/debug-audio/<run>/`.
 - The probe writes `results/<run>-raw-<target>.wav` the same way.
 
@@ -1123,7 +1123,7 @@ analysed from `output.wav`:
 `LatencySummary.playback` exposes underruns, underruns per minute, jitter underruns, total hole
 length, late chunks, dropped silent chunks, stretched chunks, the current cushion, and the
 worst scheduler lateness. Each underrun, rate change and utterance timing is also logged: iOS
-`Logger` subsystem `com.example.ting`, Android tags `TingPlayback` and `TingEngine`.
+`Logger` subsystem `com.simplythatguy.vayli`, Android tags `TingPlayback` and `TingEngine`.
 
 ## 4. Output modes
 
@@ -1587,7 +1587,7 @@ without `TingDisableTalkOver`). The real iPhone 14 echo path: below.
 
 #### On-device check: talk-over (iPhone 14, one AirPod)
 
-One run on the phone sets the numbers. Debug build, console filtered to `com.example.ting`, `auto`
+One run on the phone sets the numbers. Debug build, console filtered to `com.simplythatguy.vayli`, `auto`
 with one AirPod in (`earsAndSpeaker`), phone on the table between you, volume about 75 %.
 
 1. **Learn.** You say three English sentences, a few seconds apart; let the phone speak each one in
@@ -1629,7 +1629,7 @@ the warning is `notHeadphones` or `monoOutput`. The iOS simulator's only output 
 ### On-device test procedure: `auto` with one AirPods 4 bud (iPhone 14)
 
 Only the owner's phone can prove this mode. Use a debug build with a valid key in Settings, Xcode
-connected, and the console filtered to subsystem `com.example.ting`. Read the route fields either from
+connected, and the console filtered to subsystem `com.simplythatguy.vayli`. Read the route fields either from
 the console lines or from `getRoute()`.
 
 1. **Setup.**

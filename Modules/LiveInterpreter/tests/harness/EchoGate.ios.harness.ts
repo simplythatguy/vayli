@@ -2,7 +2,7 @@
 // so the EN session (target en) should stay silent. The engine's debug echo simulator
 // (defaults TingSimulateEchoGain) mixes the Chinese it plays from the "loudspeaker" back into the
 // input; any English translation from the EN session is that echo coming back. Run with the gate
-// on and with `defaults write com.example.ting TingDisableEchoGate -bool YES`.
+// on and with `defaults write com.simplythatguy.vayli TingDisableEchoGate -bool YES`.
 // Needs tools/live-probe/harness-server.ts with CLIP=english.
 import { describe, expect, it, waitFor } from 'nitro-ui-harness'
 import { LiveInterpreter, type AudioRouteInfo, type StateEvent, type TranscriptEvent } from 'app-liveinterpreter'

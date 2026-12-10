@@ -2,7 +2,7 @@
 // The replayed "microphone" (clips/platform-echo.wav) is silence with two phrases in it, and the
 // Platform player plays the same phrases from the speaker at the moment the microphone hears them.
 // The engine gates every session for the player's announced window, so nothing should be
-// transcribed or translated. Control: `defaults write com.example.ting TingDisableEchoGate -bool YES`.
+// transcribed or translated. Control: `defaults write com.simplythatguy.vayli TingDisableEchoGate -bool YES`.
 // Needs tools/live-probe/harness-server.ts with CLIP=platform-echo.
 import { describe, expect, it, waitFor } from 'nitro-ui-harness'
 import { LiveInterpreter, type LatencySummary, type StateEvent, type TranscriptEvent } from 'app-liveinterpreter'

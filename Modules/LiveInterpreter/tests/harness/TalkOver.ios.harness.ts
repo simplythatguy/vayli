@@ -4,7 +4,7 @@
 // the input, so each Chinese line starts while the phone is still speaking the previous translation.
 // Before R6 the EN session heard silence until the phone stopped (the reply's first words were lost, and its
 // Chinese captions within 3.3 s of playback were dropped). Run once as is and once with
-// `defaults write com.example.ting TingDisableTalkOver -bool YES` for the old gate, at gains 0.25, 0.5 and 1.
+// `defaults write com.simplythatguy.vayli TingDisableTalkOver -bool YES` for the old gate, at gains 0.25, 0.5 and 1.
 // Needs a key: GEMINI_API_KEY=… CLIP=conversation bun tools/live-probe/harness-server.ts
 import { describe, expect, it, waitFor } from 'nitro-ui-harness'
 import { LiveInterpreter, type StateEvent, type TranscriptEvent } from 'app-liveinterpreter'

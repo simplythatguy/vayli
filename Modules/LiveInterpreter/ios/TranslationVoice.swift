@@ -25,7 +25,7 @@ final class TranslationVoice {
   private(set) var stats = VoiceStats()
 
   private let queue: DispatchQueue
-  private let log = Logger(subsystem: "com.example.ting", category: "playback")
+  private let log = Logger(subsystem: "com.simplythatguy.vayli", category: "playback")
   private var jitter = JitterBuffer()
   private var gains: [Float] = [1, 1]
   private var rate = 1.0
@@ -75,7 +75,7 @@ final class TranslationVoice {
     self.name = name
     pending = HeldAudio(name: name)
     #if DEBUG
-    // Measurement only: `defaults write com.example.ting TingFixedCushionMs 150` pins the cushion.
+    // Measurement only: `defaults write com.simplythatguy.vayli TingFixedCushionMs 150` pins the cushion.
     let fixed = UserDefaults.standard.double(forKey: "TingFixedCushionMs")
     if fixed > 0 {
       jitter = JitterBuffer(settings: JitterBuffer.Settings(startMs: fixed, minMs: fixed, maxMs: fixed, growMs: 0, shrinkMs: 0, shrinkAfter: .max))

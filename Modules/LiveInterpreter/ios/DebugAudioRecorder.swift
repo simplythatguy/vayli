@@ -4,7 +4,7 @@ import AVFoundation
 /// - `output.wav`: what the engine hands the output device, tapped at the main mixer, so it
 ///   includes the jitter buffer, time-stretch and the mixer's 24 kHz → device-rate conversion.
 /// - `raw-<language>.wav`: each session's audio exactly as it arrived, chunks concatenated.
-/// Enable with `defaults write com.example.ting TingRecordAudio -bool YES`. Files go to
+/// Enable with `defaults write com.simplythatguy.vayli TingRecordAudio -bool YES`. Files go to
 /// Library/Caches/debug-audio/<run>/.
 final class DebugAudioRecorder {
   static var isEnabled: Bool {

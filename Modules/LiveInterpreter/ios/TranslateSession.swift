@@ -49,7 +49,7 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   private var waitingReplacement: URLSessionWebSocketTask?
   private var waitingSinceMs = 0.0
   private var plan = RotationPlan()
-  private let log = Logger(subsystem: "com.example.ting", category: "session")
+  private let log = Logger(subsystem: "com.simplythatguy.vayli", category: "session")
   /// One chunk of silence, sent to a draining connection for every chunk of audio (set by the engine).
   var silenceMessage: String?
   /// Nothing owed for this long ends a drain (the model pauses up to ~1 s inside a translation; measured on
