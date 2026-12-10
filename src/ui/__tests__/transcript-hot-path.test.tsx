@@ -644,9 +644,31 @@ describe('chunk roles (owner, 2026-12-07): the translation leads, what was said 
       const chinese = words.map((x) => x.text + (x.trailing ?? '')).join('')
       const label = element(r.root)?.props.accessibilityLabel as string
       expect(drawnOrder(r.root, [chinese, english])).toEqual(side === 'owner' ? [chinese, english] : [english, chinese])
-      expect(label).toBe(drawnOrder(r.root, [chinese, english]).join(', '))
+      expect(label).toBe(drawnOrder(r.root, [chinese, english]).join(' '))
     })
   }
+
+  test('a finished chunk offers each Chinese word as a custom action that opens what a tap opens; a streaming one offers none', () => {
+    const r = makeRenderer()
+    const pressed: string[] = []
+    const onWordPress = (word: LineWord) => pressed.push(word.text)
+    r.render(createElement(TranscriptTurn, { line: turn('roommate', [chunk('c1', MILK, 'Whose milk is it?')]), mode: 'soundItOut', onWordPress }))
+    const actions = element(r.root)?.props.accessibilityActions as readonly { name: string; onActivate: () => void }[]
+    expect(actions.map((a) => a.name)).toEqual(['Look up 牛奶', 'Look up 是', 'Look up 谁', 'Look up 的'])
+    actions[0]!.onActivate()
+    // The same handler a tap on 牛 calls.
+    const tap = wordBoxes(r.root, '牛')[0]!.props.gestureRecognizers as { onTap?: () => void }[]
+    tap[0]!.onTap?.()
+    expect(pressed).toEqual(['牛奶', '牛奶'])
+
+    const owner = makeRenderer()
+    owner.render(createElement(TranscriptTurn, { line: turn('owner', [chunk('c1', YES, 'Yes, I am.')]), mode: 'soundItOut', onWordPress }))
+    expect((element(owner.root)?.props.accessibilityActions as { name: string }[]).map((a) => a.name)).toEqual(['Look up 对', 'Look up 我', 'Look up 在家'])
+
+    const streaming = makeRenderer()
+    streaming.render(createElement(TranscriptTurn, { line: turn('roommate', [chunk('c1', MILK, 'Whose milk', { closed: false })]), mode: 'soundItOut', onWordPress }))
+    expect(element(streaming.root)).toBeUndefined()
+  })
 
   test("a word's focus box covers all its characters: the first box is the element and spans the word", () => {
     const r = makeRenderer()

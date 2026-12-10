@@ -241,13 +241,38 @@ const AckLine = memo(function AckLine({ acks, onPress, at }: { readonly acks: re
 /**
  * The screen reader's view of a chunk (section 12): once it has closed and shown its said line, one element that reads
  * the lead line, then the said line, then the gloss; while it is still arriving, nothing, so nothing is read word by
- * word as it streams. Inside it, the words are not separate elements.
+ * word as it streams. Inside it, the words are not separate elements: each Chinese word on screen is a custom action
+ * ("Look up 牛奶", VoiceOver's Actions rotor, TalkBack's actions menu) that opens the word sheet a tap opens.
  */
-function chunkA11y(chunk: TranscriptChunk, lead: 'zh' | 'en', said: 'zh' | 'en' | undefined, due: { readonly word: LineWord; readonly meaning: string } | undefined, stage: TranscriptChunk['stage']): A11y {
+function chunkA11y(
+  chunk: TranscriptChunk,
+  lead: 'zh' | 'en',
+  said: 'zh' | 'en' | undefined,
+  due: { readonly word: LineWord; readonly meaning: string } | undefined,
+  stage: TranscriptChunk['stage'],
+  onWord: ((word: LineWord) => void) | undefined,
+): A11y {
   if (!chunk.closed || (stage !== undefined && stage.said === undefined)) return { hidden: true }
   const text = (language: 'zh' | 'en') => (language === 'zh' ? chunk.words.map((w) => w.text + (w.trailing ?? '')).join('') : joinEnglish(chunk.english, chunk.englishPartial))
   const parts = [text(lead), ...(said === undefined ? [] : [text(said)]), ...(due === undefined ? [] : [`${due.word.text}, ${due.meaning}`])]
-  return { label: parts.filter((p) => p.length > 0).join(', ') }
+  // A pause between parts: a comma, unless the part already ends on a mark ("three times," + "我给…").
+  const label = parts.filter((p) => p.length > 0).reduce((out, part) => (out === '' ? part : `${out}${/[,.!?;:，。！？；：…]$/.test(out) ? ' ' : ', '}${part}`), '')
+  const actions = onWord === undefined || (lead !== 'zh' && said !== 'zh') ? [] : lookUps(chunk.words, onWord)
+  return actions.length === 0 ? { label } : { label, actions }
+}
+
+const HAN = /[\u3400-\u9fff\uf900-\ufaff]/
+
+/** One "Look up" per Chinese word of the chunk, in order, each word once. */
+function lookUps(words: readonly LineWord[], onWord: (word: LineWord) => void): NonNullable<A11y['actions']> {
+  const seen = new Set<string>()
+  const out: { name: string; onActivate: () => void }[] = []
+  for (const word of words) {
+    if (word.isPartial || !HAN.test(word.text) || seen.has(word.text)) continue
+    seen.add(word.text)
+    out.push({ name: `Look up ${word.text}`, onActivate: () => onWord(word) })
+  }
+  return out
 }
 
 /** A piece of a staged turn resolving at `at` (performance.now() ms): blur and opacity in place, the said line's look. */
@@ -420,7 +445,7 @@ const Chunk = memo(
     return (
       <>
         {/* A continuation's said line follows the said line above as its next line would (line boxes touch). */}
-        <View layout={continues ? { marginTop: -size.chunk.between } : undefined} {...a11yProps(chunkA11y(chunk, lead, view.said ? secondary : undefined, due, stage))}>
+        <View layout={continues ? { marginTop: -size.chunk.between } : undefined} {...a11yProps(chunkA11y(chunk, lead, view.said ? secondary : undefined, due, stage, onWordPress))}>
           {first}
           {first !== null && second !== null ? <View layout={{ height: size.chunk.inner }} /> : null}
           {second}

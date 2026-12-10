@@ -185,7 +185,11 @@ session"):
     two words or two Han characters with the old connection's input since 4 s before the handle (its output since the
     handle translates input up to 2.5 s older: on the recorded rotations a translation piece came 1.25-2.5 s after its
     source piece). Once it does, everything held is delivered at once, in order, and the filter ends: the owner may hear
-    a repeat, never lose new words to one. Word matching stays as the supporting evidence (a run must still match the
+    a repeat rather than lose new words to one. That is the intent, not a guarantee: what was measured is 0 ms of new
+    voice cut on the recorded rotations, and two constructed cases still lose words under R7 (below): an output piece
+    that arrives before its own input transcript (the reviewer's input 300 ms late: " I will wash the dishes" dropped),
+    and words said again that the replacement translates before its first input piece (taken as a replay; never
+    recorded: 0 of 60 lines and 0 of 221 starts had output before input). Word matching stays as the supporting evidence (a run must still match the
     old output to be dropped). What did not decide: the time the output arrives (replays came 2.1-2.9 s after the switch
     on the pause and cut runs, new output from 2.8 s), and when the old output came after the handle (replayed pieces
     came up to 1.84 s after it, a piece never replayed 2.37 s after it on the same clip, but a translation can follow its
@@ -541,8 +545,11 @@ for this round, so nothing below is a new live run; the Swift and Kotlin tests r
      the newer line's first words after reactions no session transcribed), so the piece is held off screen, its voice
      unaffected, and decided by the session's next piece (it goes with that piece when the next one, in the same
      language, continues its sentence; to the older line when the held piece ended its sentence or the next one begins a
-     new one), by language once known, or after 1.5 s (`sourceHoldMs`) to the newer line. A translation of that session
-     whose line depends on where the held piece goes waits for it (`Lane.waiting`, voice heard), then goes where any would.
+     new one), by language once known, or 1.5 s after it arrived (`sourceHoldMs`) to the newer line. Since R7 every held
+     piece is kept with its own time and has its own 1.5 s (decided oldest first; below), so 1.5 s bounds each piece's
+     wait from its own arrival, not the wait of everything held: while pieces keep arriving between the same two lines,
+     the last of them is decided up to 1.5 s after it arrived. A translation of that session whose line depends on where
+     a held piece goes waits for it (`Lane.waiting`, voice heard), then goes where any would.
   A piece that goes to the older line and holds a boundary (a sentence end with more words after it, else a change of
   script) is split there and the rest goes to the newer line (" noodles? 好", "来? Her", "钱? The" in the recordings): an
   input piece can now be split between two lines, and the engine sends one update per line it changed (only each

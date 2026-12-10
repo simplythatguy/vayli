@@ -8,6 +8,12 @@ import { registerViewPropsExtension } from 'nitro-ui-renderer'
 import type { View } from 'nitro-ui-renderer/hybrids'
 import { Accessibility, type AccessibilityLive, type AccessibilityProps, type AccessibilityRole } from './Accessibility.nitro'
 
+/** One custom action of an element: its name as the screen reader says it, and what picking it does. */
+export interface AccessibilityAction {
+  readonly name: string
+  readonly onActivate: () => void
+}
+
 export interface AccessibilityState {
   readonly selected?: boolean
   readonly checked?: boolean
@@ -30,6 +36,8 @@ export interface AccessibilityHostProps {
   accessibilityLiveRegion?: AccessibilityLive
   /** The element's focus box also covers the next `span - 1` sibling views (a word drawn one box per character). */
   accessibilitySpan?: number
+  /** Custom actions (VoiceOver's Actions rotor, TalkBack's actions menu). */
+  accessibilityActions?: readonly AccessibilityAction[]
 }
 
 declare module 'nitro-ui-renderer' {
@@ -66,9 +74,25 @@ function nativeProps(props: AccessibilityHostProps): AccessibilityProps {
   }
 }
 
+/** Each view's actions as last set (read when one is picked, so a new handler needs no native call). */
+const actions = new WeakMap<View, readonly AccessibilityAction[]>()
+/** The action names last sent for each view. */
+const sentNames = new WeakMap<View, string>()
+
 function flush(): void {
   scheduled = false
-  for (const view of dirty) accessibility.apply(view, nativeProps(current.get(view) ?? {}))
+  for (const view of dirty) {
+    const props = current.get(view) ?? {}
+    accessibility.apply(view, nativeProps(props))
+    const list = props.accessibilityActions ?? []
+    actions.set(view, list)
+    const names = list.map((action) => action.name)
+    const key = names.join('\u0000')
+    if ((sentNames.get(view) ?? '') !== key) {
+      sentNames.set(view, key)
+      accessibility.setActions(view, names, (index) => actions.get(view)?.[index]?.onActivate())
+    }
+  }
   dirty.clear()
 }
 
@@ -87,6 +111,16 @@ function setter<K extends Key>(key: K) {
     }
     // A state object made anew on every render with the same fields is no change.
     if (key === 'accessibilityState' && sameState(props.accessibilityState, value as AccessibilityState | undefined)) return
+    // New handlers with the same names are no change for the native side; the latest are read when one is picked.
+    if (key === 'accessibilityActions') {
+      const before = props.accessibilityActions ?? []
+      const after = (value as readonly AccessibilityAction[] | undefined) ?? []
+      if (before.length === after.length && before.every((action, i) => action.name === after[i]!.name)) {
+        props.accessibilityActions = after
+        actions.set(view, after)
+        return
+      }
+    }
     props[key] = value
     dirty.add(view)
     if (!scheduled) {
@@ -113,6 +147,7 @@ export function installAccessibility(): void {
     accessibilityViewIsModal: setter('accessibilityViewIsModal'),
     accessibilityLiveRegion: setter('accessibilityLiveRegion'),
     accessibilitySpan: setter('accessibilitySpan'),
+    accessibilityActions: setter('accessibilityActions'),
   })
 }
 

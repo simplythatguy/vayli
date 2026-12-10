@@ -1,37 +1,27 @@
   (modal group "红烧肉")
+  "9.98" [text] @12,60 24x14
   "Close" [button] @24,329 342x48
   "红烧肉" [text] @24,377 241x56
   "Play 红烧肉" [button] @265,381 52x48
   "Play 红烧肉 slowly" [button] @317,381 52x48
-  "hoong-shao-roh" @24,437 159x39
   "hóngshāoròu" [text] @195,456 90x20
   "red braised pork" [text] @24,492 342x28
   "literally “braise in soy sauce until reddish-brown meat”" [text] @24,520 342x40
-  "Lin, 4:19 AM" [text] @24,588 342x18
+  "Lin, 6:40 PM" [text] @24,588 342x18
   "我, wǒ" [button] @24,606 21x30
   "做, zuò" [button] @45,606 21x30
   "了, le" [button] @66,606 21x30
-  "红烧肉, hóng shāo ròu" [button] @87,606 21x30
+  "红烧肉, hóng shāo ròu" [button] @87,606 84x30
   "做, zuò" [button] @171,606 21x30
   "多, duō" [button] @192,606 21x30
   "了, le" [button] @213,606 42x30
   "你, nǐ" [button] @255,606 21x30
   "要, yào" [button] @276,606 21x30
-  "不要, bú yào" [button] @297,606 21x30
+  "不要, bú yào" [button] @297,606 42x30
   "吃, chī" [button] @339,606 21x30
-  "一点, yì diǎn" [button] @24,636 21x30
+  "一点, yì diǎn" [button] @24,636 63x30
   "I made braised pork and made too much. Do you want some?" @24,666 342x40
   "Mark known" [button] @12,738 115x48
   "Save" [button] @131,738 235x56
--- 25 elements, 0 without a label, 11 unreachable controls
-LABEL "红烧肉" element=0 hidden=0 alpha=1.00 axHidden=0 @24,377 241x56
-LABEL "hóngshāoròu" element=0 hidden=0 alpha=1.00 axHidden=0 @195,456 90x20
-LABEL "red braised pork" element=0 hidden=0 alpha=1.00 axHidden=0 @24,492 342x28
-LABEL "literally “braise in soy sauce until reddish-brown meat”" element=0 hidden=0 alpha=1.00 axHidden=0 @24,520 342x40
-LABEL "Lin, 4:19 AM" element=0 hidden=0 alpha=1.00 axHidden=0 @24,588 342x18
-PRUNED MotionLayerView hidden=0 alpha=1.00 axHidden=1 @108,606 21x30
-PRUNED MotionLayerView hidden=0 alpha=1.00 axHidden=1 @129,606 42x30
-PRUNED MotionLayerView hidden=0 alpha=1.00 axHidden=1 @318,606 21x30
-PRUNED MotionLayerView hidden=0 alpha=1.00 axHidden=1 @45,636 42x30
-PRUNED _UIScrollViewScrollIndicator hidden=0 alpha=0.00 axHidden=0 @-15,700 36x3
+-- 25 elements, 0 without a label, 1 unreachable controls
 UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

@@ -56,6 +56,11 @@ export declare class Accessibility extends HybridObject {
   public constructor()
   /** Replaces everything the screen reader is told about `view`. */
   apply(view: View, props: AccessibilityProps): void
+  /**
+   * The element's custom actions, in order (VoiceOver's Actions rotor; TalkBack's actions menu): `onAction(index)` runs
+   * when the user picks one. An empty list removes them.
+   */
+  setActions(view: View, names: string[], onAction: (index: number) => void): void
   /** A sheet or menu opened: screen-reader focus moves into `view`; what had focus is remembered. */
   focusModal(view: View): void
   /** The sheet or menu that `focusModal` was given closed: focus goes back to what had it before. */

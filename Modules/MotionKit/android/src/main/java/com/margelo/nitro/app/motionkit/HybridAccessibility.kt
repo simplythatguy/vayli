@@ -8,6 +8,8 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import com.margelo.nitro.core.Callback
+import com.margelo.nitro.core.callAndForget
 import com.margelo.nitro.renderer.AndroidHost
 import com.margelo.nitro.renderer.HybridViewSpec
 import com.margelo.nitro.renderer.NativeView
@@ -56,8 +58,25 @@ class HybridAccessibility : HybridAccessibilitySpec() {
         if (hint != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) info.hintText = hint
         // A word drawn one box per character is one node on its first box, as wide as the word.
         if (span > 1) info.setBoundsInScreen(focusBox(host, span))
+        // Custom actions (TalkBack's actions menu): ids from ACTION_BASE, in order.
+        actionsOf[host]?.names?.forEachIndexed { index, name -> info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_BASE + index, name)) }
+      }
+
+      override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean {
+        val actions = actionsOf[host]
+        val index = action - ACTION_BASE
+        if (actions != null && index >= 0 && index < actions.names.size) {
+          actions.onAction.callAndForget(index.toDouble())
+          return true
+        }
+        return super.performAccessibilityAction(host, action, args)
       }
     }
+  }
+
+  override fun setActions(view: HybridViewSpec, names: Array<String>, onAction: Callback<(index: Double) -> Unit>) {
+    val target = (view as? NativeView)?.nativeState?.view ?: return
+    if (names.isEmpty()) actionsOf.remove(target) else actionsOf[target] = Actions(names.toList(), onAction)
   }
 
   override fun focusModal(view: HybridViewSpec) {
@@ -125,7 +144,14 @@ class HybridAccessibility : HybridAccessibilitySpec() {
       AccessibilityRole.NONE, null -> null
     }
 
+  private class Actions(val names: List<String>, val onAction: Callback<(index: Double) -> Unit>)
+
   companion object : HybridAccessibilitySpec.Companion {
+    /** Ids of custom actions: above the framework's action bits and resource ids. */
+    private const val ACTION_BASE = 0x7f7a0000
+    /** Each view's custom actions, read by its delegate (a view's actions die with it). */
+    private val actionsOf = java.util.WeakHashMap<View, Actions>()
+
     override fun constructor(): HybridAccessibility = HybridAccessibility()
   }
 }

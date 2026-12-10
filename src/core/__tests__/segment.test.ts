@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { Segmenter, loadDictionary, type Token } from '../index'
 import { DEV, TEST } from './fixtures/household-sentences'
+import { base, capRuns, joins, pairs, prefixes, triples } from './streamTexts'
 import { createTestCore, report } from './helpers'
 
 const segmenter = new Segmenter(loadDictionary())
@@ -142,19 +141,6 @@ describe('words written with Latin letters (round 6B)', () => {
  * last character revised at every step, on both sides of the conversation.
  */
 describe('a streamed text ends with the words of the whole text', () => {
-  const fixtures = join(import.meta.dir, 'fixtures')
-  const texts = new Set<string>()
-  for (const file of readdirSync(fixtures, { withFileTypes: true })) {
-    if (file.isDirectory()) continue
-    for (const match of readFileSync(join(fixtures, file.name), 'utf8').matchAll(/['"`]([^'"`\n]*[\u4e00-\u9fff][^'"`\n]*)['"`]/g)) texts.add(match[1]!)
-  }
-  const base = [...texts]
-  const clauses = [...new Set(base.flatMap((text) => text.split(/[^\u4e00-\u9fff]+/)).filter((clause) => clause.length >= 2))]
-  const n = clauses.length
-  const pairs = clauses.map((clause, i) => clause + clauses[(i * 7 + 3) % n]!)
-  const triples = clauses.map((clause, i) => clause + clauses[(i * 13 + 5) % n]! + clauses[(i * 31 + 11) % n]!)
-  const RULE_WORDS = ['你好', '好的', '知道了', '对了', '有了', '那是', '是的', '最好', '这个最好吃', '得了', '你得了几分', '十分', '妈的', '长得', '他把门', '你把电视', '小王', '下周', '大一']
-  const joins = clauses.slice(0, 600).map((clause, i) => RULE_WORDS[i % RULE_WORDS.length]! + clause + RULE_WORDS[(i * 5 + 2) % RULE_WORDS.length]! + clauses[(i * 17 + 1) % n]!)
   const all = [...base, ...pairs, ...triples, ...joins]
   const whole = (text: string) => words(text).join('|')
   const plans = (text: string): string[][] => [
@@ -194,12 +180,7 @@ describe('a streamed text ends with the words of the whole text', () => {
    * lookback: 三千五一个月 streamed keeps 一 | 个) is counted and listed, not compared chunk for chunk: its chunks are
    * checked against the words it shows.
    */
-  const capRuns = clauses.slice(0, 40).flatMap((_, i) => {
-    let run = ''
-    for (let j = i; run.length < 30; j = (j * 7 + 3) % n) run += clauses[(j * 7 + 3) % n]!
-    return [...RULE_WORDS, '把门锁上了', '下周五'].flatMap((word) => [14, 15, 16, 17, 18, 19, 20, 21].map((at) => run.slice(0, at) + word + run.slice(at)))
-  })
-  const capPlans = (text: string) => [1, 3].map((step) => Array.from({ length: Math.ceil(text.length / step) }, (_, i) => text.slice(0, Math.min(text.length, (i + 1) * step))))
+  const capPlans = (text: string) => [1, 3].map((step) => prefixes(text, step))
   test(`Chinese said, its chunks: ${base.length} fixture strings, ${pairs.length} pairs, ${triples.length} triples, ${joins.length} joins, ${capRuns.length} runs held at the cap`, () => {
     const { core } = createTestCore()
     const differing: string[] = []

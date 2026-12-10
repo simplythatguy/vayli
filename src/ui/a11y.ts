@@ -3,7 +3,7 @@
 // every host view (`ViewPropsExtension`) and applies them natively (`Modules/MotionKit/src/accessibility.ts`,
 // docs/ui-kit.md "Accessibility").
 
-import type { AccessibilityHostProps, AccessibilityRole } from 'app-motionkit'
+import type { AccessibilityAction, AccessibilityHostProps, AccessibilityRole } from 'app-motionkit'
 
 export type A11yRole = AccessibilityRole
 
@@ -32,6 +32,8 @@ export interface A11y {
   readonly live?: 'polite' | 'off'
   /** The focus box also covers the next `span - 1` sibling views: a word drawn one box per character reads as one. */
   readonly span?: number
+  /** Custom actions: VoiceOver's Actions rotor, TalkBack's actions menu (a finished chunk's words, "Look up 牛奶"). */
+  readonly actions?: readonly AccessibilityAction[]
 }
 
 export type A11yHostProps = AccessibilityHostProps
@@ -56,5 +58,6 @@ export function a11yProps(a11y: A11y | undefined): A11yHostProps {
     accessibilityViewIsModal: a11y.modal,
     accessibilityLiveRegion: a11y.live,
     accessibilitySpan: a11y.span,
+    accessibilityActions: a11y.actions,
   }
 }

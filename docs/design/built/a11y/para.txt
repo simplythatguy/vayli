@@ -1,8 +1,9 @@
-  "怎么了？, What happened?" @20,113 350x76
-  "Speaker 2 · 4:23 AM, rename" [button] @20,207 157x44
-  "Listen, the washing machine broke again this afternoon., 跟你说，今天下午洗衣机又坏了。" @20,245 350x143
+  "9.02" [text] @12,60 24x14
+  "怎么了？ What happened?" actions=[Look up 怎么了] @20,113 350x76
+  "Lin · 6:41 PM, rename" [button] @20,207 104x44
+  "Listen, the washing machine broke again this afternoon. 跟你说，今天下午洗衣机又坏了。" actions=[Look up 跟 | Look up 你 | Look up 说 | Look up 今天 | Look up 下午 | Look up 洗衣机 | Look up 又 | Look up 坏 | Look up 了] @20,245 350x143
   "Learn" [button] @20,738 56x56
   "Listening" value="On" [button,toggle] @84,734 222x64
   "More" [button] @314,738 56x56
--- 6 elements, 0 without a label, 1 unreachable controls
+-- 7 elements, 0 without a label, 1 unreachable controls
 UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

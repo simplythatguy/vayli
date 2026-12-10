@@ -20,6 +20,19 @@ final class HybridAccessibility: HybridAccessibilitySpec {
     AccessibilityApplier.apply(props, to: target)
   }
 
+  func setActions(view: any HybridViewSpec, names: [String], onAction: any Callback<(Double), Void>) throws {
+    guard let target = Self.uiView(of: view) else { return }
+    // VoiceOver's Actions rotor: each name once, in order; picking one hands its index back to JS.
+    target.accessibilityCustomActions = names.isEmpty
+      ? nil
+      : names.enumerated().map { index, name in
+        UIAccessibilityCustomAction(name: name) { _ in
+          onAction.callAndForget(Double(index))
+          return true
+        }
+      }
+  }
+
   func focusModal(view: any HybridViewSpec) throws {
     guard let target = Self.uiView(of: view) else { return }
     returns.append(WeakObject(UIAccessibility.focusedElement(using: .notificationVoiceOver) as AnyObject?))
@@ -215,6 +228,7 @@ enum AccessibilityTreeDump {
   /// `TING_A11Y_VERBOSE=1`: also every text label met and every subtree left out, with why.
   static let verbose = ProcessInfo.processInfo.environment["TING_A11Y_VERBOSE"] != nil
   static func scheduleIfAsked() {
+    scheduleActionIfAsked()
     guard let spec = ProcessInfo.processInfo.environment["TING_A11Y_DUMP"] else { return }
     for part in spec.split(separator: ",") {
       guard let delay = Double(part.trimmingCharacters(in: .whitespaces)) else { continue }
@@ -226,6 +240,32 @@ enum AccessibilityTreeDump {
         }
         for line in text.split(separator: "\n") { NSLog("[A11yDump] %@", String(line)) }
       }
+    }
+  }
+
+  /// Development check only: `TING_A11Y_ACTION="<seconds>,<label prefix>,<action index>"` picks that custom action of
+  /// the first element whose label starts with the prefix, as VoiceOver's Actions rotor does (its handler, nothing
+  /// else), and logs `[A11yAction]` with the action's name and whether it was found.
+  static func scheduleActionIfAsked() {
+    guard let spec = ProcessInfo.processInfo.environment["TING_A11Y_ACTION"] else { return }
+    let parts = spec.split(separator: ",", maxSplits: 2).map { String($0) }
+    guard parts.count == 3, let delay = Double(parts[0]), let index = Int(parts[2]) else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+      let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+      var found: UIView?
+      func search(_ view: UIView) {
+        if found != nil { return }
+        if view.isAccessibilityElement, view.accessibilityLabel?.hasPrefix(parts[1]) == true { found = view; return }
+        view.subviews.forEach(search)
+      }
+      windows.forEach(search)
+      guard let view = found, let actions = view.accessibilityCustomActions, index < actions.count else {
+        NSLog("[A11yAction] no element or action for %@", spec)
+        return
+      }
+      let action = actions[index]
+      let handled = action.actionHandler?(action) ?? false
+      NSLog("[A11yAction] %@ on \"%@\": %@", action.name, view.accessibilityLabel ?? "", handled ? "handled" : "not handled")
     }
   }
 
@@ -271,6 +311,7 @@ enum AccessibilityTreeDump {
       if let value = view.accessibilityValue, !value.isEmpty { line += " value=\"\(value)\"" }
       if !traits.isEmpty { line += " [\(traits)]" }
       if let hint = view.accessibilityHint, !hint.isEmpty { line += " hint=\"\(hint)\"" }
+      if let actions = view.accessibilityCustomActions, !actions.isEmpty { line += " actions=[\(actions.map(\.name).joined(separator: " | "))]" }
       // The focus box VoiceOver draws: a word's first box covers the whole word (`AccessibilityApplier.focusBox`).
       let focus = AccessibilityApplier.span(of: view) > 1 ? AccessibilityApplier.focusBox(of: view) : frame
       line += String(format: " @%.0f,%.0f %.0fx%.0f", focus.minX, focus.minY, focus.width, focus.height)

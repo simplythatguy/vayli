@@ -109,7 +109,7 @@ Checked against the docs and `node_modules/nitro-ui-renderer/src/specs`.
 | Fonts | System weights `regular`, `medium`, `semibold`, `bold`, or a bundled `.ttf`/`.otf`. No font features. | Tabular numerals are not available. Changing numbers sit in fixed-width, end-aligned `Text` frames so they never shift layout. |
 | Navigation | Native stack, bottom tabs, split, shared elements, Android predictive back. | Native stack, `headerShown: false`; Ting draws its own header row. |
 | Safe area, keyboard | `useSafeAreaInsets`, `useKeyboardInset`. | Used on every screen. |
-| **Accessibility labels and traits** | **Not exposed.** No label, role or announcement API. | **Added (round 6):** a renderer patch lets props reach every view, and MotionKit applies label, traits, value, state, hidden, modal and live regions natively (`docs/ui-kit.md`, "Accessibility"). The labels are in section 12. |
+| **Accessibility labels and traits** | **Not exposed.** No label, role or announcement API. | **Added (round 6):** a renderer patch lets props reach every view, and MotionKit applies label, traits, value, state, hidden, modal and live regions natively, and since round 7 a focus box as wide as a word (`span`) and custom actions (`setActions`) (`docs/ui-kit.md`, "Accessibility", with what is not reachable yet). The labels are in section 12. |
 | **Haptics** | **Not exposed.** | **Gap.** Needs a small app-local Nitro module (`UIImpactFeedbackGenerator`, `UINotificationFeedbackGenerator`). |
 | **Dynamic Type, Reduce Motion** | **Not exposed.** | **Gap.** The same module should report `UIContentSizeCategory` and `isReduceMotionEnabled`. Until it exists, the text scale is 1.0 and motion is full. |
 
@@ -406,7 +406,7 @@ No haptics for scrolling, routine taps or text arriving.
   - Progress: "Review progress, 4 of 18"
 - **Live announcements are off by default** so VoiceOver never talks over the translation (GD A2).
 - Focus moves into a sheet or menu when it opens and returns to what had it (the tapped word, ⋯) when it closes; only the sheet or menu can be reached while it is open. Built; the dump shows the trap, the move itself was not followed with VoiceOver on.
-- **The transcript**: a finished chunk is one element, its lead line then what was said then the gloss; a chunk still arriving is hidden, so nothing is read word by word while it streams.
+- **The transcript**: a finished chunk is one element, its lead line then what was said then the gloss; a chunk still arriving is hidden, so nothing is read word by word while it streams. Each Chinese word of a finished chunk is a custom action, "Look up 饺子", that opens the word sheet a tap opens (round 7). Not reachable without sight yet: the English line's sentence sheet and the hold-word peek; `docs/ui-kit.md`, "What is and is not reachable", has the list. VoiceOver itself was never run.
 
 ---
 
