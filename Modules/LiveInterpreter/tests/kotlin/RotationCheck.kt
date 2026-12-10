@@ -100,27 +100,34 @@ fun main() {
   check(RotationRepeat<String>(0.0, listOf("我们先吃饭，然后再打扫厨房，最后一起看电影。")).deliver(out("电影。", "zh"), "held", 1.0, 1.0).isEmpty(), "near the end it may start a run")
 
   fun input(text: String) = ServerEvent.Transcript(ServerEvent.TranscriptKind.INPUT, text, "")
-  // Council round 6 (Sol 3): the replacement's own transcript tells new words said again from a replay (main.swift).
+  // Council round 6 (Sol 3) and round 7 (A-1): the replacement's own first input, not its words, tells new words from a
+  // replay (main.swift).
   for (pieces in listOf(listOf("I will wash the dishes", " tomorrow."), listOf("I", " will", " wash", " the", " dishes", " tomorrow."), listOf("I will wash the dishes tomorrow."))) {
-    val again = RotationRepeat<String>(0.0, listOf("I will wash the dishes tonight."), listOf("我今晚", "洗碗。"))
+    val again = RotationRepeat<String>(0.0, listOf("I will wash the dishes tonight."))
     val events = listOf(Triple("i1", input("我明天") as ServerEvent, 1000.0), Triple("i2", input("洗碗。") as ServerEvent, 1900.0)) +
       pieces.flatMapIndexed { index, piece -> listOf(Triple(piece, out(piece) as ServerEvent, 2400.0 + index * 300), Triple("$piece~", voice() as ServerEvent, 2450.0 + index * 300)) }
     val kept = replay(again, events)
     check(kept == events.map { it.first } && again.droppedPieces == 0, "new words said again are heard whole ($pieces): $kept")
   }
-  val againZh = replay(RotationRepeat(0.0, listOf("我今晚洗碗。"), listOf(" I will wash the", " dishes tonight.")), listOf(Triple("i1", input(" I will wash"), 1000.0), Triple("t1", out("我今晚", "zh"), 2000.0), Triple("t2", out("洗碗。", "zh"), 2300.0)))
+  val paraphrase = replay(RotationRepeat(0.0, listOf(" I will wash the dishes tonight.")), listOf(Triple("in", input("碗明天再刷吧"), 3000.0), Triple("out1", out(" I will wash the dishes"), 4500.0), Triple("out2", out(" tomorrow."), 5500.0)))
+  check(paraphrase == listOf("in", "out1", "out2"), "the reviewer's paraphrase is heard whole ($paraphrase)")
+  val lateInput = replay(RotationRepeat(0.0, listOf(" I will wash the dishes tonight.")), listOf(Triple("out1", out(" I will wash the dishes"), 2500.0), Triple("in", input("我明天会洗碗"), 2800.0), Triple("out2", out(" tomorrow."), 3500.0)))
+  check(lateInput == listOf("in", "out2"), "output before any new input is decided by its words ($lateInput)")
+  val againZh = replay(RotationRepeat(0.0, listOf("我今晚洗碗。")), listOf(Triple("i1", input(" I will wash"), 1000.0), Triple("t1", out("我今晚", "zh"), 2000.0), Triple("t2", out("洗碗。", "zh"), 2300.0)))
   check(againZh == listOf("i1", "t1", "t2"), "the same in Chinese ($againZh)")
-  val replayed = RotationRepeat<String>(0.0, listOf("I will wash the dishes tonight."), listOf("我今晚", "洗碗。"))
-  val replayedKept = replay(replayed, listOf(Triple("i1", input("我们一起"), 1000.0), Triple("t1", out("I will wash the dishes"), 2400.0), Triple("t2", out(" tonight."), 2700.0), Triple("t3", out(" Then we can go"), 3700.0)))
-  check(replayedKept == listOf("i1", "t3") && replayed.droppedText == "I will wash the dishes tonight.", "a replay is still dropped ($replayedKept)")
-  val straddle = replay(RotationRepeat(0.0, listOf("This weekend, let's go"), listOf("这个周末", "我们一起去")), listOf(Triple("i1", input("超市买菜吧。"), 1100.0), Triple("t1", out("This weekend, let's go"), 2200.0), Triple("t2", out(" to the supermarket to buy groceries."), 2600.0)))
+  val replayed = RotationRepeat<String>(0.0, listOf("I will wash the dishes tonight."))
+  val replayedKept = replay(replayed, listOf(Triple("t1", out("I will wash the dishes"), 2400.0), Triple("t2", out(" tonight."), 2700.0), Triple("i1", input("我们一起"), 3000.0), Triple("t3", out(" Then we can go"), 3700.0)))
+  check(replayedKept == listOf("i1", "t3") && replayed.droppedText == "I will wash the dishes tonight.", "a replay before any input is dropped ($replayedKept)")
+  val replayLate = replay(RotationRepeat(0.0, listOf("I will wash the dishes tonight.")), listOf(Triple("i1", input("我们一起"), 1000.0), Triple("t1", out("I will wash the dishes"), 2400.0), Triple("t2", out(" tonight."), 2700.0)))
+  check(replayLate == listOf("i1", "t1", "t2"), "a replay after the first new input is heard ($replayLate)")
+  val straddle = replay(RotationRepeat(0.0, listOf("This weekend, let's go")), listOf(Triple("t1", out("This weekend, let's go"), 2200.0), Triple("i1", input("超市买菜吧。"), 2300.0), Triple("t2", out(" to the supermarket to buy groceries."), 2600.0)))
   check(straddle == listOf("i1", "t2"), "a sentence across the switch: the said-again part dropped, the new part heard ($straddle)")
-  val sameOpening = replay(RotationRepeat(0.0, listOf(" I bought milk and eggs this morning."), listOf("我今天早上", "买了牛奶和鸡蛋。")), listOf(Triple("i1", input("我今天早上"), 3000.0), Triple("i2", input("买了面包。"), 4000.0), Triple("t1", out("I bought"), 4400.0), Triple("t2", out(" bread this morning."), 5300.0)))
+  val sameOpening = replay(RotationRepeat(0.0, listOf(" I bought milk and eggs this morning.")), listOf(Triple("i1", input("我今天早上"), 3000.0), Triple("i2", input("买了面包。"), 4000.0), Triple("t1", out("I bought"), 4400.0), Triple("t2", out(" bread this morning."), 5300.0)))
   check(sameOpening == listOf("i1", "i2", "t1", "t2"), "the same opening said again is heard whole ($sameOpening)")
-  val held = RotationRepeat<String>(0.0, listOf("I will wash the dishes tonight."), listOf("我今晚洗碗。"))
-  check(held.deliver(out("I will"), "t1", 1000.0, 1000.0).isEmpty() && held.deliver(input("洗碗"), "i1", 1100.0, 1100.0) == listOf("t1", "i1") && held.state == RotationRepeat.State.DONE && held.heardAgain, "held words are delivered when words are heard again")
-  check(replay(RotationRepeat(0.0, listOf("the kitchen and living room,"), listOf("站旁边的市场")), listOf(Triple("i1", input("我们去的市"), 900.0), Triple("t1", out("the kitchen and"), 1000.0), Triple("t2", out(" living room,"), 1300.0))) == listOf("i1", "t1", "t2"), "a chance two-character match lets a replay through")
-  check(RotationRepeat.sharesRun(RotationRepeat.units("我明天洗碗"), RotationRepeat.units("我今晚洗碗")) && !RotationRepeat.sharesRun(RotationRepeat.units("我明天刷碗"), RotationRepeat.units("我今晚洗碗")), "a shared run is two units in a row")
+  val held = RotationRepeat<String>(0.0, listOf("I will wash the dishes tonight."))
+  check(held.deliver(out("I will"), "t1", 1000.0, 1000.0).isEmpty() && held.deliver(input("洗碗"), "i1", 1100.0, 1100.0) == listOf("i1") &&
+    held.deliver(out(" wash"), "t2", 1300.0, 1300.0) == listOf("t1", "t2") && held.state == RotationRepeat.State.DONE && held.firstInputMs == 1100.0,
+    "held words are delivered with the first output after the replacement's input")
   check(RotationPlan.owesOutput(out(" cleaning,"), "en"), "output owed")
   check(RotationPlan.owesOutput(input("打扫完以后，"), "en"), "Chinese heard by the English session is owed")
   check(!RotationPlan.owesOutput(input(" want to clean the kitchen"), "en"), "English heard by the English session owes nothing")

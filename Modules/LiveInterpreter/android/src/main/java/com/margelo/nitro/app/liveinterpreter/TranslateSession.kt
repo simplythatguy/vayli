@@ -57,7 +57,6 @@ internal class TranslateSession(
   private var connectionCount = 0
   /** The active connection's recent output and input text, and the replacement's repeat filter. */
   private val recentOutput = ArrayDeque<Pair<Double, String>>()
-  private val recentInput = ArrayDeque<Pair<Double, String>>()
   private var replacementHandleMs = Double.NEGATIVE_INFINITY
   private var repeatFilter: RotationRepeat<Triple<ServerEvent, Double, Int>>? = null
   /** A replacement that is set up, waiting for the speaker's next pause. */
@@ -108,7 +107,6 @@ internal class TranslateSession(
     pending.clear()
     repeatFilter = null
     recentOutput.clear()
-    recentInput.clear()
     client.dispatcher.executorService.shutdown()
   }
 
@@ -170,17 +168,14 @@ internal class TranslateSession(
       else -> {
         val connection = connectionNumbers[socket] ?: 0
         if (socket === active && isMeaningful(event)) plan.lastOutputMs = receivedMs
-        if (socket === active && event is ServerEvent.Transcript) {
-          val recent = if (event.kind == ServerEvent.TranscriptKind.OUTPUT) recentOutput else recentInput
-          recent.addLast(receivedMs to event.text)
-          while (recent.isNotEmpty() && receivedMs - recent.first().first > 30_000) recent.removeFirst()
+        if (socket === active && event is ServerEvent.Transcript && event.kind == ServerEvent.TranscriptKind.OUTPUT) {
+          recentOutput.addLast(receivedMs to event.text)
+          while (recentOutput.isNotEmpty() && receivedMs - recentOutput.first().first > 30_000) recentOutput.removeFirst()
         }
         when {
           socket === draining -> {
             if (RotationPlan.owesOutput(event, target)) drainLastEventMs = receivedMs
-            if (event is ServerEvent.Transcript) {
-              if (event.kind == ServerEvent.TranscriptKind.OUTPUT) repeatFilter?.oldSaid(event.text) else repeatFilter?.oldHeard(event.text)
-            }
+            if (event is ServerEvent.Transcript && event.kind == ServerEvent.TranscriptKind.OUTPUT) repeatFilter?.oldSaid(event.text)
             onEvent?.invoke(event, receivedMs, connection)
           }
           draining != null -> heldBack.add(Triple(event, receivedMs, connection))
@@ -226,14 +221,12 @@ internal class TranslateSession(
     }, kotlin.math.ceil(waitMs).toLong() + 1)
   }
 
-  /** What the old connection heard since [RotationRepeat.HEARD_LEAD_MS] before the handle tells new words said again
-   * from a replay. Anything a previous filter still holds is delivered first. */
+  /** The replacement's own first input piece ends what can be confirmed as a replay ([RotationRepeat]). Anything a
+   * previous filter still holds is delivered first. */
   private fun startRepeatFilter(atMs: Double) {
     repeatFilter?.let { deliver(it.flush(Double.POSITIVE_INFINITY), atMs) }
-    repeatFilter = RotationRepeat(atMs, recentOutput.filter { it.first >= replacementHandleMs - RotationRepeat.BATCH_MS }.map { it.second },
-      recentInput.filter { it.first >= replacementHandleMs - RotationRepeat.HEARD_LEAD_MS }.map { it.second })
+    repeatFilter = RotationRepeat(atMs, recentOutput.filter { it.first >= replacementHandleMs - RotationRepeat.BATCH_MS }.map { it.second })
     recentOutput.clear()
-    recentInput.clear()
   }
 
   /** Voiced translated audio or any text; the connection keeps sending silent chunks. */

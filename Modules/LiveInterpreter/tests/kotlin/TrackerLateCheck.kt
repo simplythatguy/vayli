@@ -190,6 +190,21 @@ fun main(args: Array<String>) {
     }
     check(failed.isEmpty(), "${conversation.name}: lines ${failed.map { it + 1 }} (${failed.map { ids[it]?.let { id -> tracker.utterance(id)?.translation } }})")
   }
+  // Two source pieces held between the same two lines are both kept, in order, each decided by its own arrival (council
+  // round 7, Sol: the second used to replace the first; main.swift).
+  run {
+    val tracker = UtteranceTracker("h")
+    val older = tracker.speechStarted(0.0, 40.0, 0)
+    tracker.speechEnded(1000.0, 16000)
+    val newer = tracker.speechStarted(1500.0, 1540.0, 24000)
+    check(tracker.source(" Hello.", "en", "en", 2200.0).isEmpty() && tracker.source(" Please", "en", "en", 2600.0).isEmpty(), "both pieces are held")
+    var firstDecidedMs: Double? = null
+    var at = 2700.0
+    while (at <= 4200.0) { if (tracker.tick(at).isNotEmpty() && firstDecidedMs == null) firstDecidedMs = at; at += 100.0 }
+    check(firstDecidedMs == 3700.0, "the first is decided 1.5 s after its own arrival ($firstDecidedMs)")
+    val shown = (older.sourceBySession["en"] ?: "") + "|" + (newer.sourceBySession["en"] ?: "")
+    check(shown.contains("Hello.") && shown.contains("Please") && shown.indexOf("Hello.") < shown.indexOf("Please"), "no held piece lost, order kept ($shown)")
+  }
   println("UtteranceTracker late translation and conversations (Kotlin): $passes passed, $failures failed")
   if (failures > 0) kotlin.system.exitProcess(1)
 }

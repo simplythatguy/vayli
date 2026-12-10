@@ -11,13 +11,12 @@ package com.margelo.nitro.app.liveinterpreter.core
  * order. The first piece that matches nothing ends the filter, as does [WINDOW_MS] after the switch. Audio is cut
  * only between dropped pieces, or after a dropped piece that ends the run less the last [VOICE_AHEAD_MS] of voice
  * before the next piece. Voice before the first text waits for that text. Silence with nothing held and every
- * other event pass. A run is confirmed only while the replacement's own input transcript shares no run of two words
- * or two Han characters with what the old connection heard ([oldHeard], since [HEARD_LEAD_MS] before the handle): a
- * replay translates audio the replacement never transcribes, while new words matching the old ones come from the
- * speaker saying them again (council round 6, Sol 3). Once it does, everything held is delivered and the filter ends.
- * Pure.
+ * other event pass. A replay translates audio the replacement never transcribes, while new words are transcribed before
+ * they are translated (at least 103 ms before, 60 of 60 labelled lines): a run can be confirmed only from output that
+ * arrived before the replacement's first input piece plus [INPUT_LEAD_MS]; later output ends the filter and everything
+ * held is delivered (council round 7, A-1). No word of the input is compared. Pure.
  */
-class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>, oldHeard: List<String> = emptyList()) {
+class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>) {
   enum class State { UNDECIDED, REPEATING, DONE }
 
   private class Held<T>(val item: T, val voicedMs: Double)
@@ -47,21 +46,12 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>, oldHeard:
   private var trailing: MutableList<Held<T>>? = null
   private var heldSinceMs = Double.POSITIVE_INFINITY
   private var sawText = false
-  /** What the old connection heard and what the replacement has heard since the switch, as units. */
-  private val heardOld = ArrayList<String>()
-  private val heardNew = ArrayList<String>()
-  /** The replacement heard again words the old connection heard: nothing can be confirmed as a replay any more. */
-  var heardAgain = false
+  /** When the replacement's first input piece with words arrived since the switch. */
+  var firstInputMs: Double? = null
     private set
 
   init {
     oldSaid.forEach(::oldSaid)
-    oldHeard.forEach(::oldHeard)
-  }
-
-  /** More input transcript from the old connection (it transcribes what it heard before the switch while it drains). */
-  fun oldHeard(text: String) {
-    heardOld.addAll(units(text))
   }
 
   val isHolding: Boolean get() = pending.isNotEmpty() || trailing != null
@@ -95,14 +85,19 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>, oldHeard:
         val voicedMs = span?.let { (it.last - it.first + 1) * 1000.0 / LiveProtocol.OUTPUT_SAMPLE_RATE } ?: 0.0
         out + audio(Held(item, voicedMs), atMs)
       }
-      event is ServerEvent.Transcript && event.kind == ServerEvent.TranscriptKind.OUTPUT -> out + output(event.text, item, atMs)
-      event is ServerEvent.Transcript -> {
-        heardNew.addAll(units(event.text))
-        if (sharesRun(heardNew, heardOld)) {
-          heardAgain = true
+      event is ServerEvent.Transcript && event.kind == ServerEvent.TranscriptKind.OUTPUT -> {
+        val first = firstInputMs
+        if (first != null && receivedMs >= first + INPUT_LEAD_MS) {
+          // The replacement has heard new speech and this can be its translation.
           out += releaseAll()
           state = State.DONE
+          out + item
+        } else {
+          out + output(event.text, item, atMs)
         }
+      }
+      event is ServerEvent.Transcript -> {
+        if (firstInputMs == null && units(event.text).isNotEmpty()) firstInputMs = receivedMs
         out + item
       }
       else -> out + item
@@ -167,7 +162,7 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>, oldHeard:
       pending.add(Piece(before = ahead.toMutableList(), text = item to text))
     }
     hold(atMs)
-    if (!heardAgain && isClear(runUnits) && (runEnds.contains(tail.size) || isLong(runUnits))) {
+    if (isClear(runUnits) && (runEnds.contains(tail.size) || isLong(runUnits))) {
       // The run reaches the end of what the old connection said, or is long: all of it is a replay. Its last piece's
       // audio waits for what comes next, at most [HOLD_MS] from now.
       val last = pending.removeAt(pending.size - 1)
@@ -257,14 +252,8 @@ class RotationRepeat<T>(val switchedMs: Double, oldSaid: List<String>, oldHeard:
     const val REACH_UNITS = 6
     /** A piece's voice started before its text by up to 830 ms in the probe runs (13 of 277 voiced onsets). */
     const val VOICE_AHEAD_MS = 850.0
-    /** The old connection's input since this long before the handle is what its output since the handle translates. */
-    const val HEARD_LEAD_MS = 4000.0
-
-    /** [heard] contains a run of two units (two words or two Han characters) that [old] contains. */
-    fun sharesRun(heard: List<String>, old: List<String>): Boolean {
-      val pairs = (0 until old.size - 1).map { old[it] + " " + old[it + 1] }.toSet()
-      return (0 until heard.size - 1).any { heard[it] + " " + heard[it + 1] in pairs }
-    }
+    /** Output this long after the replacement's first input piece can translate new words (measured minimum 103 ms). */
+    const val INPUT_LEAD_MS = 100.0
 
     fun isHan(unit: String): Boolean = unit.codePointCount(0, unit.length) == 1 && ScriptRuns.isHan(unit.codePointAt(0))
 

@@ -51,7 +51,9 @@ final class UtteranceTracker {
   static let backlogGapMs = 3000.0
   /// An utterance closed without a translation waits this long after its speech for a late one at most (measured: 24.3 s).
   static let lateTranslationMs = 45_000.0
-  /// The earliest a translation of new speech has been measured to arrive (probe: ≥ 1.6 s).
+  /// The earliest a translation of new speech is taken to arrive, for timing records, the on-time test and the skip
+  /// reading. The nine labelled runs have first pieces from 885 ms (`translationHeadMinMs`, used for the hand-over); this
+  /// value was not changed in R7.
   /// Voiced audio sooner than this after an utterance starts is still translating earlier words.
   static let minimumModelLatencyMs = 1200.0
 
