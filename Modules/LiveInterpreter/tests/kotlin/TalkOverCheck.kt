@@ -3,6 +3,7 @@
 // probe clips (zh-paragraph played, its echo 30 ms late at -6 dB in a room at -65 dBFS, zh-male over it at 20 s).
 import com.margelo.nitro.app.liveinterpreter.core.CaptureGate
 import com.margelo.nitro.app.liveinterpreter.core.EchoText
+import com.margelo.nitro.app.liveinterpreter.core.ResumePoint
 import com.margelo.nitro.app.liveinterpreter.core.TalkOverDetector
 import com.margelo.nitro.app.liveinterpreter.core.WavCodec
 import java.io.File
@@ -89,8 +90,10 @@ fun main(args: Array<String>) {
     return ((db + 60) / 60).coerceIn(0.0, 1.0)
   }
   val talkerFirst = ((0 until talker.size / 160).firstOrNull { level(it * 160) >= 0.25 } ?: 0) * 160
-  fun feed(talkerAtMs: Double?): Pair<List<TalkOverDetector.Onset>, TalkOverDetector.Stats> {
+  var keep: TalkOverDetector.Snapshot? = null
+  fun feed(talkerAtMs: Double?, restore: TalkOverDetector.Snapshot? = null): Pair<List<TalkOverDetector.Onset>, TalkOverDetector.Stats> {
     val detector = TalkOverDetector()
+    restore?.let(detector::restore)
     detector.reference.add(played, 0.0)
     val onsets = ArrayList<TalkOverDetector.Onset>()
     var start = 0
@@ -107,8 +110,19 @@ fun main(args: Array<String>) {
       detector.process(mic, start.toLong(), start / 16.0)?.let { onsets.add(it) }
       start += 640
     }
+    if (restore == null && talkerAtMs == null) keep = detector.snapshot
     return onsets to detector.stats
   }
+  // Where a voice stopped for a talker resumes (ResumePoint, as tests/swift/talkover `units`): 24 kHz, two 200 ms
+  // syllables with a 30 ms gap between them.
+  fun tone(ms: Int) = ShortArray(ms * 24) { (8000 * Math.sin(2 * Math.PI * 200 * it / 24000.0)).toInt().toShort() }
+  val syllables = tone(200) + ShortArray(30 * 24) + tone(200)
+  val resumed = ResumePoint.sample(syllables, 330 * 24, 24000)
+  check(resumed in 200 * 24..230 * 24, "stopped inside the second syllable: resumes at its start (the gap), got ${resumed / 24} ms")
+  check(ResumePoint.sample(syllables, 215 * 24, 24000) == 215 * 24, "stopped in the gap: resumes where it stopped")
+  check(ResumePoint.sample(tone(500), 400 * 24, 24000) == 400 * 24, "no dip within 300 ms: resumes where it stopped")
+  check(ResumePoint.sample(syllables, 5, 24000) == 5, "stopped at the very start: resumes there")
+
   val (alone, aloneStats) = feed(null)
   check(alone.isEmpty(), "echo alone: no onset (${alone.map { it.atMs.toInt() }})")
   check(aloneStats.isReady && aloneStats.delayMs == 30.0, "echo path learned, 30 ms late: ${aloneStats.delayMs} ms, ${aloneStats.readyBands} bands")
@@ -116,6 +130,18 @@ fun main(args: Array<String>) {
   val firstSound = 20_000 + talkerFirst / 16.0
   check(over.isNotEmpty() && abs(over[0].atMs - firstSound) <= 250 && over[0].decidedAtMs - firstSound <= 400,
     "talker over the phone: onset near ${firstSound.toInt()} ms: ${over.map { it.atMs.toInt() to it.decidedAtMs.toInt() }}")
+  // A kept path, written and read back as the engine stores it, restored: echo alone still never decides, and a
+  // talker 2 s into the playback (before a detector learning from nothing is ready, about 4 s) is caught.
+  val stored = keep?.encode()?.let(TalkOverDetector.Snapshot::decode)
+  check(stored != null && stored.encode() == keep?.encode(), "the kept path survives its stored form")
+  if (stored != null) {
+    val (restoredAlone, _) = feed(null, stored)
+    check(restoredAlone.isEmpty(), "restored path, echo alone: no onset (${restoredAlone.map { it.atMs.toInt() }})")
+    val (early, _) = feed(2_000.0, stored)
+    val (earlyCold, _) = feed(2_000.0)
+    check(early.any { it.atMs >= 2_000 && it.atMs <= 2_600 + talkerFirst / 16.0 } && earlyCold.none { it.atMs <= 2_600 + talkerFirst / 16.0 },
+      "a talker 2 s in: caught from a restored path (${early.take(2).map { it.atMs.toInt() }}), not from nothing (${earlyCold.take(2).map { it.atMs.toInt() }})")
+  }
   println("TalkOver (Kotlin): $passes passed, $failures failed; talker onsets ${over.map { it.atMs.toInt() to it.decidedAtMs.toInt() }}")
   if (failures > 0) exitProcess(1)
 }

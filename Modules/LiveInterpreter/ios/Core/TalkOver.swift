@@ -255,8 +255,10 @@ final class TalkOverDetector {
     /// through a reaction and up to `CaptureGate.reactionMaxMs` into a reply, and a talker's quieter frames must not
     /// teach. (Any stray excess frame on echo alone pausing learning changed the learned path: 2 onsets on pure playback.)
     var quietBeforeLearningMs = 1000.0
-    /// A restored path (`restore`) decides once each band has predicted this many frames of new echo within `readyFitDb`.
+    /// A restored band (`restore`) decides once it has learned on this many new frames and its running fit, which
+    /// starts at `readyFitDb` + `unprovenDb`, has come down within `readyFitDb` (measured in tests/swift/talkover, `cold`).
     var validateFrames = 20
+    var unprovenDb: Float = 6
     /// Echo subtraction (`cleaned`): the lowest gain a bin is turned down to, dB, and the margin against the band's
     /// threshold of the echo it takes off, dB (measured in tests/swift/talkover, `erle` and `replies`).
     var floorDb: Float = -30
@@ -583,28 +585,32 @@ final class TalkOverDetector {
     var filter: [[Float]]
     var threshold: [Float]
     var spread: [Float]
+    /// Bands that decided when it was kept; only these are restored.
+    var ready: [Bool]
   }
 
   var snapshot: Snapshot? {
     guard let delayLag, stats.isReady else { return nil }
-    return Snapshot(delayLag: delayLag, filter: filter, threshold: threshold, spread: spread)
+    return Snapshot(delayLag: delayLag, filter: filter, threshold: threshold, spread: spread, ready: (0..<bandCount).map(isBandReady))
   }
 
-  /// Starts from a path learned before for this route and volume instead of from nothing. It is not trusted: each
-  /// band decides only once it has learned on `validateFrames` new frames and predicts them within `readyFitDb` (a
-  /// path from another room or volume fits worse and is relearned, as from nothing). Measured in tests/swift/talkover
-  /// (`cold`).
+  /// Starts from a path learned before for this route and volume instead of from nothing. It is not trusted: a band
+  /// that decided when kept decides again once it has learned on `validateFrames` new frames and its running fit,
+  /// started at `readyFitDb` + `unprovenDb` (not at the first frame's miss: quiet first frames would vouch for a band
+  /// they say little about), has come within `readyFitDb`; a band that did not decide learns from nothing. A path
+  /// from another room or volume fits worse and is relearned. Measured in tests/swift/talkover (`cold`).
   func restore(_ snapshot: Snapshot) {
     guard snapshot.filter.count == bandCount, snapshot.filter.allSatisfy({ $0.count == settings.taps }),
-          snapshot.threshold.count == bandCount, snapshot.spread.count == bandCount,
+          snapshot.threshold.count == bandCount, snapshot.spread.count == bandCount, snapshot.ready.count == bandCount,
           (0..<settings.taps).contains(snapshot.delayLag) else { return }
-    filter = snapshot.filter
+    let zero = [Float](repeating: 0, count: settings.taps)
+    filter = (0..<bandCount).map { snapshot.ready[$0] ? snapshot.filter[$0] : zero }
     threshold = snapshot.threshold
     spread = snapshot.spread
     delayLag = snapshot.delayLag
     stats.delayMs = Double(snapshot.delayLag - settings.leadFrames) * 10
-    bandFrames = Array(repeating: max(0, settings.readyFrames - settings.validateFrames), count: bandCount)
-    stats.fitDb = Array(repeating: 99, count: bandCount)
+    bandFrames = (0..<bandCount).map { snapshot.ready[$0] ? max(0, settings.readyFrames - settings.validateFrames) : 0 }
+    stats.fitDb = (0..<bandCount).map { snapshot.ready[$0] ? settings.readyFitDb + settings.unprovenDb : 99 }
     stats.learnedFrames = max(stats.learnedFrames, settings.readyFrames)
     stats.readyBands = 0
     stats.isReady = false

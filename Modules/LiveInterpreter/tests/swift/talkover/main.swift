@@ -10,6 +10,7 @@
 //   ... run.sh erle [levels]     echo removed by the subtraction on pure playback
 //   ... run.sh cold [levels]     replies in the first 4 s, from nothing and from a stored path (right and wrong)
 //   ... run.sh resume            where a voice stopped for a talker resumes, on the recorded Chinese voice
+//   ... run.sh units             the cases tests/kotlin/TalkOverCheck.kt also checks (resume point, a kept path)
 //   ... run.sh captions          the echo caption rule on real text
 // Levels are comma-separated dB (default -12,-6,0,6,12); `over=<dB>` overrides `subtractDb` (measurement only).
 //
@@ -332,7 +333,8 @@ func sentenceEnds(_ samples: [Int16]) -> [Int] {
 
 // MARK: Measurements
 
-/// Detector settings from `name=value` arguments (measurement only): over (`subtractDb`), floor (`floorDb`).
+/// Detector settings from `name=value` arguments (measurement only): over (`subtractDb`), floor (`floorDb`),
+/// validate (`validateFrames`).
 let harnessSettings: TalkOverDetector.Settings = {
   var settings = TalkOverDetector.Settings.standard
   for argument in CommandLine.arguments.dropFirst(4) {
@@ -341,6 +343,7 @@ let harnessSettings: TalkOverDetector.Settings = {
     switch parts[0] {
     case "over": settings.subtractDb = Float(value)
     case "floor": settings.floorDb = Float(value)
+    case "validate": settings.validateFrames = Int(value)
     default: break
     }
   }
@@ -733,7 +736,8 @@ func coldStart() {
   let all = recordings()
   let turns = replies(limit: 40, short: false)
   print("## Cold start: \(turns.count) replies in the first 4 s of the phone's speech; pure playback over \(all.count) recordings")
-  for path in Path.allCases {
+  let only = ProcessInfo.processInfo.environment["PATHS"]
+  for path in Path.allCases where only == nil || only == path.rawValue {
     for level in levels {
       let other: Path = path == .harness ? .room : .harness
       // Stored paths: learned on whole recordings (the previous one), as a session before this one would have.
@@ -752,8 +756,23 @@ func coldStart() {
         for (name, snapshot) in [("cold", nil), ("stored", stored[index]!), ("wrong", wrong[index]!)] as [(String, TalkOverDetector.Snapshot?)] {
           let outcome = run(played: recording.samples, reply: nil, replyAtMs: 0, echo: EchoPath(path: path, gainDb: level, seed: UInt64(index + 1)), rule: .now, tailMs: 500, restore: snapshot)
           falseOnsets[name]! += outcome.onsets.count
+          if !outcome.onsets.isEmpty { print("  \(name): onset on pure playback in \(recording.name) at \(outcome.onsets.map { Int($0.atMs) }) ms (phone first spoke at \(Int(firstSpeechMs)) ms)") }
+          if let onset = outcome.onsets.first, ProcessInfo.processInfo.environment["TRACE"] != nil {
+            var seen: [TalkOverDetector.Frame] = []
+            trace = { seen.append($0) }
+            _ = run(played: recording.samples, reply: nil, replyAtMs: 0, echo: EchoPath(path: path, gainDb: level, seed: UInt64(index + 1)), rule: .now, tailMs: 500, restore: snapshot)
+            trace = nil
+            func row(_ v: [Float]) -> String { v.map { String(format: "%6.1f", $0) }.joined() }
+            for frame in seen where frame.atMs >= onset.atMs - 400 && frame.atMs <= onset.decidedAtMs + 10 {
+              print("   \(Int(frame.atMs)) \(frame.isExcess ? "X" : ".") ready \(frame.isReady) mic\(row(frame.micDb)) | exp\(row(frame.expectedDb)) | noise\(row(frame.noiseDb)) | thr\(row(frame.thresholdDb))")
+            }
+          }
           if let ready = outcome.readyAtMs { readyMs[name, default: []].append(ready - firstSpeechMs) }
         }
+      }
+      if ProcessInfo.processInfo.environment["NOREPLIES"] != nil {
+        print("\(path.rawValue) \(Int(level)) dB: onsets on pure playback \(falseOnsets)")
+        continue
       }
       var caught: [String: [Int]] = [:]
       var cases = 0
@@ -782,7 +801,58 @@ func coldStart() {
   }
 }
 
+/// `units`: the same cases as the Kotlin check (tests/kotlin/TalkOverCheck.kt): where a voice resumes on two
+/// synthetic syllables, and a kept path restored on the probe clips (zh-paragraph played, its echo 30 ms late at
+/// −6 dB in a room at −65 dBFS, zh-male over it 2 s in).
+func units() {
+  var passes = 0, failures = 0
+  func check(_ ok: Bool, _ message: String) { if ok { passes += 1 } else { failures += 1; print("FAIL \(message)") } }
+  func tone(_ ms: Int) -> [Int16] { (0..<(ms * 24)).map { Int16(8000 * sin(2 * Double.pi * 200 * Double($0) / 24000)) } }
+  let syllables = tone(200) + [Int16](repeating: 0, count: 30 * 24) + tone(200)
+  let resumed = ResumePoint.sample(in: syllables, stop: 330 * 24, sampleRate: 24000)
+  check((200 * 24...230 * 24).contains(resumed), "stopped inside the second syllable: resumes at its start, got \(resumed / 24) ms")
+  check(ResumePoint.sample(in: syllables, stop: 215 * 24, sampleRate: 24000) == 215 * 24, "stopped in the gap: resumes where it stopped")
+  check(ResumePoint.sample(in: tone(500), stop: 400 * 24, sampleRate: 24000) == 400 * 24, "no dip within 300 ms: where it stopped")
+  check(ResumePoint.sample(in: syllables, stop: 5, sampleRate: 24000) == 5, "stopped at the very start: resumes there")
+  let clips = root.appendingPathComponent("tools/live-probe/clips")
+  guard let played = load(clips.appendingPathComponent("zh-paragraph.wav"))?.samples, let talker = load(clips.appendingPathComponent("zh-male.wav"))?.samples else {
+    return print("clips missing")
+  }
+  let room = noise(count: played.count, dbfs: -65, seed: 7)
+  let talkerFirst = Double((0..<(talker.count / 160)).first { AudioLevel.level(talker[($0 * 160)..<($0 * 160 + 160)]) >= AudioLevel.voiceThreshold } ?? 0) * 10
+  func feed(talkerAtMs: Double?, restore: TalkOverDetector.Snapshot?) -> (onsets: [TalkOverDetector.Onset], snapshot: TalkOverDetector.Snapshot?) {
+    let detector = TalkOverDetector()
+    if let restore { detector.restore(restore) }
+    detector.reference.add(played, startMs: 0)
+    var onsets: [TalkOverDetector.Onset] = []
+    for start in stride(from: 0, to: played.count - 640, by: 640) {
+      let mic = (0..<640).map { index -> Int16 in
+        let at = start + index
+        var value = (at >= 480 ? Double(played[at - 480]) * 0.5 : 0) + Double(room[at]) * 32768
+        if let talkerAtMs { let t = at - Int(talkerAtMs * 16); if t >= 0 && t < talker.count { value += Double(talker[t]) } }
+        return Int16(max(-32767, min(32767, value)))
+      }
+      if let onset = detector.process(mic, startSample: Int64(start), startMs: Double(start) / 16) { onsets.append(onset) }
+    }
+    return (onsets, detector.snapshot)
+  }
+  let kept = feed(talkerAtMs: nil, restore: nil).snapshot
+  let stored = kept.flatMap { try? JSONEncoder().encode($0) }.flatMap { try? JSONDecoder().decode(TalkOverDetector.Snapshot.self, from: $0) }
+  check(stored != nil && stored == kept, "the kept path survives its stored form")
+  if let stored {
+    let alone = feed(talkerAtMs: nil, restore: stored).onsets
+    check(alone.isEmpty, "restored path, echo alone: no onset (\(alone.map { Int($0.atMs) }))")
+    let early = feed(talkerAtMs: 2000, restore: stored).onsets
+    let cold = feed(talkerAtMs: 2000, restore: nil).onsets
+    check(early.contains { $0.atMs >= 2000 && $0.atMs <= 2600 + talkerFirst } && !cold.contains { $0.atMs <= 2600 + talkerFirst },
+          "a talker 2 s in: caught from a restored path (\(early.prefix(2).map { Int($0.atMs) })), not from nothing (\(cold.prefix(2).map { Int($0.atMs) }))")
+  }
+  print("TalkOver units (Swift): \(passes) passed, \(failures) failed")
+  if failures > 0 { exit(1) }
+}
+
 switch mode {
+case "units": units()
 case "cold": coldStart()
 case "resume": resumePoints()
 case "erle": echoRemoved()
