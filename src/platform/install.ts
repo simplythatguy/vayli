@@ -3,6 +3,7 @@
 // effects (history/deps reads services), which unit tests must not load.
 
 import { Platform } from 'nitro-ui-core'
+import { setDeviceIsIPhone } from '../app/device'
 import { setClipFiles } from '../screens/history/deps'
 import { setToneRecorder } from '../screens/learn/tone'
 import { setClipboardReader } from '../screens/settings/clipboard'
@@ -13,6 +14,7 @@ import { createHapticDriver } from './haptics'
 import { createPlatformToneRecorder, type PlatformToneRecorder, type PlatformToneRecorderOptions } from './toneRecorder'
 
 export function installPlatform(): void {
+  setDeviceIsIPhone(Platform.OS === 'ios')
   setHapticDriver(createHapticDriver())
   setClipboardReader(createClipboardReader())
   setClipFiles(createPlatformClipFiles())

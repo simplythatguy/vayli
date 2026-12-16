@@ -25,6 +25,7 @@ import { stepIn, stepOut } from './motion/animate'
 import { Depth } from './motion/Depth'
 import { usePresence } from './motion/hooks'
 import { focusModal, MotionViewHost, restoreFocus, type MotionView } from './motion/native'
+import { useOverlayBack } from './overlayBack'
 
 const DISMISS_FRACTION = 0.25
 const DISMISS_VELOCITY = 800
@@ -107,6 +108,8 @@ export function Sheet({ visible, onClose, children, label }: SheetProps) {
   // The screen reader (section 12): focus moves into the sheet as it opens and goes back to what opened it (the
   // tapped word) as it starts to leave. Only the sheet can be reached while it is open.
   useScreenReaderFocus(layer, visible && mounted)
+  // Android's Back closes the sheet, not the screen under it.
+  useOverlayBack(visible, () => closeRef.current())
 
   const behindTap = useMemo(() => {
     const tap = new TapGestureRecognizer()

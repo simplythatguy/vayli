@@ -13,10 +13,11 @@ declare function setTimeout(callback: () => void, ms: number): unknown
 export const KEY_CHECK_URL = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1'
 export const KEY_CHECK_TIMEOUT_MS = 8000
 
-/** What the owner reads after a check that did not pass (design system 14.8 and 14.9). */
+/** What the owner reads when a key could not be taken or checked, in first run and Settings alike (design system 14.8). */
 export const KEY_CHECK_COPY = {
   rejected: 'Google rejected this key. Paste a new one.',
-  offline: 'No internet. The key is saved and will be checked when you’re online.',
+  offline: "No internet. The key is saved and will be checked when you're online.",
+  noKey: 'The clipboard has no key.',
 } as const
 
 /**
@@ -44,15 +45,18 @@ export function classifyKeyStatus(status: number): KeyCheck {
  */
 export async function checkGeminiKey(
   key: string,
-  fetchImpl: KeyFetch = fetch as unknown as KeyFetch,
+  fetchImpl: KeyFetch = (url, init) => (fetch as unknown as KeyFetch)(url, init),
   timeoutMs: number = KEY_CHECK_TIMEOUT_MS,
 ): Promise<KeyCheck> {
   const trimmed = key.trim()
   if (!looksLikeKey(trimmed)) return 'rejected'
-  const request = fetchImpl(KEY_CHECK_URL, { method: 'GET', headers: { 'x-goog-api-key': trimmed } }).then(
-    (response) => classifyKeyStatus(response.status),
-    (): KeyCheck => 'offline',
-  )
+  // Started inside `then`, so a fetch that throws at once (or no fetch at all) reads as offline like a failed request.
+  const request = Promise.resolve()
+    .then(() => fetchImpl(KEY_CHECK_URL, { method: 'GET', headers: { 'x-goog-api-key': trimmed } }))
+    .then(
+      (response) => classifyKeyStatus(response.status),
+      (): KeyCheck => 'offline',
+    )
   const timeout = new Promise<KeyCheck>((resolve) => setTimeout(() => resolve('offline'), timeoutMs))
   return Promise.race([request, timeout])
 }

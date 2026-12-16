@@ -1,7 +1,6 @@
 package com.margelo.nitro.app.motionkit
 
 import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.content.Context
@@ -107,29 +106,23 @@ internal class MotionGroup(context: Context) : NitroViewGroup(context) {
     clipBounds = if (look.reveal >= 1.0 || width == 0) null else Rect(0, 0, (width * look.reveal).toInt(), height)
   }
 
+  /** The running wave, one animator per child in child order; cancelled before a new wave starts. */
+  private val waves = mutableListOf<Animator>()
+
   fun setWave(wave: MotionWave?) {
-    for (i in 0 until childCount) {
-      val child = getChildAt(i)
-      (child.getTag(WAVE_TAG) as? Animator)?.cancel()
-      child.setTag(WAVE_TAG, null)
-      child.alpha = 1f
-    }
+    waves.forEach { it.cancel() }
+    waves.clear()
+    for (i in 0 until childCount) getChildAt(i).alpha = 1f
     if (wave == null || wave.period <= 0 || childCount == 0) return
     val travel = wave.period * 0.6
+    val low = wave.low.toFloat()
     for (i in 0 until childCount) {
-      val child: View = getChildAt(i)
-      val low = wave.low.toFloat()
-      val animator = ObjectAnimator.ofFloat(child, View.ALPHA, low, 1f, low, low)
+      val animator = ObjectAnimator.ofFloat(getChildAt(i), View.ALPHA, low, 1f, low, low)
       animator.duration = (wave.period * 1000).toLong()
       animator.repeatCount = ValueAnimator.INFINITE
       animator.startDelay = (travel * 1000 * i / childCount).toLong()
-      animator.addListener(object : AnimatorListenerAdapter() {})
-      child.setTag(WAVE_TAG, animator)
+      waves.add(animator)
       animator.start()
     }
-  }
-
-  companion object {
-    private val WAVE_TAG = View.generateViewId()
   }
 }

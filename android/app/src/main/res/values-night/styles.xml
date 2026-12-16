@@ -6,11 +6,33 @@
     the activity when the appearance changes, so these follow it.
   -->
   <style name="NitroUITheme" parent="Theme.Material3.DayNight.NoActionBar">
+    <!-- Text fields: caret and handles in ink, selection in ink at low alpha (no stock purple). -->
+    <item name="android:colorAccent">@color/ink</item>
+    <item name="android:colorControlActivated">@color/ink</item>
+    <item name="android:colorPrimary">@color/ink</item>
+    <item name="android:textColorHighlight">@color/selection</item>
+    <!-- Read by the renderer's text field (patches/nitro-ui-renderer): typed text in ink, the placeholder in grey. -->
+    <item name="android:textColorPrimary">@color/ink</item>
+    <item name="android:textColorHint">@color/placeholder</item>
+    <!-- No stretch at the end of a scroll: the soft edges already say there is more. -->
+    <item name="android:scrollViewStyle">@style/TingScrollView</item>
+    <item name="android:horizontalScrollViewStyle">@style/TingHorizontalScrollView</item>
+    <item name="recyclerViewStyle">@style/TingList</item>
     <item name="android:windowBackground">@color/page</item>
     <item name="android:colorBackground">@color/page</item>
     <item name="android:statusBarColor">@android:color/transparent</item>
     <item name="android:navigationBarColor">@color/page</item>
     <item name="android:windowLightStatusBar">false</item>
     <item name="android:windowLightNavigationBar">false</item>
+  </style>
+
+  <style name="TingScrollView" parent="android:Widget.Material.ScrollView">
+    <item name="android:overScrollMode">never</item>
+  </style>
+  <style name="TingHorizontalScrollView" parent="android:Widget.Material.HorizontalScrollView">
+    <item name="android:overScrollMode">never</item>
+  </style>
+  <style name="TingList">
+    <item name="android:overScrollMode">never</item>
   </style>
 </resources>

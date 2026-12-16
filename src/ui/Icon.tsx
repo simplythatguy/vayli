@@ -4,8 +4,8 @@
 // and tints it through `style.tintColor`, which renders it as a template: one colour. Hierarchical
 // rendering (the earbuds' `ink` body and grey tip) needs a small native addition; until it lands, a
 // `hierarchical` icon draws as a monochrome real symbol. docs/ui-kit.md, "Icons", specifies the addition.
-// Android: SF Symbols do not exist; the matching Material Symbols must be bundled (docs/ui-kit.md).
-// Until then an Android icon reserves its space and draws nothing, never a stand-in.
+// Android: SF Symbols do not exist; the matching Material Symbols are bundled (src/ui/androidIcons.ts) and drawn
+// in the icon's box, tinted the same way.
 
 import { memo } from 'react'
 import { Platform } from 'nitro-ui-core'
@@ -14,6 +14,7 @@ import { ImageFactory, type Image as NativeImage } from 'nitro-ui-renderer/hybri
 import { icon as iconNames } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps, type A11y } from './a11y'
+import { androidIcons } from './androidIcons'
 
 /**
  * Symbols the design system uses but `tokens.icon` does not list yet (reported to the coordinator).
@@ -48,6 +49,7 @@ function symbolImage(symbol: string): NativeImage | null {
 
 /** How wide `name` is drawn at `size` (its ink box, which can be wider than `size`). For edge alignment. */
 export function iconDrawnWidth(name: IconName, size: number): number {
+  if (Platform.OS === 'android') return size
   const image = symbolImage(allIcons[name])
   return image === null ? size : drawnSize(image, size).width
 }
@@ -73,6 +75,7 @@ const HIDDEN: A11y = { hidden: true }
  * sideways; the box alone takes layout space, so nothing around an icon moves.
  */
 const POINT_SIZE_OF_BOX = 1
+const MATERIAL_INK_TO_BOX = 24 / 20
 const LOADED_POINT_SIZE = 17
 
 function drawnSize(image: NativeImage, size: number): { width: number; height: number } {
@@ -84,6 +87,17 @@ function drawnSize(image: NativeImage, size: number): { width: number; height: n
 
 export const Icon = memo(function Icon({ name, size = 24, color, a11y = HIDDEN }: IconProps) {
   const c = useColors()
+  if (Platform.OS === 'android') {
+    // A Material Symbol keeps 2/24 of padding around its ink; drawn so the ink fills the box, as an SF Symbol's does at
+    // its point size. The box alone takes layout space, so it overhangs the same way.
+    const drawn = size * MATERIAL_INK_TO_BOX
+    const inset = (size - drawn) / 2
+    return (
+      <View layout={{ width: size, height: size }} isUserInteractionEnabled={false} {...a11yProps(a11y)}>
+        <Image image={androidIcons[name]} resizeMode="contain" layout={{ position: 'absolute', width: drawn, height: drawn, left: inset, top: inset }} style={{ tintColor: color ?? c.ink }} />
+      </View>
+    )
+  }
   const image = symbolImage(allIcons[name])
   if (image === null) {
     return <View layout={{ width: size, height: size }} {...a11yProps(a11y)} />

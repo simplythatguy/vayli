@@ -6,6 +6,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Linking } from 'nitro-ui-core'
 import { View, type TextInputRef } from 'nitro-ui-renderer'
+import { device } from '../../app/device'
+import { checkGeminiKey, KEY_CHECK_COPY, looksLikeKey } from '../../app/geminiKey'
 import { Pill, TextButton, TextField } from '../../ui'
 import { space } from '../../theme/tokens'
 import { ConfirmSheet } from '../history/ConfirmSheet'
@@ -13,16 +15,11 @@ import { useDeps } from '../history/deps'
 import { devStateOf, withDevState, type ScreenProps } from '../history/devState'
 import { clipboardReader } from './clipboard'
 import { Note, Page, useSetting } from './common'
-import { KEY_ERRORS, checkGeminiKey, looksLikeKey, maskKey, type FetchStatus } from './model'
+import { maskKey } from './model'
 
 const GET_A_KEY = 'https://aistudio.google.com/apikey'
 
-type Problem = keyof typeof KEY_ERRORS | null
-
-function globalFetch(): FetchStatus {
-  const f = (globalThis as { fetch?: FetchStatus }).fetch
-  return f ?? (() => Promise.reject(new Error('no fetch')))
-}
+type Problem = keyof typeof KEY_CHECK_COPY | null
 
 function KeyScreen({ route }: ScreenProps) {
   const { settings } = useDeps()
@@ -30,7 +27,7 @@ function KeyScreen({ route }: ScreenProps) {
   const apiKey = useSetting(settings, 'apiKey')
   const [checking, setChecking] = useState(devState === 'keyChecking')
   const [problem, setProblem] = useState<Problem>(
-    devState === 'keyRejected' ? 'rejected' : devState === 'keyOffline' ? 'offline' : devState === 'keyNoClipboard' ? 'noClipboard' : null,
+    devState === 'keyRejected' ? 'rejected' : devState === 'keyOffline' ? 'offline' : devState === 'keyNoClipboard' ? 'noKey' : null,
   )
   /** The key being checked or just rejected, shown masked in the field. */
   const [candidate, setCandidate] = useState<string | null>(devState === 'keyRejected' ? 'AIzaSyD4-rejected-fixture-key-xx7Qx' : null)
@@ -50,7 +47,7 @@ function KeyScreen({ route }: ScreenProps) {
     setCandidate(key)
     setProblem(null)
     setChecking(true)
-    const result = await checkGeminiKey(key, globalFetch())
+    const result = await checkGeminiKey(key)
     if (!alive.current) {
       if (result !== 'rejected') settings.set({ apiKey: key })
       return
@@ -74,7 +71,7 @@ function KeyScreen({ route }: ScreenProps) {
     }
     const text = (await read())?.trim() ?? ''
     if (!looksLikeKey(text)) {
-      setProblem('noClipboard')
+      setProblem('noKey')
       return
     }
     await check(text)
@@ -92,13 +89,13 @@ function KeyScreen({ route }: ScreenProps) {
           inputRef={input}
           label="API key"
           placeholder={shown !== null ? maskKey(shown) : 'API key'}
-          error={problem !== null ? KEY_ERRORS[problem] : undefined}
+          error={problem !== null ? KEY_CHECK_COPY[problem] : undefined}
           onChangeText={(text) => {
             if (!checking && looksLikeKey(text)) void check(text)
           }}
         />
       </View>
-      <Note text="Stored only on this iPhone." top={space.s24} />
+      <Note text={`Stored only on this ${device.name}.`} top={space.s24} />
       <View layout={{ marginTop: space.s16, paddingHorizontal: space.margin - space.s8, flexDirection: 'row', gap: space.s16 }}>
         <TextButton label="Get a key" disabled={checking} onPress={() => void Linking.openURL(GET_A_KEY)} />
         {apiKey.length > 0 ? <TextButton label="Remove key" tone="escape" disabled={checking} onPress={() => setRemoving(true)} /> : null}

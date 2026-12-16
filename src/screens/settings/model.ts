@@ -1,6 +1,7 @@
 // Settings' pure logic: output-mode availability from the engine's route info, latency figures, key
-// checks, speaker lists and HSK counts. No React, no native modules, so it runs under `bun test`.
+// masking, speaker lists and HSK counts. No React, no native modules, so it runs under `bun test`.
 
+import { device } from '../../app/device'
 import { OUTPUT_MODES, type OutputModeSetting } from '../../app/settings'
 import type { SpeakerInfo } from '../../speakers'
 import type { Utterance } from '../../core/log'
@@ -91,13 +92,13 @@ export function outputModeAvailability(
     earsAndSpeaker: noBuds
       ? { detail: "AirPods aren't connected.", available: false }
       : refused
-        ? { detail: "This iPhone can't play both now", available: false }
+        ? { detail: `This ${device.name} can't play both now`, available: false }
         : route?.speakerTier === 'switching'
-          ? { detail: 'One output at a time on this iPhone', available: true }
-          : { detail: 'English in AirPods, Chinese from iPhone', available: true },
+          ? { detail: `One output at a time on this ${device.name}`, available: true }
+          : { detail: `English in AirPods, Chinese from ${device.source}`, available: true },
     splitEars: { detail: split ?? `English in your ${ownerEar} ear, Chinese in the ${other}`, available: split === undefined },
     bothEars: { detail: nothing ? 'Nothing is connected to play audio.' : 'English and Chinese in both ears', available: !nothing },
-    speakerTurns: { detail: 'From iPhone, after each speaker', available: true },
+    speakerTurns: { detail: `From ${device.source}, after each speaker`, available: true },
   }
 
   // The settings store's order: `auto` first.
@@ -119,7 +120,7 @@ export function outputReason(route: AudioRouteInfo | undefined, requested: Outpu
   const tier = route.speakerTierDetail !== undefined && route.speakerTierDetail !== '' ? sentence(route.speakerTierDetail) : undefined
   const speakerTrouble = route.warning === 'dualOutputUnavailable' || route.speakerTier === 'unavailable' || route.speakerTier === 'switching'
   const speakerMode = requested === 'earsAndSpeaker' || (requested === 'auto' && route.activeMode === 'earsAndSpeaker')
-  if (speakerMode && speakerTrouble) return tier ?? "This iPhone won't play the AirPods and its speaker together."
+  if (speakerMode && speakerTrouble) return tier ?? `This ${device.name} won't play the AirPods and its speaker together.`
   if (requested === 'auto' && route.modeReason !== undefined && route.modeReason !== '') return sentence(route.modeReason)
   return undefined
 }
@@ -227,14 +228,8 @@ export function routeRows(route: AudioRouteInfo | undefined, playback: LatencySu
 }
 
 // ---------------------------------------------------------------------------------------------
-// Gemini key (Settings › Gemini key)
-
-export type KeyCheck = 'valid' | 'rejected' | 'offline'
-
-/** A Gemini API key's shape: "AIza" keys are 39 characters; accept any plausible token. */
-export function looksLikeKey(text: string): boolean {
-  return /^[A-Za-z0-9_-]{30,80}$/.test(text.trim())
-}
+// Gemini key (Settings › Gemini key). Checking a key and its error copy live in `src/app/geminiKey.ts`,
+// shared with first run.
 
 /** The first 8 and last 3 characters, the rest as dots (14.8). */
 export function maskKey(key: string): string {
@@ -247,40 +242,6 @@ export function maskKey(key: string): string {
 export function keyHint(key: string): string {
   const k = key.trim()
   return k.length === 0 ? 'Not set' : `•••• ${k.slice(-3)}`
-}
-
-/**
- * What an HTTP status from the models list says about the key. 429 means the key works but is over
- * quota; a server error says nothing about the key, so it is treated like being offline.
- */
-export function classifyKeyStatus(status: number): KeyCheck {
-  if (status >= 200 && status < 300) return 'valid'
-  if (status === 429) return 'valid'
-  if (status === 400 || status === 401 || status === 403) return 'rejected'
-  return 'offline'
-}
-
-export const KEY_ERRORS: Record<Exclude<KeyCheck, 'valid'> | 'noClipboard', string> = {
-  rejected: 'Google rejected this key. Paste a new one.',
-  offline: "No internet. The key is saved and will be checked when you're online.",
-  noClipboard: 'The clipboard has no key.',
-}
-
-export type FetchStatus = (url: string, init: { method: string; headers: Record<string, string> }) => Promise<{ status: number }>
-
-/**
- * One cheap authenticated request: list one model. The key goes in a header, never in the URL.
- * Network failure or no answer within `timeoutMs` reads as offline.
- */
-export async function checkGeminiKey(key: string, fetchImpl: FetchStatus, timeoutMs = 8000): Promise<KeyCheck> {
-  const request = fetchImpl('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', {
-    method: 'GET',
-    headers: { 'x-goog-api-key': key.trim() },
-  })
-    .then((response) => classifyKeyStatus(response.status))
-    .catch((): KeyCheck => 'offline')
-  const timeout = new Promise<KeyCheck>((resolve) => setTimeout(() => resolve('offline'), timeoutMs))
-  return Promise.race([request, timeout])
 }
 
 // ---------------------------------------------------------------------------------------------

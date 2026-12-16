@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { device } from '../../app/device'
 import { ListRow, Snackbar, Switch } from '../../ui'
 import { motion, size, space } from '../../theme/tokens'
 import { ConfirmSheet } from '../history/ConfirmSheet'
@@ -18,9 +19,9 @@ import { bytes, count } from './model'
 // the phone (docs/speaker-id.md §11). The last clause is Google's Gemini API Additional Terms (effective 2026-03-23,
 // "Unpaid Services"): on unpaid quota Google uses what is submitted to improve its products, and human reviewers may
 // read it; the API is paid only through a Cloud project with active billing.
-const BOUNDARY =
-  'History, clips and your key are kept on this iPhone. Google receives the audio while Ting listens, and the text of conversations and searches for translations, meanings and replies. On a key without billing, Google may use it to improve its products, and reviewers may read it.'
-const VOICES_BOUNDARY = 'Voices Ting learns are kept on this iPhone as numbers and never sent.'
+const boundary = () =>
+  `History, clips and your key are kept on this ${device.name}. Google receives the audio while Ting listens, and the text of conversations and searches for translations, meanings and replies. On a key without billing, Google may use it to improve its products, and reviewers may read it.`
+const voicesBoundary = () => `Voices Ting learns are kept on this ${device.name} as numbers and never sent.`
 
 interface PendingClips {
   readonly ids: readonly string[]
@@ -89,7 +90,7 @@ function DataScreen({ route }: ScreenProps) {
             <ListRow title="Forget voices" leadingIcon="trash" disabled={speakers.length === 0} onPress={() => setConfirm('voices')} />
           </Group>
         ) : null}
-        <Note text={voices.active ? `${BOUNDARY} ${VOICES_BOUNDARY}` : BOUNDARY} top={size.groupGap} />
+        <Note text={voices.active ? `${boundary()} ${voicesBoundary()}` : boundary()} top={size.groupGap} />
       </Page>
       {pending !== null ? (
         <View layout={{ position: 'absolute', left: space.margin, right: space.margin, bottom: insets.bottom + size.bottomBarLift }}>

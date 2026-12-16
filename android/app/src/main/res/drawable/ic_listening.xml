@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The status-bar icon while Ting listens: the app mark (ic_launcher_mark, the listen control's meter) cropped to its
+  bars. A white silhouette, as Android requires; LiveListeningService finds it by name.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="24dp"
+  android:height="24dp"
+  android:viewportWidth="40"
+  android:viewportHeight="40">
+  <group android:translateX="-34" android:translateY="-34">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M38,52h0a2,2 0 0 1 2,2v0a2,2 0 0 1 -2,2h0a2,2 0 0 1 -2,-2v-0a2,2 0 0 1 2,-2zM46,47.8h0a2,2 0 0 1 2,2v8.4a2,2 0 0 1 -2,2h0a2,2 0 0 1 -2,-2v-8.4a2,2 0 0 1 2,-2zM54,40h0a2,2 0 0 1 2,2v24a2,2 0 0 1 -2,2h0a2,2 0 0 1 -2,-2v-24a2,2 0 0 1 2,-2zM62,47.8h0a2,2 0 0 1 2,2v8.4a2,2 0 0 1 -2,2h0a2,2 0 0 1 -2,-2v-8.4a2,2 0 0 1 2,-2zM70,52h0a2,2 0 0 1 2,2v0a2,2 0 0 1 -2,2h0a2,2 0 0 1 -2,-2v-0a2,2 0 0 1 2,-2z" />
+  </group>
+</vector>

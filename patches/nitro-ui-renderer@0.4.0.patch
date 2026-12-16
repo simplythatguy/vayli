@@ -95,3 +95,230 @@ index 84166ac4eb123464634989d9a265a718f9912fd8..fd054ce3c7aba7015bbbc476b2395a53
      const element = createElement(App)
      renderRoot(element, controller)
      return new Window(scene, controller)
+diff --git a/android/src/main/java/com/margelo/nitro/renderer/HybridLabel.kt b/android/src/main/java/com/margelo/nitro/renderer/HybridLabel.kt
+index 00e7b1a..73b930a 100644
+--- a/android/src/main/java/com/margelo/nitro/renderer/HybridLabel.kt
++++ b/android/src/main/java/com/margelo/nitro/renderer/HybridLabel.kt
+@@ -29,7 +29,9 @@ private constructor(
+   override fun onActivityAttached(activity: androidx.fragment.app.FragmentActivity) {
+     val metrics = label.resources.displayMetrics
+     val size = fontSize.toFloat()
+-    val pixels = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, metrics)
++    // Ting patch: sizes are density-independent points, as on iOS. The app scales its own type for the system text
++    // size (Ting/docs/platform.md 8); scaled pixels would apply that scale a second time.
++    val pixels = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, size, metrics)
+     updateLineHeight()
+     if (label.textSize == pixels) return
+     label.setTextSize(TypedValue.COMPLEX_UNIT_PX, pixels)
+@@ -49,7 +51,7 @@ private constructor(
+     set(value) {
+       require(value.isFinite() && value > 0) { "fontSize must be positive and finite." }
+       field = value
+-      label.textSize = value.toFloat()
++      label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, value.toFloat())
+       nativeState.layoutNode.markDirty()
+     }
+ 
+@@ -145,7 +147,7 @@ private constructor(
+     val height = lineHeight
+     val pixels = if (height == null) null else {
+       val metrics = label.resources.displayMetrics
+-      val scaled = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, height.toFloat(), metrics)
++      val scaled = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, height.toFloat(), metrics)
+       ceil(scaled).toInt()
+     }
+     if (heightSpan?.pixels == pixels) return
+@@ -177,7 +179,7 @@ private constructor(
+     override fun constructor(iosRenderer: IOSTextRenderer?): HybridLabel {
+       val label = ParagraphTextView(AndroidHost.context)
+       label.setTextColor(Color.BLACK)
+-      label.textSize = 17f
++      label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17f)
+       label.includeFontPadding = false
+       label.ellipsize = TextUtils.TruncateAt.END
+       val measure = textMeasure(label)
+diff --git a/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt b/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt
+index 2fce484..f870a1c 100644
+--- a/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt
++++ b/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt
+@@ -1,6 +1,5 @@
+ package com.margelo.nitro.renderer
+ 
+-import android.graphics.Color
+ import android.text.InputType
+ import android.view.Gravity
+ import android.view.inputmethod.InputMethodManager
+@@ -162,9 +161,8 @@ private constructor(
+   companion object : HybridTextInputSpec.Companion {
+     fun create(multiline: Boolean): HybridTextInput {
+       val editor = NativeTextInputView(AndroidHost.context)
+-      editor.setTextColor(Color.BLACK)
+-      editor.setHintTextColor(Color.GRAY)
+-      editor.textSize = 17f
++      editor.applyThemeColors()
++      editor.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 17f)
+       editor.includeFontPadding = false
+       editor.minWidth = 0
+       editor.minHeight = 0
+diff --git a/android/src/main/java/com/margelo/nitro/renderer/NativeTextInputView.kt b/android/src/main/java/com/margelo/nitro/renderer/NativeTextInputView.kt
+index dddd9ca..36c0e42 100644
+--- a/android/src/main/java/com/margelo/nitro/renderer/NativeTextInputView.kt
++++ b/android/src/main/java/com/margelo/nitro/renderer/NativeTextInputView.kt
+@@ -47,6 +47,26 @@ internal class NativeTextInputView(context: Context) : EditText(context) {
+       return TextRange(first, last)
+     }
+ 
++  /**
++   * Ting patch: text and hint colours come from the Activity theme (`textColorPrimary`, `textColorHint`) instead of
++   * fixed black and grey, so a field stays legible in the dark appearance. Read again on attach, because the view
++   * moves to the recreated Activity when the appearance changes.
++   */
++  fun applyThemeColors() {
++    val values = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary, android.R.attr.textColorHint))
++    try {
++      values.getColorStateList(0)?.let { setTextColor(it) }
++      values.getColorStateList(1)?.let { setHintTextColor(it) }
++    } finally {
++      values.recycle()
++    }
++  }
++
++  override fun onAttachedToWindow() {
++    super.onAttachedToWindow()
++    applyThemeColors()
++  }
++
+   override fun setText(text: CharSequence?, type: TextView.BufferType?) {
+     val current = getText()?.toString() ?: ""
+     val proposed = text?.toString() ?: ""
+diff --git a/android/src/main/java/com/margelo/nitro/renderer/NitroFragment.kt b/android/src/main/java/com/margelo/nitro/renderer/NitroFragment.kt
+index 6cfff44..a645e68 100644
+--- a/android/src/main/java/com/margelo/nitro/renderer/NitroFragment.kt
++++ b/android/src/main/java/com/margelo/nitro/renderer/NitroFragment.kt
+@@ -1,12 +1,18 @@
+ package com.margelo.nitro.renderer
+ 
++import android.animation.Animator
++import android.animation.AnimatorListenerAdapter
++import android.animation.ValueAnimator
+ import android.content.Context
++import android.graphics.RenderEffect
++import android.graphics.Shader
++import android.os.Build
+ import android.os.Bundle
+ import android.view.LayoutInflater
+ import android.view.View
+ import android.view.ViewGroup
+-import android.view.animation.Animation
+-import android.view.animation.AnimationUtils
++import android.view.animation.LinearInterpolator
++import android.view.animation.PathInterpolator
+ import androidx.fragment.app.Fragment
+ 
+ class NitroFragment : Fragment() {
+@@ -25,20 +31,17 @@ class NitroFragment : Fragment() {
+     return wrapContent?.invoke(inflater.context, root) ?: root
+   }
+ 
+-  override fun onCreateAnimation(transit: Int, enter: Boolean, nextAnim: Int): Animation? {
++  // Ting patch: any animated screen change resolves in place (ResolveStep) instead of the system cross-fade.
++  override fun onCreateAnimator(transit: Int, enter: Boolean, nextAnim: Int): Animator? {
+     if (nextAnim == 0) return null
+-    val context = requireContext()
+-    val animation = AnimationUtils.loadAnimation(context, nextAnim)
+-    animation.setAnimationListener(
+-      object : Animation.AnimationListener {
+-        override fun onAnimationStart(animation: Animation) {}
+-
+-        override fun onAnimationRepeat(animation: Animation) {}
+-
+-        override fun onAnimationEnd(animation: Animation) = finishTransition()
++    val target = view ?: return null
++    val animator = ResolveStep.animator(target, enter)
++    animator.addListener(
++      object : AnimatorListenerAdapter() {
++        override fun onAnimationEnd(animation: Animator) = finishTransition()
+       }
+     )
+-    return animation
++    return animator
+   }
+ 
+   override fun onDestroyView() {
+@@ -52,3 +55,55 @@ class NitroFragment : Fragment() {
+     callback?.invoke()
+   }
+ }
++
++/**
++ * Ting patch (Ting/docs/app-shell.md, "Moving between screens"): a screen change happens in place, never as a
++ * cross-fade. The screen going away goes out of focus where it stands, then the next one resolves where it stands;
++ * the two are never seen together and nothing moves or scales. The Android twin of ResolveTransition.swift in the
++ * nitro-ui-navigation patch; the steps mirror Ting's motion tokens (`choreo.leave`, `choreo.screenContent` in
++ * src/theme/tokens.ts; src/ui/__tests__/motion-timing.test.ts checks the numbers below against them). Blur needs
++ * Android 12; earlier versions keep the opacity steps. With animations off in system settings the change is instant.
++ */
++internal object ResolveStep {
++  class Step(val blur: Float, val duration: Long, val curve: FloatArray)
++
++  // TING-TOKENS-BEGIN
++  val leave = Step(blur = 10f, duration = 220, curve = floatArrayOf(0.4f, 0f, 1f, 1f))
++  val arrive = Step(blur = 8f, duration = 420, curve = floatArrayOf(0.16f, 1f, 0.3f, 1f))
++  // TING-TOKENS-END
++
++  fun animator(view: View, enter: Boolean): Animator {
++    val step = if (enter) arrive else leave
++    val radius = step.blur * view.resources.displayMetrics.density
++    val curve = PathInterpolator(step.curve[0], step.curve[1], step.curve[2], step.curve[3])
++    // The next screen waits, unseen, until the one going away has gone. The wait is part of its own animator rather
++    // than a start delay: the fragment manager sets an entering view's alpha back to 1 after this is created, so only
++    // an animator that applies its first frame on start keeps it unseen.
++    val wait = if (enter) leave.duration else 0L
++    val total = wait + step.duration
++    val animator = ValueAnimator.ofFloat(0f, 1f)
++    animator.duration = total
++    animator.interpolator = LinearInterpolator()
++    animator.addUpdateListener {
++      val elapsed = (it.animatedValue as Float) * total
++      val progress = if (elapsed <= wait) 0f else curve.getInterpolation(((elapsed - wait) / step.duration).coerceIn(0f, 1f))
++      val focus = if (enter) progress else 1f - progress
++      view.alpha = focus
++      blur(view, (1f - focus) * radius)
++    }
++    animator.addListener(
++      object : AnimatorListenerAdapter() {
++        override fun onAnimationEnd(animation: Animator) {
++          view.alpha = 1f
++          blur(view, 0f)
++        }
++      }
++    )
++    return animator
++  }
++
++  private fun blur(view: View, radius: Float) {
++    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
++    view.setRenderEffect(if (radius > 0.5f) RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.DECAL) else null)
++  }
++}
+diff --git a/android/src/main/java/com/margelo/nitro/renderer/TextMeasurement.kt b/android/src/main/java/com/margelo/nitro/renderer/TextMeasurement.kt
+index d465380..1532c11 100644
+--- a/android/src/main/java/com/margelo/nitro/renderer/TextMeasurement.kt
++++ b/android/src/main/java/com/margelo/nitro/renderer/TextMeasurement.kt
+@@ -15,7 +15,15 @@ internal fun textMeasure(label: TextView): LayoutNode.Measure =
+     val bottom = label.paddingBottom
+     label.setPadding(0, 0, 0, 0)
+     label.measure(widthSpec, heightSpec)
+-    val measuredWidth = label.measuredWidth / density
++    // Ting patch: the layout engine snaps each edge of a box to the pixel grid, so a box whose left edge falls on a half
++    // pixel comes out one pixel narrower than its measured width, and a one-line label then ends in an ellipsis. One
++    // pixel of room keeps the snapped box at least as wide as the text, within the width on offer.
++    val roomy = when (View.MeasureSpec.getMode(widthSpec)) {
++      View.MeasureSpec.EXACTLY -> label.measuredWidth
++      View.MeasureSpec.AT_MOST -> minOf(label.measuredWidth + 1, View.MeasureSpec.getSize(widthSpec))
++      else -> label.measuredWidth + 1
++    }
++    val measuredWidth = roomy / density
+     val measuredHeight = label.measuredHeight / density
+     label.setPadding(left, top, right, bottom)
+     val rawWidth = measuredWidth.toRawBits()

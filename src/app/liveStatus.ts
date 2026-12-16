@@ -1,5 +1,6 @@
 // What the Live screen shows for the engine's real state (design system 14.2 and section 9). Pure, so
 // every state can be tested and forced for screenshots without an engine.
+import { device } from './device'
 import type { AudioRouteInfo, LiveEngineKind, LiveIssue, LiveState, RouteWarning } from '../live/types'
 import type { EarMode, IconName, ListenState } from '../ui'
 
@@ -68,7 +69,7 @@ function routeNotice(warning: RouteWarning): LiveView['notice'] {
     case 'monoOutput':
       return { message: 'This output can’t play stereo.' }
     case 'dualOutputUnavailable':
-      return { message: 'This iPhone can’t play AirPods and the speaker at once.' }
+      return { message: `This ${device.name} can’t play AirPods and the speaker at once.` }
     case 'none':
       return undefined
   }

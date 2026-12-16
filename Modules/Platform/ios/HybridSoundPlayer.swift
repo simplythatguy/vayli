@@ -22,6 +22,12 @@ final class HybridSoundPlayer: HybridSoundPlayerSpec {
       self.voice.cancel()
       self.wrapUp(id: id, completed: false)
     }
+    // The app makes its player at startup (src/app/services.ts): load the Mandarin voice now, on the player's queue,
+    // so the first word played is not about a second late.
+    queue.async { [self] in
+      guard let mandarin = VoicePicker.best(for: .zhCn) else { return }
+      voice.warmUp(voice: mandarin, text: "好")
+    }
   }
 
   // MARK: JS API

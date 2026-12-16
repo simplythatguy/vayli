@@ -3,4 +3,9 @@
   <color name="page">#FFFFFFFF</color>
   <!-- The app icon's ground: black in both appearances (docs/design/icon). -->
   <color name="ic_launcher_background">#FF000000</color>
+  <!-- Ink per appearance: the caret, the selection handles and (at low alpha) the selection, never Material purple. -->
+  <color name="ink">#FF000000</color>
+  <!-- A field's placeholder: the same 30% grey the iOS field uses in this appearance. -->
+  <color name="placeholder">#4D3C3C43</color>
+  <color name="selection">#33000000</color>
 </resources>

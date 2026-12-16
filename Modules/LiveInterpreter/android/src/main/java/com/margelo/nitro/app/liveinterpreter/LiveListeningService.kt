@@ -22,7 +22,7 @@ class LiveListeningService : Service() {
     manager.createNotificationChannel(NotificationChannel(CHANNEL, "Listening", NotificationManager.IMPORTANCE_LOW))
     val notification = Notification.Builder(this, CHANNEL)
       .setContentTitle("Ting is listening")
-      .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+      .setSmallIcon(listeningIcon())
       .setOngoing(true)
       .build()
     if (Build.VERSION.SDK_INT >= 30) {
@@ -31,6 +31,16 @@ class LiveListeningService : Service() {
       startForeground(ID, notification)
     }
     return START_NOT_STICKY
+  }
+
+  /**
+   * The app's own status-bar mark (android/app/src/main/res/drawable/ic_listening.xml), never a stock Android icon.
+   * Module code is compiled without the app's resources, so it is found by name (res/raw/keep.xml keeps it).
+   */
+  private fun listeningIcon(): Int {
+    val mark = resources.getIdentifier("ic_listening", "drawable", packageName)
+    check(mark != 0) { "The app must ship drawable/ic_listening." }
+    return mark
   }
 
   companion object {

@@ -48,6 +48,13 @@ final class VoiceRenderer: NSObject, AVSpeechSynthesizerDelegate {
     }
   }
 
+  /// Loads `voice` by rendering `text` and dropping the audio: the first render of a voice waits for it to load
+  /// (about 1 s for zh-CN on the simulator, later renders about 0.2 s). Nothing plays and the audio session is
+  /// not touched. Call it on the queue that calls `render`; a play that comes meanwhile renders right after it.
+  func warmUp(voice: AVSpeechSynthesisVoice, text: String) {
+    render(text: text, voice: voice, onBuffer: { _ in }, onDone: {})
+  }
+
   func cancel() {
     synthesizer.stopSpeaking(at: .immediate)
   }

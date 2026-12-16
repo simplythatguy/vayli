@@ -189,4 +189,32 @@ describe('moving between screens (the nitro-ui-navigation patch)', () => {
     const added = patch.split('\n').filter((line) => line.startsWith('+')).join('\n')
     expect(added).not.toMatch(/\.transform\b|CGAffineTransform|CATransform3D|"transform|"position|frame\.origin|\.center\s*=/)
   })
+
+  // Android's screen changes run through the renderer's fragment (patches/nitro-ui-renderer@0.4.0.patch, ResolveStep):
+  // the same two steps, the screen going away as `leave` and the next resolving as `screenContent`.
+  test('the Android patch is installed, its steps are the same motion tokens, and nothing in it slides or scales', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const repo = join(import.meta.dir, '..', '..', '..')
+    const pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { patchedDependencies?: Record<string, string> }
+    const patchPath = pkg.patchedDependencies?.['nitro-ui-renderer@0.4.0']
+    expect(patchPath).toBe('patches/nitro-ui-renderer@0.4.0.patch')
+    const patch = readFileSync(join(repo, patchPath!), 'utf8')
+    const block = patch.slice(patch.indexOf('TING-TOKENS-BEGIN'), patch.indexOf('TING-TOKENS-END'))
+    const steps = new Map<string, { blur: number; duration: number; curve: number[] }>()
+    for (const m of block.matchAll(/val (\w+) = Step\(blur = ([\d.]+)f, duration = (\d+), curve = floatArrayOf\(([^)]*)\)\)/g)) {
+      const curve = m[4]!.split(',').map((n) => Number(n.trim().replace(/f$/, '')))
+      steps.set(m[1]!, { blur: Number(m[2]), duration: Number(m[3]) / 1000, curve })
+    }
+    const expectStep = (kotlin: string, name: ChoreoName) => {
+      const token = stepOf(name)
+      expect([kotlin, steps.get(kotlin)]).toEqual([kotlin, { blur: token.look.blur!, duration: token.duration, curve: [...ease[token.ease]] }])
+      expect(token.look.opacity).toBe(0)
+    }
+    expectStep('leave', 'leave')
+    expectStep('arrive', 'screenContent')
+    const kotlin = patch.slice(patch.indexOf('NitroFragment.kt'))
+    const added = kotlin.split('\n').filter((line) => line.startsWith('+')).join('\n')
+    expect(added).not.toMatch(/translation[XYZ]|scale[XY]|\.x\s*=|\.y\s*=/)
+  })
 })

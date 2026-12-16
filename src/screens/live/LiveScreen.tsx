@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
 import type { LiveAction, LiveView } from '../../app/liveStatus'
 import type { LiveSession, Store, SuggestionData } from '../../app/liveSession'
+import { device } from '../../app/device'
 import { openRoute, openSettings, useAppNavigation } from '../../app/navigation'
 import { ROOMMATE_SPEAKER } from '../../app/liveFeed'
 import { DEFAULT_QUICK_VIEW } from '../../app/settings'
@@ -61,17 +62,17 @@ const PLACES: readonly MenuItem[] = [
 ]
 
 /** The ⋯ menu's first row: where the languages play now, one touch from Settings at the ears (13.9). */
-const ROUTE_ROW: Readonly<Record<EarMode, { label: string; icon: IconName }>> = {
-  speaker: { label: 'AirPod and iPhone', icon: 'earLeft' },
-  englishOnly: { label: 'AirPod and iPhone', icon: 'earLeft' },
+const routeRow = (): Readonly<Record<EarMode, { label: string; icon: IconName }>> => ({
+  speaker: { label: `AirPod and ${device.name}`, icon: 'earLeft' },
+  englishOnly: { label: `AirPod and ${device.name}`, icon: 'earLeft' },
   split: { label: 'One AirPod each', icon: 'route' },
   both: { label: 'Both ears hear both', icon: 'route' },
-  turns: { label: 'iPhone, taking turns', icon: 'phoneSpeaker' },
+  turns: { label: `${device.title}, taking turns`, icon: 'phoneSpeaker' },
   demo: { label: 'Demo conversation', icon: 'phoneSpeaker' },
-}
+})
 
 function menuFor(mode: EarMode): readonly MenuItem[] {
-  return [{ key: 'Route', ...ROUTE_ROW[mode] }, ...PLACES]
+  return [{ key: 'Route', ...routeRow()[mode] }, ...PLACES]
 }
 
 /** How long the ear row shows after the route changes. */

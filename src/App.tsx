@@ -1,7 +1,7 @@
 // Ting's shell: one native stack, no native header (each screen draws the kit's header row), Live as the root.
 // First run shows before Live until it is done. The app follows the phone's appearance and never forces one
 // (docs/design/light-appearance.md): src/theme/scheme.ts holds it, fed here by NitroUI's one listener.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createStackNavigator, NavigationContainer } from 'nitro-ui-navigation'
 import { isLiquidGlassSupported, LiquidGlassView } from 'nitro-ui-glass'
 import { Appearance } from 'nitro-ui-renderer'
@@ -23,6 +23,7 @@ import settingsRoutes from './screens/settings/routes'
 import { followSystemAppearance } from './theme/scheme'
 import { choreo } from './theme/tokens'
 import { motionKit, setSurfaceMode, startGlassTrial } from './ui'
+import { overlayBack } from './ui/overlayBack'
 import { timingOf } from './ui/motion/timing'
 
 const Stack = createStackNavigator<AppRoutes>()
@@ -96,9 +97,11 @@ export function App() {
   }, [phase])
   const initial = phase === 'firstRun' ? { route: 'FirstRun', params: launchable?.params } : launchable?.route !== undefined && launchable.route !== 'FirstRun' ? launchable : { route: 'Live' }
   const routes = phase === 'firstRun' ? FIRST_RUN : MAIN
+  // Android's Back closes an open sheet or menu first (src/ui/overlayBack.ts); otherwise the stack handles it.
+  const overlayOpen = useSyncExternalStore(overlayBack.subscribe, overlayBack.isOpen)
   return (
     <NavigationContainer key={phase} ref={container as never}>
-      <Stack.Navigator initialRouteName={initial.route} screenOptions={{ headerShown: false }}>
+      <Stack.Navigator initialRouteName={initial.route} screenOptions={{ headerShown: false, ...(overlayOpen ? { onAndroidBackPress: overlayBack.closeNewest } : {}) }}>
         {routes.map((route) => (
           <Stack.Screen
             key={route.name}

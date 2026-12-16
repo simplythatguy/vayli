@@ -113,6 +113,8 @@ One sound at a time: a play replaces the current one, which reports `completed: 
 
 `AppEvents.getTextScale()` and `addOnTextScaleListener`. iOS: `UIFontMetrics(.body)` for the current content size category divided by 17 pt. The values are about 0.82 at the smallest setting, 1 at the default, 1.35 at the largest standard setting, and up to about 3.1 with Larger Accessibility Sizes. Android: `Configuration.fontScale`. `useTextScale(appEvents)` re-renders on change.
 
+Android draws `Text` sizes as density-independent points, like iOS (`patches/nitro-ui-renderer@0.4.0.patch`, `HybridLabel.kt`): NitroUI 0.4.0 drew them in scaled pixels, so the system font scale was applied twice to the transcript (once by the app, once by Android) and once, uncapped, to every other label. At font scale 2.0 on the emulator the transcript's Chinese lines ended in "…", the first-run note was cut to "Stored only on this", and menu rows to "Spell…" and "Demo conver."; after the change the transcript grows to the 1.35 cap and the rest keeps its designed size, as on iOS (`docs/design/built/android/*-font200.png`). As on iOS, text outside the transcript does not follow the system text size.
+
 ## 9. Portrait only
 
 `android/app/src/main/AndroidManifest.xml`: `android:screenOrientation="portrait"` on `MainActivity`.

@@ -1,3 +1,8 @@
 <resources>
   <color name="page">#FF000000</color>
+  <!-- Ink per appearance: the caret, the selection handles and (at low alpha) the selection, never Material purple. -->
+  <color name="ink">#FFFFFFFF</color>
+  <!-- A field's placeholder: the same 30% grey the iOS field uses in this appearance. -->
+  <color name="placeholder">#4DEBEBF5</color>
+  <color name="selection">#40FFFFFF</color>
 </resources>

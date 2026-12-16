@@ -2,8 +2,6 @@ import { describe, expect, test } from 'bun:test'
 import type { AudioRouteInfo, LatencySummary, OutputMode } from '../../../live/types'
 import {
   bytes,
-  checkGeminiKey,
-  classifyKeyStatus,
   cumulative,
   keyHint,
   latencyView,
@@ -11,7 +9,6 @@ import {
   routeRows,
   forgetPerson,
   listSpeakers,
-  looksLikeKey,
   mergeSpeakers,
   renamePerson,
   maskKey,
@@ -20,6 +17,7 @@ import {
   renameSpeaker,
   seconds,
 } from '../model'
+import { checkGeminiKey, classifyKeyStatus, looksLikeKey } from '../../../app/geminiKey'
 import { at, createHistoryFixture } from '../../history/__tests__/helpers'
 
 const AIRPODS: AudioRouteInfo = {
@@ -155,18 +153,28 @@ describe('Gemini key', () => {
   })
 
   test('one request, key in a header and never in the URL; network failure and timeout read as offline', async () => {
+    const key = 'AIzaSyD4abcdefghijklmnopqrstuvwxyz0127Qx'
     const calls: { url: string; headers: Record<string, string> }[] = []
-    const ok = await checkGeminiKey(' AIzaKEY ', (url, init) => {
+    const ok = await checkGeminiKey(` ${key} `, (url, init) => {
       calls.push({ url, headers: init.headers })
       return Promise.resolve({ status: 200 })
     })
     expect(ok).toBe('valid')
     expect(calls).toHaveLength(1)
-    expect(calls[0]!.url).not.toContain('AIzaKEY')
-    expect(calls[0]!.headers['x-goog-api-key']).toBe('AIzaKEY')
-    expect(await checkGeminiKey('k', () => Promise.reject(new Error('offline')))).toBe('offline')
-    expect(await checkGeminiKey('k', () => new Promise(() => {}), 10)).toBe('offline')
-    expect(await checkGeminiKey('k', () => Promise.resolve({ status: 400 }))).toBe('rejected')
+    expect(calls[0]!.url).not.toContain(key)
+    expect(calls[0]!.headers['x-goog-api-key']).toBe(key)
+    expect(await checkGeminiKey(key, () => Promise.reject(new Error('offline')))).toBe('offline')
+    expect(await checkGeminiKey(key, () => new Promise(() => {}), 10)).toBe('offline')
+    expect(await checkGeminiKey(key, () => Promise.resolve({ status: 400 }))).toBe('rejected')
+    expect(
+      await checkGeminiKey(key, () => {
+        throw new Error('no fetch')
+      }),
+    ).toBe('offline')
+  })
+
+  test('Settings takes the newer AI Studio keys (longer, with dots) that first run takes', () => {
+    expect(looksLikeKey('AQ.Ab8RN6Kx-newer_style.key-with-dots0123456789')).toBe(true)
   })
 
   test('shape and masking show only that a key is set', () => {

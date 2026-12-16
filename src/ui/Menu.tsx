@@ -20,6 +20,7 @@ import { MotionViewHost, type MotionView } from './motion/native'
 import { Reveal } from './motion/Reveal'
 import { useScreenReaderFocus } from './Sheet'
 import { forcedPressStyle, usePress } from './press'
+import { useOverlayBack } from './overlayBack'
 
 export interface MenuItem {
   readonly key: string
@@ -115,6 +116,8 @@ export function Menu({ visible, items, onChoose, onClose, right, bottom, top }: 
   closeRef.current = onClose
   // The screen reader: focus moves into the menu and goes back to its trigger when it closes; only the menu is reachable.
   useScreenReaderFocus(layer, visible && mounted)
+  // Android's Back closes the menu, not the screen under it.
+  useOverlayBack(visible, () => closeRef.current())
 
   // The panel comes into focus where it rests, its rows with it (no grow, no corner origin, no cascade), and
   // goes out of focus to leave.

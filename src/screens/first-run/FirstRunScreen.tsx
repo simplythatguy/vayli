@@ -7,6 +7,7 @@
 // resolves in its place. The pill never moves.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Text, View, useKeyboardInset, useSafeAreaInsets, type TextInputRef } from 'nitro-ui-renderer'
+import { device } from '../../app/device'
 import { checkGeminiKey, KEY_CHECK_COPY, looksLikeKey } from '../../app/geminiKey'
 import { clipboardReader } from '../settings/clipboard'
 import { firstRunFinished } from '../../app/firstRun'
@@ -21,7 +22,7 @@ export type FirstRunStep = 'key' | 'mic' | 'ear'
 export type FirstRunFixture = FirstRunStep | 'checking' | 'rejected' | 'offline'
 
 const GET_A_KEY = 'https://aistudio.google.com/apikey'
-const COPY = { ...KEY_CHECK_COPY, empty: 'Paste your key into the field.' } as const
+const COPY = KEY_CHECK_COPY
 
 function Title({ text }: { text: string }) {
   const c = useColors()
@@ -97,7 +98,7 @@ function KeyStep({ onDone, fixture }: { onDone: () => void; fixture?: FirstRunFi
       const pasted = read === null ? '' : ((await read())?.trim() ?? '')
       if (!looksLikeKey(pasted)) {
         input.current?.focus()
-        setError(COPY.empty)
+        setError(COPY.noKey)
         return
       }
       input.current?.setText(pasted)
@@ -127,7 +128,8 @@ function KeyStep({ onDone, fixture }: { onDone: () => void; fixture?: FirstRunFi
   const tryDemo = useCallback(() => leave(() => finish()), [finish, leave])
 
   return (
-    <View layout={{ flex: 1, paddingBottom: Math.max(insets.bottom + size.bottomBarLift, keyboard + space.s8) }}>
+    // The keyboard inset is what the keyboard covers of the safe area, so it adds to the bottom inset.
+    <View layout={{ flex: 1, paddingBottom: keyboard > 0 ? insets.bottom + keyboard + space.s8 : insets.bottom + size.bottomBarLift }}>
       <Centred>
         <Title text="Paste your Gemini key" />
         <View layout={{ alignSelf: 'stretch', marginTop: 28 }}>
@@ -142,7 +144,7 @@ function KeyStep({ onDone, fixture }: { onDone: () => void; fixture?: FirstRunFi
             textAlign="center"
             iosRenderer="label"
           >
-            {error ?? 'Stored only on this iPhone.'}
+            {error ?? `Stored only on this ${device.name}.`}
           </Text>
         </Reveal>
         <Reveal step="message" order={2} layout={{ marginTop: space.s20, flexDirection: 'row', justifyContent: 'center', gap: space.s32 }}>
