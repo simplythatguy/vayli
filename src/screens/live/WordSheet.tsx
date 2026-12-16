@@ -127,6 +127,7 @@ function WordSheetBody({
 
           {model.meaning !== '' ? <Label text={model.meaning} type={en.meaning} ink={c.ink} wrap layout={{ marginTop: space.s16 }} /> : null}
           {model.literal !== undefined ? <Label text={`literally “${model.literal}”`} type={en.secondary} ink={c.inkTertiary} wrap /> : null}
+          {model.said !== undefined ? <Label text={model.said} type={en.secondary} ink={c.inkTertiary} layout={{ marginTop: space.s8 }} /> : null}
 
           {source !== undefined ? (
             <View layout={{ marginTop: 28 }}>

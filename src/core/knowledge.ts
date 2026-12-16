@@ -14,6 +14,15 @@ export type WordState = 'new' | 'heard' | 'practising' | 'known'
 export const HEARD_AFTER_UTTERANCES = 3
 
 /**
+ * Participation (calm transcript 11.9): roommate speech counts toward "heard" only when the owner has a line, or an
+ * English reaction, within this long before or after it. A real exchange has the owner speak or react at least every
+ * minute or so, and a roommate's long story runs a minute or two between the owner's reactions; a drama, a TV or a call
+ * in the next room runs for many minutes with no owner line at all. Two minutes either side keeps the first of those
+ * whole, and the start of a talk the owner joins late, while dropping the second.
+ */
+export const PARTICIPATION_WINDOW_MS = 2 * 60 * 1000
+
+/**
  * Why a word is `known`: the owner marked it (long-press), HSK seeding marked
  * it, or the review scheduler expects it to be remembered. null when not known
  * by any of these.
@@ -35,6 +44,8 @@ export interface WordRecord {
   /** The review scheduler's stability for the listening card is 21 days or more. */
   readonly scheduledKnown: boolean
   readonly knownSource: KnownSource
+  /** When the owner last said the word in their own speech (epoch ms); null when never. */
+  readonly saidAt: number | null
 }
 
 export interface WordStateChange {
@@ -55,6 +66,8 @@ interface StoredRecord {
   r: 0 | 1
   /** `k` came from HSK seeding (1) or the owner (0). Absent in records from builds before 2026-12-07. */
   kh?: 0 | 1
+  /** When the owner last said the word. Absent when never. */
+  s?: number
 }
 
 const PREFIX = 'k/w/'
@@ -68,7 +81,7 @@ export function stateOf(record: Pick<WordRecord, 'heardCount' | 'practising' | '
   return 'new'
 }
 
-const isEmpty = (stored: StoredRecord) => stored.h === 0 && stored.p === 0 && stored.k === 0 && stored.sh === 0 && stored.r === 0
+const isEmpty = (stored: StoredRecord) => stored.h === 0 && stored.p === 0 && stored.k === 0 && stored.sh === 0 && stored.r === 0 && stored.s === undefined
 
 function knownSourceOf(stored: StoredRecord): KnownSource {
   if (stored.k === 1) {
@@ -90,6 +103,7 @@ function toRecord(word: string, stored: StoredRecord): WordRecord {
     seededHeard: stored.sh === 1,
     scheduledKnown: stored.r === 1,
     knownSource: knownSourceOf(stored),
+    saidAt: stored.s ?? null,
   }
 }
 
@@ -123,16 +137,40 @@ export class Knowledge {
 
   /**
    * Counts one final utterance. `words` should be the learnable words of that
-   * utterance; repeats inside one utterance count once.
+   * utterance; repeats inside one utterance count once. A line held back by the
+   * participation rule is counted later, so `time` may be older than the last.
    */
   recordHeard(words: Iterable<string>, time: number): void {
     const unique = new Set(words)
     this.mutate(unique, (stored) => ({
       ...stored,
       h: stored.h + 1,
-      f: stored.f ?? time,
-      l: time,
+      f: stored.f === null ? time : Math.min(stored.f, time),
+      l: stored.l === null ? time : Math.max(stored.l, time),
     }))
+  }
+
+  /** The owner said these words at `time` ("You said it"). Keeps the latest time. */
+  recordSaid(words: Iterable<string>, time: number): void {
+    this.mutate(new Set(words), (stored) => ({ ...stored, s: stored.s === undefined ? time : Math.max(stored.s, time) }))
+  }
+
+  /**
+   * Takes back "said" times that came from lines no longer the owner's (deleted, or given to another speaker).
+   * `remaining` gives the times of the owner's lines still logged with the word.
+   */
+  forgetSaid(words: Iterable<string>, remaining: (word: string) => readonly number[]): void {
+    this.mutate(
+      new Set(words),
+      (stored, word) => {
+        const times = remaining(word)
+        const next: StoredRecord = { ...stored }
+        if (times.length === 0) delete next.s
+        else next.s = Math.max(...times)
+        return next
+      },
+      true,
+    )
   }
 
   markKnown(word: string): void {
@@ -256,5 +294,32 @@ export class Knowledge {
     }
     if (changes.length === 0) return
     for (const listener of this.listeners) listener(changes)
+  }
+}
+
+const HELD = 'k/x/'
+
+/**
+ * Logged Chinese lines held back from "heard" by the participation rule: no owner line was near them when they were
+ * logged. One is counted, and leaves this set, when an owner line within the window arrives. Stored, so a line still
+ * held when the app closes stays uncounted, and deleting it takes back nothing it never gave.
+ */
+export class HeldLines {
+  private readonly storage: KeyValueStorage
+
+  constructor(storage: KeyValueStorage) {
+    this.storage = storage
+  }
+
+  has(id: string): boolean {
+    return this.storage.getString(HELD + id) !== undefined
+  }
+
+  add(id: string): void {
+    this.storage.set(HELD + id, '1')
+  }
+
+  delete(id: string): void {
+    this.storage.remove(HELD + id)
   }
 }

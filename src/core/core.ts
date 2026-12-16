@@ -5,10 +5,10 @@ import { alignFinal, chunkFinal, chunkIndexAt, TranslationAligner, type ChunkEnd
 import { CurrentConversation, SpotlightHistory, StageStore } from './conversation'
 import type { Dictionary } from './dict/dictionary'
 import type { GeminiOptions } from './gemini'
-import { Knowledge, type KnownSource, type WordState, type WordStateListener } from './knowledge'
+import { HeldLines, Knowledge, PARTICIPATION_WINDOW_MS, type KnownSource, type WordState, type WordStateListener } from './knowledge'
 import { finishedChunk, LiveLine, type Chunk, type LineMarks, type LineSnapshot, type TurnSide, type WordView } from './live'
 import { toSimplified } from './hant'
-import { ConversationLog, type Language, type LoggedChunk, type LoggedSpotlight, type Utterance } from './log'
+import { ConversationLog, type Language, type LoggedChunk, type LoggedSpotlight, type RemovedLines, type RemovedListener, type Utterance, type UtterancePatch } from './log'
 import { PhraseBank, type KnownPhraseMeaning, type PhraseEntry, type PhraseMeaning, type Reply } from './phrases'
 import { AckDetector } from './ack'
 import { RecentSaid } from './readback'
@@ -39,6 +39,12 @@ export interface LearningCoreOptions {
   readonly now?: () => number
   /** The owner's HSK level (Settings' seed level). Read at each spotlight decision. Default 0. */
   readonly hskLevel?: () => number
+  /**
+   * Speaker recognition knows the owner's voice, so the owner's Chinese is logged as theirs. Only then does the
+   * participation rule apply: before it, the owner's Chinese is logged as a roommate's, and a talk held all in
+   * Chinese would look like one the owner took no part in. Read at each line. Default: never.
+   */
+  readonly ownerKnown?: () => boolean
 }
 
 /** A turn the spotlight is asked about: its text so far, and the live line showing it when there is one. */
@@ -151,6 +157,8 @@ export interface WordDetails {
   readonly inDictionary: boolean
   /** Why it is known: 'owner' (marked), 'hsk' (seeded), 'review' (the scheduler), or null. */
   readonly knownSource: KnownSource
+  /** When the owner last said it in their own speech (epoch ms): the word sheet's "You said it, 9:42 PM". null when never. */
+  readonly saidAt: number | null
 }
 
 export interface LearningSummary extends DailySummary {
@@ -263,6 +271,80 @@ export interface LearningCore {
   readonly acks: AckDetector
 }
 
+interface TimedId {
+  readonly time: number
+  readonly id: string
+}
+
+/**
+ * The log as the core uses it: it tells the core when a logged line changes after the fact (its speaker, when speaker
+ * recognition decided late or the owner said "This is me", or its reactions), and finds the lines around a time
+ * without reading a whole day per line (`near`).
+ */
+class CoreLog extends ConversationLog {
+  private readonly onChanged: (before: Utterance, after: Utterance) => void
+  /** Per day read so far: its lines' start times and ids, in time order. */
+  private readonly timeline = new Map<string, TimedId[]>()
+
+  constructor(storage: KeyValueStorage, onRemoved: RemovedListener, onChanged: (before: Utterance, after: Utterance) => void) {
+    super(storage, onRemoved)
+    this.onChanged = onChanged
+  }
+
+  override add(utterance: Utterance): boolean {
+    if (!super.add(utterance)) return false
+    const day = this.timeline.get(dayKey(utterance.time))
+    if (day !== undefined) {
+      // Lines are logged in about the order they started: the place is found from the end.
+      let at = day.length
+      while (at > 0 && day[at - 1]!.time > utterance.time) at--
+      day.splice(at, 0, { time: utterance.time, id: utterance.id })
+    }
+    return true
+  }
+
+  override update(id: string, patch: UtterancePatch): Utterance | undefined {
+    const before = this.get(id)
+    const after = super.update(id, patch)
+    if (before !== undefined && after !== undefined) this.onChanged(before, after)
+    return after
+  }
+
+  override remove(ids: Iterable<string>): RemovedLines {
+    // Rare: read the days again when next asked.
+    this.timeline.clear()
+    return super.remove(ids)
+  }
+
+  /** Lines that started within `window` ms of `time`, either side. */
+  near(time: number, window: number): Utterance[] {
+    const out: Utterance[] = []
+    for (const key of new Set([dayKey(time - window), dayKey(time + window)])) {
+      let day = this.timeline.get(key)
+      if (day === undefined) {
+        day = this.byDay(key)
+          .map((utterance) => ({ time: utterance.time, id: utterance.id }))
+          .sort((a, b) => a.time - b.time)
+        this.timeline.set(key, day)
+      }
+      let low = 0
+      let high = day.length
+      while (low < high) {
+        const mid = (low + high) >> 1
+        if (day[mid]!.time < time - window) low = mid + 1
+        else high = mid
+      }
+      for (let i = low; i < day.length && day[i]!.time <= time + window; i++) {
+        const utterance = this.get(day[i]!.id)
+        if (utterance !== undefined) out.push(utterance)
+      }
+    }
+    return out
+  }
+}
+
+const HAN = /\p{Script=Han}/u
+
 export function createLearningCore(options: LearningCoreOptions): LearningCore {
   const now = options.now ?? (() => Date.now())
   const storage = new WriteBehindStorage(options.storage, options.writeScheduler)
@@ -270,25 +352,82 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
   const knowledge = new Knowledge(storage)
   const spotlights = new SpotlightHistory(storage)
   const stages = new StageStore(storage)
-  const log: ConversationLog = new ConversationLog(storage, (removed) => {
+  const held = new HeldLines(storage)
+  const log = new CoreLog(storage, (removed) => {
     spotlights.forget(removed)
     conversation.invalidate()
     understandingCache = null
     for (const utterance of removed) pendingRefine.delete(utterance.id)
-    // Deleted lines take back what they gave: heard counts and phrase counts.
+    // Deleted lines take back what they gave: heard counts (a line still held gave none), "said" times and phrase counts.
     const spoken = removed.filter((utterance) => utterance.language === 'zh')
     const counts = new Map<string, number>()
-    for (const utterance of spoken) for (const word of new Set(utterance.words.map((item) => item.word))) counts.set(word, (counts.get(word) ?? 0) + 1)
-    knowledge.forgetHeard(counts, (word) => log.byWord(word).map((utterance) => utterance.time))
+    for (const utterance of spoken) {
+      if (held.has(utterance.id)) continue
+      for (const word of new Set(utterance.words.map((item) => item.word))) counts.set(word, (counts.get(word) ?? 0) + 1)
+    }
+    for (const utterance of removed) held.delete(utterance.id)
+    knowledge.forgetHeard(counts, (word) => log.byWord(word).flatMap((utterance) => (held.has(utterance.id) ? [] : [utterance.time])))
+    const ownWords = removed.filter(isOwners).flatMap(saidWords)
+    if (ownWords.length > 0) knowledge.forgetSaid(ownWords, saidTimes)
     phrases.forgetUtterances(spoken, (id) => log.get(id)?.time)
     heardBySound = null
     // Deleting is the owner's privacy action: write it now and compact, never wait for the next tick.
     storage.compact()
+  }, (before, after) => {
+    if (before.speaker !== after.speaker) {
+      // Misheard as someone else, then corrected: the owner said it, and took part in the talk around it.
+      if (isOwners(after)) {
+        said(after)
+        release(after.time)
+      } else if (isOwners(before)) {
+        knowledge.forgetSaid(saidWords(before), saidTimes)
+      }
+    }
+    if (!ownerReacted(before) && ownerReacted(after)) release(after.time)
   })
   const srs = new ReviewScheduler(storage, options.srs)
   const phrases = new PhraseBank(storage, analyzer, knowledge)
   const lines = new Set<LiveLine>()
   const gemini = (): GeminiOptions => ({ ...options.gemini, apiKey: options.gemini?.apiKey?.() })
+
+  // Participation (calm transcript 11.9) and "You said it" (11.6). See docs/learning-core.md, "Participation" and "You said it".
+  const isOwners = (utterance: Utterance) => utterance.speaker === OWNER_SPEAKER
+  /** A reaction from the owner recorded on the line: an English one, the owner's by language (as the live feed decides it today). */
+  const ownerReacted = (utterance: Utterance) => utterance.acks?.some((ack) => ack.language === 'en') ?? false
+  /** Logged lines that started within the participation window of `time`, either side. */
+  const linesNear = (time: number): Utterance[] => log.near(time, PARTICIPATION_WINDOW_MS)
+  const countHeard = (utterance: Utterance) => knowledge.recordHeard(utterance.words.map((item) => item.word), utterance.time)
+  /** The owner took part at `time`: the held lines near it count now. */
+  const release = (time: number) => {
+    for (const utterance of linesNear(time)) {
+      if (!held.has(utterance.id)) continue
+      held.delete(utterance.id)
+      countHeard(utterance)
+    }
+  }
+  /** The Chinese words of an owner's line: a Chinese line's words, or the Chinese words inside their English (11.4). */
+  const saidWords = (utterance: Utterance): string[] => {
+    if (utterance.language === 'zh') return utterance.words.map((item) => item.word)
+    if (!HAN.test(utterance.text)) return []
+    return analyzer
+      .split(utterance.text)
+      .filter((token) => token.learnable)
+      .map((token) => token.text)
+  }
+  /** Times of the owner's logged lines with the word in their Chinese. */
+  const saidTimes = (word: string): number[] =>
+    log.bySpeaker(OWNER_SPEAKER).flatMap((utterance) => (utterance.text.includes(word) && saidWords(utterance).includes(word) ? [utterance.time] : []))
+  /** "You said it": each word is a successful recall in the review deck (its next review moves out), and remembers when. */
+  const said = (utterance: Utterance) => {
+    const words = new Set(saidWords(utterance))
+    if (words.size === 0) return
+    const time = now()
+    for (const word of words) {
+      const listen = srs.recall('word', word, time).find((card) => card.direction === 'listen')
+      if (listen !== undefined) knowledge.setScheduledKnown(word, listen.stability >= KNOWN_STABILITY_DAYS)
+    }
+    knowledge.recordSaid(words, utterance.time)
+  }
 
   knowledge.subscribe((changes) => {
     understandingCache = null
@@ -559,10 +698,14 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
       if (heardBySound !== null) for (const token of learnable) indexBySound(heardBySound, token.text)
       if (input.language === 'zh') {
         phrases.recordUtterance(input.id, input.time, tokens)
-        knowledge.recordHeard(
-          learnable.map((token) => token.text),
-          input.time,
-        )
+        // Participation (11.9): speech with no owner line or reaction near it is held back from "heard" until one comes.
+        const tookPart = isOwners(utterance) || options.ownerKnown?.() !== true || linesNear(input.time).some((other) => other.id !== input.id && (isOwners(other) || ownerReacted(other)))
+        if (tookPart) countHeard(utterance)
+        else held.add(input.id)
+      }
+      if (isOwners(utterance)) {
+        said(utterance)
+        release(input.time)
       }
       return utterance
     },
@@ -579,6 +722,7 @@ export function createLearningCore(options: LearningCoreOptions): LearningCore {
         heardCount: knowledge.getRecord(word)?.heardCount ?? 0,
         inDictionary: entry !== undefined,
         knownSource: knowledge.getRecord(word)?.knownSource ?? null,
+        saidAt: knowledge.getRecord(word)?.saidAt ?? null,
       }
     },
     markKnown: (word) => knowledge.markKnown(word),

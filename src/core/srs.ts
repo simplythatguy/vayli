@@ -1,4 +1,4 @@
-import { State, createEmptyCard, fsrs, generatorParameters, type Card, type FSRS, type Grade } from 'ts-fsrs'
+import { Rating, State, createEmptyCard, fsrs, generatorParameters, type Card, type FSRS, type Grade } from 'ts-fsrs'
 import type { KeyValueStorage } from './storage'
 import { dayKey, endOfDay } from './time'
 
@@ -210,6 +210,24 @@ export class ReviewScheduler {
     if (rating === 1) stats.again++
     this.storage.set(key, JSON.stringify(stats))
     return view(id, next)
+  }
+
+  /**
+   * A successful recall outside a review session: the owner said the word in conversation ("You said it"). Each of the
+   * word's cards is rated Good at `now`, so its next review moves further out. It is not a review: the day's review
+   * counts do not change. Returns the cards it rescheduled; none when the word is not in the deck.
+   */
+  recall(kind: CardKind, text: string, now: number): ReviewCard[] {
+    const out: ReviewCard[] = []
+    for (const direction of ['listen', 'speak'] as const) {
+      const id = cardId(kind, direction, text)
+      const stored = this.all().get(id)
+      if (stored === undefined) continue
+      const next = fromCard(stored, this.scheduler.next(toCard(stored), new Date(now), Rating.Good).card)
+      this.put(id, next)
+      out.push(view(id, next))
+    }
+    return out
   }
 
   /**

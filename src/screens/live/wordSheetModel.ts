@@ -1,6 +1,8 @@
 // What the word sheet shows for a word or phrase (design system 14.3), computed from the learning core.
 // Pure apart from reading the core, so it can be tested without rendering.
 import type { LearningCore, WordView } from '../../core'
+import { formatClock } from '../../core/time'
+import { calendarDaysBetween, heardDay } from '../learn/shared/when'
 import type { AidSyllable, LineWord, TranscriptLineData } from '../../ui'
 
 export interface WordSheetTarget {
@@ -28,6 +30,11 @@ export interface WordSheetModel {
   readonly meaning: string
   /** Shown only when it differs from the meaning. */
   readonly literal: string | undefined
+  /**
+   * "You said it, 9:42 PM" (calm transcript 11.6): the owner said this word in their own speech; the day instead of
+   * the time before today. Absent when they never did, or when the sheet's sentence is that very line of theirs.
+   */
+  readonly said: string | undefined
 }
 
 /** The sentence text a transcript line draws (its words with their punctuation). */
@@ -45,7 +52,15 @@ function inContext(core: LearningCore, target: WordSheetTarget): WordView | unde
   return views.find((view) => view.start === start && view.text === word.text) ?? views.find((view) => view.text === word.text)
 }
 
-export function wordSheetModel(core: LearningCore, target: WordSheetTarget): WordSheetModel {
+function saidFact(core: LearningCore, target: WordSheetTarget, now: number): string | undefined {
+  const at = core.describeWord(target.text).saidAt
+  if (at === null) return undefined
+  const line = target.source?.line
+  if (line?.source === 'owner' && line.startedAt === at) return undefined
+  return `You said it, ${calendarDaysBetween(at, now) <= 0 ? formatClock(at) : heardDay(at, now)}`
+}
+
+export function wordSheetModel(core: LearningCore, target: WordSheetTarget, now = Date.now()): WordSheetModel {
   const text = target.text
   const alone = core.view(text).filter((view) => view.kind !== 'punct' && view.kind !== 'space')
   const kind: 'word' | 'phrase' = alone.length <= 1 ? 'word' : 'phrase'
@@ -61,5 +76,6 @@ export function wordSheetModel(core: LearningCore, target: WordSheetTarget): Wor
   const meaning = kind === 'word' ? gloss || phrase.meaning : phrase.meaning
   const literal = phrase.literal.trim()
   const differs = literal !== '' && literal.toLowerCase() !== meaning.trim().toLowerCase() && [...text].length > 1
-  return { text, kind, syllables, pinyin, respelling, meaning, literal: differs ? literal : undefined }
+  const said = kind === 'word' ? saidFact(core, target, now) : undefined
+  return { text, kind, syllables, pinyin, respelling, meaning, literal: differs ? literal : undefined, said }
 }

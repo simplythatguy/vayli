@@ -57,6 +57,8 @@ export const core: LearningCore = createLearningCore({
   gemini: { apiKey: () => settingsStore.get().apiKey || undefined },
   // The spotlight's frequency rule reaches the owner's HSK level + 2.
   hskLevel: () => settingsStore.get().hskSeedLevel,
+  // The participation rule needs the owner's Chinese logged as theirs: only once speaker recognition knows the owner.
+  ownerKnown: () => voices.active && !voices.ownerUnknown(),
 })
 
 /** The engine config for the current settings. */
