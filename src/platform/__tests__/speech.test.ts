@@ -129,4 +129,22 @@ describe('app speech on the native player', () => {
     await speech.play({ text: 'x', language: 'en' })
     expect(speech.getPlaying()).toBeUndefined()
   })
+
+  test('a play that can make no sound is named until the next play; one that sounds is not', async () => {
+    const { native, speech } = setup()
+    let changes = 0
+    speech.subscribe(() => changes++)
+    // No Mandarin voice on the phone (an Android phone without the voice data) and no clip to play instead.
+    native.failNext = new Error('No zh-CN voice is installed')
+    await speech.play('你好')
+    expect(speech.getUnplayable()?.target.text).toBe('你好')
+    expect(changes).toBeGreaterThan(0)
+    const next = speech.play('谢谢')
+    expect(speech.getUnplayable()).toBeUndefined()
+    await tick()
+    await tick()
+    native.finish(native.lastId)
+    await next
+    expect(speech.getUnplayable()).toBeUndefined()
+  })
 })

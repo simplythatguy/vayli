@@ -1,7 +1,7 @@
 // Pure layout and style math for the transcript. No native imports, so `bun test` runs it.
 // docs/DESIGN-SYSTEM.md sections 2, 5, 6, 7, 13.7.
 
-import { dottedUnderline, transcript, zh, type ColorRole, type ReadingAid, type TypeStyle } from '../../theme/tokens'
+import { dottedUnderline, space, transcript, zh, type ColorRole, type ReadingAid, type TypeStyle } from '../../theme/tokens'
 import type { AidSyllable, LineVariant, LineWord } from './types'
 
 // ---------------------------------------------------------------------------------------------
@@ -291,6 +291,52 @@ export function glyphWidth(text: string, fontSize: number): number {
   return width
 }
 
+// ---------------------------------------------------------------------------------------------
+// Hanging punctuation (13.7): a chunk's closing mark hangs past its last character into the page margin, so the
+// characters keep the full measure. It must never pass the screen's edge, and nothing shown may move for it, so:
+// - Every hanging line keeps the same room at its end, decided by the text size alone (`hangRoom`): what a closing
+//   mark's ink needs beyond the 20 pt margin. A mark arriving never changes where a row breaks.
+// - A trailing run wider than that (an ellipsis, a mark and a closing quote) does not hang: it rides in its
+//   character's box, as it does inside a line, and wraps with it. Live reveals a word only once it is settled, with
+//   its marks, so a word's box has its final width before it shows.
+
+/**
+ * How far one closing mark's ink reaches past the end of its character, in em. PingFang SC sets ？ ！ 。 ， 、 ； ：
+ * and the closing quotes at the start of their em; the widest, ？, ends at 0.485 em (Core Text bounding boxes,
+ * semibold and regular). The ellipsis fills its em (0.92).
+ */
+const MARK_REACH_EM = 0.5
+const ELLIPSIS_REACH_EM = 0.95
+
+function isEllipsis(ch: string): boolean {
+  return ch === '\u2026' || ch === '\u22ef'
+}
+
+/** Room a hanging line keeps at its end at this size, so a closing mark's ink stays within the margin. */
+export function hangRoom(fontSize: number, margin: number = space.margin): number {
+  return Math.max(0, Math.ceil(fontSize * MARK_REACH_EM) - margin)
+}
+
+/** The advance of marks set in a box (an ellipsis is one em in PingFang SC). */
+function marksWidth(marks: readonly string[], fontSize: number): number {
+  let width = 0
+  for (const ch of marks) width += isEllipsis(ch) || isFullWidth(ch.codePointAt(0)!) ? fontSize : glyphWidth(ch, fontSize)
+  return width
+}
+
+/** How far `marks` reach past their character's end: every mark's advance but the last, then the last one's ink. */
+export function markReach(marks: string, fontSize: number): number {
+  const chars = [...marks]
+  const last = chars.pop()
+  if (last === undefined) return 0
+  return marksWidth(chars, fontSize) + (isEllipsis(last) ? ELLIPSIS_REACH_EM : MARK_REACH_EM) * fontSize
+}
+
+/** Whether a line's closing `marks` hang (true) or ride in their character's box (false). */
+export function marksHang(marks: string, fontSize: number, margin: number = space.margin): boolean {
+  return marks.length > 0 && markReach(marks, fontSize) <= margin + hangRoom(fontSize, margin)
+}
+
 /** Left edges of 2 pt dots at a 5 pt pitch, centred under `width`. */
 export function dotOffsets(width: number, dot: number = dottedUnderline.dot, pitch: number = dottedUnderline.pitch): number[] {
   if (width < dot) return []
@@ -388,6 +434,7 @@ export function lineJoins(
   words: readonly Pick<LineWord, 'id' | 'text' | 'trailing' | 'isPartial'>[],
   fontSize: number,
   shown: (cell: PairCell) => boolean,
+  hangLast = false,
 ): ReadonlyMap<number, readonly CellJoin[]> {
   const end = endPair(words)
   if (end !== undefined && !decisions.has(end.key)) {
@@ -406,7 +453,11 @@ export function lineJoins(
   const joins = new Map<number, { right: number; left: number }>()
   for (let i = 0; i + 1 < cells.length; i++) {
     if (decisions.get(`${cells[i]!.key}|${cells[i + 1]!.key}`) !== true) continue
-    const width = glyphWidth(cells[i + 1]!.cell.glyph, fontSize)
+    // The kept box's width: its character, and its marks when they ride in it (a hanging line's wide trailing run).
+    const next = cells[i + 1]!
+    const marks = next.cell.text.slice(next.cell.glyph.length)
+    const riding = hangLast && i + 2 === cells.length && marks.length > 0 && !marksHang(marks, fontSize)
+    const width = glyphWidth(next.cell.glyph, fontSize) + (riding ? marksWidth([...marks], fontSize) : 0)
     const a = joins.get(i) ?? { right: 0, left: 0 }
     joins.set(i, { ...a, right: width })
     const b = joins.get(i + 1) ?? { right: 0, left: 0 }

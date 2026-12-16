@@ -1,13 +1,24 @@
 // The kit's sound pair (13.19) connected to the app's speech service: play at normal speed or slowly,
 // tap either while it plays to stop it, and the playing glyph draws its playback line at the speed of the
 // audio. Every screen that plays a word or phrase uses this (or `useSpeechPair` with the kit pair).
+// A play that could make no sound shows "No voice" in the pair's place for a moment (`SpeechUnplayable`).
 import { memo, useCallback, useSyncExternalStore } from 'react'
+import { device } from '../../app/device'
 import { speech, type SpeechTarget } from '../../app/services'
 import { haptic, SoundPair as KitSoundPair, type SoundPairPlaying } from '../../ui'
 
-/** What the speech service is playing for `target`, and the `onPlay(slow)` handler for a sound pair. */
-export function useSpeechPair(target: SpeechTarget): { playing: SoundPairPlaying | undefined; onPlay: (slow: boolean) => void } {
+export type SoundPairNotice = { readonly text: string; readonly spoken: string }
+
+/** The pair's words when its play made no sound: short on screen, the whole reason to VoiceOver. */
+export function unplayableNotice(target: SpeechTarget): SoundPairNotice {
+  const language = (target.language ?? 'zh') === 'zh' ? 'Chinese' : 'English'
+  return { text: 'No voice', spoken: `No ${language} voice on this ${device.name}` }
+}
+
+/** What the speech service is playing for `target`, the `onPlay(slow)` handler for a sound pair, and its notice. */
+export function useSpeechPair(target: SpeechTarget): { playing: SoundPairPlaying | undefined; onPlay: (slow: boolean) => void; notice: SoundPairNotice | undefined } {
   const current = useSyncExternalStore(speech.subscribe, speech.getPlaying)
+  const silent = useSyncExternalStore(speech.subscribe, speech.getUnplayable)
   const mine = current !== undefined && current.target.text === target.text ? current : undefined
   const onPlay = useCallback(
     (slow: boolean) => {
@@ -21,7 +32,11 @@ export function useSpeechPair(target: SpeechTarget): { playing: SoundPairPlaying
     },
     [target],
   )
-  return { playing: mine === undefined ? undefined : { slow: mine.slow, durationMs: mine.durationMs, id: mine.id }, onPlay }
+  return {
+    playing: mine === undefined ? undefined : { slow: mine.slow, durationMs: mine.durationMs, id: mine.id },
+    onPlay,
+    notice: silent !== undefined && silent.target.text === target.text ? unplayableNotice(silent.target) : undefined,
+  }
 }
 
 export interface SoundPairProps {
@@ -38,10 +53,11 @@ export interface SoundPairProps {
 }
 
 export const SoundPair = memo(function SoundPair({ target, ink, align, label, size, disabled }: SoundPairProps) {
-  const { playing, onPlay } = useSpeechPair(target)
+  const { playing, onPlay, notice } = useSpeechPair(target)
   return (
     <KitSoundPair
       onPlay={onPlay}
+      {...(notice === undefined ? {} : { notice })}
       label={label ?? target.text}
       {...(playing === undefined ? {} : { playing })}
       {...(ink === undefined ? {} : { ink })}

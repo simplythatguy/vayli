@@ -5,7 +5,7 @@ import { device } from '../../app/device'
 import { OUTPUT_MODES, type OutputModeSetting } from '../../app/settings'
 import type { SpeakerInfo } from '../../speakers'
 import type { Utterance } from '../../core/log'
-import type { AudioRouteInfo, LatencySummary } from '../../live/types'
+import type { AudioRouteInfo, LatencySummary, LiveEngineKind } from '../../live/types'
 import type { ReadingAid } from '../../theme/tokens'
 import { defaultSpeakerName, isOwnerUtterance, relativeDay, speakerName } from '../history/model'
 
@@ -150,9 +150,13 @@ export interface LatencyView {
   readonly playback: LatencySummary['playback']
 }
 
-export function latencyView(summary: LatencySummary): LatencyView {
+/**
+ * Real measurements only: the demo conversation's lines are scripted, so its timings are not the owner's latency, and
+ * with it running (or no line measured yet) Settings shows nothing measured.
+ */
+export function latencyView(summary: LatencySummary, kind: LiveEngineKind): LatencyView {
   return {
-    measured: summary.samples > 0,
+    measured: kind === 'native' && summary.samples > 0,
     lag: seconds(summary.lag.p50),
     lagWorst: seconds(summary.lag.p95),
     samples: summary.samples,

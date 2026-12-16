@@ -205,7 +205,8 @@ function route(state: DevState): AudioRouteInfo {
 
 function fixtureEngine(state: DevState): EngineLike {
   return {
-    kind: 'demo',
+    // Stands for the real engine: Settings shows measurements only from it.
+    kind: 'native',
     subscribe: () => () => {},
     getLatencySummary: () => (state === 'latencyEmpty' ? EMPTY_SUMMARY : SUMMARY),
     getRoute: () => route(state),

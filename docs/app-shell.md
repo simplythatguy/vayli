@@ -27,10 +27,9 @@ Every screen imports these from one module:
 | `hskSeedLevel` | `0`–`6` (0 seeds nothing) | `0` |
 | `saveClips` | `boolean` | `true` |
 | `firstRunDone` | `boolean` | `false` |
-| `twoAirPodsSeen` | `boolean`: set once a route shows two AirPods in use (`src/app/services.ts`). Settings does not read it: it shows "Your ear" and "Output" from its own flag (`src/screens/settings/budsSeen.ts`, MMKV store `ting-seen`) or while Output is set by hand | `false` |
 | `view` | quick view `{ sound, marks, said }` (Spelling, Word marks, What was said), shared by Live and History | `{ false, true, true }` |
 
-Everything except the key is one JSON value in MMKV store `ting-settings`; a damaged field falls back to its own default. A new output mode applies in place through `engine.setOutputMode` (no restart, no dropped speech); a new ear or clip choice restarts a running engine. `auto` lets the engine pick by the AirPods in the ears (none → turn by turn from the phone, earbuds → English in the AirPod and Chinese from the phone speaker; iOS cannot say whether one or two buds are in, so that is a guess Live offers to correct).
+Everything except the key is one JSON value in MMKV store `ting-settings`; a damaged field falls back to its own default, and a retired field (`twoAirPodsSeen`) is dropped at the next write. Whether two AirPods have been in use is not a setting: Settings shows "Your ear" and "Output" from its own flag (`src/screens/settings/budsSeen.ts`, MMKV store `ting-seen`) or while Output is set by hand. A new output mode applies in place through `engine.setOutputMode` (no restart, no dropped speech); a new ear or clip choice restarts a running engine. `auto` lets the engine pick by the AirPods in the ears (none → turn by turn from the phone, earbuds → English in the AirPod and Chinese from the phone speaker; iOS cannot say whether one or two buds are in, so that is a guess Live offers to correct).
 
 ### The API key and `secureStore`
 
@@ -131,7 +130,7 @@ Saved state is the core's (`isSaved`); the body scrolls when taller than the she
 
 ## First run (`src/screens/first-run/FirstRunScreen.tsx`)
 
-Key → microphone → (ear, only when the output mode is `splitEars`), then Live listening. The key field is centred (`TextField textAlign="center"`; its hairline turns red on a rejected key). There is one key checker in the app: `src/app/geminiKey.ts` (`checkGeminiKey`, `classifyKeyStatus`, `KEY_CHECK_COPY`); Settings should import it instead of its own. "Paste key" checks the key with one real request (`GET v1beta/models?pageSize=1`, `x-goog-api-key` header, 8 s timeout, no tokens): `valid` saves it, `rejected` shows "Google rejected this key. Paste a new one.", `offline` saves it and moves on. NitroUI 0.4.0 has no clipboard API, so with an empty field the pill focuses the field for the system Paste menu.
+Key → microphone → (ear, only when the output mode is `splitEars`), then Live listening. The key field is centred (`TextField textAlign="center"`; its hairline turns red on a rejected key). There is one key checker in the app, `src/app/geminiKey.ts` (`checkGeminiKey`, `classifyKeyStatus`, `KEY_CHECK_COPY`), and first run and Settings › Gemini key both import it. "Paste key" checks the key with one real request (`GET v1beta/models?pageSize=1`, `x-goog-api-key` header, 8 s timeout, no tokens): `valid` saves it, `rejected` shows "Google rejected this key. Paste a new one.", `offline` saves it and moves on. NitroUI 0.4.0 has no clipboard API, so with an empty field the pill focuses the field for the system Paste menu.
 
 ## Development fixtures
 

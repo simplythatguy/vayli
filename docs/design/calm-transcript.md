@@ -203,7 +203,7 @@ For each element: when the owner needs it, and what shows and hides it. Each cha
 | Learn queue count line | Never: "Review 18" and the wall already say it | Removed ("15 words and 3 phrases from this week") | A duplicate (MUI 3) | `learn-01` |
 | History search count | Never: the results show it | Removed ("3 lines") | A duplicate (MUI 3) | `history-03` |
 | History conversation | When reading back | Same calm transcript as Live, with the glosses as they appeared | One transcript look everywhere | `history-02` |
-| Settings: Your ear, Both ears in English | Only with two AirPods | Shown once two AirPods have been connected to Ting | The owner has one AirPod; the rows had nothing to decide | `settings-01` |
+| Settings: Your ear, Output | Only with two AirPods | Shown once two AirPods have been connected to Ting, or while Output is set by hand (DESIGN-SYSTEM 14.8) | The owner has one AirPod; the rows had nothing to decide | `settings-01` |
 | Settings: Reading aid | When choosing a spelling | Three options: Sound it out, Pinyin, Both. "None" removed | It now chooses the spelling, not how much shows; nothing appears unasked except the spotlight's gloss and the suggestion, which exist to show how to say something | `settings-07` |
 | Latency readout | When the owner checks speed | Unchanged: Settings › Latency only, never on Live | Already one step away | `settings-06` |
 | Text size | Depends on how the phone is used | Hand and table sizes chosen by the phone (section 4) | The principle applied to size | `live-16` |
@@ -253,7 +253,7 @@ The spacing values here (`turnGap` 24, the gloss 8 under the English, the owner'
 ### Settings
 
 - Reading aid: three options (Sound it out, Pinyin, Both). A stored `none` reads as Sound it out.
-- Your ear and Both ears in English: shown once two AirPods have been connected to Ting.
+- Your ear and Output: shown once two AirPods have been connected to Ting, or while Output is set by hand (DESIGN-SYSTEM 14.8).
 
 ### Learning core (inputs the UI needs)
 

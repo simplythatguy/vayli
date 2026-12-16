@@ -19,12 +19,24 @@ export interface SpeechPlaying {
   readonly id: number
 }
 
+/** A play that could make no sound (no voice for its language on this phone, and no clip to play instead). */
+export interface SpeechUnplayable {
+  readonly target: SpeechTarget
+  /** The play's id. */
+  readonly id: number
+}
+
+/** How long a sound pair shows that its play made no sound, before it comes back. */
+export const UNPLAYABLE_SHOWN_MS = 4000
+
 export interface Speech {
   /** Starts playing (stopping anything already playing); resolves when it ends or is stopped. */
   play(target: string | SpeechTarget, options?: { slow?: boolean }): Promise<void>
   stop(): void
   /** What is playing now, or undefined. */
   getPlaying(): SpeechPlaying | undefined
+  /** The last play, while it could make no sound: for `UNPLAYABLE_SHOWN_MS`, or until the next play. */
+  getUnplayable(): SpeechUnplayable | undefined
   subscribe(listener: () => void): () => void
 }
 
@@ -70,6 +82,7 @@ export function createStubSpeech(): Speech {
     },
     stop,
     getPlaying: () => playing,
+    getUnplayable: () => undefined,
     subscribe: (listener) => {
       listeners.add(listener)
       return () => {

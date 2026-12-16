@@ -6,13 +6,19 @@
 // The kit draws the pair; the app decides what plays. Pass `onPlay(slow)` and, while one of the two is
 // playing, `playing` with the clip's length: a 2 pt line under that glyph draws across at the speed of the
 // audio (docs/MOTION.md, "Search, saving and sound"), so normal and slow are told apart by how fast it runs.
+//
+// A play that could make no sound (`notice`): the pair goes out and the notice resolves in its place, one short line in
+// `en.secondary` `inkTertiary` inside the pair's own footprint, lined up with the same edge; when the notice is gone the
+// pair comes back. Strictly out then in, and nothing around it moves.
 
 import { memo, useCallback } from 'react'
-import { View } from 'nitro-ui-renderer'
-import { size as tokens } from '../theme/tokens'
+import { Text, View } from 'nitro-ui-renderer'
+import { en, size as tokens } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
+import { a11yProps } from './a11y'
 import { iconDrawnWidth } from './Icon'
 import { IconButton } from './IconButton'
+import { Swap } from './motion/Swap'
 
 export interface SoundPairPlaying {
   readonly slow: boolean
@@ -35,12 +41,14 @@ export interface SoundPairProps {
   readonly label: string
   /** While the microphone records on a speaking card. */
   readonly disabled?: boolean
+  /** Shown in the pair's place while its last play could make no sound: `text` on screen, `spoken` to VoiceOver. */
+  readonly notice?: { readonly text: string; readonly spoken: string }
 }
 
 const REGULAR = { width: 52, height: 48, glyph: tokens.icon } as const
 const LARGE = { width: 72, height: 72, glyph: 32 } as const
 
-export const SoundPair = memo(function SoundPair({ onPlay, playing, ink: inkProp, size = 'regular', align, label, disabled = false }: SoundPairProps) {
+export const SoundPair = memo(function SoundPair({ onPlay, playing, ink: inkProp, size = 'regular', align, label, disabled = false, notice }: SoundPairProps) {
   const c = useColors()
   const ink = inkProp ?? c.ink
   const box = size === 'large' ? LARGE : REGULAR
@@ -48,14 +56,9 @@ export const SoundPair = memo(function SoundPair({ onPlay, playing, ink: inkProp
   const slack = (box.width - iconDrawnWidth(align === 'end' ? 'slower' : 'replay', box.glyph)) / 2
   const normal = useCallback(() => onPlay?.(false), [onPlay])
   const slowly = useCallback(() => onPlay?.(true), [onPlay])
-  return (
-    <View
-      layout={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        ...(align === 'start' ? { marginLeft: -slack } : align === 'end' ? { marginRight: -slack } : {}),
-      }}
-    >
+  const pull = align === 'start' ? { marginLeft: -slack } : align === 'end' ? { marginRight: -slack } : {}
+  const pair = (
+    <View layout={{ flexDirection: 'row', alignItems: 'center' }}>
       <IconButton
         icon="replay"
         label={`Play ${label}`}
@@ -79,5 +82,28 @@ export const SoundPair = memo(function SoundPair({ onPlay, playing, ink: inkProp
         {...(playing?.slow === true ? { playback: { durationMs: playing.durationMs, id: playing.id } } : {})}
       />
     </View>
+  )
+  return (
+    // The footprint stays the pair's whichever is shown.
+    <Swap contentKey={notice === undefined ? 'pair' : 'notice'} layout={{ width: box.width * 2, height: box.height, ...pull }}>
+      {notice === undefined ? (
+        pair
+      ) : (
+        <View
+          layout={{
+            flex: 1,
+            justifyContent: 'center',
+            alignItems: align === 'start' ? 'flex-start' : align === 'end' ? 'flex-end' : 'center',
+            // On the glyphs' edge, as the pair's glyphs are.
+            ...(align === 'start' ? { paddingLeft: slack } : align === 'end' ? { paddingRight: slack } : {}),
+          }}
+          {...a11yProps({ label: notice.spoken, live: 'polite' })}
+        >
+          <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} numberOfLines={1} iosRenderer="core-text">
+            {notice.text}
+          </Text>
+        </View>
+      )}
+    </Swap>
   )
 })

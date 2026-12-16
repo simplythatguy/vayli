@@ -10,7 +10,7 @@ import { en, gloss, space, type ReadingAid } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import { Icon } from '../Icon'
 import { Reveal } from '../motion/Reveal'
-import { SoundPair, type SoundPairPlaying } from '../SoundPair'
+import { SoundPair, type SoundPairPlaying, type SoundPairProps } from '../SoundPair'
 import { EnglishLine } from './EnglishLine'
 import { aidContent } from './layout'
 import { RespelledLine } from './ReadingAid'
@@ -26,13 +26,15 @@ export interface SuggestionProps {
   readonly onPlay?: (slow: boolean) => void
   /** What the sound pair is playing now, if anything. */
   readonly playing?: SoundPairPlaying
+  /** In the pair's place while its play could make no sound. */
+  readonly notice?: SoundPairProps['notice']
   readonly onWordPress?: (word: LineWord) => void
 }
 
 const LIGHTBULB = 15
 const FIRST_ROW = 48
 
-export const Suggestion = memo(function Suggestion({ words, english, mode, onPlay, playing, onWordPress }: SuggestionProps) {
+export const Suggestion = memo(function Suggestion({ words, english, mode, onPlay, playing, notice, onWordPress }: SuggestionProps) {
   // The owner is about to say it, so how to say it shows, on its own line under the Chinese.
   const c = useColors()
   const sound = useMemo(() => {
@@ -50,7 +52,7 @@ export const Suggestion = memo(function Suggestion({ words, english, mode, onPla
       <View layout={{ height: FIRST_ROW, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Icon name="suggestion" size={LIGHTBULB} color={c.inkTertiary} />
         {onPlay !== undefined ? (
-          <SoundPair onPlay={onPlay} ink={c.inkSecondary} align="end" label="suggested reply" {...(playing === undefined ? {} : { playing })} />
+          <SoundPair onPlay={onPlay} ink={c.inkSecondary} align="end" label="suggested reply" {...(playing === undefined ? {} : { playing })} {...(notice === undefined ? {} : { notice })} />
         ) : null}
       </View>
       <TranscriptLine words={words} mode={mode} variant="suggestion" {...(onWordPress === undefined ? {} : { onWordPress })} />

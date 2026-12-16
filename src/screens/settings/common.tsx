@@ -121,13 +121,13 @@ export function useDeferred<T>(compute: () => T, deps: readonly unknown[]): T | 
 
 const LATENCY_POLL_MS = 1000
 
-/** The engine's rolling latency summary, refreshed while the page is open. Re-renders only on change. */
+/** The engine's rolling latency summary, refreshed while the page is open (the engine swaps with the key). Re-renders only on change. */
 export function useLatency(engine: EngineLike): LatencyView {
-  const [view, setView] = useState(() => latencyView(engine.getLatencySummary()))
+  const [view, setView] = useState(() => latencyView(engine.getLatencySummary(), engine.kind))
   useEffect(() => {
     let last = JSON.stringify(view)
     const refresh = () => {
-      const next = latencyView(engine.getLatencySummary())
+      const next = latencyView(engine.getLatencySummary(), engine.kind)
       const key = JSON.stringify(next)
       if (key !== last) {
         last = key

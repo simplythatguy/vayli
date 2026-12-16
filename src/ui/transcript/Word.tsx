@@ -24,7 +24,7 @@ import { useChange } from '../motion/hooks'
 import { MotionViewHost, type MotionView } from '../motion/native'
 import { entranceOf } from '../motion/timing'
 import { isReducedMotion } from '../settings'
-import { charCells, DOT_INSET, dotOffsets, glyphWidth, wordAppearance, type CellJoin, type CharCell, type LineMetrics, type Underline } from './layout'
+import { charCells, DOT_INSET, dotOffsets, glyphWidth, marksHang, wordAppearance, type CellJoin, type CharCell, type LineMetrics, type Underline } from './layout'
 import type { AidSyllable, LineVariant, LineWord } from './types'
 
 /** How long a finger rests on a word before its peek opens (13.7). */
@@ -58,7 +58,7 @@ export interface WordProps {
   readonly arrive?: boolean
   /** The line's plain ink (owner, said), by role. */
   readonly base?: ColorRole
-  /** Its punctuation hangs past the last character into the margin (it closes a chunk). */
+  /** Its punctuation hangs past the last character into the margin (it closes a chunk), when it fits there (`marksHang`). */
   readonly hang?: boolean
   /** Word highlighting off (quick view toggle): no spotlight colour, no dots. */
   readonly plain?: boolean
@@ -314,7 +314,7 @@ export const Word = memo(
             colors={c}
             underline={look.underline}
             lifted={lift !== undefined && lift.includes(i) ? band : 0}
-            hang={hang && cell.last}
+            hang={hang && cell.last && marksHang(cell.text.slice(cell.glyph.length), metrics.glyph.size)}
             holdable={variant === 'live'}
             events={events}
             latest={latest}

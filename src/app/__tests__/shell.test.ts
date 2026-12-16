@@ -49,13 +49,14 @@ describe('settings store', () => {
     expect(createSettingsStore(plain, createMemorySecureStore()).get().outputMode).toBe('auto')
   })
 
-  test('the retired "none" reading aid reads as sound it out; two AirPods seen persists', () => {
+  test('the retired "none" reading aid reads as sound it out; the retired two-AirPods flag is dropped', () => {
     const plain = memoryStrings()
     plain.set('settings', JSON.stringify({ readingAid: 'none', twoAirPodsSeen: true }))
     const store = createSettingsStore(plain, createMemorySecureStore())
     expect(store.get().readingAid).toBe('soundItOut')
-    expect(store.get().twoAirPodsSeen).toBeTrue()
-    expect(DEFAULT_SETTINGS.twoAirPodsSeen).toBeFalse()
+    expect('twoAirPodsSeen' in store.get()).toBeFalse()
+    store.set({ saveClips: false })
+    expect(plain.getString('settings')).not.toContain('twoAirPodsSeen')
   })
 
   test('damaged fields fall back to their defaults one by one', () => {

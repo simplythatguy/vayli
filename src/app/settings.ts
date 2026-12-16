@@ -34,11 +34,6 @@ export interface Settings {
   readonly saveClips: boolean
   readonly firstRunDone: boolean
   /**
-   * Two AirPods have been used with Ting (the engine reported both in, or one AirPod each played); set in services.ts.
-   * Settings does not read it: "Your ear" and "Output" follow `budsSeen.ts` (`twoSeen`) or a hand-picked output.
-   */
-  readonly twoAirPodsSeen?: boolean
-  /**
    * Quick view (calm transcript 14.4): which transcript layers show, on Live and in History's conversations.
    * Defaults: How it sounds off, Word marks on, What was said on. `readingAid` is the Spelling choice (14.4: it says
    * how spellings are written, never whether they show).
@@ -66,7 +61,6 @@ export const DEFAULT_SETTINGS: Settings = {
   hskSeedLevel: 0,
   saveClips: true,
   firstRunDone: false,
-  twoAirPodsSeen: false,
   view: DEFAULT_QUICK_VIEW,
 }
 
@@ -129,7 +123,6 @@ function parse(raw: string | undefined): Omit<Settings, 'apiKey'> {
     hskSeedLevel: typeof value.hskSeedLevel === 'number' && value.hskSeedLevel >= 0 && value.hskSeedLevel <= 6 ? Math.floor(value.hskSeedLevel) : d.hskSeedLevel,
     saveClips: typeof value.saveClips === 'boolean' ? value.saveClips : d.saveClips,
     firstRunDone: typeof value.firstRunDone === 'boolean' ? value.firstRunDone : d.firstRunDone,
-    twoAirPodsSeen: typeof value.twoAirPodsSeen === 'boolean' ? value.twoAirPodsSeen : d.twoAirPodsSeen,
     view: parseView(value.view),
   }
 }

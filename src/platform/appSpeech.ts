@@ -1,8 +1,11 @@
 // The app's `Speech` (src/app/speech.ts) on the native player: replaces `createStubSpeech`. Chinese
 // goes through the core's speech (recording, cached natural clip, Gemini clip, device voice); English
 // and explicit clips play directly. `getPlaying().durationMs` is the real length once the sound starts.
+// A play that cannot make a sound (no voice for its language: an Android phone without Chinese voice data, an iPhone
+// whose Mandarin voice is gone, and no clip to play instead) is not silent to the owner: `getUnplayable()` names it
+// for a moment, and its sound pair says so in its own place.
 
-import type { Speech, SpeechPlaying, SpeechTarget } from '../app/speech'
+import { UNPLAYABLE_SHOWN_MS, type Speech, type SpeechPlaying, type SpeechTarget, type SpeechUnplayable } from '../app/speech'
 import { SLOW_RATE, type Speech as CoreSpeech } from '../core/speech'
 import type { PlatformSpeechPlayer } from './speechPlayer'
 
@@ -19,6 +22,8 @@ const DURATION_EPSILON_MS = 40
 
 export function createPlatformSpeech({ player, speech }: PlatformSpeechOptions): Speech {
   let playing: SpeechPlaying | undefined
+  let unplayable: SpeechUnplayable | undefined
+  let unplayableTimer: ReturnType<typeof setTimeout> | undefined
   let pending: { id: number; nativeId: number | undefined; resolve: () => void } | undefined
   let plays = 0
   const listeners = new Set<() => void>()
@@ -33,6 +38,18 @@ export function createPlatformSpeech({ player, speech }: PlatformSpeechOptions):
     playing = undefined
     notify()
     done()
+  }
+
+  /** The play `id` made no sound: say so for a moment (the caller notifies). */
+  const markUnplayable = (id: number, target: SpeechTarget) => {
+    if (unplayableTimer !== undefined) clearTimeout(unplayableTimer)
+    unplayable = { target, id }
+    unplayableTimer = setTimeout(() => {
+      unplayableTimer = undefined
+      if (unplayable?.id !== id) return
+      unplayable = undefined
+      notify()
+    }, UNPLAYABLE_SHOWN_MS)
   }
 
   const setDuration = (id: number, durationMs: number) => {
@@ -75,6 +92,11 @@ export function createPlatformSpeech({ player, speech }: PlatformSpeechOptions):
       const slow = options?.slow === true
       plays += 1
       const id = plays
+      if (unplayable !== undefined) {
+        if (unplayableTimer !== undefined) clearTimeout(unplayableTimer)
+        unplayableTimer = undefined
+        unplayable = undefined
+      }
       const perChar = (target.language ?? 'zh') === 'zh' ? MS_PER_CHINESE_CHAR : MS_PER_ENGLISH_CHAR
       playing = { target, slow, durationMs: Math.max(400, target.text.length * perChar) * (slow ? 1 / SLOW_RATE : 1), id }
       notify()
@@ -84,18 +106,24 @@ export function createPlatformSpeech({ player, speech }: PlatformSpeechOptions):
           (started) => {
             if (pending?.id !== id) return
             if (started === undefined) {
+              markUnplayable(id, target)
               finish(id)
               return
             }
             pending.nativeId = started.id
             setDuration(id, started.durationMs)
           },
-          () => finish(id),
+          () => {
+            if (pending?.id !== id) return
+            markUnplayable(id, target)
+            finish(id)
+          },
         )
       })
     },
     stop,
     getPlaying: () => playing,
+    getUnplayable: () => unplayable,
     subscribe: (listener) => {
       listeners.add(listener)
       return () => {

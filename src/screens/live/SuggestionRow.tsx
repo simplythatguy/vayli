@@ -16,7 +16,7 @@ export interface SuggestionRowProps {
 export const SuggestionRow = memo(function SuggestionRow({ suggestion, mode, onWordPress }: SuggestionRowProps) {
   const press = useCallback((word: LineWord) => onWordPress(word, suggestion), [onWordPress, suggestion])
   const target = useMemo(() => ({ text: suggestion.reply.zh }), [suggestion.reply.zh])
-  const { playing, onPlay } = useSpeechPair(target)
+  const { playing, onPlay, notice } = useSpeechPair(target)
   return (
     <View layout={{ paddingTop: size.turnGap }}>
       {/* Keyed by the suggestion: a recycled cell showing a new suggestion mounts a new one, so it resolves in again. */}
@@ -28,6 +28,7 @@ export const SuggestionRow = memo(function SuggestionRow({ suggestion, mode, onW
         onWordPress={press}
         onPlay={onPlay}
         {...(playing === undefined ? {} : { playing })}
+        {...(notice === undefined ? {} : { notice })}
       />
     </View>
   )

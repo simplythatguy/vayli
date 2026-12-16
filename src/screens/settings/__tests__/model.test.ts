@@ -117,7 +117,7 @@ describe('latency readout', () => {
     playback: { minutes: 18, underruns: 7, underrunsPerMinute: 0.39, jitterUnderruns: 5, gapMsTotal: 1900, lateChunks: 3, droppedSilentChunks: 0, stretchedChunks: 2, cushionMs: 120, schedulerLateMaxMs: 8 },
   }
   test('plain numbers with units', () => {
-    const view = latencyView(summary)
+    const view = latencyView(summary, 'native')
     expect(view.measured).toBe(true)
     expect(view.lag).toBe('0.62 s')
     expect(view.lagWorst).toBe('1.04 s')
@@ -128,7 +128,11 @@ describe('latency readout', () => {
     ])
     expect(view.gapsPerMinute).toBe('0.4 per min')
     expect(seconds(12_345)).toBe('12.3 s')
-    expect(latencyView({ ...summary, samples: 0 }).measured).toBe(false)
+    expect(latencyView({ ...summary, samples: 0 }, 'native').measured).toBe(false)
+  })
+
+  test('the demo conversation measures nothing: its timings are scripted', () => {
+    expect(latencyView(summary, 'demo').measured).toBe(false)
   })
 
   test('the route block: mode and why, a guess, the speaker tier, switches', () => {

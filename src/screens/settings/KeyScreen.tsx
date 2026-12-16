@@ -96,7 +96,8 @@ function KeyScreen({ route }: ScreenProps) {
         />
       </View>
       <Note text={`Stored only on this ${device.name}.`} top={space.s24} />
-      <View layout={{ marginTop: space.s16, paddingHorizontal: space.margin - space.s8, flexDirection: 'row', gap: space.s16 }}>
+      {/* A text button's label sits at its own edge (its capsule hangs out by its padding), so the row is on the margin. */}
+      <View layout={{ marginTop: space.s16, paddingHorizontal: space.margin, flexDirection: 'row', gap: space.s16 }}>
         <TextButton label="Get a key" disabled={checking} onPress={() => void Linking.openURL(GET_A_KEY)} />
         {apiKey.length > 0 ? <TextButton label="Remove key" tone="escape" disabled={checking} onPress={() => setRemoving(true)} /> : null}
       </View>

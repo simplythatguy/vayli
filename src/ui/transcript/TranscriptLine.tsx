@@ -5,8 +5,8 @@
 // Words are keyed by their stable id and memoised (Word.tsx), so appending or revising the last words
 // re-renders only those words. The line itself is memoised on its words array.
 //
-// The peek. Holding a word for 0.35 s opens a 27 pt band above the visual row it sits on (that row's boxes
-// take the band as a top margin, so the lines above move up and nothing below moves), and the word's sound
+// The peek. Holding a word for 0.35 s opens a band (`readingAid.peekBand`, 64 pt) above the visual row it sits
+// on (that row's boxes take the band as a top margin, so the lines above move up and nothing below moves), and the word's sound
 // and meaning resolve into the band. Holding another word moves the peek there, strictly out then in (the old
 // peek is fully gone before the new one resolves); a tap anywhere, a scroll or another line's peek closes it
 // (`closePeek`). NitroUI 0.4.0 gestures report no touch location, so the peek
@@ -22,7 +22,7 @@ import { MotionRevealHost, MotionViewHost, type MotionView } from '../motion/nat
 import { useWordReveal } from '../motion/flow'
 import { entranceOf } from '../motion/timing'
 import { isReducedMotion } from '../settings'
-import { aidContent, charCells, lineJoins, lineMetrics, metricsFor, type PairCell } from './layout'
+import { aidContent, charCells, hangRoom, lineJoins, lineMetrics, metricsFor, type PairCell } from './layout'
 import { claimPeek, closePeek, releasePeek } from './peek'
 import { PeekContent } from './ReadingAid'
 import type { LineVariant, LineWord } from './types'
@@ -48,7 +48,7 @@ export interface TranscriptLineProps {
   readonly revealMs?: number
   /** The plain ink of the line: the owner's quieter Chinese, or a "said" chunk one step down. Default `ink`. */
   readonly base?: ColorRole
-  /** The last word's punctuation hangs past its character into the margin (a chunk's closing punctuation). */
+  /** The last word's punctuation hangs past its character into the margin (a chunk's closing punctuation), never past the screen. */
   readonly hangLast?: boolean
   /** Draw the characters at this type (a chunk's Chinese at its role's size) instead of the variant's. */
   readonly glyph?: TypeStyle
@@ -254,7 +254,7 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
     const at = reveal[cell.wordIndex]
     return at !== undefined && at <= now + SHOWN_SLACK_MS
   }
-  const joins = lineJoins(words, metrics.glyph.size, shown)
+  const joins = lineJoins(words, metrics.glyph.size, shown, hangLast)
   useLayoutEffect(() => {
     const keys = new Set<string>()
     for (const word of words) charCells(word).forEach((cell, i) => keys.add(`${word.id}:${i}:${cell.glyph}`))
@@ -262,7 +262,8 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
   })
   return (
     <View ref={container}>
-      <MotionRevealHost ref={front as never} layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+      {/* A hanging line keeps the room its closing mark needs past the margin (layout.ts, "Hanging punctuation"). */}
+      <MotionRevealHost ref={front as never} layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', ...(hangLast ? { paddingRight: hangRoom(metrics.glyph.size) } : {}) }}>
       {words.map((word, i) => (
         <Word
           key={word.id}

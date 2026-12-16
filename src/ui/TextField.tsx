@@ -12,7 +12,9 @@
 // statement sits in the centre"). NitroUI 0.4.0 TextInput has no alignment prop, so the input sizes to its
 // own text (it re-measures as the text changes) and sits centred in the full-width row; a tap anywhere on
 // the row focuses it, so the hit area stays the whole field. A trailing icon gets a matching empty slot on
-// the leading side so the text stays on the centre line.
+// the leading side so the text stays on the centre line. The input measures the wider of its text and its
+// placeholder, with the text at its start, so a centred field drops the placeholder while it holds text: a value
+// shorter than the placeholder stays on the centre line too.
 
 import { memo, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { TapGestureRecognizer, Text, TextInput, View, useKeyboardInset, type TextInputRef } from 'nitro-ui-renderer'
@@ -50,6 +52,7 @@ export const TextField = memo(function TextField(props: TextFieldProps) {
   const { label, placeholder, defaultValue, onChangeText, error, supporting, trailingIcon, onTrailingPress } = props
   const centred = props.textAlign === 'center'
   const [inferredFocus, setInferredFocus] = useState(false)
+  const [hasText, setHasText] = useState((defaultValue ?? '') !== '')
   const input = useRef<TextInputRef | null>(null)
   useImperativeHandle(props.inputRef, () => input.current as TextInputRef, [])
   // Centred: the input is only as wide as its text, so a tap beside it focuses it too.
@@ -98,11 +101,12 @@ export const TextField = memo(function TextField(props: TextFieldProps) {
         <View layout={{ flex: 1, height: size.field.height, flexDirection: 'row', alignItems: 'center', justifyContent: centred ? 'center' : 'flex-start' }}>
           <TextInput
             ref={input}
-            placeholder={placeholder}
+            placeholder={centred && hasText ? undefined : placeholder}
             defaultValue={defaultValue}
             layout={centred ? { flexShrink: 1, minWidth: 1, height: size.field.height } : { flex: 1, height: size.field.height }}
             onTextChanged={(change) => {
               if (!inferredFocus) setInferredFocus(true)
+              if (hasText !== (change.text !== '')) setHasText(change.text !== '')
               onChangeText?.(change.text)
             }}
             onSelectionChanged={() => {

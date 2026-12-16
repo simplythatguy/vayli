@@ -204,14 +204,6 @@ export const live: LiveSession = createLiveSession({
   voices,
 })
 engine.onSwap(() => live.engineChanged())
-// Remember once two AirPods have played (Settings then offers the ear choice).
-live.snapshot.subscribe(() => {
-  const route = live.snapshot.get().route
-  if (route === undefined || settingsStore.get().twoAirPodsSeen === true) return
-  if (route.budsInEar === 'two' || (route.activeMode === 'splitEars' && route.warning === 'none' && route.output === 'airpods')) {
-    settingsStore.set({ twoAirPodsSeen: true })
-  }
-})
 let names = settingsStore.get().speakerNames
 settingsStore.subscribe(() => {
   const next = settingsStore.get().speakerNames

@@ -2,7 +2,7 @@
 // that became Known in a two-column grid (reading aid, word, meaning), then "14 more reviewed. Next
 // review on Tuesday." Primary "Done". A success haptic on entry.
 // It assembles (docs/MOTION.md, "Session end"): the title resolves and its number counts up from 0; the
-// words come into focus in order, 70 ms apart; the line under them follows, its count counting too.
+// words come into focus together (`choreo.wordInOrder`, no stagger); the line under them follows, its count counting too.
 // Under Reduce Motion: short fades, numbers at their value.
 
 import { memo, useEffect, useMemo, useRef, type Ref } from 'react'
