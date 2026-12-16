@@ -42,10 +42,10 @@ export function createPlatformSpeech({ player, speech }: PlatformSpeechOptions):
     notify()
   }
 
+  // A play that could not start at all (id 0) ends through `begin` resolving undefined, so a clip that cannot
+  // open can still fall back to the voice.
   player.onEnd((end) => {
-    if (pending === undefined) return
-    // id 0: a play that could not start at all.
-    if (end.id === pending.nativeId || (end.id === 0 && pending.nativeId === undefined)) finish(pending.id)
+    if (pending !== undefined && end.id === pending.nativeId) finish(pending.id)
   })
   player.onProgress((progress) => {
     if (pending !== undefined && progress.id === pending.nativeId) setDuration(pending.id, progress.durationMs)
@@ -53,7 +53,10 @@ export function createPlatformSpeech({ player, speech }: PlatformSpeechOptions):
 
   const begin = async (target: SpeechTarget, slow: boolean) => {
     const rate = slow ? SLOW_RATE : 1
-    if (target.audioPath !== undefined && target.audioPath.length > 0) return player.start(target.audioPath, rate)
+    if (target.audioPath !== undefined && target.audioPath.length > 0) {
+      // A clip that is gone from the phone: the device voice says the text instead.
+      return player.start(target.audioPath, rate) ?? player.speakIn(target.text, target.language === 'en' ? 'en-US' : 'zh-CN', rate)
+    }
     if (target.language === 'en') return player.speakIn(target.text, 'en-US', rate)
     const source = await speech.play(target.text, slow ? 'slow' : 'normal')
     return source === null ? undefined : player.current()

@@ -12,14 +12,14 @@
 // row stays pinned at the bottom (14.3).
 import { useCallback, useMemo, useReducer, useState, useSyncExternalStore, type ReactElement } from 'react'
 import { ScrollView, ScrollViewContent, Text, View } from 'nitro-ui-renderer'
-import { core, speakerName, useSetting } from '../../app/services'
+import { core, speakerName, useSetting, type SpeechTarget } from '../../app/services'
 import { ROOMMATE_SPEAKER } from '../../app/liveFeed'
 import { formatClock } from '../../core/time'
 import { en, readingAid, space, zh, type TypeStyle } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import { EnglishLine, haptic, Pill, RespelledSyllables, Sheet, Swap, TextButton, TranscriptLine, type LineWord, type TranscriptLineData } from '../../ui'
 import { SoundPair } from './SoundPair'
-import { wordSheetModel, type WordSheetTarget } from './wordSheetModel'
+import { lineText, wordSheetModel, type WordSheetTarget } from './wordSheetModel'
 
 export type { WordSheetTarget } from './wordSheetModel'
 
@@ -94,6 +94,10 @@ function WordSheetBody({
   const quiet = pinyinFirst ? model.respelling : model.pinyin
   const source = target.source
   const english = source === undefined ? '' : source.line.english + (source.line.englishPartial ?? '')
+  // The whole line (the sentence sheet) plays its own recording when it has one; a word, or a line without one,
+  // plays the usual voice. A recording that is gone from the phone falls back to the device voice (appSpeech.ts).
+  const clip = source?.clip !== undefined && model.text === lineText(source.line) ? source.clip : undefined
+  const sound = useMemo<SpeechTarget>(() => (clip === undefined ? { text: model.text } : { text: model.text, audioPath: clip }), [model.text, clip])
 
   return (
     <View layout={{ flexShrink: 1 }}>
@@ -104,7 +108,7 @@ function WordSheetBody({
             <View layout={{ flex: 1 }}>
               <Label text={model.text} type={isWord ? zh.word : zh.live} ink={c.ink} wrap={!isWord} />
             </View>
-            <SoundPair target={{ text: model.text }} align="end" />
+            <SoundPair target={sound} align="end" />
           </View>
 
           <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: space.s12, marginTop: space.s4 }}>

@@ -2,8 +2,8 @@
 // final text only, read from the top. Plain Chinese, each roommate turn's spotlight with its gloss, practising
 // words dotted on first appearance, names only where the rule puts them (calmMarks.ts). Tap a word for the
 // word sheet; hold one for its peek (the kit draws it); tap the English for the sentence in the sheet's
-// phrase layout, with its clip and Save phrase. Header "Today, 9:40 PM" (or the owner's title) with ⋯:
-// Rename, Delete.
+// phrase layout, which plays the line's own recording (normal or slow) and has Save phrase. Header
+// "Today, 9:40 PM" (or the owner's title) with ⋯: Rename, Delete.
 //
 // Rows are utterances in a native List; a row builds its turn when the List binds it, cached by utterance
 // id. The marks are decided for the whole conversation (they depend on what came before), so a change in
@@ -149,10 +149,13 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
   useEffect(rebuild, [lines, mode, names, view, rebuild])
   useEffect(() => core.onWordStateChange(rebuild), [core, rebuild])
 
+  // A line's recording, when it holds the Chinese the sheet shows: a line spoken in Chinese, the owner's too.
+  // The owner's English line shows its Chinese translation, which the English recording does not say.
   const clipOf = useCallback(
     (line: TranscriptLineData) => {
-      const path = core.log.get(line.id)?.audioPath
-      return path !== undefined && path !== '' ? path : undefined
+      const u = core.log.get(line.id)
+      if (u?.language !== 'zh') return undefined
+      return u.audioPath !== undefined && u.audioPath !== '' ? u.audioPath : undefined
     },
     [core],
   )

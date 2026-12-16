@@ -94,7 +94,14 @@ All three closed and adopted: real deletion (`log.remove`, `log.clear`), HSK un-
 
 ## A conversation (calm transcript)
 
-`ConversationScreen` draws each line with the kit's `TranscriptTurn`, the same as Live. `calmMarks.ts` applies Live's rules to a logged conversation in order, with the app's `calm` service: one spotlight per roommate turn with its gloss, practising words dotted on first appearance, a roommate's name on their first turn and on every change once two roommates have spoken, never "You". Word states are today's (the log keeps text, not the marks it was shown with). Tap a word for the word sheet (`screens/live/WordSheet`); tap the English for the sentence in the sheet's phrase layout with its clip and Save phrase. This replaces the line long press, which would race the kit's hold-to-peek.
+`ConversationScreen` draws each line with the kit's `TranscriptTurn`, the same as Live. `calmMarks.ts` applies Live's rules to a logged conversation in order, with the app's `calm` service: one spotlight per roommate turn with its gloss, practising words dotted on first appearance, a roommate's name on their first turn and on every change once two roommates have spoken, never "You". Word states are today's (the log keeps text, not the marks it was shown with). Tap a word for the word sheet (`screens/live/WordSheet`); tap the English for the sentence in the sheet's phrase layout with its clip and Save phrase. This replaces the line long press, which would race the kit's hold-to-peek: holding a word is its peek, so there is no hold on a line, and the tap on the English is the one way to a line's clip and Save phrase.
+
+What the sentence sheet's sound pair plays (`clip-playback.test.tsx`):
+- A line spoken in Chinese, a roommate's or the owner's, plays its own recording (the utterance's `audioPath`, passed to the sheet as `source.clip` and played as `SpeechTarget.audioPath`). A word's sheet plays the word, never the whole line's recording.
+- Slow plays the same recording at 0.65× (`SLOW_RATE`) through the native time-pitch unit, so the voice keeps its pitch (`Modules/Platform/ios/PlaybackGraph.swift`). The recording is the point of the sheet (who said it and how), so slow does not switch to the device voice.
+- A line whose clips were deleted (Settings › Data, Delete clips) has no `audioPath` and plays what any sentence plays (`src/core/speech.ts`): a natural-voice clip when one is cached or Gemini returns one within 0.7 s, otherwise the device voice (always the device voice with no key or offline).
+- A recording whose file is gone from the phone (the path is logged but the file cannot be opened) falls back to the device voice, normal or slow (`src/platform/appSpeech.ts`).
+- The owner's English line shows its Chinese translation, which the owner's English recording does not say, so it plays the Chinese in the device voice, not the recording.
 
 ## Settings: what shows when
 
