@@ -1,9 +1,10 @@
 // Icons are real SF Symbols (DESIGN-SYSTEM.md section 11). No hand-drawn or approximated glyphs.
 //
 // iOS: NitroUI 0.4.0 loads a system symbol with `ImageFactory.loadFromSymbol(name)` (UIImage(systemName:))
-// and tints it through `style.tintColor`, which renders it as a template: one colour. Hierarchical
-// rendering (the earbuds' `ink` body and grey tip) needs a small native addition; until it lands, a
-// `hierarchical` icon draws as a monochrome real symbol. docs/ui-kit.md, "Icons", specifies the addition.
+// and tints it through `style.tintColor`, which renders it as a template: one colour. The earbud symbols
+// (`airpod.gen3.left`, `airpod.gen3.right`, `airpods.gen4`) have a single layer, so hierarchical rendering draws them
+// exactly as monochrome (checked on the iOS 27.2 simulator and with AppKit; docs/ui-kit.md, "Icons"): `rendering`
+// changes nothing today.
 // Android: SF Symbols do not exist; the matching Material Symbols are bundled (src/ui/androidIcons.ts) and drawn
 // in the icon's box, tinted the same way.
 
@@ -59,7 +60,7 @@ export interface IconProps {
   /** Glyph box in pt: 24 default, 20 in pills, 16 in the ear status, 32 in 96 pt controls. */
   readonly size?: number
   readonly color?: number
-  /** Earbuds use hierarchical rendering. Monochrome until the native addition lands (see file header). */
+  /** Earbuds ask for hierarchical rendering; their symbols have one layer, so it draws as monochrome (file header). */
   readonly rendering?: 'monochrome' | 'hierarchical'
   /** Icons inside a labelled control are hidden from the screen reader by default. */
   readonly a11y?: A11y

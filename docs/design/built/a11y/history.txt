@@ -1,0 +1,23 @@
+  "Back" [button] @6,51 48x48
+  "Search" [button] @336,51 48x48
+  "History" [header,text] @54,58 282x34
+  "Today" [text] @20,119 350x18
+  "冰箱里的牛奶是谁的？" [text] @76,153 294x30
+  "9:40 PM" [text] @20,158 44x51
+  "Speaker 2 and Lin, 8 min" [text] @76,183 294x20
+  "早上好，你要喝咖啡吗？" [text] @76,225 294x30
+  "8:12 AM" [text] @20,230 44x51
+  "Lin, 2 min" [text] @76,255 294x20
+  "Yesterday" [text] @20,313 350x18
+  "周末我们一起打扫一下厨房吧" [text] @76,347 294x30
+  "10:05 PM" [text] @20,352 44x51
+  "Lin, 12 min" [text] @76,377 294x20
+  "你今天晚上在家吃饭吗？" [text] @76,419 294x30
+  "7:30 PM" [text] @20,424 44x51
+  "Lin, 6 min" [text] @76,449 294x20
+  "Thursday, 10 December" [text] @20,507 350x18
+  "快递到了，在门口。" [text] @76,541 294x30
+  "8:14 PM" [text] @20,546 44x51
+  "Speaker 2, 1 min" [text] @76,571 294x20
+-- 21 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

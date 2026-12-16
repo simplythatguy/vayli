@@ -43,3 +43,4 @@ export type { AccessibilityLive, AccessibilityProps, AccessibilityRole } from '.
 export function installAccessibility(): void {}
 export function focusModal(): void {}
 export function restoreFocus(): void {}
+export function setEscape(): void {}

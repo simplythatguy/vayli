@@ -1,0 +1,16 @@
+  (modal group "你好")
+  "Close" [button] @24,419 342x48
+  "Play 你好" [button] @265,467 52x48
+  "Play 你好 slowly" [button] @317,467 52x48
+  "你好" [text] @24,474 229x34
+  "níhǎo" [text] @123,538 38x20
+  "Hello" [text] @24,574 342x28
+  "Lin, Sunday" [text] @24,630 342x18
+  "你好, ní hǎo" [button] @24,652 63x30
+  "吃, chī" [button] @87,652 21x30
+  "了, le" [button] @108,652 21x30
+  "吗, ma" [button] @129,652 42x30
+  "Hi, how’s it going?" [text] @24,686 342x20
+  "Practising" value="On" [button,toggle] @24,738 342x56
+-- 14 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

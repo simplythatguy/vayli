@@ -1,0 +1,12 @@
+  "Search" value="牛奶" [search] @48,46 202x56
+  "Clear" [button] @258,50 48x48
+  "Cancel" [button] @306,47 76x48
+  "牛奶, niúnǎi, cow's milk, Heard from Lin, Sunday" [button] @0,107 390x98
+  "牛奶糖, niúnǎitáng, toffee" [button] @0,205 390x78
+  "牛奶巧克力, niúnáiqiǎokèlì, milk chocolate" [button] @0,283 390x78
+  "纯牛奶, chúnniúnǎi, pure milk" [button] @0,361 390x78
+  "脱脂牛奶, tuōzhīniúnǎi, fat-free milk" [button] @0,439 390x78
+  "全脂牛奶, quánzhīniúnǎi, whole milk" [button] @0,517 390x78
+  "白脱牛奶, báituōniúnǎi, buttermilk" [button] @0,595 390x78
+-- 10 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

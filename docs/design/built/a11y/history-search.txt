@@ -1,0 +1,67 @@
+! "" value="牛奶" @52,47 262x54
+  "Cancel" [button] @318,47 76x48
+  "Today, 9:48 PM" [text] @20,111 350x18
+  "冰箱" [text] @20,129 42x30
+  "里" [text] @62,129 21x30
+  "的" [text] @83,129 21x30
+  "牛奶" [text] @104,129 42x30
+  "是" [text] @146,129 21x30
+  "谁" [text] @167,129 21x30
+  "的" [text] @188,129 21x30
+  "？" [text] @209,129 21x30
+  "明天" [text] @230,129 42x30
+  "我" [text] @272,129 21x30
+  "去" [text] @293,129 21x30
+  "买" [text] @314,129 21x30
+  "。" [text] @335,129 21x30
+  "Whose " [text] @20,161 52x20
+  "milk " [text] @72,161 32x20
+  "is " [text] @104,161 16x20
+  "in " [text] @120,161 16x20
+  "the " [text] @136,161 27x20
+  "fridge? " [text] @163,161 52x20
+  "I'll " [text] @215,161 20x20
+  "buy " [text] @235,161 30x20
+  "some " [text] @265,161 42x20
+  "tomorrow." [text] @20,183 69x20
+  "Today, 9:40 PM" [text] @20,221 350x18
+  "冰箱" [text] @20,239 42x30
+  "里" [text] @62,239 21x30
+  "的" [text] @83,239 21x30
+  "牛奶" [text] @104,239 42x30
+  "是" [text] @146,239 21x30
+  "谁" [text] @167,239 21x30
+  "的" [text] @188,239 21x30
+  "？" [text] @209,239 21x30
+  "Whose " [text] @20,271 52x20
+  "milk " [text] @72,271 32x20
+  "is " [text] @104,271 16x20
+  "in " [text] @120,271 16x20
+  "the " [text] @136,271 27x20
+  "fridge?" [text] @163,271 48x20
+  "Today, 8:13 AM" [text] @20,309 350x18
+  "你" [text] @20,327 21x30
+  "要" [text] @41,327 21x30
+  "牛奶" [text] @62,327 42x30
+  "还是" [text] @104,327 42x30
+  "咖啡" [text] @146,327 42x30
+  "？" [text] @188,327 21x30
+  "Do " [text] @20,359 24x20
+  "you " [text] @44,359 29x20
+  "want " [text] @73,359 37x20
+  "milk " [text] @110,359 32x20
+  "or " [text] @142,359 19x20
+  "coffee?" [text] @161,359 51x20
+  "Thursday, 10 December, 8:15 PM" [text] @20,397 350x18
+  "我" [text] @20,415 21x30
+  "去" [text] @41,415 21x30
+  "买" [text] @62,415 21x30
+  "牛奶" [text] @83,415 42x30
+  "。" [text] @125,415 21x30
+  "I'm " [text] @20,447 25x20
+  "going " [text] @45,447 43x20
+  "to " [text] @88,447 18x20
+  "buy " [text] @106,447 30x20
+  "milk." [text] @136,447 32x20
+-- 65 elements, 1 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

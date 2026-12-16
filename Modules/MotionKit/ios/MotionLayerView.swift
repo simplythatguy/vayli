@@ -35,6 +35,9 @@ struct Look: Equatable {
 /// (or its mask), so it runs in the render server and keeps its pace while the main thread renders React.
 final class MotionLayerView: UIView {
   var entrance: MotionEntrance?
+  /// VoiceOver's escape (two-finger scrub) with focus inside this view: UIKit asks the focused element, then each view
+  /// that contains it, until one handles it (`Accessibility.setEscape`).
+  var onEscape: (() -> Void)?
 
   private var model = Look.rest
   private var generation = 0
@@ -61,6 +64,12 @@ final class MotionLayerView: UIView {
   }
 
   // MARK: Entrance
+
+  override func accessibilityPerformEscape() -> Bool {
+    guard let onEscape else { return super.accessibilityPerformEscape() }
+    onEscape()
+    return true
+  }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()

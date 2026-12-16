@@ -1,0 +1,6 @@
+  "Back" [button] @6,51 48x48
+  "Speakers" [header,text] @54,58 316x34
+  "Speaker 2" value="Heard today" [button] @0,119 390x72
+  "Lin" value="Heard today" [button] @0,191 390x72
+-- 4 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

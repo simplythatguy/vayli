@@ -110,6 +110,7 @@ mock.module('app-motionkit', () => ({
   installAccessibility() {},
   focusModal() {},
   restoreFocus() {},
+  setEscape() {},
 }))
 mock.module('app-liveinterpreter', () => ({
   // The app's services build the demo engine until a key is set; the native engine is never started here.

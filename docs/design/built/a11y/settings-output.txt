@@ -1,0 +1,9 @@
+  "Back" [button] @6,51 48x48
+  "Output" [header,text] @54,58 316x34
+  "Automatic" value="Now: One AirPod each" [button,selected] @0,119 390x72
+  "AirPods and phone speaker" value="English in AirPods, Chinese from iPhone" [button] @0,191 390x72
+  "One AirPod each" value="English in your left ear, Chinese in the right" [button] @0,263 390x72
+  "Both ears hear both" value="English and Chinese in both ears" [button] @0,335 390x72
+  "Phone speaker, taking turns" value="From iPhone, after each speaker" [button] @0,407 390x72
+-- 7 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

@@ -1,6 +1,6 @@
 // Menu (13.9): 232 wide, `raised`, radius 20, inset 8. Rows 52 with 12 side padding, a 24 icon, a 14 gap
 // and an `en.body` label; a pressed row fills `ink` at 10% at radius 12 (20 − 8, concentric).
-// Anchored above its trigger with 8 between, end-aligned. Closes on choice or outside tap.
+// Anchored above its trigger with 8 between, end-aligned. Closes on choice, outside tap or VoiceOver's escape.
 //
 // An optional top row (the quick view on Live and History, calm transcript 14.3) sits above the rows; tapping it
 // does not close the menu. Motion (docs/MOTION.md, "Menu"): no scrim, the page stays sharp (13.9); the panel comes into focus where it rests, rows and all at once. No scale and no movement. It leaves by
@@ -114,8 +114,9 @@ export function Menu({ visible, items, onChoose, onClose, right, bottom, top }: 
   const layer = useRef<ViewRef | null>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
-  // The screen reader: focus moves into the menu and goes back to its trigger when it closes; only the menu is reachable.
-  useScreenReaderFocus(layer, visible && mounted)
+  // The screen reader: focus moves into the menu and goes back to its trigger when it closes; only the menu is
+  // reachable, and the escape gesture closes it.
+  useScreenReaderFocus(layer, panel, visible && mounted, closeRef)
   // Android's Back closes the menu, not the screen under it.
   useOverlayBack(visible, () => closeRef.current())
 

@@ -339,7 +339,9 @@ NitroUI 0.4.0 has no accessibility API (checked in `node_modules/nitro-ui-render
 
 Only what the kit sets is written. A text label is an element with its own traits only once VoiceOver's runtime is loaded, so the applier never writes back values it read before that (the first build did, and would have silenced every text the kit had touched under VoiceOver).
 
-**Focus.** `Sheet` and `Menu` put `modal` on their full-screen layer (the page beside it is its sibling, so VoiceOver skips it; on the panel alone, the page stayed reachable), and `useScreenReaderFocus(layer, open)` (`Sheet.tsx`) calls `focusModal(layer)` as they open: what had focus is remembered and focus moves into the layer. As they start to leave (or unmount open) `restoreFocus()` sends focus back to it, the tapped word or the ⋯ button. While leaving, the layer is hidden from the screen reader. Android hides the modal's siblings until it closes.
+**Focus.** `Sheet` and `Menu` put `modal` on their full-screen layer (the page beside it is its sibling, so VoiceOver skips it; on the panel alone, the page stayed reachable), and `useScreenReaderFocus(layer, panel, open, close)` (`Sheet.tsx`) calls `focusModal(layer)` as they open: what had focus is remembered and focus moves into the layer. As they start to leave (or unmount open) `restoreFocus()` sends focus back to it, the tapped word or the ⋯ button. While leaving, the layer is hidden from the screen reader. Android hides the modal's siblings until it closes.
+
+**Escape (the two-finger scrub).** While a sheet or menu is open, VoiceOver's escape gesture closes it, the same as a tap on the page behind. `useScreenReaderFocus(layer, panel, open, close)` also calls `setEscape(panel, …)` (`Accessibility.setEscape(view: MotionView, onEscape?)`): the panel is a `MotionView`, whose `MotionLayerView` answers `accessibilityPerformEscape()` by calling it. UIKit asks the focused element first and then each view that contains it, so focus anywhere in the panel reaches it; nothing outside the panel can have focus while the layer is modal. It is removed as the layer starts to leave. Android: TalkBack has no such gesture; Back already closes the sheet or menu (`overlayBack.ts`), so the Kotlin side keeps nothing. Checked on the simulator (Debug, "Ting iPhone 14", iOS 27.2) with `TING_A11Y_ESCAPE="<seconds>;<label prefix>"`, a development hook that does what UIKit does (calls `accessibilityPerformEscape()` on the first element with that label, then up its superviews until one returns true) and logs `[A11yEscape]`: on the phrase sheet (`Phrases`, fixture `sheet`) from "Close", `handled by MotionLayerView`, and the dump 3 s later is the Phrases list with no modal group (`a11y/escape-sheet-before.txt`, `escape-sheet-after.txt`); on the ⋯ menu (`live-11-menu-open`) from "History", the same, and the dump after is Live with no modal group (`escape-menu-*.txt`). This shows the handler is reached by that walk, not that VoiceOver's own gesture reaches it (no screen reader on the simulator).
 
 **The transcript** (`TranscriptTurn`, `chunkA11y`). A chunk that has closed and shown its said line is one element: the lead line, then the said line (when "What was said" is on), then the gloss, e.g. "Dumplings, I made them myself. 饺子，我自己包的。" (a comma between parts unless the part already ends on a mark). A chunk still arriving is hidden, so nothing is read word by word while it streams; it becomes readable once, whole. A double tap acts at the chunk's centre.
 
@@ -363,10 +365,26 @@ Round 7, Release: `TING_A11Y_ACTION="8,Dumplings,0"` on `live-18-back-and-forth`
 | Search (empty) | 2 | 0 | the field (search trait), Cancel |
 | Settings (`populated`) | 9 | 0 | Back, the title (header), seven rows with their values |
 | First run (`key`) | 6 | 0 | title, the key field, the note, Get a key, Try the demo, Paste key |
+| History (`devState: 'populated'`, M3) | 21 | 0 | Back, Search, the title; per conversation three separate text elements (first line, time, "Lin, 2 min"), **no button trait and not one element**: the row opens on a double tap (the tap lands in the row) but is read as three texts |
+| History search (`devState: 'search'`, 牛奶) | 65 | **1** | **the search field has no label** (`! "" value="牛奶"`, and no search trait; Search's own field reads "Search" [search]); each result's Chinese is read **one word at a time** as separate texts, then its English |
+| Phrases (`fixture: 'list'`) | 9 | 0 | Back, Search, title, six phrases, each one button ("你好, níhǎo, Hello") |
+| Learn home (`fixture: 'queue'`) | 21 | 0 | Back, Search, title, seventeen words as text, "Review 20" |
+| Search, English results (`english`, "fridge") | 6 | 0 | the field (search, value), Clear, Cancel, three results each one button with pinyin, meaning and where it was heard |
+| Search, Chinese results (`chinese`, 牛奶) | 10 | 0 | the same, seven results |
+| Settings › Gemini key | 8 | 0 | Back, title, the field's label, the field (masked value, no traits), the note, Get a key, Remove key, Paste key |
+| Settings › Output | 7 | 0 | five modes, each a button with its meaning as the value, the current one selected |
+| Settings › Speakers | 4 | 0 | each speaker a button, "Heard today" as the value |
+| Settings › Words you know | 9 | 0 | None, HSK 1–6 with counts, the current one selected |
+| Settings › Spelling | 5 | 0 | three choices, the current one selected |
+| Settings › Data and privacy | 8 | 0 | **"Save audio clips" is text only: its switch is not an element** (no toggle trait, no On/Off value); Saved clips, Delete clips, Conversations, Delete all conversations, the privacy note |
+| Settings › Latency | 11 | 0 | the number and its line, then the rows as texts (values as the dump of the day showed them) |
+| Settings › About | 18 | 0 | every credit as text; "CC BY-SA 4.0" a button |
+
+The M3 dumps (2026-12-15) are Debug builds on "Ting iPhone 14" (iOS 27.2, light), one launch per screen with `DEV_LAUNCH`, read 5 s after launch; they read view properties, not what VoiceOver says. Three gaps they show are listed in bold above and are not fixed here (they are in the History and Settings screens): the History rows, the History search field and its word-by-word results, and the Data page's switch.
 
 Views with a tap and no element in them: the system's floating bar (not the app's), Search's empty results area (a scroll view with a tap), an English line scrolled past the top, and the page under a sheet or menu (the backdrop's close-on-tap, hidden by design: Close is the screen reader's way out).
 
-**Not checked.** VoiceOver itself was not run (see "What the dumps are"): not what it speaks, nor focus moving into a sheet and back (`focusModal` and `restoreFocus` post `.screenChanged`; no screen reader was on to follow it). Android: compiled (Gradle build), not run with TalkBack. Android's custom actions: compiled (`./gradlew :app:compileDebugKotlin`), not run. iOS custom actions: picked by their handler on the simulator (above), not by VoiceOver's rotor gesture.
+**Not checked.** VoiceOver itself was not run (see "What the dumps are"): not what it speaks, not its escape gesture (the walk UIKit does was replayed, above), nor focus moving into a sheet and back (`focusModal` and `restoreFocus` post `.screenChanged`; no screen reader was on to follow it). Android: compiled (Gradle build), not run with TalkBack. Android's custom actions: compiled (`./gradlew :app:compileDebugKotlin`), not run. iOS custom actions: picked by their handler on the simulator (above), not by VoiceOver's rotor gesture.
 
 **What is and is not reachable (round 7).** Accessibility is not complete. Reachable by the screen reader, as the dumps show: every control on the dumped screens with a label (0 without), a finished transcript chunk as one element with its lead line first, each Chinese word of it through its look-up action, an acknowledgement line (a button with its text), the word sheet and its sentence's words one by one, the menu's toggles, the review card, Search's field, Settings' rows, first run. Not reachable: the English line's sentence sheet (a tap on the English; no action carries it), the hold-word peek (a 0.35 s hold; the word sheet holds the same and more), the chunk while it streams (by design, until it closes), and the two-finger scrub to close a sheet (`accessibilityPerformEscape` needs a view subclass the renderer does not have; Close is the way out). Not built: `expanded` (no control uses it). Not dumped: Search with results, History, Phrases, Learn's home and the other Settings pages. VoiceOver and TalkBack were never run.
 
@@ -378,30 +396,9 @@ Section 11: every icon is a real SF Symbol on iOS and the matching Material Symb
 
 **Appearance.** Symbols are templates tinted with an ink role (default `ink`), so they follow the appearance; nothing ships pre-coloured.
 
-**Today (iOS).** `Icon` loads `ImageFactory.loadFromSymbol(name)` (Swift: `UIImage(systemName:)`) once per symbol, caches it, and draws it in an `Image` with `resizeMode="contain"` and `style.tintColor`. These are real SF Symbols. The tint makes `CustomImageView` render the image `.alwaysTemplate`, which is **monochrome**: the earbuds (`airpod.gen3.left`, `airpod.gen3.right`, `airpods.gen4`) draw in one colour instead of hierarchical (white body, grey detail). The `rendering="hierarchical"` prop is already passed by `EarStatus`.
+**Today (iOS).** `Icon` loads `ImageFactory.loadFromSymbol(name)` (Swift: `UIImage(systemName:)`) once per symbol, caches it, and draws it in an `Image` with `resizeMode="contain"` and `style.tintColor`. These are real SF Symbols. The tint makes `CustomImageView` render the image `.alwaysTemplate`: one colour. `EarStatus` and the first-run ear step pass `rendering="hierarchical"` for the earbuds (`airpod.gen3.left`, `airpod.gen3.right`, `airpods.gen4`).
 
-**Today (Android).** `loadFromSymbol` throws on Android. `Icon` reserves the icon's box and draws nothing. No stand-in glyph is drawn anywhere.
-
-**Native addition for hierarchical symbols (iOS)** — patch `nitro-ui-renderer` (same `bun patch` route as above):
-
-```ts
-// specs/Image/ImageFactory.nitro.ts
-static loadFromSymbolConfigured(
-  symbolName: string,
-  options: { pointSize: number; weight?: 'regular' | 'medium' | 'semibold'; rendering: 'monochrome' | 'hierarchical'; color: number },
-): Image
-```
-
-```swift
-let config = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
-  .applying(rendering == "hierarchical"
-    ? UIImage.SymbolConfiguration(hierarchicalColor: UIColor(rgba: color))
-    : UIImage.SymbolConfiguration(paletteColors: [UIColor(rgba: color)]))
-guard let image = UIImage(systemName: symbolName, withConfiguration: config) else { throw … }
-return try HybridImage(uiImage: image.withRenderingMode(.alwaysOriginal))
-```
-
-The `Icon` component then calls it for `rendering="hierarchical"` and passes no `tintColor` (a tint would flatten it again). Configuring the point size also gives the symbol its optical size instead of a scaled 17 pt symbol.
+**Hierarchical earbuds: checked, nothing to add (M3, 2026-12-15).** These three symbols have a single layer, so hierarchical rendering draws them exactly as monochrome: a solid body with the speaker and microphone cut out, no grey tier. Checked two ways. (1) A renderer patch adding `ImageFactory.loadFromSymbolHierarchical(symbolName, pointSize, color)` (`UIImage.SymbolConfiguration(hierarchicalColor:)`, drawn once into a bitmap so the image view cannot re-tint it) was built and shown on the simulator ("Ting Motion", iOS 27.2, Debug), first-run ear step at 64 pt and the Live ear status at 16 pt, dark and light: pixel for pixel the same shapes as the monochrome symbol (`docs/design/built/motion/earbud-hierarchical-before-after.png`: before left, after right, dark above, light below). (2) AppKit on the Mac, the same symbols at 96 pt: `speaker.wave.2` shows its grey waves in hierarchical rendering, the three earbud symbols do not (`earbud-symbol-layers.png`: hierarchical above, monochrome below). The patch was reverted: it added an API, generated bindings and an Android stub for no visible change. The "white body with grey detail" in DESIGN-SYSTEM.md 11 is not something these symbols draw; the earbuds stay monochrome `ink`. Two things learned on the way, for anyone who tries again: a `UIImageView` drew the configured symbol in its own tint (system blue), and with `hierarchicalColor` merged into a point-size configuration the colour was lost too; `withTintColor(_, renderingMode: .alwaysOriginal)` is what kept it.
 
 **Android.** Bundled: Material Symbols (Outlined, weight 400, SVG from `@material-symbols/svg-400@0.49.0`, Apache 2.0) in `src/assets/icons/material/`, one file per `tokens.icon` key; the build converts them to VectorDrawables. `src/ui/androidIcons.ts` imports them and `Icon` draws them through `Image` with `tintColor` when `Platform.OS === 'android'`. A Material Symbol keeps 2/24 of padding around its ink, so it is drawn at 24/20 of the box (the ink fills the box, as an SF Symbol's does at its point size) and overhangs the box like the iOS symbol. The full key → symbol table is `src/assets/icons/material/README.md`. Choices that differ from the list proposed earlier: back is `chevron_left` (the iOS chevron, not Android's arrow), the filled SF symbols use the filled Material ones (`play_arrow-fill`, `stop-fill`, `cancel-fill` for the field's clear button), the phone is `mobile`. Checked on the API 36 emulator, both appearances (`docs/design/built/android/`). Before this, every Android icon was an empty box.
 
@@ -469,7 +466,7 @@ Wire it once at startup: `setHapticDriver((k) => feedback.haptic(k))`. Reduce Mo
 **Check these first on the iPhone simulator** (mount `Gallery` with `registerApp(Gallery)`), most likely to look wrong:
 
 1. **Pitch lines.** Rotated 1.5 pt views: edge aliasing (Core Animation does not antialias a rotated layer's straight edges by default) and the tone-3 joint. If they look jagged, the fallback is one tinted bundled image per tone and size.
-2. **SF Symbol sizing.** Symbols are scaled into their box with `contain`; check optical size and vertical centring in pills, the ear row (16) and list rows. Earbuds will be monochrome until the hierarchical addition lands.
+2. **SF Symbol sizing.** Symbols are scaled into their box with `contain`; check optical size and vertical centring in pills, the ear row (16) and list rows. Earbuds are monochrome: their symbols have one layer ("Hierarchical earbuds" above).
 3. **Word box and aid alignment.** The `[ui] word box off plan` dev warning fires if native layout breaks the aid rule. Check 冰箱 (aid wider) and 红烧肉 in all four modes, and that the band heights match the mockups.
 4. **Dotted underline vertical position.** Placed at the bottom 2 pt of the 40 pt glyph line; depends on where UIKit puts glyphs inside `lineHeight`.
 5. **Caption simulator** (Transcript section, "Simulate captions"): earlier words must not move as words arrive, turn final and change colour.

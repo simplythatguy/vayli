@@ -1,5 +1,6 @@
 import { Android, iOS, type HybridObject } from 'nitro-core'
 import type { View } from 'nitro-ui-renderer/hybrids'
+import type { MotionView } from './MotionView.nitro'
 
 export * from '#nitro/Accessibility'
 
@@ -65,6 +66,11 @@ export declare class Accessibility extends HybridObject {
   focusModal(view: View): void
   /** The sheet or menu that `focusModal` was given closed: focus goes back to what had it before. */
   restoreFocus(): void
+  /**
+   * VoiceOver's escape (the two-finger scrub) while focus is anywhere inside `view` runs `onEscape`, which closes the
+   * sheet or menu `view` holds; `undefined` removes it. Android: no such gesture (Back closes it), so nothing is kept.
+   */
+  setEscape(view: MotionView, onEscape?: () => void): void
   /** True while VoiceOver (iOS) or TalkBack (Android) is on. */
   isScreenReaderEnabled(): boolean
   /** Development: the screen reader's view of the key window, one element per line. */

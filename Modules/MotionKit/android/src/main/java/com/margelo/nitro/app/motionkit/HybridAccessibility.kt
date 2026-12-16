@@ -107,6 +107,9 @@ class HybridAccessibility : HybridAccessibilitySpec() {
     back.post { back.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) }
   }
 
+  // TalkBack has no escape gesture; Back closes a sheet or menu (src/ui/overlayBack.ts).
+  override fun setEscape(view: HybridMotionViewSpec, onEscape: Callback<() -> Unit>?) {}
+
   override fun isScreenReaderEnabled(): Boolean {
     val manager = AndroidHost.context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
     return manager?.isTouchExplorationEnabled == true

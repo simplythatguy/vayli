@@ -1,0 +1,12 @@
+  "你要不要吃一点？ 吃, to eat; to consume" actions=[Look up 你 | Look up 要 | Look up 不要 | Look up 吃 | Look up 一点] @20,-62 350x77
+  "好啊，我想吃一点。 Sure, I’d love some." actions=[Look up 好 | Look up 啊 | Look up 我 | Look up 想 | Look up 吃 | Look up 一点] @20,71 350x76
+  "谢谢！ Thank you!" actions=[Look up 谢谢] @20,175 350x76
+  "Whose milk is in the fridge? 冰箱里的牛奶是谁的？" actions=[Look up 冰箱 | Look up 里 | Look up 的 | Look up 牛奶 | Look up 是 | Look up 谁] @20,307 350x73
+  "It’s about to expire. 快过期了。" actions=[Look up 快 | Look up 过期 | Look up 了] @20,408 350x73
+  "If nobody wants it, I’ll throw it out tomorrow. 如果没人要，我明天就扔了。" actions=[Look up 如果 | Look up 没 | Look up 人 | Look up 要 | Look up 我 | Look up 明天 | Look up 就 | Look up 扔 | Look up 了] @20,509 350x108
+  "If it’s yours, finish it tonight. 你要是喝的话，今天晚上喝完吧。" actions=[Look up 你 | Look up 要是 | Look up 喝 | Look up 的话 | Look up 今天 | Look up 晚上 | Look up 完 | Look up 吧] @20,645 350x73
+  "Learn" [button] @20,738 56x56
+  "Listening" value="On" [button,toggle] @84,734 222x64
+  "More" [button] @314,738 56x56
+-- 10 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

@@ -1,0 +1,8 @@
+  "Search" value="fridge" [search] @48,46 202x56
+  "Clear" [button] @258,50 48x48
+  "Cancel" [button] @306,47 76x48
+  "冰箱, bīngxiāng, refrigerator, Heard from Speaker 2, Sunday" [button] @0,107 390x98
+  "电冰箱, diànbīngxiāng, refrigerator" [button] @0,205 390x78
+  "雪柜, xuěguì, icebox" [button] @0,283 390x78
+-- 6 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

@@ -1,0 +1,10 @@
+  "Back" [button] @6,51 48x48
+  "Data and privacy" [header,text] @54,58 316x34
+  "Save audio clips" [text] @0,119 390x56
+  "Saved clips" value="4.2 MB" [text] @0,175 390x56
+  "Delete clips" [button] @0,231 390x56
+  "Conversations" value="5" [text] @0,311 390x56
+  "Delete all conversations" [button] @0,367 390x56
+  "History, clips and your key are kept on this iPhone. Google receives the audio while Ting listens, and the text of conversations and searches for translations, meanings and replies. On a key without billing, Google may use it to improve its products, and reviewers may read it." [text] @0,447 390x120
+-- 8 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

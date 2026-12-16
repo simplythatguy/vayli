@@ -1,0 +1,10 @@
+  "Back" [button] @6,51 48x48
+  "Gemini key" [header,text] @54,58 316x34
+  "API key" [text] @20,127 350x18
+  "API key" value="AIzaSyD4••••••••••••••7Qx" @20,145 350x56
+  "Stored only on this iPhone." [text] @0,227 390x20
+  "Get a key" [button] @8,263 94x48
+  "Remove key" [button] @94,263 114x48
+  "Paste key" [button] @20,742 350x56
+-- 8 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

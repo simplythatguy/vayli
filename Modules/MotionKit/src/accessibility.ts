@@ -6,6 +6,7 @@
 
 import { registerViewPropsExtension } from 'nitro-ui-renderer'
 import type { View } from 'nitro-ui-renderer/hybrids'
+import type { MotionView } from './MotionView.nitro'
 import { Accessibility, type AccessibilityLive, type AccessibilityProps, type AccessibilityRole } from './Accessibility.nitro'
 
 /** One custom action of an element: its name as the screen reader says it, and what picking it does. */
@@ -154,6 +155,11 @@ export function installAccessibility(): void {
 /** A sheet or menu opened: screen-reader focus moves into it, and what had focus is remembered. */
 export function focusModal(view: View): void {
   accessibility.focusModal(view)
+}
+
+/** VoiceOver's escape (two-finger scrub) inside `view` runs `onEscape`; `undefined` removes it. */
+export function setEscape(view: MotionView, onEscape: (() => void) | undefined): void {
+  accessibility.setEscape(view, onEscape)
 }
 
 /** The sheet or menu closed: focus goes back to what had it before (the word that was tapped). */

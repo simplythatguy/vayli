@@ -1,0 +1,11 @@
+  "Back" [button] @6,51 48x48
+  "Words you know" [header,text] @54,58 316x34
+  "None" [button] @0,119 390x56
+  "HSK 1" value="146" [button] @0,175 390x56
+  "HSK 2" value="289" [button,selected] @0,231 390x56
+  "HSK 3" value="585" [button] @0,287 390x56
+  "HSK 4" value="1,181" [button] @0,343 390x56
+  "HSK 5" value="2,476" [button] @0,399 390x56
+  "HSK 6" value="4,966" [button] @0,455 390x56
+-- 9 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

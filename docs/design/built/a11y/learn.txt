@@ -1,0 +1,23 @@
+  "Back" [button] @6,51 48x48
+  "Search" [button] @336,51 48x48
+  "Learn" [header,text] @54,58 282x34
+  "做多了" [text] @20,127 114x52
+  "快过期了" [text] @174,127 152x52
+  "慢慢来" [text] @20,183 114x52
+  "一点" [text] @174,183 76x52
+  "一起" [text] @290,183 76x52
+  "你好" [text] @20,239 76x52
+  "冰箱" [text] @136,239 76x52
+  "厨房" [text] @252,239 76x52
+  "吃饭" [text] @20,295 76x52
+  "周末" [text] @136,295 76x52
+  "在家" [text] @252,295 76x52
+  "快" [text] @20,351 38x52
+  "打扫" [text] @98,351 76x52
+  "晚上" [text] @214,351 76x52
+  "牛奶" [text] @20,407 76x52
+  "红烧肉" [text] @136,407 114x52
+  "谁" [text] @290,407 38x52
+  "Review 20" [button] @20,738 350x56
+-- 21 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

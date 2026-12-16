@@ -402,6 +402,33 @@ Time to legible for caption text: 34 ms (computed on the `resolve` curve; the re
 
 See the INT-LIVE report and `docs/design/built/motion/` for the frame-meter runs on Live (cold and warm, captions streaming and scrolling) and the before/after filmstrips.
 
+### 6.2 Release checks on the simulator (M3, 2026-12-15)
+
+Release builds (`bun run nitro-ui ios --build-only --release`, with `RECORD_FIXTURE` / `RECORD_LAUNCH` set only for the build and put back after), simulator "Ting Motion" (iOS 27.2, 60 Hz), dark appearance, driven and recorded with agent-device (`record start --scope device --hide-touches`).
+
+**The ⋯ menu open over the stream** (`live-para-menu` against `live-para`, the frame meter's 48 s on the corner of the screen):
+
+| Run | Stream alone | Menu open over it |
+| --- | --- | --- |
+| First launch after install | 8 hitches, 14 dropped, max 60.1 ms (recording on) | 10 hitches, 14 dropped, max 65.5 ms |
+| Warm | 1, 2, max 49.9 ms | 1, 2, max 45.3 ms; again 2, 4, max 59.5 ms |
+
+p50 / p95 / p99 16.7 ms in every run (2,851–2,870 frames). The menu costs nothing measurable over the stream alone; the drops are the first launch after an install (caches cold), in both. The "9 dropped" of round 1 is not seen warm.
+
+**The answered review card** (`ReviewSession`, fixture `listenRevealed`, "Good" held 300 ms by agent-device, recording read frame by frame from the encoder's own timestamps: the mean brightness of the Good button and of the card area). Two runs:
+
+| | Run 1 | Run 2 |
+| --- | --- | --- |
+| Finger down (the press fill appears) | 2.247 s | 2.228 s |
+| Finger up (the fill starts to clear) | ≈ 2.53 s | ≈ 2.55 s |
+| The card starts to leave | 2.552 s | 2.568 s |
+| The card is gone | 2.842 s | 2.862 s |
+| The next card starts to resolve | 3.230 s | 3.222 s |
+
+So in Release the answered card leaves within one frame of the finger lifting and is gone 0.31 s later (`recede` is 0.32 s): the "about 0.4 s after lift" seen in Debug is not there. What is there is **0.36–0.39 s of empty screen** before the next card: `ReviewSessionScreen.onGrade` mounts the next card only once `recede` has finished, and that card's `advance` step then waits its own 0.32 s delay (`choreo.advance` in `src/theme/tokens.ts`, the delay that makes `advance` wait for `recede` when both start together). The wait is applied twice. Not changed here (`ReviewSessionScreen.tsx` and `tokens.ts` are another unit's files; `src/ui/__tests__/motion-timing.test.ts` asserts `advance` delay = `recede` duration): either the screen drops its own wait and mounts the next card at once, or the step's delay goes to 0 for this caller. Recordings: `built/motion/m3-review-leave-release.mp4`.
+
+**MotionText's squashed first frame.** Round 1 saw a new English line drawn squashed for one frame in Release. The cause was found and fixed in round 2 (`196d3ab`): `FlowTextView` redraws when its width changes, and with `contentMode = .redraw` UIKit stretched the old backing store to the new bounds for the frame before the redraw; it is now `.topLeft`, so a stale frame can only be the same glyphs at the same size. Today's Release recording of `live-para` (`measure.ts` at 60 frames a second, 3–49 s, 2,760 frames): in the transcript text 0 layout shifts outside steps, 0 changed text, 0 bursts; the one "partly revealed word" is on the name row (y 224), which is meant to change. Not proven: a build with `.redraw` put back measured the same (0 / 0, one name-row partial), so on this fixture neither the tool nor the old setting shows the squash, and the check cannot be said to catch it. What stands is the reasoning above (with `.topLeft` the backing store is never scaled) and a clean 60 fps recording.
+
 ---
 
 ## 7. Not good enough yet

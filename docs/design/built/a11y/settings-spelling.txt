@@ -1,0 +1,7 @@
+  "Back" [button] @6,51 48x48
+  "Spelling" [header,text] @54,58 316x34
+  "Sound it out" [button,selected] @0,119 390x56
+  "Pinyin" [button] @0,175 390x56
+  "Both" [button] @0,231 390x56
+-- 5 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

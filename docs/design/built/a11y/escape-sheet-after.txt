@@ -1,0 +1,11 @@
+  "Back" [button] @6,51 48x48
+  "Search" [button] @336,51 48x48
+  "Phrases" [header,text] @54,58 282x34
+  "你好, níhǎo, Hello" [button] @0,115 390x78
+  "做多了, zuò duō le, made too much" [button] @0,193 390x78
+  "吃了吗？, chī le ma, Hi, how’s it going?" [button] @0,271 390x78
+  "快过期了, kuài guòqī le, about to go off" [button] @0,349 390x78
+  "慢慢来, mànmànlái, take your time" [button] @0,427 390x78
+  "辛苦了, xīnkǔ le, thanks for all your work" [button] @0,505 390x78
+-- 9 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

@@ -52,6 +52,11 @@ final class HybridAccessibility: HybridAccessibilitySpec {
     }
   }
 
+  func setEscape(view: any HybridMotionViewSpec, onEscape: (any Callback<(), Void>)?) throws {
+    guard let target = (view as? HybridMotionView)?.view else { return }
+    target.onEscape = onEscape.map { callback in { callback.callAndForget(()) } }
+  }
+
   func isScreenReaderEnabled() throws -> Bool {
     UIAccessibility.isVoiceOverRunning
   }
@@ -229,6 +234,7 @@ enum AccessibilityTreeDump {
   static let verbose = ProcessInfo.processInfo.environment["TING_A11Y_VERBOSE"] != nil
   static func scheduleIfAsked() {
     scheduleActionIfAsked()
+    scheduleEscapeIfAsked()
     guard let spec = ProcessInfo.processInfo.environment["TING_A11Y_DUMP"] else { return }
     for part in spec.split(separator: ",") {
       guard let delay = Double(part.trimmingCharacters(in: .whitespaces)) else { continue }
@@ -266,6 +272,42 @@ enum AccessibilityTreeDump {
       let action = actions[index]
       let handled = action.actionHandler?(action) ?? false
       NSLog("[A11yAction] %@ on \"%@\": %@", action.name, view.accessibilityLabel ?? "", handled ? "handled" : "not handled")
+    }
+  }
+
+  /// Development check only: `TING_A11Y_ESCAPE="<seconds>[,<seconds>…];<label prefix>"` performs VoiceOver's escape
+  /// (two-finger scrub) at each time with focus on the first element whose label starts with the prefix, as UIKit
+  /// does: `accessibilityPerformEscape` on that element, then on each view that contains it, until one returns true.
+  /// Logs `[A11yEscape]` with the view that handled it, or that none did.
+  static func scheduleEscapeIfAsked() {
+    guard let spec = ProcessInfo.processInfo.environment["TING_A11Y_ESCAPE"] else { return }
+    let parts = spec.split(separator: ";", maxSplits: 1).map { String($0) }
+    guard parts.count == 2 else { return }
+    for part in parts[0].split(separator: ",") {
+      guard let delay = Double(part.trimmingCharacters(in: .whitespaces)) else { continue }
+      DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        var found: UIView?
+        func search(_ view: UIView) {
+          if found != nil || view.isHidden || view.accessibilityElementsHidden { return }
+          if view.isAccessibilityElement, view.accessibilityLabel?.hasPrefix(parts[1]) == true { found = view; return }
+          view.subviews.forEach(search)
+        }
+        windows.forEach(search)
+        guard let element = found else {
+          NSLog("[A11yEscape] %@s: no element labelled %@", String(part), parts[1])
+          return
+        }
+        var view: UIView? = element
+        while let current = view {
+          if current.accessibilityPerformEscape() {
+            NSLog("[A11yEscape] %@s from \"%@\": handled by %@", String(part), element.accessibilityLabel ?? "", String(describing: type(of: current)))
+            return
+          }
+          view = current.superview
+        }
+        NSLog("[A11yEscape] %@s from \"%@\": not handled", String(part), element.accessibilityLabel ?? "")
+      }
     }
   }
 

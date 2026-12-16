@@ -5,8 +5,8 @@
 // Motion (docs/MOTION.md, "Word sheet"): the page behind recedes by defocus and dim only (blur 5, the page colour at 40%),
 // never by shrinking, so the transcript is still there, further away. The panel comes into focus where it
 // rests: no slide, no scale. Leaving, it goes out of focus while the page refocuses.
-// Close: a downward swipe past 25% of its height or faster than 800 pt/s, a tap on the page behind, or the
-// handle. Reduce Motion: the panel fades in place and the page dims without blur.
+// Close: a downward swipe past 25% of its height or faster than 800 pt/s, a tap on the page behind, the
+// handle, or VoiceOver's escape (two-finger scrub). Reduce Motion: the panel fades in place and the page dims without blur.
 
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import {
@@ -24,6 +24,7 @@ import { GlassSurface } from './Glass'
 import { stepIn, stepOut } from './motion/animate'
 import { Depth } from './motion/Depth'
 import { usePresence } from './motion/hooks'
+import { setEscape } from 'app-motionkit'
 import { focusModal, MotionViewHost, restoreFocus, type MotionView } from './motion/native'
 import { useOverlayBack } from './overlayBack'
 
@@ -77,15 +78,25 @@ export interface SheetProps {
 const LEAVE_MS = Math.round(choreo.sheetLeave.duration * 1000)
 
 /**
- * Screen-reader focus for a modal layer: while `open`, focus is inside `layer`; when it closes (or unmounts open), focus
- * returns to what had it before.
+ * Screen-reader focus for a modal layer: while `open`, focus is inside `layer` and VoiceOver's escape (the two-finger
+ * scrub) inside `panel` calls `close.current`; when it closes (or unmounts open), focus returns to what had it before.
  */
-export function useScreenReaderFocus(layer: { readonly current: ViewRef | null }, open: boolean): void {
+export function useScreenReaderFocus(
+  layer: { readonly current: ViewRef | null },
+  panel: { readonly current: MotionView | null },
+  open: boolean,
+  close: { readonly current: () => void },
+): void {
   useLayoutEffect(() => {
     if (!open || layer.current === null) return
     focusModal(layer.current)
-    return restoreFocus
-  }, [open, layer])
+    const escapes = panel.current
+    if (escapes !== null) setEscape(escapes, () => close.current())
+    return () => {
+      if (escapes !== null) setEscape(escapes, undefined)
+      restoreFocus()
+    }
+  }, [open, layer, panel, close])
 }
 
 /** A modal sheet over the screen. Render it last inside a full-screen container. */
@@ -106,8 +117,8 @@ export function Sheet({ visible, onClose, children, label }: SheetProps) {
   }, [visible, mounted])
 
   // The screen reader (section 12): focus moves into the sheet as it opens and goes back to what opened it (the
-  // tapped word) as it starts to leave. Only the sheet can be reached while it is open.
-  useScreenReaderFocus(layer, visible && mounted)
+  // tapped word) as it starts to leave. Only the sheet can be reached while it is open; the escape gesture closes it.
+  useScreenReaderFocus(layer, panel, visible && mounted, closeRef)
   // Android's Back closes the sheet, not the screen under it.
   useOverlayBack(visible, () => closeRef.current())
 

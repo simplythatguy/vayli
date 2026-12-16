@@ -1,0 +1,20 @@
+  "Back" [button] @6,51 48x48
+  "About" [header,text] @54,58 316x34
+  "Dictionary: CC-CEDICT (MDBG), CC BY-SA 4.0. Word frequencies: FrequencyWords / OpenSubtitles 2018, CC BY-SA 4.0." [text] @0,103 390x96
+  "CC-CEDICT" [text] @20,235 350x24
+  "Chinese–English dictionary published by MDBG. Based on CEDICT, Copyright (C) 1997, 1998 Paul Andrew Denisowski." [text] @20,259 350x60
+  "Creative Commons Attribution-ShareAlike 4.0. Ting uses a shortened, cleaned version, shared under the same licence." [text] @20,319 350x60
+  "FrequencyWords" [text] @20,403 350x24
+  "Word counts from the OpenSubtitles 2018 corpus, by Hermit Dave." [text] @20,427 350x40
+  "Creative Commons Attribution-ShareAlike 4.0." [text] @20,467 350x20
+  "jieba" [text] @20,511 350x24
+  "Word counts and particle tags by Sun Junyi." [text] @20,535 350x20
+  "MIT licence, Copyright (c) 2013 Sun Junyi." [text] @20,555 350x20
+  "complete-hsk-vocabulary" [text] @20,599 350x24
+  "HSK 2.0 word lists by Yanis Zafirópulos." [text] @20,623 350x20
+  "MIT licence, Copyright (c) 2026 Yanis Zafirópulos." [text] @20,643 350x20
+  "Translation" [text] @20,687 350x24
+  "Live translation by Google Gemini, with your own API key." [text] @20,711 350x40
+  "CC BY-SA 4.0" [button] @0,787 390x56
+-- 18 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844
