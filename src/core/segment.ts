@@ -279,6 +279,10 @@ export class Segmenter {
       if (/^(最好|得了|妈的|长得|几分|十分)$/.test(token.text)) return token.start
       if ((token.text === '最' && next.startsWith('好')) || (token.text === '得' && next === '了') || (token.text === '妈' && next === '的') || (/^[零〇一二三四五六七八九十百千万两几]*[几十]$/.test(token.text) && next === '分') || (token.text === '长' && next === '得')) return token.start
       if (token.text === '把') return Math.min(hold, token.end)
+      // Round 9: a count kept as a set term (一家 + 店), a verb + 在 (存在 + 卡里) and a degree word kept with a quality's
+      // first character (真牛 + 逼) are split by the words after them, which may still grow (一口 + 洗 + 衣机): open while
+      // those words are among the last three of the run.
+      if (tokens.slice(k + 1, k + 4).some((after) => after.end >= end) && (this.countKeptWhole(token) || this.putAt(token) || this.degreeKept(token))) return token.start
       if ((token.text.length >= 2 && token.text.endsWith('好') && EASE_DEGREE.test(token.text.slice(0, -1))) || (EASE_DEGREE.test(token.text) && next.startsWith('好'))) {
         // From the first of the degree words before it (不 + 太 + 好: 不太好 may part into all three).
         let first = k
@@ -301,6 +305,21 @@ export class Segmenter {
       if (first !== undefined) hold = Math.min(hold, first.start)
     }
     return hold
+  }
+
+  /** A number + measure word the dictionary keeps as a set term (`splitCountedThing`). */
+  private countKeptWhole(token: Token): boolean {
+    return token.kind === 'word' && token.entryId >= 0 && countKeptWhole(this.dictionary, token.text, token.entryId)
+  }
+
+  /** A verb + 在 kept as one word (`splitPutAt`). */
+  private putAt(token: Token): boolean {
+    return token.kind === 'word' && token.text.length === 2 && token.text.endsWith('在') && acts(this.dictionary, wordToken(token.text, 0, 1, this.dictionary))
+  }
+
+  /** A degree word kept with the next character (`splitDegreeFromQuality`). */
+  private degreeKept(token: Token): boolean {
+    return token.kind === 'word' && token.text.length === 2 && DEGREE_CHAR.test(token.text.charAt(0))
   }
 
   /**
@@ -362,6 +381,9 @@ export class Segmenter {
     splitCountedTime(text, out, firstIndex, dictionary)
     splitOClock(text, out, firstIndex, dictionary)
     splitDecimal(text, out, firstIndex, dictionary)
+    splitCountedThing(text, out, firstIndex, dictionary)
+    splitPutAt(text, out, firstIndex, dictionary)
+    splitDegreeFromQuality(text, out, firstIndex, dictionary)
     splitEasyTo(text, out, firstIndex, dictionary)
     splitSuperlative(text, out, firstIndex, dictionary)
     splitLittle(text, out, firstIndex, dictionary)
@@ -830,6 +852,89 @@ function splitCountFromWord(text: string, list: Token[], from: number, dictionar
     const number = { text: count, start: word.start, end: word.end - 1, kind: 'number' as const, entryId: dictionary.idAt(text, word.start, count.length) }
     const unit = wordToken(text, word.end - 1, word.end, dictionary)
     if (unit !== undefined) list.splice(k, 1, number, unit)
+  }
+}
+
+/** A count word's own English: what makes 一个, 一些, 几点 the count they read as, not a set term. */
+const COUNT_HEAD = /^(a|an|one|once|first|some|a few|several|each|every|half|how many|what|which|the least)\b/i
+/** Words after a count that are said of it, never what it counts: 一家都来了, 三条就够了. */
+const NOT_COUNTED = /^(是|在|有|的|了|和|跟|给|被|把|比|说|要|会|能|可以|已经|一直|一起)$|^[这那哪都也就还又才再很太真挺不没别]/
+
+/** Numerals + one measure character that the dictionary keeps as a word whose English is no count: 一家, 三条, 三台. */
+function countKeptWhole(dictionary: Dictionary, word: string, entryId: number): boolean {
+  if (word.length < 2 || ![...word.slice(0, -1)].every((ch) => CHINESE_NUMERALS.includes(ch) || ch === '几')) return false
+  const measure = dictionary.lookup(word.slice(-1))
+  if (measure === undefined || !measure.readings.some((reading) => reading.senses.some((sense) => /\bclassifier\b/.test(sense)))) return false
+  const own = dictionary.entry(entryId)
+  return own.properOnly || !COUNT_HEAD.test(own.readings[0]?.senses[0] ?? '')
+}
+
+/**
+ * A number + measure the dictionary keeps as a set term splits before the thing it counts (round 9, M1-CORE): 一家店 is
+ * 一 家 店 "a shop", not 一家 "the whole family" + 店; 三条鱼 and 三条微信 are 三 条 + the thing, not 三条 "three of a kind
+ * (poker)"; 三台电脑 is not the county Santai. Only when the word is numerals and one character that is a measure word on
+ * its own, its English is not a count already (一个, 一些, 一点 keep their word), and a thing touches it after: not a
+ * number, a particle, something done, a word said of the count or one that points (我们一家都来了, 一家三口, 尝一口这种菜
+ * keep their word).
+ */
+function splitCountedThing(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = from; k + 1 < list.length; k++) {
+    const word = list[k]!
+    const thing = list[k + 1]!
+    if (word.kind !== 'word' || word.text.length < 2 || thing.start !== word.end || thing.kind !== 'word') continue
+    if (!countKeptWhole(dictionary, word.text, word.entryId)) continue
+    const measure = wordToken(text, word.end - 1, word.end, dictionary)
+    if (measure === undefined) continue
+    if (dictionary.isParticle(thing.entryId) || acts(dictionary, thing) || NOT_COUNTED.test(thing.text) || isNumeralChar(thing.text.charCodeAt(0))) continue
+    const number = wordToken(text, word.start, word.end - 1, dictionary)
+    if (number !== undefined) list.splice(k, 1, number, measure)
+  }
+}
+
+/** Words that end a place: 卡里, 桌子上, 门口. */
+const PLACE_END = /^(里|上|下|中|边|里面|上面|下面|外面|旁边|内|外)$|(里|上|边|口|面)$/
+
+/**
+ * A verb + 在 the dictionary keeps as a word of its own splits when what follows is where something is put (round 9,
+ * M1-CORE): 我把钱存在卡里 is 存 在 "to deposit in", not 存在 "to exist" + 卡; 钱存在银行里 too. Only when the first
+ * character acts on its own (存 "to deposit") and a 把 opens the clause before it or a place follows it (a thing, then
+ * 里/上 or a word ending so). 问题还存在, 存在很久了 keep their word.
+ */
+function splitPutAt(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = Math.max(from, 0); k + 1 < list.length; k++) {
+    const word = list[k]!
+    if (word.kind !== 'word' || word.text.length !== 2 || !word.text.endsWith('在')) continue
+    const verb = wordToken(text, word.start, word.start + 1, dictionary)
+    const at = wordToken(text, word.start + 1, word.end, dictionary)
+    if (verb === undefined || at === undefined || !acts(dictionary, verb)) continue
+    let ba = false
+    for (let b = k - 1; b >= 0 && list[b]!.end === list[b + 1]!.start && list[b]!.kind !== 'punct'; b--) if (list[b]!.text === '把') ba = true
+    const rest = restOfRun(list, k).slice(0, 3)
+    const place = rest.length > 0 && rest[0]!.kind === 'word' && !dictionary.isParticle(rest[0]!.entryId) && !acts(dictionary, rest[0]) && rest.some((token) => PLACE_END.test(token.text))
+    if (ba || place) list.splice(k, 1, verb, at)
+  }
+}
+
+/** Degree words a quality takes before it: 真, 太, 好, 超. */
+const DEGREE_CHAR = /^[真太好很挺超蛮特]$/
+
+/**
+ * A degree word the dictionary keeps in a word with the first character of the quality after it gives that character
+ * back (round 9, M1-CORE): 真牛逼 is 真 + 牛逼 "awesome", not 真牛 "really cool" + 逼 "to force". Only when the rest and
+ * the character after make a word with nothing but a particle after it (真牛逼！, 真牛逼的人), and that character is rare as a word on its own (no HSK level),
+ * so 他好像是 keeps 好像.
+ */
+function splitDegreeFromQuality(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = from; k + 1 < list.length; k++) {
+    const word = list[k]!
+    const after = list[k + 1]!
+    if (word.kind !== 'word' || word.text.length !== 2 || !DEGREE_CHAR.test(word.text.charAt(0)) || after.start !== word.end || after.kind !== 'word' || after.text.length !== 1) continue
+    if (dictionary.entry(after.entryId).hsk !== 0 || dictionary.isParticle(after.entryId)) continue
+    const next = restOfRun(list, k + 1)[0]
+    if (next !== undefined && !(next.entryId >= 0 && dictionary.isParticle(next.entryId))) continue
+    const degree = wordToken(text, word.start, word.start + 1, dictionary)
+    const quality = wordToken(text, word.start + 1, after.end, dictionary)
+    if (degree !== undefined && quality !== undefined) list.splice(k, 2, degree, quality)
   }
 }
 

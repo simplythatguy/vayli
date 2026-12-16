@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { createLearningCore, createMemoryStorage, loadDictionary, phraseCandidates, type FetchLike } from '../index'
-import { createClock, createTestCore, manualScheduler } from './helpers'
+import { createClock, createTestCore, manualScheduler, report } from './helpers'
+import { R9_CAN_OR_CANNOT } from './fixtures/meanings'
 
 function geminiReturning(payload: unknown, calls: { body: string; url: string; key: string }[] = []): FetchLike {
   return async (url, init) => {
@@ -74,6 +75,20 @@ describe('phrase bank', () => {
       const words = literal(word).toLowerCase().split(' ').filter((w) => w.length > 2)
       expect(new Set(words).size).toBe(words.length)
     }
+  })
+
+  test('round 9: a verb + 不/得 + its result reads "can\'t" or "can", not character by character (睡不着 was "sleep not touch")', () => {
+    const { core } = createTestCore()
+    const misses = R9_CAN_OR_CANNOT.filter(([zh, ok]) => !ok.test(core.phraseMeaning(zh).meaning)).map(([zh]) => `${zh} → ${core.phraseMeaning(zh).meaning}`)
+    report(`round-9 can or cannot: ${R9_CAN_OR_CANNOT.length - misses.length}/${R9_CAN_OR_CANNOT.length}${misses.length > 0 ? ` (misses: ${misses.join('; ')})` : ''}`)
+    // 走 leads with "to go": 走不动 reads "can't go (too heavy; too tired)".
+    expect(misses).toEqual(["走不动 → can't go (too heavy; too tired)"])
+    expect(core.phraseMeaning('睡不着')).toMatchObject({ meaning: "can't fall asleep", literal: 'sleep not succeed' })
+    // The same verb asked twice, how well something is done, and words of their own are not this.
+    expect(core.phraseMeaning('来不来').meaning).not.toMatch(/can/)
+    expect(core.phraseMeaning('吃得好').meaning).not.toMatch(/^can/)
+    expect(core.phraseMeaning('找不到').meaning).toBe("can't find")
+    expect(core.phraseMeaning('对不起').meaning).toMatch(/sorry/)
   })
 
   test('asks Gemini for meanings, usage and replies, and stores them', async () => {

@@ -145,7 +145,7 @@ export function splitVulgar(sense: string): { readonly clean: string | undefined
 
 /** Senses that are not a meaning a learner wants under a word in conversation. */
 const UNUSABLE = /^(surname|variant of|old variant|abbr\.?|abbreviation|used in|see |cl:|taiwan pr|also pr|erhua variant|japanese|korean|\(tw\)|\(old\)|\(archaic\)|\(onom\.\))/i
-const CLASSIFIER = /^classifier\b|^\(classifier\)/i
+const CLASSIFIER = /^\(?classifier\b/i
 const BOUND = /^\((bound form|literary|dialect|archaic|old|tw|coll\.)\)/i
 /** A sense that lives only inside set words: "to swim (used mostly in 会水 and 水性)". */
 const RESTRICTED = /\bused (mostly|only|chiefly|mainly) in\b/i
@@ -526,7 +526,7 @@ function exaggeration(c: Context, list: readonly Alternative[]): string | undefi
 /** Words that say something of what comes before them, never a thing a measure counts: 很, 太, 不, 也, 多少 … */
 const SAID_OF = /^(很|太|真|挺|好|不|没|没有|别|也|都|就|还|又|才|再|是|在|有|多少|几|怎么|怎么样|什么|哪|谁|最|更|比较|特别|非常|有点|有些|这么|那么|不能|不会|可以|能|会|要|已经|一直|快|马上|刚|跟|和|给|被|把|比)$/
 /** Words that name a unit of something: the measure sense of a measure word (那双鞋 "pair", 一杯水 "cup"). */
-const UNIT = /^(a )?(pair|couple|cup|glass|bottle|bowl|plate|box|case|bag|pouch|sack|pack|packet|piece|slice|lump|chunk|sheet|strip|item|set|suit|kind|type|sort|layer|floor|story|row|portion|share|bunch|bundle|handful|mouthful|drop|head|meal|round|trip|page|copy|volume|section|stick|bar|loaf|pot|basket|bucket|spoonful|tablet|pill|grain|year|day|month|week|hour|minute|night|meter|metre|kilometer|kilogram|gram|liter|litre)\b/
+const UNIT = /^(a )?(pair|couple|cup|glass|bottle|bowl|plate|box|case|bag|pouch|sack|pack|packet|piece|slice|lump|chunk|sheet|strip|item|set|suit|kind|type|sort|layer|floor|story|row|portion|share|bunch|bundle|handful|mouthful|drop|head|meal|round|trip|page|copy|volume|section|stick|bar|loaf|pot|basket|bucket|spoonful|tablet|pill|grain|year|day|month|week|hour|minute|night|meter|metre|kilometer|kilogram|gram|liter|litre)(e?s)?( of [a-z ]+)?$/
 /**
  * A measure word after a number, 这/那/哪/每/几: what one of it is (那双鞋 "pair", 一件衣服 "item", 两瓶啤酒 "bottle"), or
  * what it counts when the dictionary has only "classifier for …" (这本书 "(measure: books)").
@@ -539,10 +539,58 @@ function measureMeaning(c: Context, list: readonly Alternative[]): string | unde
   // After 这/那 a measure counts the thing named next (这间房, 那管牙膏); before what is said of it, the word is that
   // thing itself (这水太烫了, 这床很舒服, 这票多少钱: round 6, once measure senses were kept through the sense limit).
   if (/^[这那]$/.test(c.prev.text) && (next === undefined || SAID_OF.test(next.text) || PRONOUNS.has(next.text))) return undefined
+  const own = MEASURE[c.token.text]
+  if (own !== undefined) return own
   const unit = list.find((alternative) => !alternative.marked && UNIT.test(alternative.text))
   if (unit !== undefined) return unit.text
-  const counted = list.find((alternative) => alternative.classifier && /^classifier for /i.test(alternative.text))
-  return counted === undefined ? undefined : shorten(`(measure: ${counted.text.replace(/^classifier for /i, '')})`)
+  const counted = list.find((alternative) => alternative.classifier && /^\(?classifier for /i.test(alternative.text))
+  return counted === undefined ? undefined : measureLine(counted.text.replace(/^\(?classifier for /i, '').replace(/\)$/, ''))
+}
+
+/**
+ * What the commonest measure words count, where CC-CEDICT's own words run past one line or lead with a rare use (round 9,
+ * M1-CORE: 这家店 showed "(measure: families or…)", 两只猫 "grain that has begun", 那张桌子 "sheet of paper").
+ */
+const MEASURE: Readonly<Record<string, string>> = {
+  家: '(measure: shops, families)',
+  只: '(measure: animals)',
+  口: '(measure: people; mouthfuls)',
+  台: '(measure: machines)',
+  场: '(measure: events; games)',
+  座: '(measure: buildings, hills)',
+  张: '(measure: flat things)',
+  根: '(measure: long thin things)',
+  节: '(measure: lessons; parts)',
+  阵: '(measure: spells; bursts)',
+  遍: '(measure: times through)',
+  篇: '(measure: articles)',
+  刻: '(measure: quarter hours)',
+  刀: '(measure: 100 sheets)',
+  挂: '(measure: strings, sets)',
+  火: '(measure: military units)',
+  届: '(measure: terms; years)',
+  窝: '(measure: litters; broods)',
+  卷: '(measure: rolls)',
+  听: '(measure: cans)',
+  枚: '(measure: small objects)',
+  幅: '(measure: pictures, cloth)',
+  栋: '(measure: buildings)',
+  株: '(measure: trees, plants)',
+}
+
+/**
+ * "(measure: …)" on one line: a list too long for it keeps as many of its items as fit (", ", " or ", " and ") rather
+ * than ending inside one ("(measure: families or…)").
+ */
+function measureLine(counted: string): string {
+  const line = (text: string) => `(measure: ${text})`
+  if (line(counted).length <= MAX_MEANING_LENGTH) return line(counted)
+  let best: string | undefined
+  for (const match of counted.matchAll(/,\s+|\s+(or|and)\s+|\s+\(|:\s*/g)) {
+    const head = counted.slice(0, match.index).trim()
+    if (head.length > 0 && line(head).length <= MAX_MEANING_LENGTH) best = head
+  }
+  return best === undefined ? shorten(line(counted)) : line(best)
 }
 
 // ---------------------------------------------------------------------------
@@ -892,20 +940,47 @@ const RULES: Record<string, Rule> = {
   // 花了我两千, 钱花完了, 花时间: spending.
   花: (c) => (c.token.numbered === 'hua1' && ((c.next !== undefined && (/^(了|钱|多少|时间|不少|太多|完|光|掉|这么|那么)$/.test(c.next.text) || c.next.kind === 'number' || NUMERALS.test(c.next.text))) || c.before.some((t2) => t2.text === '钱')) ? 'to spend' : undefined),
   // 充钱, 充电, 充值, 去充一下: topping up, charging.
-  充: (c) => (/^(钱|电|值|话费|卡|满|一下|好)/.test(c.next?.text ?? '') || /^(钱|电|值|话费)/.test(c.object?.text ?? '') ? 'to top up; to charge' : undefined),
+  // Round 9 (M1-CORE): 充 on its own is topping up or charging (充上电了吗, 我在手机上充了一百块, 去充一下); CC-CEDICT leads
+  // with the literary "sufficient; full". Filling, acting as or posing as come from the English.
+  充: (c) => (c.translation.has(/ (fill|fills|filled|act as|acts as|acted as|serve as|pose as|poses as|posed as|pretend|pretends|pretended) /) ? undefined : 'to top up; to charge'),
   // Round 8 (council round 8): 我手机充好电了, 请把电充好: 充 + 好 (done), which the dictionary keeps as 充好 "to
   // substitute shoddy goods", is charging finished when electricity or a device is in the clause.
-  充好: (c) => ([...c.before, ...c.after].some((t2) => CHARGED.test(t2.text)) || c.translation.has(/ (charge|charged|charging|battery) /) ? 'to charge fully' : undefined),
+  // Round 9: with no device named either (充好了吗？ "is it charged?"): the idiom "to substitute shoddy goods" is for when
+  // the English says so.
+  充好: (c) => (c.translation.has(/ (shoddy|substitute|substituted|pass off|passed off|fake|inferior) /) ? undefined : 'to charge fully'),
+  // 手机电充满了, 充满电: fully charged with electricity or a device in the clause (CC-CEDICT: "full of; brimming with").
+  充满: (c) => ([...c.before, ...c.after].some((t2) => CHARGED.test(t2.text)) || c.translation.has(/ (charge|charged|charging|battery) /) ? 'to charge fully' : undefined),
   // 我已经订好票了, 订个房间, 订餐: booking a ticket, a room, a table or an order (CC-CEDICT leads 订 with "to agree").
   订: (c) => ([...c.before, ...c.after].some((t2) => BOOKED.test(t2.text)) || c.translation.has(/ (book|books|booked|booking|reserve|reserved|reservation) /) ? 'to book; to order' : undefined),
   // 这家店的菜很好吃, 那家店, 店的东西: a shop or a restaurant (CC-CEDICT leads 店 with "inn; old-style hotel").
-  店: (c) => ((c.prev !== undefined && c.attached && /家$/.test(c.prev.text)) || (c.next?.text === '的' && /^(菜|东西|饭|面|衣服|老板|服务)$/.test(c.after[1]?.text ?? '')) ? 'shop; restaurant' : undefined),
+  // Round 9 (M1-CORE): 店 on its own is a shop in everyday speech (我去店里, 店开到几点, 水果店); CC-CEDICT leads with
+  // "inn; old-style hotel" and marks the shop sense bound. An English inn or hotel keeps the dictionary's.
+  店: (c) => {
+    if (c.translation.has(/ (inn|inns|hotel|hotels|lodge|lodging) /)) return undefined
+    return (c.prev !== undefined && c.attached && /家$/.test(c.prev.text)) || (c.next?.text === '的' && /^(菜|东西|饭|面|衣服|老板|服务)$/.test(c.after[1]?.text ?? '')) ? 'shop; restaurant' : 'shop; store'
+  },
+  // Places a household names whose CC-CEDICT sense leads with an older or rarer use.
+  酒店: (c) => (c.translation.has(/ (wine|liquor|pub|bar) /) ? undefined : 'hotel'),
+  前台: (c) => (c.translation.has(/ (stage|proscenium|foreground) /) ? undefined : 'front desk; reception'),
+  物业: (c) => (c.translation.has(/ (real estate|properties) /) ? undefined : 'property management'),
+  驿站: () => 'parcel pickup point',
+  // 快递站, 公交站, 下一站, 到站了: a station or stop (a place, a count or arriving before it); 站在门口, 站着 stay "to stand".
+  站: (c) => {
+    if (c.token.numbered !== 'zhan4' || c.prev === undefined || !c.attached) return undefined
+    if (c.next !== undefined && /^(着|在|起|起来|住|稳|直|好|出来|一会儿|一下|过来|过去)$/.test(c.next.text)) return undefined
+    const prev = c.prev
+    const place = prev.learnable && !prev.particle && !acts(prev) && !PRONOUNS.has(prev.text) && !SAID_OF.test(prev.text)
+    return place || NUMERALS.test(prev.text) || /^(一|下|到|过|这|那|每|几|上|前|后)$/.test(prev.text) ? 'station; stop' : undefined
+  },
   // 那条消息, 一条短信: the measure word for messages; 一条鱼, 这条路, 那条裤子: for long, thin things (its "strip" sense
   // matched the unit list).
   条: (c) => (afterMeasureLead(c) ? (MESSAGE.test(c.next?.text ?? '') ? '(measure: messages, items)' : '(measure: long, thin things)') : undefined),
   // 车停在楼下, 车停好了, 你车停哪了: parking (a car or a parking space in the clause). 雨停了 and 车停了 stay "to stop".
   停: (c) => {
     if (c.translation.has(/ (park|parks|parked|parking) /)) return 'to park (a car)'
+    // Round 9 (M1-CORE): 你停哪儿了, 停这儿吧: asked or told where, with no car named, it is parking (rain stops, it is not
+    // put somewhere).
+    if (c.next !== undefined && /^(哪|哪儿|哪里|这儿|那儿|这里|那里|这边|那边|门口|楼下|外面|路边)$/.test(c.next.text)) return 'to park (a car)'
     if (![...c.before, ...c.after].some((t2) => PARKED.test(t2.text))) return undefined
     return c.after.every((t2) => t2.particle) && !c.before.some((t2) => t2.text === '把') ? undefined : 'to park (a car)'
   },
@@ -946,7 +1021,17 @@ const RULES: Record<string, Rule> = {
   // 我给你转了五十块, 转钱, 转账: sending money.
   // Round 7: with WeChat or Alipay or an amount (我转你五十, 微信转你了). Round 8: a person right after it is not enough
   // (你转你那边的开关 turns a switch); without money in the clause it is "to turn".
-  转: (c) => (c.token.numbered === 'zhuan3' && (talksMoney(c) || c.translation.has(/ (transfer|transferred|sent|send) /)) ? 'to transfer (money)' : undefined),
+  // Round 9 (M1-CORE): 我转你吧, 你转我 with nothing named: the English decides ("turn" keeps "to turn"); without it, a person
+  // after 转 and nothing else is the household reading, sending money (你转你那边的开关 names a thing: turning it).
+  转: (c) => {
+    if (c.token.numbered !== 'zhuan3') return undefined
+    if (talksMoney(c) || c.translation.has(/ (transfer|transferred|sent|send|pay|paid) /)) return 'to transfer (money)'
+    if (c.translation.has(/ (turn|turns|turned|turning|rotate|rotated|spin|spun|twist|twisted) /)) return undefined
+    const rest = c.after.slice(1)
+    return c.next !== undefined && PRONOUNS.has(c.next.text) && c.next.text !== '自己' && rest.every((t2) => t2.particle || /^(一下|下)$/.test(t2.text)) ? 'to transfer (money)' : undefined
+  },
+  // 我把车开走了: driving off (CC-CEDICT's "to go (of car, train etc)" loses its bracket on one line).
+  开走: () => 'to drive off; to leave',
   // 这次我来, 三次, 每次: a time (the build's first sense; CC-CEDICT's measure sense reads "enumerated events: time").
   次: (c) => (afterMeasureLead(c) ? 'time; occasion' : undefined),
   // 我属狗, 你属什么？: the year one was born in (the build's first sense); before anything else, belonging.
@@ -1051,6 +1136,8 @@ const RULES: Record<string, Rule> = {
   还有: (c) => {
     if (c.translation.has(/ (also|another|in addition|as well|besides) /) && !c.translation.has(/ (still|left) /)) return 'and also; also have'
     if (c.after.some((t) => t.learnable && !t.particle)) return "still have; there's still"
+    // Round 9 (M1-CORE): 还有吗？, 还有没有？, 应该还有吧: asking or saying there is some left (还有呢？ "what else?" adds).
+    if (c.after.length > 0 && c.after.every((t) => (t.particle && t.text !== '呢') || /^(没有|没)$/.test(t.text))) return "still have; there's still"
     return c.clauseStart ? 'and also; in addition' : undefined
   },
   要: (c) => {
@@ -1060,14 +1147,24 @@ const RULES: Record<string, Rule> = {
     const t = c.translation
     if (t.has(/ (want|wants|wanted|would like|like) /)) return 'to want'
     if (t.has(/ (should|need|needs|must|have to|has to|got to|better) /)) return 'need to; should'
-    if (t.has(/ (will|going to|about to|gonna) /)) return 'will; going to'
+    if (t.has(/ about to /)) return 'about to'
+    if (t.has(/ (will|going to|gonna) /)) return 'will; going to'
     if (c.prev !== undefined && /^(快|就)$/.test(c.prev.text)) return 'about to'
     // 你要早点睡, 要小心: advice.
+    // Round 9: an amount asked after a thing or nothing is what it costs or takes (这个要多少钱, 要多久？); after a person,
+    // how many they want (你要几个？).
+    if (c.next !== undefined && (/^(多少|几|多久|多长)/.test(c.next.text) || (c.next.text === '多' && /^(长|久|少)/.test(c.after[1]?.text ?? '')))) return c.prev === undefined || isThingSaid(c.dictionary, c.tokens, c.prev) ? 'to cost; to take' : 'to want'
     if (c.next !== undefined && /^(早|早点|多|少|小心|注意|记得|好好)/.test(c.next.text)) return 'need to; should'
     if (c.after.some((t2) => t2.text === '了')) return 'about to'
-    // Round 8: 明天要下雨, 快递明天要到: what is going to happen, weather, or a time ahead with no person said before it.
+    // Round 8: 明天要下雨, 快递明天要到: what is going to happen, weather, or a time ahead.
     if (c.after.slice(0, 2).some((t2) => WEATHER.test(t2.text))) return 'going to; will'
-    if (acts(c.next) && c.before.some((t2) => AHEAD.test(t2.text)) && !c.before.some((t2) => PRONOUNS.has(t2.text) || (t2.text.length > 1 && isAddressWord(t2.text)))) return 'going to; will'
+    // Round 9 (M1-CORE): a time ahead before 要 and a deed after it is a plan, whoever says it (我明天要去, 他下个月要搬家,
+    // 我今晚要加班): round 8 kept "to want" after a person. The English says so too when it puts the deed in that time
+    // ("I'm going tomorrow", "He's moving next month") and wants nothing.
+    if (acts(c.next) && c.before.some((t2) => AHEAD.test(t2.text) || /^(下|下个|这|这个)?(礼拜|星期|周)[一二三四五六日天]$/.test(t2.text))) return 'going to; will'
+    if (t.has(/ (tomorrow|tonight|next week|next month|next year|this weekend|this afternoon|this evening|later|in a bit|in a minute) /) && acts(c.next)) return 'going to; will'
+    // Round 9: a thing that 要 something done to it needs it (牛奶要冷藏, 这个要冷藏吗, 电脑要修): a thing wants nothing.
+    if ((acts(c.next) || (c.next !== undefined && toBeDoneWord(c, c.next))) && c.prev !== undefined && c.attached && isThingSaid(c.dictionary, c.tokens, c.prev)) return 'need to; should'
     return 'to want'
   },
   会: (c) => {
@@ -1561,6 +1658,43 @@ function fallback(list: readonly Alternative[], classifierOk: boolean): string |
   return first.text
 }
 
+/** A word that names a person: never a thing that needs something done to it. */
+const PERSON_ENGLISH = /\b(child|children|kid|son|daughter|girl|boy|man|woman|person|people|baby|friend|wife|husband|mother|mom|mum|father|dad|sister|brother|aunt|uncle|teacher|roommate|everybody|everyone|someone|somebody|cat|dog)\b/i
+/** A time, not a thing: 礼拜二要出差, 晚上要加班. */
+const TIME_ENGLISH = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|night|tonight|tomorrow|today|yesterday|week|month|year|weekend|noon|now|later|moment|time)\b/i
+/** The subject right before 要 is a thing: 这个, 牛奶, 电脑 (not 我, 妈, 小林, 大家). */
+function isThingSaid(dictionary: Dictionary, tokens: readonly AnnotatedToken[], token: AnnotatedToken): boolean {
+  if (/^(这个|那个|这|那|这些|那些)$/.test(token.text)) return true
+  if (!token.learnable || token.particle || acts(token) || PRONOUNS.has(token.text) || isAddressWord(token.text) || SAID_OF.test(token.text) || AHEAD.test(token.text)) return false
+  if (PERSON_ENGLISH.test(token.gloss) || TIME_ENGLISH.test(token.gloss) || nameAt(dictionary, tokens, tokens.indexOf(token)) !== undefined) return false
+  return true
+}
+/** A word the dictionary leads with as a noun but that is a deed here (冷藏 "refrigeration"). */
+const toBeDoneWord = (c: Context, word: AnnotatedToken): boolean =>
+  word.text.length >= 2 && !word.gloss.startsWith('to ') && (/^\w+$/.test(word.gloss) || /(tion|sion|ment|ance|ence|ing|age|ure|sis|ness)$/.test(word.gloss)) && (readingSenses(c.dictionary, word)?.senses ?? []).some((sense) => /(^|; )to /.test(sense))
+
+/** Words after which comes something to be done: must, should, need to, don't. */
+const TO_BE_DONE_AFTER = /^(要|该|应该|应当|需要|必须|别|不用|不要|不必|记得|得要|还得|也得|都得|赶紧|赶快|好好)$/
+/** 鸡蛋得冷藏, 你该理发了, 这个得冷藏起来: the word is a deed (round 9). 得 counts only as děi "have to". */
+function toBeDone(c: Context): boolean {
+  // Only where the dictionary leads with a noun: one word, or a last word that names a thing done ("refrigeration",
+  // "physical examination"); 快点 "hurry up; faster" already says the deed.
+  if (c.token.text.length < 2 || c.token.gloss.startsWith('to ') || !(/^\w+$/.test(c.token.gloss) || /(tion|sion|ment|ance|ence|ing|age|ure|sis|ness)$/.test(c.token.gloss))) return false
+  const prev = c.prev
+  if (prev !== undefined && (TO_BE_DONE_AFTER.test(prev.text) || (prev.text === '得' && prev.numbered === 'dei3'))) return true
+  return c.next !== undefined && c.next.start === c.token.end && /^(起来|一下|一下儿)$/.test(c.next.text)
+}
+
+/**
+ * A word that is something done in this sentence by its own rule, whatever its dictionary gloss (round 9: 热 "hot" is
+ * "to heat up" in 菜热好了, so 好 after it is the result "done", not "good").
+ */
+function actsHere(dictionary: Dictionary, tokens: readonly AnnotatedToken[], index: number, translation: string): boolean {
+  const token = tokens[index]
+  if (token === undefined || token.kind !== 'word' || AUXILIARY.has(token.text) || RULES[token.text] === undefined) return false
+  return RULES[token.text]!(contextOf(dictionary, tokens, index, translationOf(translation)))?.startsWith('to ') ?? false
+}
+
 /**
  * The meaning of `tokens[index]` in this sentence. `translation` is the
  * turn's English from the engine (may be ""). Pure and cheap: rules, then
@@ -1586,10 +1720,11 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
     }
   }
   // Right after a verb, a result or direction (吃完, 做好, 关上, 拿来) — unless the word has its own rule.
-  if (context.attached && isVerb(context.prev) && token.text !== '到' && token.text !== '开' && !asksOk(context)) {
+  const verb = context.prev !== undefined && (isVerb(context.prev) || actsHere(dictionary, tokens, tokens.indexOf(context.prev), translation)) ? context.prev : undefined
+  if (context.attached && verb !== undefined && token.text !== '到' && token.text !== '开' && !asksOk(context)) {
     // 坐车来, 开车去, 打车回来: how one comes or goes, not a direction after carrying (round 7, seen while attacking 拿杯水来).
-    const travels = /^(坐|骑|开|打|乘|搭)(车|飞机|地铁|公交|出租|的|船|高铁|火车)/.test(context.prev.text)
-    const result = token.text === '好' ? goodAsResult(context, context.prev) : (RESULT[token.text] ?? (MOTION.test(context.prev.text) && !travels ? DIRECTION[token.text] : undefined))
+    const travels = /^(坐|骑|开|打|乘|搭)(车|飞机|地铁|公交|出租|的|船|高铁|火车)/.test(verb.text)
+    const result = token.text === '好' ? goodAsResult(context, verb) : (RESULT[token.text] ?? (MOTION.test(verb.text) && !travels ? DIRECTION[token.text] : undefined))
     if (result !== undefined) return { meaning: result, source: 'rule' }
   }
   // 三块五, 十块零五: the next unit down after a money unit.
@@ -1610,6 +1745,10 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
   const measure = measureMeaning(context, list)
   if (measure !== undefined) return { meaning: measure, source: 'rule' }
   const classifierOk = context.prev !== undefined && (context.prev.kind === 'number' || NUMERALS.test(context.prev.text) || /^[这那哪每几]$/.test(context.prev.text))
+  // Round 9 (M1-CORE): after "must", "should" or "need to" a word is something to be done (鸡蛋得冷藏, 牛奶要冷藏, 这件事得
+  // 调查, 你得休息): its "to …" sense, where CC-CEDICT leads with the noun ("refrigeration", "investigation", "rest").
+  const deeds = toBeDone(context) ? list.filter((alternative) => alternative.text.startsWith('to ') && !alternative.marked && !alternative.classifier) : []
+  if (deeds.length > 0) return { meaning: bestByTranslation(deeds, context.translation, false)?.text ?? deeds[0]!.text, source: 'rule' }
   const matched = bestByTranslation(list, context.translation, classifierOk)
   if (matched !== undefined) return { meaning: matched.text, source: 'translation' }
   const described = describedAfterDegree(context, list)

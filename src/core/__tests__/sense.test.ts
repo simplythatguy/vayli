@@ -3,7 +3,7 @@ import { loadDictionary, MAX_MEANING_LENGTH, meaningInSentence } from '../index'
 import { Analyzer } from '../analyzer'
 import { COMMON_SURNAMES } from '../segment'
 import { decideSpotlight } from '../calm'
-import { BLIND, BLIND10, BLIND10_GROUPS, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, BLIND7, BLIND8, BLIND9, BLIND9_GROUPS, DEV, GRAMMAR, R7_FAMILIES, TEST, type MeaningCase } from './fixtures/meanings'
+import { BLIND, BLIND10, BLIND10_GROUPS, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, BLIND7, BLIND8, BLIND9, BLIND9_GROUPS, DEV, GRAMMAR, R7_FAMILIES, R9_FAMILIES, TEST, type MeaningCase } from './fixtures/meanings'
 import { report } from './helpers'
 
 const dictionary = loadDictionary()
@@ -520,7 +520,8 @@ describe('meaning in this sentence', () => {
     expect(at('两道题我都不会。', '道')).toMatch(/questions/)
     expect(at('这道题很难。', '题')).toMatch(/question/)
     expect(at('这道菜很好吃。', '道')).toMatch(/dishes/)
-    expect(at('一道菜就够了。', '一道')).toMatch(/dishes/)
+    // Round 9: a count before the thing it counts splits (一 道 菜), as 一家店 does; the measure keeps the meaning.
+    expect(at('一道菜就够了。', '道')).toMatch(/dishes/)
     expect(at('我们一道去吧。', '一道')).toBe('together')
     // 属 before an animal year.
     for (const zh of ['我属小龙。', '我属狗。', '你属什么？', '他属虎的。']) expect(at(zh, '属')).toMatch(/born in the year of/)
@@ -802,6 +803,87 @@ describe('meaning in this sentence', () => {
       lines.push(`${name} ${right}/${cases.length}`)
     }
     report(`round-7 families and blind set by group, no translation: ${lines.join(', ')}`)
+  })
+
+  test('round 9: the families behind the round-8 leftovers, with the translation and without', () => {
+    const lines: string[] = []
+    const misses: string[] = []
+    for (const [name, cases] of R9_FAMILIES) {
+      const offline = score(cases, false)
+      const translated = score(cases, true)
+      lines.push(`${name} ${offline.right}/${cases.length} (${translated.right} with the translation)`)
+      misses.push(...offline.misses, ...translated.misses)
+    }
+    report(`round-9 families: ${lines.join(', ')}${misses.length > 0 ? `; misses: ${misses.join('; ')}` : ''}`)
+    // 你该体检了 keeps "physical examination": the dictionary has no "to …" sense for 体检.
+    expect(misses).toEqual(['你该体检了。 体检 → physical examination'])
+  })
+
+  test("round 9: the round-8 leftovers and the coordinator's backlog audit, with the translation and without", () => {
+    const at = (zh: string, word: string, en = '', nth = 0) => {
+      const tokens = analyzer.split(zh)
+      const index = tokens.flatMap((token, i) => (token.text === word ? [i] : []))[nth]
+      return index === undefined ? `not split out: ${tokens.map((t) => t.text).join(' ')}` : meaningInSentence(dictionary, tokens, index, en).meaning
+    }
+    const split = (zh: string) => analyzer.split(zh).map((t) => t.text).join(' ')
+    // Wrong at HEAD 49821e9.
+    for (const zh of ['充好了吗？', '充好电了。', '手机充好了。']) expect(at(zh, '充好')).toBe('to charge fully')
+    expect(at('充好了吗？', '充好', 'Did he pass off shoddy goods?')).not.toBe('to charge fully')
+    for (const zh of ['我去店里。', '店里没人。', '店开到几点？']) expect(at(zh, '店')).toBe('shop; store')
+    expect(at('我们住在一家店里。', '店', 'We stayed at an inn.')).toMatch(/inn/)
+    expect(split('一家店')).toBe('一 家 店')
+    expect(split('他发了三条微信给我。')).toBe('他 发 了 三 条 微信 给 我 。')
+    for (const zh of ['我们一家都来了。', '一家三口', '一家人', '一个人', '一些东西']) expect(split(zh)).not.toMatch(/^一 [家个些]|我们 一 家/)
+    for (const en of ['', "I'm going tomorrow."]) expect(at('我明天要去。', '要', en)).toBe('going to; will')
+    expect(at('我转你吧。', '转')).toMatch(/transfer/)
+    expect(at('我转你吧。', '转', 'Let me turn it for you.')).toMatch(/turn/)
+    expect(at('你转你那边的开关。', '转')).toMatch(/turn/)
+    for (const zh of ['这家店的菜很好吃。', '楼下那家超市关门了。']) expect(at(zh, '家')).toBe('(measure: shops, families)')
+    expect(at('他养了两只猫。', '只')).toBe('(measure: animals)')
+    expect(at('你停哪儿了？', '停')).toMatch(/park/)
+    expect(at('雨停了。', '停')).toMatch(/stop/)
+    expect(split('真牛逼！')).toBe('真 牛逼 ！')
+    expect(split('他好像是学生。')).toBe('他 好像 是 学生 。')
+    expect(split('我把钱存在卡里了。')).toContain('存 在 卡')
+    expect(split('问题还存在。')).toContain('存在')
+    expect(at('菜热好了。', '好')).toMatch(/done/)
+    expect(at('还有吗？', '还有')).toMatch(/still/)
+    expect(at('鸡蛋得冷藏。', '冷藏')).toMatch(/^to /)
+    // 要 after a thing needs it done; an amount after a thing is what it costs or takes; after a person, how many they want.
+    for (const zh of ['牛奶要冷藏。', '这个要冷藏吗？', '衣服要洗。']) expect(at(zh, '要')).toBe('need to; should')
+    for (const zh of ['我妈要来。', '小林要来。', '我要喝水。', '你要几个？']) expect(at(zh, '要')).toBe('to want')
+    for (const zh of ['这个要多少钱？', '坐地铁要多长时间？']) expect(at(zh, '要')).toBe('to cost; to take')
+    for (const zh of ['我下礼拜二要出差。', '晚上要加班。']) expect(at(zh, '要')).toBe('going to; will')
+    expect(at('我们得快点。', '快点')).toMatch(/hurry/)
+    expect(at('一行字', '行')).toBe('row')
+    expect(at('那行，我们走吧。', '行')).toMatch(/OK/)
+    // Right at HEAD 49821e9 (the backlog audit): kept as they are.
+    for (const en of ['', 'The food at this restaurant is very good.']) expect(at('这家店的菜很好吃。', '店', en)).toMatch(/shop|restaurant/)
+    expect(at('明天要下雨。', '要')).toMatch(/going to/)
+    expect(at('那条消息你看了吗？', '条')).toMatch(/measure: messages/)
+    expect(at('他点了点头。', '点')).toMatch(/nod/)
+    expect(at('把盘子洗一下。', '盘子')).toMatch(/plate/)
+    expect(at('你的爱好是什么？', '爱好')).toMatch(/hobby/)
+    expect(at('你把这个转发给我。', '转发')).toMatch(/forward/)
+    expect(at('车停在楼下了。', '停')).toMatch(/park/)
+  })
+
+  test('round 9: a measure word after a count shows what it counts on one line, never cut', () => {
+    const chars = [...(dictionary as unknown as { data: { words: string[] } }).data.words[1]!]
+    const cut: string[] = []
+    for (const ch of chars) {
+      const entry = dictionary.lookup(ch)
+      if (entry === undefined || entry.properOnly || entry.hsk === 0 || entry.hsk > 4) continue
+      if (!entry.readings.some((reading) => reading.senses.some((sense) => /classifier/i.test(sense)))) continue
+      for (const lead of ['两', '这']) {
+        const tokens = analyzer.split(`${lead}${ch}东西`)
+        const index = tokens.findIndex((token) => token.text === ch)
+        if (index < 0) continue
+        const meaning = meaningInSentence(dictionary, tokens, index, '').meaning
+        if (meaning.includes('…') || /grain that/.test(meaning)) cut.push(`${lead}${ch}: ${meaning}`)
+      }
+    }
+    expect(cut).toEqual([])
   })
 
   // The same 163 cases through Gemini (`refineLines`) run in gemini-live.test.ts, with the real key.

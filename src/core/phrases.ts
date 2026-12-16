@@ -92,6 +92,80 @@ function literalPiece(gloss: string): string {
   return text.length > 0 ? text : gloss
 }
 
+/**
+ * What a result after a verb + 不/得 adds, word by word (睡不着 "sleep not succeed"), and to the verb when the verb and
+ * result are no dictionary word of their own (吃不完 "can't eat it all" is built from 吃 when 吃完 is missing).
+ */
+const RESULT_AFTER: Readonly<Record<string, { readonly literal: string; readonly tail: string }>> = {
+  着: { literal: 'succeed', tail: '' },
+  到: { literal: 'reach', tail: '' },
+  完: { literal: 'finish', tail: ' it all' },
+  了: { literal: 'manage', tail: ' (that much)' },
+  懂: { literal: 'understand', tail: ' and understand' },
+  动: { literal: 'move', tail: ' (too heavy; too tired)' },
+  开: { literal: 'open', tail: ' open' },
+  上: { literal: 'up', tail: ' (it) up' },
+  下: { literal: 'down', tail: ' (no room)' },
+  清: { literal: 'clear', tail: ' clearly' },
+  清楚: { literal: 'clear', tail: ' clearly' },
+  干净: { literal: 'clean', tail: ' clean' },
+  好: { literal: 'well', tail: ' well' },
+  见: { literal: 'see', tail: '' },
+  住: { literal: 'hold', tail: ' (keep it)' },
+  掉: { literal: 'off', tail: ' (get rid of it)' },
+  饱: { literal: 'full', tail: ' (till full)' },
+  惯: { literal: 'used to', tail: ' (get used to it)' },
+  及: { literal: 'in time', tail: ' in time' },
+  起: { literal: 'up', tail: ' (afford it)' },
+  来: { literal: 'come', tail: '' },
+  去: { literal: 'go', tail: '' },
+  起来: { literal: 'up', tail: ' up' },
+  下来: { literal: 'down', tail: ' down' },
+  下去: { literal: 'on', tail: ' on' },
+  出来: { literal: 'out', tail: ' out' },
+  出去: { literal: 'out', tail: ' out' },
+  进去: { literal: 'in', tail: ' in' },
+  进来: { literal: 'in', tail: ' in' },
+  回来: { literal: 'back', tail: ' back' },
+  回去: { literal: 'back', tail: ' back' },
+  过来: { literal: 'over', tail: ' over' },
+  过去: { literal: 'over', tail: ' over' },
+}
+
+/** The first "to …" sense of a word, without "to" and without brackets: 睡着 → "fall asleep". */
+function deedOf(dictionary: Dictionary, word: string): string | undefined {
+  for (const reading of dictionary.lookup(word)?.readings ?? []) {
+    const sense = reading.senses.find((item) => item.startsWith('to '))
+    if (sense !== undefined) return literalPiece(sense).replace(/\s+/g, ' ')
+  }
+  return undefined
+}
+
+/**
+ * A verb + 不 or 得 + its result said as one phrase (round 9, M1-CORE): 睡不着 "can't fall asleep", 吃不完 "can't finish
+ * eating", 找得到 "can find". The phrase sheet built these character by character ("sleep not touch"). The meaning takes
+ * the verb and result's own dictionary word when there is one (睡着 "to fall asleep", 打开 "to open"), else the verb and
+ * what the result adds. 来不来, 去不去 (the same verb asked twice) and 吃得好 (how well, not whether) are not this.
+ */
+function canOrCannot(dictionary: Dictionary, text: string): { literal: string; meaning: string } | undefined {
+  if (dictionary.lookup(text) !== undefined) return undefined
+  for (let at = 1; at < text.length - 1; at++) {
+    const mark = text.charAt(at)
+    if (mark !== '不' && mark !== '得') continue
+    const verb = text.slice(0, at)
+    const result = text.slice(at + 1)
+    const after = RESULT_AFTER[result]
+    if (after === undefined || result === verb || (mark === '得' && result === '好')) continue
+    const done = deedOf(dictionary, verb)
+    if (done === undefined) continue
+    const can = mark === '不' ? "can't" : 'can'
+    // 走动 "to walk around", 坐下 "to sit down": with 动 and 下 the phrase is about strength or room, not that word.
+    const whole = result === '动' || result === '下' ? undefined : deedOf(dictionary, verb + result)
+    return { literal: `${done} ${mark === '不' ? 'not' : 'can'} ${after.literal}`, meaning: `${can} ${whole ?? done + after.tail}` }
+  }
+  return undefined
+}
+
 /** Pieces of a sense that are not a meaning of the part: "surname Wang", "variant of …", "classifier for …". */
 const NOT_A_MEANING = /^(surname|variant|old variant|erhua variant|used in|classifier|abbr|see |also |CL:)/i
 
@@ -326,6 +400,8 @@ export class PhraseBank {
 
   /** Offline meaning from CC-CEDICT: literal word by word, real meaning when the phrase is one dictionary word. */
   dictionaryMeaning(text: string): PhraseMeaning {
+    const potential = canOrCannot(this.analyzer.dictionary, text.replace(/[\s\p{P}]+/gu, ''))
+    if (potential !== undefined) return { ...potential, usage: '', replies: [], source: 'dictionary' }
     const tokens = this.analyzer.split(text).filter((token) => token.kind !== 'punct' && token.kind !== 'space')
     const dictionary = this.analyzer.dictionary
     let literal: string

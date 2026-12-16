@@ -157,6 +157,9 @@ function contextReading(char: string, { prev, next, before, doing = () => false,
       return 'jue2'
     case '只':
       return isCounting(prev) ? 'zhi1' : 'zhi3'
+    case '行':
+      // 一行字, 两行代码: a row or line counted (round 9). 那行 "that works" has nothing counted after it.
+      return isCounting(prev) && thing(next) ? 'hang2' : undefined
     case '种':
       if (isCounting(prev)) return 'zhong3'
       if ((p !== undefined && PRONOUNS.has(p)) || (n !== undefined && ['花', '菜', '树', '地', '草'].includes(n))) return 'zhong4'

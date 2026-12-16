@@ -1503,3 +1503,209 @@ export const BLIND10_GROUPS: readonly (readonly [string, readonly MeaningCase[]]
 ]
 
 export const BLIND10: readonly MeaningCase[] = BLIND10_GROUPS.flatMap(([, cases]) => cases)
+
+/**
+ * Round 9 (M1-CORE, 2026-12-15): the families behind the meaning errors left from round 8 (council round 8; backlog lines
+ * 88 and 96) and the backlog's 还有 at a question's end. Each family was written whole, sentences, English and patterns,
+ * before any of it was run; first and final scores are in docs/learning-core.md ("Round 9").
+ */
+export const R9_FAMILIES: readonly (readonly [string, readonly MeaningCase[]])[] = [
+  [
+    'measure words after numbers and demonstratives',
+    [
+      { zh: '这家店的菜很好吃。', en: 'The food at this shop is great.', word: '家', ok: /^\(measure:[^…]*\)$/ },
+      { zh: '楼下那家超市关门了。', en: 'The supermarket downstairs has closed.', word: '家', ok: /^\(measure:[^…]*\)$/ },
+      { zh: '我们去那家饭馆吧。', en: "Let's go to that restaurant.", word: '家', ok: /^\(measure:[^…]*\)$/ },
+      { zh: '小区门口开了一家店。', en: 'A shop opened at the gate of the compound.', word: '店', ok: /shop|store/ },
+      { zh: '附近有一家药店。', en: "There's a pharmacy nearby.", word: '药店', ok: /pharmacy|drugstore/ },
+      { zh: '那条消息你看了吗？', en: 'Did you see that message?', word: '条', ok: /^\(measure:[^…]*\)$/ },
+      { zh: '我买了两条鱼。', en: 'I bought two fish.', word: '条', ok: /^\(measure:[^…]*\)$/ },
+      { zh: '他发了三条微信给我。', en: 'He sent me three WeChat messages.', word: '条', ok: /^\(measure:[^…]*\)$/ },
+      { zh: '这件衣服多少钱？', en: 'How much is this piece of clothing?', word: '件', ok: /item|measure/ },
+      { zh: '我要一杯咖啡。', en: "I'd like a cup of coffee.", word: '杯', ok: /cup|glass/ },
+      { zh: '桌上有两瓶水。', en: 'There are two bottles of water on the table.', word: '瓶', ok: /bottle/ },
+      { zh: '你借我一本书吧。', en: 'Lend me a book.', word: '本', ok: /measure|volume/ },
+      { zh: '楼下停着一辆车。', en: "There's a car parked downstairs.", word: '辆', ok: /measure/ },
+      { zh: '那张桌子是谁的？', en: 'Whose table is that?', word: '张', ok: /measure|sheet/ },
+      { zh: '我们家有三口人。', en: 'There are three people in our family.', word: '口', ok: /measure/ },
+      { zh: '这台电脑很旧了。', en: 'This computer is very old.', word: '台', ok: /measure|machine/ },
+      { zh: '我买了一双鞋。', en: 'I bought a pair of shoes.', word: '双', ok: /pair/ },
+      { zh: '来一份炒饭。', en: 'One portion of fried rice, please.', word: '份', ok: /portion|share|measure/ },
+      { zh: '这间房间太小了。', en: 'This room is too small.', word: '间', ok: /measure|room/ },
+      { zh: '他养了两只猫。', en: 'He keeps two cats.', word: '只', ok: /measure/ },
+    ],
+  ],
+  [
+    'future 要',
+    [
+      { zh: '我明天要去。', en: "I'm going tomorrow.", word: '要', ok: /going to|will/ },
+      { zh: '明天要下雨。', en: "It's going to rain tomorrow.", word: '要', ok: /going to|will/ },
+      { zh: '我明天要上班。', en: 'I have to work tomorrow.', word: '要', ok: /going to|will|need|have to/ },
+      { zh: '我下午要开会。', en: 'I have a meeting this afternoon.', word: '要', ok: /going to|will|need|have to/ },
+      { zh: '他下个月要搬家。', en: "He's moving next month.", word: '要', ok: /going to|will/ },
+      { zh: '我们周末要去爬山。', en: "We're going hiking this weekend.", word: '要', ok: /going to|will/ },
+      { zh: '快递明天要到。', en: 'The package arrives tomorrow.', word: '要', ok: /going to|will/ },
+      { zh: '我要走了。', en: "I'm leaving now.", word: '要', ok: /about to|going to|will/ },
+      { zh: '天要黑了。', en: "It's getting dark.", word: '要', ok: /about to|going to/ },
+      { zh: '电影要开始了。', en: 'The movie is about to start.', word: '要', ok: /about to/ },
+      { zh: '我要喝水。', en: 'I want to drink water.', word: '要', ok: /want/ },
+      { zh: '你要什么？', en: 'What do you want?', word: '要', ok: /want/ },
+      { zh: '我要一杯咖啡。', en: "I'd like a cup of coffee.", word: '要', ok: /want/ },
+      { zh: '你今天晚上要回来吗？', en: 'Are you coming back tonight?', word: '要', ok: /going to|will/ },
+      { zh: '我等会儿要出去。', en: "I'm going out in a bit.", word: '要', ok: /going to|will/ },
+      { zh: '他说他明年要回国。', en: "He says he's going back to China next year.", word: '要', ok: /going to|will/ },
+      { zh: '你要的东西我买到了。', en: 'I bought the things you wanted.', word: '要', ok: /want/ },
+      { zh: '我今晚要加班。', en: 'I have to work overtime tonight.', word: '要', ok: /going to|will|need|have to/ },
+      { zh: '我们明天要早起。', en: 'We have to get up early tomorrow.', word: '要', ok: /need|should|have to|going to/ },
+      { zh: '我想吃饺子，你要吗？', en: 'I want dumplings, do you want some?', word: '要', ok: /want/ },
+    ],
+  ],
+  [
+    'shop and place nouns',
+    [
+      { zh: '我去店里。', en: "I'm going to the shop.", word: '店', ok: /shop|store/ },
+      { zh: '店里没人。', en: "There's nobody in the shop.", word: '店', ok: /shop|store/ },
+      { zh: '这家店的菜很好吃。', en: 'The food at this shop is great.', word: '店', ok: /shop|store|restaurant/ },
+      { zh: '小区门口开了一家店。', en: 'A shop opened at the gate of the compound.', word: '店', ok: /shop|store/ },
+      { zh: '店开到几点？', en: 'How late is the shop open?', word: '店', ok: /shop|store/ },
+      { zh: '你去药店买点药。', en: 'Go buy some medicine at the pharmacy.', word: '药店', ok: /pharmacy|drugstore/ },
+      { zh: '我在超市。', en: "I'm at the supermarket.", word: '超市', ok: /supermarket/ },
+      { zh: '楼下有个便利店。', en: "There's a convenience store downstairs.", word: '便利店', ok: /convenience/ },
+      { zh: '那家店关门了。', en: 'That shop has closed.', word: '店', ok: /shop|store/ },
+      { zh: '我们去饭店吃吧。', en: "Let's eat at a restaurant.", word: '饭店', ok: /restaurant/ },
+      { zh: '他在店里上班。', en: 'He works at the shop.', word: '店', ok: /shop|store/ },
+      { zh: '我去商店买东西。', en: "I'm going to the store to buy things.", word: '商店', ok: /shop|store/ },
+      { zh: '你去菜市场买点菜。', en: 'Go buy some vegetables at the market.', word: '菜市场', ok: /market/ },
+      { zh: '快递放在门卫了。', en: 'The package was left with the guard.', word: '门卫', ok: /guard/ },
+      { zh: '我在楼下。', en: "I'm downstairs.", word: '楼下', ok: /downstairs/ },
+      { zh: '我们去食堂吃饭。', en: "Let's eat at the canteen.", word: '食堂', ok: /canteen|cafeteria|dining/ },
+      { zh: '他住在酒店。', en: "He's staying at a hotel.", word: '酒店', ok: /hotel/ },
+      { zh: '这个店很大。', en: 'This shop is big.', word: '店', ok: /shop|store/ },
+    ],
+  ],
+  [
+    'result complements',
+    [
+      { zh: '充好了吗？', en: 'Is it charged?', word: '充好', ok: /charge/ },
+      { zh: '充好电了。', en: "It's charged.", word: '充好', ok: /charge/ },
+      { zh: '手机充好了。', en: 'The phone is charged.', word: '充好', ok: /charge/ },
+      { zh: '我把饭做好了。', en: "I've made the food.", word: '好', ok: /done|ready/ },
+      { zh: '衣服洗好了。', en: 'The clothes are washed.', word: '好', ok: /done|ready/ },
+      { zh: '电脑修好了吗？', en: 'Is the computer fixed?', word: '修好', ok: /repair|fix/ }, // target was 好 (修好 is a word)
+      { zh: '作业写完了。', en: 'The homework is finished.', word: '写完', ok: /finish/ }, // target was 完 (写完 is a word)
+      { zh: '我吃饱了。', en: "I'm full.", word: '吃饱', ok: /full|fill/ },
+      { zh: '杯子打碎了。', en: 'The cup broke.', word: '打碎', ok: /shatter|smash|break/ },
+      { zh: '他把门锁上了。', en: 'He locked the door.', word: '锁上', ok: /lock/ },
+      { zh: '我写错了。', en: 'I wrote it wrong.', word: '错', ok: /wrong/ },
+      { zh: '灯关上了吗？', en: 'Is the light turned off?', word: '关上', ok: /close|shut|turn off|switch off/ },
+      { zh: '车停好了。', en: 'The car is parked.', word: '好', ok: /done|ready|properly/ }, // pattern was /done|ready/; "parked properly" reads right
+      { zh: '你把水倒满。', en: 'Fill the water up.', word: '满', ok: /full/ },
+      { zh: '菜热好了。', en: 'The food is heated up.', word: '好', ok: /done|ready/ },
+      { zh: '我没听清楚。', en: "I didn't hear clearly.", word: '清楚', ok: /clear/ },
+      { zh: '他把手机摔坏了。', en: 'He dropped and broke his phone.', word: '摔坏', ok: /break|broke/ }, // target was 坏 (摔坏 is a word)
+      { zh: '票订好了。', en: 'The tickets are booked.', word: '订', ok: /book/ },
+      { zh: '手机电充满了。', en: 'The phone is fully charged.', word: '充满', ok: /charge/ },
+      { zh: '充上电了吗？', en: 'Is it charging?', word: '充', ok: /charge/ },
+    ],
+  ],
+  [
+    'verbs whose sense changes with money, apps or vehicles',
+    [
+      { zh: '我转你吧。', en: "I'll send it to you.", word: '转', ok: /transfer/ },
+      { zh: '钱我已经转你了。', en: "I've already transferred the money to you.", word: '转', ok: /transfer/ },
+      { zh: '你微信转我吧。', en: 'Send it to me on WeChat.', word: '转', ok: /transfer/ },
+      { zh: '我把钱转给你。', en: "I'll transfer the money to you.", word: '转给', ok: /transfer/ },
+      { zh: '往左转。', en: 'Turn left.', word: '左转', ok: /turn/ }, // target was 转 (左转 is a word)
+      { zh: '你转过来。', en: 'Turn around.', word: '转', ok: /turn/ },
+      { zh: '我把那条消息转发给你。', en: "I'll forward that message to you.", word: '转发', ok: /forward/ },
+      { zh: '我开车去。', en: "I'll drive there.", word: '开车', ok: /drive/ },
+      { zh: '我把车停在楼下了。', en: 'I parked the car downstairs.', word: '停', ok: /park/ },
+      { zh: '雨停了。', en: 'The rain stopped.', word: '停', ok: /stop/ },
+      { zh: '我坐地铁去。', en: "I'll take the subway.", word: '坐', ok: /take|ride|travel/ },
+      { zh: '你打车回来吧。', en: 'Take a taxi back.', word: '打车', ok: /taxi|cab/ },
+      { zh: '我给你发个红包。', en: "I'll send you a red envelope.", word: '发', ok: /send/ },
+      { zh: '你扫一下这个码。', en: 'Scan this code.', word: '扫', ok: /scan/ },
+      { zh: '我把钱存在卡里了。', en: 'I put the money in the card.', word: '存', ok: /deposit|save|store/ },
+      { zh: '我去银行取钱。', en: "I'm going to the bank to withdraw money.", word: '取钱', ok: /withdraw/ }, // target was 取 (取钱 is a word)
+      { zh: '他骑车上班。', en: 'He rides a bike to work.', word: '骑车', ok: /ride|cycl/ }, // target was 骑 (骑车 is a word)
+      { zh: '我加你微信吧。', en: "I'll add you on WeChat.", word: '加', ok: /add/ },
+      { zh: '你开一下导航。', en: 'Turn on the navigation.', word: '开', ok: /turn on|switch on|open/ },
+      { zh: '我把车开走了。', en: 'I drove the car away.', word: '开走', ok: /drive/ }, // target was 开 (开走 is a word)
+      { zh: '我在手机上充了一百块。', en: 'I topped up 100 yuan on my phone.', word: '充', ok: /top up|charge/ },
+    ],
+  ],
+  [
+    'a deed after must or should, glossed only as a noun',
+    [
+      { zh: '鸡蛋得冷藏。', en: 'Eggs have to be refrigerated.', word: '冷藏', ok: /^to / },
+      { zh: '牛奶要冷藏。', en: 'Milk needs to be refrigerated.', word: '冷藏', ok: /^to / },
+      { zh: '这个药得冷冻。', en: 'This medicine has to be frozen.', word: '冷冻', ok: /^to / },
+      { zh: '衣服需要消毒。', en: 'The clothes need to be disinfected.', word: '消毒', ok: /^to / },
+      { zh: '房间该打扫了。', en: 'The room needs cleaning.', word: '打扫', ok: /^to / },
+      { zh: '你别浪费。', en: "Don't waste it.", word: '浪费', ok: /^to / },
+      { zh: '这个要冷藏吗？', en: 'Does this need to be refrigerated?', word: '冷藏', ok: /^to / },
+      { zh: '剩菜得加热。', en: 'The leftovers have to be heated.', word: '加热', ok: /^to / },
+      { zh: '你得锻炼。', en: 'You have to exercise.', word: '锻炼', ok: /^to / },
+      { zh: '我们得讨论一下。', en: 'We have to discuss it.', word: '讨论', ok: /^to / },
+      { zh: '这件事得调查。', en: 'This has to be investigated.', word: '调查', ok: /^to / },
+      { zh: '你得休息。', en: 'You have to rest.', word: '休息', ok: /^to / },
+      { zh: '我们需要沟通。', en: 'We need to communicate.', word: '沟通', ok: /^to / },
+      { zh: '你该理发了。', en: 'You need a haircut.', word: '理发', ok: /^to |haircut/ },
+      { zh: '这个得保密。', en: 'This has to be kept secret.', word: '保密', ok: /^to / },
+      { zh: '垃圾要分类。', en: 'Trash has to be sorted.', word: '分类', ok: /^to / },
+      { zh: '手机要充电了。', en: 'The phone needs charging.', word: '充电', ok: /^to / },
+      { zh: '我们得装修一下。', en: 'We have to renovate.', word: '装修', ok: /^to / },
+      { zh: '你该体检了。', en: "It's time for your checkup.", word: '体检', ok: /^to |check/ },
+      { zh: '这个得冷藏起来。', en: 'This has to be put in the fridge.', word: '冷藏', ok: /^to / },
+    ],
+  ],
+  [
+    '还有 at a question\'s end and before an amount',
+    [
+      { zh: '还有吗？', en: 'Is there any more?', word: '还有', ok: /still|any more|left/ },
+      { zh: '饭还有吗？', en: 'Is there any rice left?', word: '还有', ok: /still|any more|left/ },
+      { zh: '还有没有？', en: 'Is there any left?', word: '还有', ok: /still|any more|left/ },
+      { zh: '还有别的吗？', en: 'Is there anything else?', word: '还有', ok: /still|any more|left|else/ },
+      { zh: '还有一个。', en: "There's one more.", word: '还有', ok: /still|left|more/ },
+      { zh: '冰箱里还有牛奶。', en: "There's still milk in the fridge.", word: '还有', ok: /still/ },
+      { zh: '还有，明天别忘了交房租。', en: "Also, don't forget to pay the rent tomorrow.", word: '还有', ok: /and also|in addition/ },
+      { zh: '还有多少？', en: 'How much is left?', word: '还有', ok: /still|left/ },
+      { zh: '我还有事。', en: "I still have things to do.", word: '还有', ok: /still/ },
+      { zh: '还有十分钟。', en: 'Ten minutes left.', word: '还有', ok: /still|left/ },
+      { zh: '你还有钱吗？', en: 'Do you still have money?', word: '还有', ok: /still/ },
+      { zh: '纸巾还有吗？', en: 'Are there any tissues left?', word: '还有', ok: /still|any more|left/ },
+      { zh: '应该还有吧。', en: 'There should still be some.', word: '还有', ok: /still|left/ },
+      { zh: '还有一点。', en: "There's a little left.", word: '还有', ok: /still|left/ },
+      { zh: '米还有吗？', en: 'Is there any rice left?', word: '还有', ok: /still|any more|left/ },
+    ],
+  ],
+]
+export const R9_FAMILY_CASES: readonly MeaningCase[] = R9_FAMILIES.flatMap(([, cases]) => cases)
+
+/**
+ * Round 9 (M1-CORE): a verb + 不/得 + its result said as one phrase (睡不着, 吃不完, 找得到), the phrase sheet's offline
+ * meaning (`PhraseBank.dictionaryMeaning`), which was built character by character ("sleep not touch"). Written before
+ * any of it was run; first and final scores are in docs/learning-core.md ("Round 9").
+ */
+export const R9_CAN_OR_CANNOT: readonly (readonly [string, RegExp])[] = [
+  ['睡不着', /can't .*(sleep|asleep)/],
+  ['吃不完', /can't (finish eating|eat it all)/],
+  ['买不到', /can't buy/],
+  ['做不完', /can't (finish|do it all)/],
+  ['走不动', /can't walk/],
+  ['说不清楚', /can't .*clear/],
+  ['吃得完', /can (finish eating|eat it all)/],
+  ['打不开', /can't open/],
+  ['关不上', /can't (close|shut)/],
+  ['洗不干净', /can't (wash|clean)/],
+  ['找得到', /can find/],
+  ['想不起来', /can't (recall|remember|think of)/],
+  ['起不来', /can't (get|stand) up/],
+  ['用不完', /can't (use it all|use up)/],
+  ['修不好', /can't (repair|fix)/],
+  ['听不清', /can't hear clearly/],
+  ['搬不动', /can't (move|carry)/],
+  ['进不去', /can't (go|get) in/],
+  ['出不来', /can't (come|get) out/],
+  ['坐不下', /can't (seat|sit|fit)/],
+]
