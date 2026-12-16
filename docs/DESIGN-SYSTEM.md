@@ -67,7 +67,7 @@ Each element that used to be always on, with the moment the owner needs it. The 
 | Reply suggestion | after a question to the owner and 1.5 s of silence | when anyone speaks | n/a |
 | Latency figure | Settings › Latency | always on Live | Settings |
 | Text size | one size, in the hand and on the table (owner, 2026-12-07: "this larger version looked nicer than the smaller ones, cause now there less things on the screen") | n/a | the system Text Size setting scales it |
-| Your ear, Both ears in English (Settings) | once two AirPods have been connected to Ting | while only one AirPod or none has ever been used | n/a |
+| Your ear, Output (Settings) | once two AirPods have been in use with Ting, or while Output is set by hand | while only one AirPod or none has ever been in use and Output is Automatic | n/a |
 
 ---
 
@@ -104,7 +104,7 @@ Checked against the docs and `node_modules/nitro-ui-renderer/src/specs`.
 | Rich inline text (coloured runs, underline) | `Text` takes one string, one colour, one weight. No spans, no text decoration. | Each Chinese character is its own `View` with one `Text`, grouped by word id, inside a `flexWrap: 'wrap'` row, so lines break between characters (13.7). The dotted underline is a `View` that clips a bundled dotted-line SVG (`resizeMode: 'center'` inside an `overflow: 'hidden'` view). Fallback: a row of 2 pt dot `View`s. |
 | Animation | `view.animate(duration, curve, fn)` and `view.animateSpring(duration, dampingRatio, fn)`. Animatable: opacity, `cornerRadius`, background colour, translation, scale, rotation, frame. | Every motion token is `{ duration, dampingRatio }` or `{ duration, curve }`. |
 | Bottom sheet, menu, switch, segmented control, snackbar, progress | None built in. | Built from `View`, `Text`, `Image`, gestures and animations, to the measurements in section 13. |
-| Gestures | Tap, pan, long press, `gestureRecognizerShouldBegin`. | Sheet drag = pan. Long press on a transcript line (0.35 s, tracking the finger) = the word peek (13.7). Press feedback = `LongPressGestureRecognizer` with `minimumPressDuration = 0`. |
+| Gestures | Tap, pan, long press, `gestureRecognizerShouldBegin`. | Sheet drag = pan. Long press on a transcript word (0.35 s) = the word peek (13.7); gestures report no touch location, so the peek cannot track a finger along the line. Press feedback = `LongPressGestureRecognizer` with `minimumPressDuration = 0`. |
 | Icons | `Image` loads PNG, JPEG or SVG, `tintColor`, and SF Symbols through `ImageFactory.loadFromSymbol`. | SF Symbols, tinted with the token colour. |
 | Fonts | System weights `regular`, `medium`, `semibold`, `bold`, or a bundled `.ttf`/`.otf`. No font features. | Tabular numerals are not available. Changing numbers sit in fixed-width, end-aligned `Text` frames so they never shift layout. |
 | Navigation | Native stack, bottom tabs, split, shared elements, Android predictive back. | Native stack, `headerShown: false`; Ting draws its own header row. |
@@ -194,7 +194,7 @@ Greyscale check (`checks/live-04-both-ears-greyscale.png` and `light/checks/live
 Interaction:
 
 - **Tap** a word: opens the word sheet (section 14.3), with Save and Mark known. The tapped line stays in view above the sheet.
-- **Hold** a word (0.35 s): its line opens a band above it and the peek shows the word's respelling with pitch lines, coloured by its state (`accent` for New and Heard, `ink` otherwise), then its meaning in this sentence. Slide along the line to move the peek word by word (a selection haptic at each). On release the peek stays; a tap anywhere else, a scroll or another hold closes it. Superseded: long press marks Known (Mark known is in the sheet).
+- **Hold** a word (0.35 s): its line opens a band above it and the peek shows the word's respelling with pitch lines, coloured by its state (`accent` for New and Heard, `ink` otherwise), then its meaning in this sentence. The peek does not follow a finger sliding along the line (NitroUI 0.4.0 gestures report no touch location): holding another word moves the peek there, the old one fully out of focus before the new one resolves, with a selection haptic at each hold. On release the peek stays; a tap, a scroll or another line's peek closes it. Superseded: long press marks Known (Mark known is in the sheet).
 - **Tap the English** of a turn: the whole sentence opens in the sheet's phrase layout (sound pair, respelling, meaning, Save phrase).
 - A state change never changes a word's box: the line holds no aid, so a word is only its glyphs.
 - Word state is a local dictionary lookup, known as soon as the segmenter emits a word, so a peek works on partial text too.
@@ -453,8 +453,8 @@ Measurements are in pt. "M3 ✓" means the value was checked against androidx Co
 - One box per character (`zh.said` 24 regular in a roommate's chunk, `zh.live` 34 semibold in the owner's), grouped by word id; trailing punctuation rides in the box of the word's last character, so a line never starts with it, and a chunk's closing punctuation hangs outside the box into the margin. A Latin run (a brand, a name, digits) is one unbreakable box in SF at the same size and weight, with a thin space (U+2009) between it and Han. No reading-aid band, no gap between words.
 - Ink: `accent` and semibold for the spotlight (so it has a second cue on a regular line); otherwise the line's ink (`inkSecondary` for a roommate's said line, `ink` for the owner's lead); `inkTertiary` while partial; one ladder step down in a said chunk (13.23). Dotted underline across the word's characters on a practising word's first appearance (section 5). Pressed: the 2 pt `ink` underline under exactly its characters, from touch-down until the sheet closes.
 - A box never changes size: there is no aid in the line, so no width lock is needed. Superseded: the measured-once width lock.
-- One gesture set per line: a tap resolves the character under the finger to its word (sheet); a hold of 0.35 s opens the peek and tracks the finger along the line; a tap on the English opens the sentence.
-- **Peek.** A 64 pt band opens above the held word's line only: 8 clear of the line above, the peek row (32), 24 clear of the held line. In it, starting at the word's first character and kept inside the column (x 20 to 370): the respelling with pitch lines (`peek.text` 20/25, `accent` for New and Heard, `ink` otherwise), pinyin beside it in Both mode (17/25, `inkTertiary`), 12, the meaning in this sentence (20/25, `inkSecondary`). If it does not fit one row the meaning takes a second and the band is 89 for that hold. The band's height is fixed for the hold. The peek is drawn above the soft edge. The held word takes a 2 pt solid `ink` underline. Lines above move up by the band; nothing below moves. Every position (top line, last line, both edges, a line break, the owner's lead) is in `calm-transcript.md` 13.2.
+- One gesture set per line: a tap resolves the character under the finger to its word (sheet); a hold of 0.35 s opens the peek on the word under the finger, and holding another word moves it there (it does not track a finger along the line); a tap on the English opens the sentence.
+- **Peek.** A 64 pt band opens above the held word's line only: 8 clear of the line above, the peek row (32), 24 clear of the held line. In it, starting at the word's first character (for a word past 55% of the line's width, ending at the right margin instead) and kept inside the column (x 20 to 370): the respelling with pitch lines (`peek.text` 20/25, `accent` for New and Heard, `ink` otherwise), pinyin beside it in Both mode (17/25, `inkTertiary`), 12, the meaning in this sentence (20/25, `inkSecondary`). The peek is always one row: each of its texts is one line, so the band is always 64. A second row for a long meaning (an 89 band, `peek.twoRow`) is not built. The peek is drawn above the soft edge. The held word takes a 2 pt solid `ink` underline. Lines above move up by the band; nothing below moves. Every position (top line, last line, both edges, a line break, the owner's lead) is in `calm-transcript.md` 13.2.
 
 ### 13.8 Sheet
 - Full width; the `sheet` material (solid `raised` as the fallback); top radius 28 (M3 ✓); content inset 24.
@@ -734,7 +734,7 @@ When the content is taller than the sheet's maximum, the sheet scrolls and the a
   - 40 under it, the words that became Known this session in a two-column grid (20 column gap, 32 row gap). Each word is a centred stack: its reading aid (`readingAid.ruby`, `inkTertiary`, with small pitch lines), the word (`zh.wall`, `ink`), its meaning (`en.body`, `inkSecondary`). An odd last word sits alone in the centre.
   - 40 under the grid, "14 more reviewed. Next review on Tuesday." (`en.secondary`, `inkTertiary`).
 - Primary "Done". With more than 8 words the grid scrolls inside the block and the title stays.
-- Success haptic on entry. The words appear in one staged entrance: 100 ms apart, opacity plus 12 pt rise, `defaultEffects` (better-ui stagger). With Reduce Motion it is a single fade. No confetti, badges or points.
+- Success haptic on entry. It assembles in place, nothing moving (MOTION.md "Session end"): the title resolves from blur 12 and opacity 0 (`message`, 500 ms) and its number counts up from 0 (`count`, 900 ms, from 150 ms in, ending exactly on the value); the words and the line under them resolve together from blur 10 and opacity 0 (`wordInOrder`, 500 ms, after 250 ms; no stagger), and the line's number counts up from 250 ms. With Reduce Motion each part is an opacity fade of at most 200 ms and the numbers show their value at once. No confetti, badges or points.
 
 ### 14.6 Phrases
 
@@ -777,11 +777,11 @@ When the content is taller than the sheet's maximum, the sheet scrolls and the a
 **Main** [`settings-01-main`]
 Groups 24 apart, with no group titles:
 1. Gemini key: "•••• 7Qx" ›; Speakers: "3" ›
-2. Your ear: Left / Right (segmented); Both ears in English (switch). This group shows once two AirPods have been connected to Ting; with one AirPod or none it has nothing to decide (`settings-01-main` shows the owner's one-AirPod case).
+2. Your ear: Left / Right (segmented); Output: the mode's short name ›. This group shows once two AirPods have been in use with Ting, or while Output is set by hand; with one AirPod or none and Output on Automatic it has nothing to decide (`settings-01-main` shows the owner's one-AirPod case).
 3. Words you know: "HSK 2" ›; Spelling: "Sound it out" ›
 4. Data and privacy: "214 MB" ›; Latency: "0.62 s behind" ›
 
-"Both ears in English" on means both ears play English (the owner wears both buds). The ear status then shows only "English".
+**Output** (no mockup): Automatic first, then the engine's own output meanings, each a row whose second line says what it does or why it cannot now: Automatic ("Picks by the AirPods in your ears"), AirPods and phone speaker ("English in AirPods, Chinese from iPhone"), One AirPod each ("English in your left ear, Chinese in the right"), Both ears hear both ("English and Chinese in both ears"), Phone speaker, taking turns ("From iPhone, after each speaker"). Under the list, when there is one, the engine's own sentence on why Automatic picked what it did or why AirPods and phone speaker was refused or plays one output at a time. In Both ears hear both, the ear status, when it shows, reads the AirPods icon and "Both ears hear both languages". Superseded: the "Both ears in English" switch.
 
 **Gemini key** [`settings-02-key`, shown with the rejected error]
 - Field label "API key". Masked value with the first 8 and last 3 characters shown, and an eye toggle.

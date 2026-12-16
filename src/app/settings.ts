@@ -34,8 +34,8 @@ export interface Settings {
   readonly saveClips: boolean
   readonly firstRunDone: boolean
   /**
-   * Two AirPods have been used with Ting (the engine reported both in, or one AirPod each played). Settings shows
-   * "Your ear" and "Both ears in English" only after that (calm transcript, section 6).
+   * Two AirPods have been used with Ting (the engine reported both in, or one AirPod each played); set in services.ts.
+   * Settings does not read it: "Your ear" and "Output" follow `budsSeen.ts` (`twoSeen`) or a hand-picked output.
    */
   readonly twoAirPodsSeen?: boolean
   /**

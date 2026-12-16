@@ -27,7 +27,7 @@ export interface StringStorage {
   set(key: string, value: string): void
 }
 
-/** Deletes audio clip files. The native file API is not wired yet; see docs/screens-data.md. */
+/** Sizes and deletes audio clip files. The app installs the native one at startup (`createPlatformClipFiles`, src/platform/install.ts); `noClipFiles` stands in until then and in tests. */
 export interface ClipFiles {
   /** Bytes used by these files, or null when the platform cannot tell. */
   sizeOf(paths: readonly string[]): Promise<number | null>
