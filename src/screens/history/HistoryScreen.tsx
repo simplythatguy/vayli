@@ -16,7 +16,7 @@ import {
   type ListRenderers,
   type TextInputRef,
 } from 'nitro-ui-renderer'
-import { HeaderRow, Icon, SoftEdges, TextButton, useSoftEdges } from '../../ui'
+import { a11yProps, HeaderRow, Icon, SoftEdges, TextButton, useSoftEdges } from '../../ui'
 import { en, size, space } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import { ConfirmSheet } from './ConfirmSheet'
@@ -361,6 +361,7 @@ function HistorySearch({
               placeholder="Search"
               layout={{ flex: 1, height: size.field.height - size.field.focusedHairline }}
               onTextChanged={(change) => setQuery(change.text)}
+              {...a11yProps({ label: 'Search history', role: 'search' })}
             />
           </View>
           <View layout={{ height: size.field.focusedHairline }} style={{ background: c.ink }} />

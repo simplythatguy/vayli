@@ -365,8 +365,8 @@ Round 7, Release: `TING_A11Y_ACTION="8,Dumplings,0"` on `live-18-back-and-forth`
 | Search (empty) | 2 | 0 | the field (search trait), Cancel |
 | Settings (`populated`) | 9 | 0 | Back, the title (header), seven rows with their values |
 | First run (`key`) | 6 | 0 | title, the key field, the note, Get a key, Try the demo, Paste key |
-| History (`devState: 'populated'`, M3) | 21 | 0 | Back, Search, the title; per conversation three separate text elements (first line, time, "Lin, 2 min"), **no button trait and not one element**: the row opens on a double tap (the tap lands in the row) but is read as three texts |
-| History search (`devState: 'search'`, 牛奶) | 65 | **1** | **the search field has no label** (`! "" value="牛奶"`, and no search trait; Search's own field reads "Search" [search]); each result's Chinese is read **one word at a time** as separate texts, then its English |
+| History (`devState: 'populated'`, M4, Release) | 11 | 0 | Back, Search, the title, the day headers; each conversation one button read first line, who and how long, then when ("冰箱里的牛奶是谁的？, Speaker 2 and Lin, 8 min, 9:40 PM"), with a Delete action (the long press). M3's dump had three separate texts per row and no button trait |
+| History search (`devState: 'search'`, 牛奶, M4, Release) | 6 | 0 | the field "Search history" (search trait, value 牛奶), Cancel; each result one button read as its time and sentences ("Today, 9:40 PM. 冰箱里的牛奶是谁的？ Whose milk is in the fridge?"). M3's dump had an unlabelled field and 65 elements, the results one word at a time |
 | Phrases (`fixture: 'list'`) | 9 | 0 | Back, Search, title, six phrases, each one button ("你好, níhǎo, Hello") |
 | Learn home (`fixture: 'queue'`) | 21 | 0 | Back, Search, title, seventeen words as text, "Review 20" |
 | Search, English results (`english`, "fridge") | 6 | 0 | the field (search, value), Clear, Cancel, three results each one button with pinyin, meaning and where it was heard |
@@ -376,11 +376,11 @@ Round 7, Release: `TING_A11Y_ACTION="8,Dumplings,0"` on `live-18-back-and-forth`
 | Settings › Speakers | 4 | 0 | each speaker a button, "Heard today" as the value |
 | Settings › Words you know | 9 | 0 | None, HSK 1–6 with counts, the current one selected |
 | Settings › Spelling | 5 | 0 | three choices, the current one selected |
-| Settings › Data and privacy | 8 | 0 | **"Save audio clips" is text only: its switch is not an element** (no toggle trait, no On/Off value); Saved clips, Delete clips, Conversations, Delete all conversations, the privacy note |
+| Settings › Data and privacy (M4, Release) | 8 | 0 | "Save audio clips" value "On" [button, toggle]: the row is the switch, and a tap on the row or on the switch toggles it once (checked on the simulator); Saved clips, Delete clips, Conversations, Delete all conversations, the privacy note. M3's dump had the row as text only, no On/Off |
 | Settings › Latency | 11 | 0 | the number and its line, then the rows as texts (values as the dump of the day showed them) |
 | Settings › About | 18 | 0 | every credit as text; "CC BY-SA 4.0" a button |
 
-The M3 dumps (2026-12-15) are Debug builds on "Ting iPhone 14" (iOS 27.2, light), one launch per screen with `DEV_LAUNCH`, read 5 s after launch; they read view properties, not what VoiceOver says. Three gaps they show are listed in bold above and are not fixed here (they are in the History and Settings screens): the History rows, the History search field and its word-by-word results, and the Data page's switch.
+The M3 dumps (2026-12-15) are Debug builds on "Ting iPhone 14" (iOS 27.2, light), one launch per screen with `DEV_LAUNCH`, read 5 s after launch; they read view properties, not what VoiceOver says. The three gaps they showed (the History rows, the History search field and its word-by-word results, the Data page's switch) were fixed in M4 and re-dumped (2026-12-16): Release builds on "Ting Motion" (iOS 27.2, dark), one launch per screen with `RECORD_LAUNCH`, read 6 s after launch. Settings › Latency still reads its rows by title only: a `ListRow` is one element, so a value drawn as `trailing` (`FixedValue`) is not read.
 
 Views with a tap and no element in them: the system's floating bar (not the app's), Search's empty results area (a scroll view with a tap), an English line scrolled past the top, and the page under a sheet or menu (the backdrop's close-on-tap, hidden by design: Close is the screen reader's way out).
 

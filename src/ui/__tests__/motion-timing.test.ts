@@ -62,10 +62,13 @@ describe('motion tokens', () => {
 
   test('replacements are strictly out then in: the incoming step waits for the outgoing one to finish', () => {
     const pairs: [ChoreoName, ChoreoName][] = [
-      ['recede', 'advance'], // a review card advancing
       ['leave', 'answer'], // a review card's front going, then its answer
     ]
     for (const [out, arrive] of pairs) expect(choreo[arrive].delay ?? 0).toBeGreaterThanOrEqual(choreo[out].duration)
+    // A review card advancing waits once: the screen mounts the next card only when `recede` has finished
+    // (ReviewSessionScreen `onGrade`), so the next card starts resolving as the answered one is gone. A delay on
+    // `advance` as well left the screen empty for that long again (0.36-0.39 s in Release, docs/MOTION.md).
+    expect(choreo.advance.delay ?? 0).toBe(0)
     // Steps that take something away end fully invisible, so nothing is left behind the new content.
     for (const name of ['leave', 'swapOut', 'peekOut', 'recede', 'menuLeave', 'sheetLeave', 'aidLeave'] as ChoreoName[]) {
       expect([name, choreo[name].look.opacity]).toEqual([name, 0])

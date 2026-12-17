@@ -539,7 +539,9 @@ export const choreo = {
   // Learn
   answer: step({ opacity: 0, blur: 10 }, 0.5, 'resolve', 0.22), // a review card's answer, after its front has gone
   recede: step({ opacity: 0, blur: 14 }, 0.32, 'depart'), // the card that was answered goes out of focus…
-  advance: step({ opacity: 0, blur: 14 }, 0.48, 'resolve', 0.32), // …and only then the next one resolves
+  // …and the next one resolves. No delay: its callers mount it only once `recede` has finished (ReviewSessionScreen
+  // `onGrade`, MotionLab), so a delay here would be a second wait on an empty screen.
+  advance: step({ opacity: 0, blur: 14 }, 0.48, 'resolve'),
   trace: step({ reveal: 0 }, 0.5, 'settle', 0, 0.09), // the owner's tone trace per syllable
   count: step({}, 0.9, 'resolve'), // numbers counting up on the session end
   wordInOrder: step({ opacity: 0, blur: 10 }, 0.5, 'resolve', 0.25), // words on the session end, together

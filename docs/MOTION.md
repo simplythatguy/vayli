@@ -25,7 +25,7 @@ The owner asked for motion that feels "very beautiful … prestigious and modern
 | Centred statements arrived from 102% scale (`message`) | Resolve in place, no scale | "weird powerpoint zoom effect" |
 | The menu grew from 97% out of the ⋯ corner, rows in a 30 ms cascade (`menu`, `menuItem`) | The panel and its rows resolve in place together | zoom; cascade of pops |
 | The word sheet slid up from below and fell away; dragging moved it | It resolves in place and goes out of focus; a downward swipe closes it without moving it | sliding |
-| Review cards: the answered one shrank to 97% while the next grew from 103%, overlapping (`recede`, `advance` with a 0.1 s delay) | No scale; the next card starts only after the answered one is gone (`advance` delay = `recede` duration) | zoom; overlapping text |
+| Review cards: the answered one shrank to 97% while the next grew from 103%, overlapping (`recede`, `advance` with a 0.1 s delay) | No scale; the next card is mounted only after the answered one is gone (`ReviewSessionScreen.onGrade` waits for `recede`) and resolves at once (`advance` has no delay) | zoom; overlapping text |
 | Every press scaled to 0.97 | The 10% state layer only | zoom |
 | The segmented check slid between options | The old check goes, the new one resolves in its option's slot | sliding |
 | Staggered arrivals (`message`, `screenContent`, `row`, `answer`, `wordInOrder`, `sheetContent`, `menuItem`) | No stagger | cascade of pops |
@@ -82,13 +82,13 @@ A step has a look (where an arrival starts, or where a departure ends), a durati
 | `row` | opacity 0, blur 6 | 0.3 | resolve | |
 | `answer` | opacity 0, blur 10 | 0.5 | resolve | 0.22 (after the front is gone) |
 | `recede` | opacity 0, blur 14 | 0.32 | depart | |
-| `advance` | opacity 0, blur 14 | 0.48 | resolve | 0.32 (after `recede`) |
+| `advance` | opacity 0, blur 14 | 0.48 | resolve | none: mounted once `recede` has finished |
 | `trace` | reveal 0 | 0.5 | settle | 0.09 per syllable in time order |
 | `count` | | 0.9 | resolve | |
 | `wordInOrder` | opacity 0, blur 10 | 0.5 | resolve | 0.25 |
 | `stateChange` | opacity 0, blur 6 | 0.3 | resolve | |
 
-Tests (`src/ui/__tests__/motion-timing.test.ts`) enforce: no step scales or translates; nothing staggers (pitch lines and traces excepted); `advance` waits for `recede`; every step that takes something away ends at opacity 0; press feedback never scales; no kit source sets a scale or translation; curves never overshoot; caption timing. `src/ui/__tests__/transcript-hot-path.test.tsx` proves `Swap` shows only the old content until it has gone out, then only the new.
+Tests (`src/ui/__tests__/motion-timing.test.ts`) enforce: no step scales or translates; nothing staggers (pitch lines and traces excepted); `answer` waits for `leave`, and `advance` adds no wait of its own; every step that takes something away ends at opacity 0; press feedback never scales; no kit source sets a scale or translation; curves never overshoot; caption timing. `src/ui/__tests__/transcript-hot-path.test.tsx` proves `Swap` shows only the old content until it has gone out, then only the new.
 
 ### Press, wave, soft edges
 
@@ -323,7 +323,7 @@ What NitroUI 0.4.0 permits: `nitro-ui-navigation` presents screens with UIKit's 
 ### Review cards
 
 - **Reveal the answer:** the front goes out (`leave`), then the answer resolves all at once (`answer`, delayed until the front is gone).
-- **Next card:** `Swap`, or `recede` then `advance` (which waits for `recede`). No scale, no slide.
+- **Next card:** `recede`; when it has finished the next card is mounted and resolves at once (`advance`). No scale, no slide.
 - **Tone result:** per syllable, the owner's trace draws left to right over the target, in time order.
 - **Session end:** the title resolves; its number counts up (900 ms, ends exactly on the value); the learned words resolve together.
 
@@ -426,6 +426,17 @@ p50 / p95 / p99 16.7 ms in every run (2,851–2,870 frames). The menu costs noth
 | The next card starts to resolve | 3.230 s | 3.222 s |
 
 So in Release the answered card leaves within one frame of the finger lifting and is gone 0.31 s later (`recede` is 0.32 s): the "about 0.4 s after lift" seen in Debug is not there. What is there is **0.36–0.39 s of empty screen** before the next card: `ReviewSessionScreen.onGrade` mounts the next card only once `recede` has finished, and that card's `advance` step then waits its own 0.32 s delay (`choreo.advance` in `src/theme/tokens.ts`, the delay that makes `advance` wait for `recede` when both start together). The wait is applied twice. Not changed here (`ReviewSessionScreen.tsx` and `tokens.ts` are another unit's files; `src/ui/__tests__/motion-timing.test.ts` asserts `advance` delay = `recede` duration): either the screen drops its own wait and mounts the next card at once, or the step's delay goes to 0 for this caller. Recordings: `built/motion/m3-review-leave-release.mp4`.
+
+**Fixed (M4, 2026-12-16): the wait is applied once.** `advance` has no delay any more (`choreo.advance` in `src/theme/tokens.ts`); its two callers, `ReviewSessionScreen.onGrade` and `MotionLab`, already mount the next card only when `recede` has finished, which keeps the two cards strictly out then in. The test now asserts `advance` adds no delay. Measured the same way as above (Release, "Ting Motion", dark, fixture `listenRevealed`, "Good" tapped by agent-device, the card area's mean brightness per frame from the encoder's timestamps; the recorder writes a frame only when the screen changes, so the next card began between the last black frame and the first lit one):
+
+| | Before, run 1 | Before, run 2 | After, run 1 | After, run 2 |
+| --- | --- | --- | --- | --- |
+| The card is gone | 2.410 s | 2.442 s | 2.453 s | 2.445 s |
+| Last empty frame | 2.798 s | 2.780 s | 2.483 s | 2.475 s |
+| The next card's first frame | 2.820 s | 2.800 s | 2.495 s | 2.488 s |
+| Empty screen | 388–410 ms | 338–358 ms | 30–42 ms | 30–43 ms |
+
+What is left is about two frames: the timer firing, React mounting the card and its first drawn frame. In the frames read (`built/motion/m4-review-next-strip.png`: before above, after below) the answered card is fully gone before the next one starts to resolve, in both builds. Recordings: `built/motion/m4-review-next-before-release.mp4`, `m4-review-next-after-release.mp4`.
 
 **MotionText's squashed first frame.** Round 1 saw a new English line drawn squashed for one frame in Release. The cause was found and fixed in round 2 (`196d3ab`): `FlowTextView` redraws when its width changes, and with `contentMode = .redraw` UIKit stretched the old backing store to the new bounds for the frame before the redraw; it is now `.topLeft`, so a stale frame can only be the same glyphs at the same size. Today's Release recording of `live-para` (`measure.ts` at 60 frames a second, 3–49 s, 2,760 frames): in the transcript text 0 layout shifts outside steps, 0 changed text, 0 bursts; the one "partly revealed word" is on the name row (y 224), which is meant to change. Not proven: a build with `.redraw` put back measured the same (0 / 0, one name-row partial), so on this fixture neither the tool nor the old setting shows the squash, and the check cannot be said to catch it. What stands is the reasoning above (with `.topLeft` the backing store is never scaled) and a clean 60 fps recording.
 

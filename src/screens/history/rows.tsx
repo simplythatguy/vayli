@@ -4,7 +4,7 @@
 
 import { memo } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
-import { HeaderRow, Reveal, usePress } from '../../ui'
+import { a11yProps, HeaderRow, Reveal, usePress } from '../../ui'
 import { en, size, space, zh, type TypeStyle } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import type { ConversationRowData } from './model'
@@ -50,10 +50,17 @@ export const ConversationRow = memo(function ConversationRow({ row, onOpen, onLo
     onLongPress: () => onLongPress(row.id),
   })
   const titleType: TypeStyle = row.titleIsChinese ? zh.row : en.body
+  // One element for the screen reader, read title first (what the conversation was), then who and how long, then
+  // when; the long press that deletes it is the "Delete" action.
   return (
     <View
       gestureRecognizers={recognizers}
       layout={{ minHeight: size.rowTwo, paddingHorizontal: space.margin, paddingVertical: space.s8, flexDirection: 'row', gap: space.s12 }}
+      {...a11yProps({
+        label: `${row.title}, ${row.subtitle}, ${row.time}`,
+        role: 'button',
+        actions: [{ name: 'Delete', onActivate: () => onLongPress(row.id) }],
+      })}
     >
       <Text
         fontSize={en.secondary.size}
@@ -148,8 +155,14 @@ export interface SearchHitRowProps {
 export const SearchHitRow = memo(function SearchHitRow({ id, label, chinese, english, onOpen }: SearchHitRowProps) {
   const c = useColors()
   const recognizers = usePress({ mode: 'tap', scale: false, onPress: () => onOpen(id) })
+  // One element: the runs drawn word by word read as the sentences they are.
+  const text = (segments: readonly Segment[]) => segments.map((s) => s.text).join('')
   return (
-    <View gestureRecognizers={recognizers} layout={{ paddingHorizontal: space.margin, paddingVertical: space.s8 }}>
+    <View
+      gestureRecognizers={recognizers}
+      layout={{ paddingHorizontal: space.margin, paddingVertical: space.s8 }}
+      {...a11yProps({ label: `${label}. ${text(chinese)} ${text(english)}`, role: 'button' })}
+    >
       <Text
         fontSize={en.meta.size}
         lineHeight={en.meta.lineHeight}

@@ -76,7 +76,14 @@ function DataScreen({ route }: ScreenProps) {
     <View layout={{ flex: 1 }}>
       <Page title="Data and privacy">
         <Group first>
-          <ListRow title="Save audio clips" trailing={<Switch value={saveClips} label="Save audio clips" onChange={(on) => settings.set({ saveClips: on })} />} />
+          {/* The row is the switch for the screen reader ("Save audio clips, switch, On"): a row is one element, so the
+              switch inside it is never reached on its own, and a double tap lands on the row, which toggles it. */}
+          <ListRow
+            title="Save audio clips"
+            trailing={<Switch value={saveClips} label="Save audio clips" onChange={(on) => settings.set({ saveClips: on })} />}
+            onPress={() => settings.set({ saveClips: !saveClips })}
+            a11y={{ label: 'Save audio clips', role: 'switch', state: { checked: saveClips } }}
+          />
           <ListRow title="Saved clips" value={clipValue} />
           <ListRow title="Delete clips" leadingIcon="trash" disabled={clipCount === 0} onPress={() => setConfirm('clips')} />
         </Group>

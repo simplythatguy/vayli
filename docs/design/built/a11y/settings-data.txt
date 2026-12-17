@@ -1,6 +1,6 @@
   "Back" [button] @6,51 48x48
   "Data and privacy" [header,text] @54,58 316x34
-  "Save audio clips" [text] @0,119 390x56
+  "Save audio clips" value="On" [button,toggle] @0,119 390x56
   "Saved clips" value="4.2 MB" [text] @0,175 390x56
   "Delete clips" [button] @0,231 390x56
   "Conversations" value="5" [text] @0,311 390x56
