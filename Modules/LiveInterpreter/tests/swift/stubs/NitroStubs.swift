@@ -47,9 +47,18 @@ public enum RouteWarning {
   case none, monoaudio, bluetoothhandsfree, notheadphones, monooutput, dualoutputunavailable
   public var stringValue: String { "\(self)" }
 }
+public enum Place {
+  case bothears, auto, leftear, rightear, phone, none
+  public var stringValue: String { "\(self)" }
+}
+public enum InputSource {
+  case phone, airpods
+  public var stringValue: String { "\(self)" }
+}
 public struct LiveConfig {
   public let apiKey: String; public let ownerEar: Ear; public let ownerLanguage: LiveLanguage; public let otherLanguage: LiveLanguage
   public let ownerGain: Double; public let otherGain: Double; public let outputMode: OutputMode; public let enableClipSaving: Bool; public let chunkMs: Double
+  public let englishPlace: Place?; public let chinesePlace: Place?; public let inputSource: InputSource?
   public let reaction: ReactionConfig?
 }
 public struct ReactionConfig { public let maxSpeechMs: Double; public let maxZh: Double; public let maxEn: Double; public let gapMs: Double; public let resumeMs: Double; public let silenceMs: Double; public let holdVoice: Bool; public let dropRepeats: Bool }
@@ -69,7 +78,7 @@ public enum SpeakerTier { case simultaneous, switching, unavailable, off }
 public struct PlaybackStats { public init(minutes: Double, underruns: Double, underrunsPerMinute: Double, jitterUnderruns: Double, gapMsTotal: Double, lateChunks: Double, droppedSilentChunks: Double, stretchedChunks: Double, cushionMs: Double, schedulerLateMaxMs: Double, routeSwitches: Double?, routeSwitchMsMax: Double?, requeuedOnRestartMs: Double?, reactionDroppedMs: Double?, repeatDroppedMs: Double?, platformGatedMs: Double?, pausedMs: Double?, rotations: Double?, heldDroppedMs: Double?, speakerMutedMs: Double?, speakerHoldMsMax: Double?, talkOvers: Double?, talkOverPausedMs: Double?, talkOverReadyBands: Double?, talkOverEchoDelayMs: Double?, talkOverEchoGainDb: Double?, talkOverFitDb: Double?, talkOverClosestFalseDb: Double?, talkOverDetectMs: Double?, talkOverClippedFrames: Double?) {} }
 public struct AudioRouteInfo {
   public let warning: RouteWarning; public let outputLatencyMs: Double; public let budsInEar: BudsInEar?; public let budsConfidence: Double?
-  public init(output: AudioOutputKind, outputName: String, isStereo: Bool, isMonoAudioEnabled: Bool, outputLatencyMs: Double, warning: RouteWarning, activeMode: OutputMode, isEchoCancelledInput: Bool, speakerTier: SpeakerTier?, speakerTierDetail: String?, routeSwitchMs: Double?, budsInEar: BudsInEar?, budsConfidence: Double?, requestedMode: OutputMode?, isModeGuess: Bool?, modeReason: String?, budSide: Ear?, isHeadMotionActive: Bool?) {
+  public init(output: AudioOutputKind, outputName: String, isStereo: Bool, isMonoAudioEnabled: Bool, outputLatencyMs: Double, warning: RouteWarning, activeMode: OutputMode, isEchoCancelledInput: Bool, speakerTier: SpeakerTier?, speakerTierDetail: String?, routeSwitchMs: Double?, budsInEar: BudsInEar?, budsConfidence: Double?, requestedMode: OutputMode?, isModeGuess: Bool?, modeReason: String?, budSide: Ear?, isHeadMotionActive: Bool?, earbudsConnected: Bool?, airpodsMicAvailable: Bool?, englishPlaying: Place?, chinesePlaying: Place?, inputSource: InputSource?) {
     self.warning = warning; self.outputLatencyMs = outputLatencyMs; self.budsInEar = budsInEar; self.budsConfidence = budsConfidence
   }
 }

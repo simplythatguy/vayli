@@ -25,6 +25,7 @@ import com.margelo.nitro.app.liveinterpreter.core.LevelMeter
 import com.margelo.nitro.app.liveinterpreter.core.MeterPacer
 import com.margelo.nitro.app.liveinterpreter.core.LiveProtocol
 import com.margelo.nitro.app.liveinterpreter.core.MicRingBuffer
+import com.margelo.nitro.app.liveinterpreter.core.AudioPlaces
 import com.margelo.nitro.app.liveinterpreter.core.ModeResolver
 import com.margelo.nitro.app.liveinterpreter.core.OutputPlan
 import com.margelo.nitro.app.liveinterpreter.core.PcmChunker
@@ -84,6 +85,9 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   private var resolution = ModeResolver.resolve(null, null, false)
   private var manualMode: ModeResolver.Mode? = null
   private var lastEarbudsConnected: Boolean? = null
+  /** The owner's places (`LiveConfig`, `setPlaces`) and what they resolve to; Android listens on the phone's microphone. */
+  private var choice = AudioPlaces.Choice.AUTOMATIC
+  private var placed = AudioPlaces.Outcome.AUTOMATIC
   private var turns = TurnTaking()
   private var echoText = EchoText()
   // Talk-over (docs/live-engine.md §4, LiveEngine.swift): the detector, the microphone path's gate, and the
@@ -242,7 +246,10 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     val other = voices[config.otherLanguage.stringValue] ?: return
     val connected = AudioRoutes.earbuds(context()) != null
     lastEarbudsConnected = connected
-    resolution = ModeResolver.resolve(requested(config.outputMode), null, connected)
+    manualMode = null
+    choice = choice(config.englishPlace, config.chinesePlace, config.inputSource, config.ownerLanguage)
+    placed = AudioPlaces.resolve(choice, connected, airpodsMicAvailable = false)
+    resolution = resolveMode(null, connected)
     try {
       owner.start(null) { handler.post { verifyDualRoute() } }
       other.start(null) { handler.post { verifyDualRoute() } }
@@ -289,8 +296,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     val speaker = AudioRoutes.speaker(context())
     when (resolution.mode) {
       ModeResolver.Mode.EARS_AND_SPEAKER -> {
-        owner.setPreferredDevice(earbuds)
-        other.setPreferredDevice(speaker)
+        owner.setPreferredDevice(if (ownerOnPhone) speaker else earbuds)
+        other.setPreferredDevice(if (ownerOnPhone) earbuds else speaker)
         applyPlan(dualAvailable = earbuds != null && speaker != null)
         owner.release()
         other.release()
@@ -329,7 +336,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     if (connected == lastEarbudsConnected) return
     lastEarbudsConnected = connected
     manualMode = null
-    val next = ModeResolver.resolve(requested(config.outputMode), null, connected)
+    placed = AudioPlaces.resolve(choice, connected, airpodsMicAvailable = false)
+    val next = resolveMode(null, connected)
     if (next.mode != resolution.mode) Log.i(TAG, "output mode ${resolution.mode} -> ${next.mode}: ${next.reason}")
     resolution = next
     applyMode()
@@ -337,11 +345,120 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
   }
 
   fun setOutputMode(mode: OutputMode) {
-    val config = config ?: return
+    if (config == null) return
     manualMode = requested(mode)
-    resolution = ModeResolver.resolve(requested(config.outputMode), manualMode, AudioRoutes.earbuds(context()) != null)
+    resolution = resolveMode(manualMode, AudioRoutes.earbuds(context()) != null)
     applyMode()
     if (state == LiveState.LISTENING) enterListening()
+  }
+
+  /** Where each language plays (LiveEngine.swift `setPlaces`); `AIRPODS` listens on the phone's microphone here. */
+  fun setPlaces(english: Place, chinese: Place, input: InputSource) {
+    val config = config ?: return
+    choice = choice(english, chinese, input, config.ownerLanguage)
+    manualMode = null
+    val connected = AudioRoutes.earbuds(context()) != null
+    placed = AudioPlaces.resolve(choice, connected, airpodsMicAvailable = false)
+    resolution = resolveMode(null, connected)
+    Log.i(TAG, "places asked: English $english, Chinese $chinese, input $input -> ${resolution.mode}: ${resolution.reason}")
+    silenceMuted()
+    applyMode()
+    if (state == LiveState.LISTENING) enterListening()
+  }
+
+  /** The owner's places when they decide what plays (not automatic, no one-tap mode over them). */
+  private val activePlaces: AudioPlaces.Outcome? get() = if (manualMode == null && placed.mode != null) placed else null
+  private val ownerOnPhone: Boolean get() = activePlaces?.ownerOnPhone ?: false
+  private val speakerTarget: String? get() = if (ownerOnPhone) config?.ownerLanguage?.stringValue else config?.otherLanguage?.stringValue
+  private fun languageName(target: String?) = if (target?.startsWith("zh") == true) "Chinese" else "English"
+  private val speakerName: String get() = languageName(speakerTarget)
+  private val earName: String get() = languageName(if (ownerOnPhone) config?.otherLanguage?.stringValue else config?.ownerLanguage?.stringValue)
+
+  private fun isMuted(target: String): Boolean {
+    val places = activePlaces ?: return false
+    val config = config ?: return false
+    return if (target == config.ownerLanguage.stringValue) places.owner == AudioPlaces.Place.NONE else places.other == AudioPlaces.Place.NONE
+  }
+
+  /** A voice just given no sound drops what it had queued (its text stays) and leaves the echo rules. */
+  private fun silenceMuted() {
+    for ((target, voice) in voices) {
+      if (!isMuted(target)) continue
+      voice.discard()
+      echoGates.remove(target)
+      talkOverHeld.remove(target)
+    }
+  }
+
+  private fun resolveMode(manual: ModeResolver.Mode?, earbudsConnected: Boolean): ModeResolver.Resolution {
+    val config = config ?: return resolution
+    if (manual != null || choice.isAutomatic) return ModeResolver.resolve(requested(config.outputMode), manual, earbudsConnected)
+    val auto = ModeResolver.resolve(placed.mode, null, earbudsConnected)
+    val mode = placed.mode ?: return auto.copy(reason = if (placed.note.isEmpty()) auto.reason else "${placed.note}. ${auto.reason}")
+    val ears = listOf(placed.owner, placed.other).filter { it.isEar }
+    val buds = when {
+      !earbudsConnected -> ModeResolver.Buds.NONE
+      AudioPlaces.Place.LEFT_EAR in ears && AudioPlaces.Place.RIGHT_EAR in ears -> ModeResolver.Buds.TWO
+      AudioPlaces.Place.LEFT_EAR in ears || AudioPlaces.Place.RIGHT_EAR in ears -> ModeResolver.Buds.ONE
+      else -> ModeResolver.Buds.UNKNOWN
+    }
+    return ModeResolver.Resolution(mode, buds, if (buds == ModeResolver.Buds.UNKNOWN) 0.5 else 1.0, false, placed.note.ifEmpty { "Chosen by you" })
+  }
+
+  private fun choice(english: Place?, chinese: Place?, input: InputSource?, ownerLanguage: LiveLanguage): AudioPlaces.Choice {
+    val ownerIsEnglish = ownerLanguage != LiveLanguage.ZH_HANS
+    val en = place(english)
+    val zh = place(chinese)
+    return AudioPlaces.Choice(if (ownerIsEnglish) en else zh, if (ownerIsEnglish) zh else en,
+      if (input == InputSource.AIRPODS) AudioPlaces.Input.AIRPODS else AudioPlaces.Input.PHONE)
+  }
+
+  private fun place(place: Place?): AudioPlaces.Place = when (place) {
+    Place.LEFTEAR -> AudioPlaces.Place.LEFT_EAR
+    Place.RIGHTEAR -> AudioPlaces.Place.RIGHT_EAR
+    Place.BOTHEARS -> AudioPlaces.Place.BOTH_EARS
+    Place.PHONE -> AudioPlaces.Place.PHONE
+    Place.NONE -> AudioPlaces.Place.NONE
+    Place.AUTO, null -> AudioPlaces.Place.AUTO
+  }
+
+  private fun place(place: AudioPlaces.Place): Place = when (place) {
+    AudioPlaces.Place.LEFT_EAR -> Place.LEFTEAR
+    AudioPlaces.Place.RIGHT_EAR -> Place.RIGHTEAR
+    AudioPlaces.Place.BOTH_EARS -> Place.BOTHEARS
+    AudioPlaces.Place.PHONE -> Place.PHONE
+    AudioPlaces.Place.NONE -> Place.NONE
+    AudioPlaces.Place.AUTO -> Place.AUTO
+  }
+
+  /** Where each voice really plays (the route event's `englishPlaying` / `chinesePlaying`). */
+  private fun playingPlaces(next: OutputPlan, stereo: Boolean): Pair<AudioPlaces.Place, AudioPlaces.Place> {
+    val config = config ?: return AudioPlaces.Place.NONE to AudioPlaces.Place.NONE
+    fun ears(gains: FloatArray) = when {
+      gains.none { it > 0f } -> AudioPlaces.Place.NONE
+      !stereo -> AudioPlaces.Place.BOTH_EARS
+      gains[0] > 0f && gains[1] > 0f -> AudioPlaces.Place.BOTH_EARS
+      gains[0] > 0f -> AudioPlaces.Place.LEFT_EAR
+      else -> AudioPlaces.Place.RIGHT_EAR
+    }
+    fun phone(gains: FloatArray) = if (gains.any { it > 0f }) AudioPlaces.Place.PHONE else AudioPlaces.Place.NONE
+    var owner: AudioPlaces.Place
+    var other: AudioPlaces.Place
+    when (resolution.mode) {
+      ModeResolver.Mode.SPEAKER_TURNS -> { owner = phone(next.ownerGains); other = phone(next.otherGains) }
+      ModeResolver.Mode.EARS_AND_SPEAKER -> {
+        owner = if (ownerOnPhone) phone(next.ownerGains) else ears(next.ownerGains)
+        other = if (ownerOnPhone) ears(next.otherGains) else phone(next.otherGains)
+      }
+      else -> {
+        val earbuds = AudioRoutes.earbuds(context()) != null
+        owner = if (earbuds) ears(next.ownerGains) else phone(next.ownerGains)
+        other = if (earbuds) ears(next.otherGains) else phone(next.otherGains)
+      }
+    }
+    if (isMuted(config.ownerLanguage.stringValue)) owner = AudioPlaces.Place.NONE
+    if (isMuted(config.otherLanguage.stringValue)) other = AudioPlaces.Place.NONE
+    return owner to other
   }
 
   private fun requested(mode: OutputMode): ModeResolver.Mode? = when (mode) {
@@ -380,45 +497,64 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     val otherGain = config.otherGain.toFloat()
     val owner = voices[config.ownerLanguage.stringValue]
     val other = voices[config.otherLanguage.stringValue]
-    val next = if (resolution.mode == ModeResolver.Mode.SPEAKER_TURNS) {
+    val places = activePlaces
+    // The ear voice and the phone voice of earsAndSpeaker (the owner's language on the phone when placed there).
+    val earVoice = if (ownerOnPhone) other else owner
+    val phoneVoice = if (ownerOnPhone) owner else other
+    val earGain = if (ownerOnPhone) otherGain else ownerGain
+    val phoneGain = if (ownerOnPhone) ownerGain else otherGain
+    val stereo = AudioRoutes.earbuds(context())?.channelCounts?.let { it.isEmpty() || it.any { count -> count >= 2 } } ?: false
+    val earPlace = places?.let { if (ownerOnPhone) it.other else it.owner } ?: AudioPlaces.Place.BOTH_EARS
+    val made = if (resolution.mode == ModeResolver.Mode.SPEAKER_TURNS) {
       tier = SpeakerTier.OFF
       tierDetail = ""
       OutputPlan(floatArrayOf(ownerGain, ownerGain), floatArrayOf(otherGain, otherGain), OutputPlan.Mode.BOTH_EARS, false)
     } else if (resolution.mode == ModeResolver.Mode.EARS_AND_SPEAKER) {
       val earbuds = AudioRoutes.earbuds(context())
+      // Made for the ear voice (as owner) and the phone voice (as other), then given to the right voices below.
+      val ear = AudioPlaces.earGains(earPlace, earGain, stereo)
       when {
         dualAvailable -> {
           tier = SpeakerTier.SIMULTANEOUS
           tierDetail = "Earbud and phone speaker play together"
-          OutputPlan(floatArrayOf(ownerGain, ownerGain), floatArrayOf(otherGain, otherGain), OutputPlan.Mode.EARS_AND_SPEAKER, false)
+          OutputPlan(ear, floatArrayOf(phoneGain, phoneGain), OutputPlan.Mode.EARS_AND_SPEAKER, false)
         }
         earbuds != null -> {
-          // One output: the earbud carries English on both channels (fine with a single AirPod).
+          // One output: the earbud carries its language (on both channels, fine with a single AirPod).
           tier = SpeakerTier.UNAVAILABLE
-          tierDetail = (refusedDetail ?: "The phone speaker is not available") + ": English plays in the earbud; Chinese is captions only"
-          owner?.setPreferredDevice(earbuds)
-          other?.setPreferredDevice(null)
-          OutputPlan(floatArrayOf(ownerGain, ownerGain), floatArrayOf(0f, 0f), OutputPlan.Mode.EARS_AND_SPEAKER, true)
+          tierDetail = (refusedDetail ?: "The phone speaker is not available") + ": $earName plays in the earbud; $speakerName is captions only"
+          earVoice?.setPreferredDevice(earbuds)
+          phoneVoice?.setPreferredDevice(null)
+          OutputPlan(ear, floatArrayOf(0f, 0f), OutputPlan.Mode.EARS_AND_SPEAKER, true)
         }
         else -> {
           tier = SpeakerTier.UNAVAILABLE
-          tierDetail = "No earbud connected: Chinese plays from the phone speaker; English is captions only"
-          other?.setPreferredDevice(AudioRoutes.speaker(context()))
-          OutputPlan(floatArrayOf(0f, 0f), floatArrayOf(otherGain, otherGain), OutputPlan.Mode.EARS_AND_SPEAKER, true)
+          tierDetail = "No earbud connected: $speakerName plays from the phone speaker; $earName is captions only"
+          phoneVoice?.setPreferredDevice(AudioRoutes.speaker(context()))
+          OutputPlan(floatArrayOf(0f, 0f), floatArrayOf(phoneGain, phoneGain), OutputPlan.Mode.EARS_AND_SPEAKER, true)
         }
-      }
+      }.let { if (ownerOnPhone) it.copy(ownerGains = it.otherGains, otherGains = it.ownerGains) else it }
     } else {
       tier = SpeakerTier.OFF
       tierDetail = ""
       val requested = if (resolution.mode == ModeResolver.Mode.BOTH_EARS) OutputPlan.Mode.BOTH_EARS else OutputPlan.Mode.SPLIT_EARS
-      val stereo = AudioRoutes.earbuds(context()) != null
-      OutputPlan.make(requested, config.ownerEar == Ear.LEFT, ownerGain, otherGain, false, stereo)
+      OutputPlan.make(requested, places?.ownerLeft ?: (config.ownerEar == Ear.LEFT), ownerGain, otherGain, false, stereo)
     }
+    // No sound for a `none` voice.
+    val next = made.copy(
+      ownerGains = if (places?.owner == AudioPlaces.Place.NONE) floatArrayOf(0f, 0f) else made.ownerGains,
+      otherGains = if (places?.other == AudioPlaces.Place.NONE) floatArrayOf(0f, 0f) else made.otherGains,
+    )
     plan = next
     owner?.setGains(next.ownerGains)
     other?.setGains(next.otherGains)
-    val requestedMode = manualMode?.let(::outputMode) ?: config.outputMode
-    val info = AudioRoutes.info(context(), next, tier, tierDetail, resolution, requestedMode)
+    // The one-tap mode, else the places' mode (automatic when they cannot play now), else `outputMode`.
+    val requestedMode = manualMode?.let(::outputMode)
+      ?: if (!choice.isAutomatic) placed.mode?.let(::outputMode) ?: OutputMode.AUTO else config.outputMode
+    val (ownerPlaying, otherPlaying) = playingPlaces(next, stereo)
+    val ownerIsEnglish = config.ownerLanguage != LiveLanguage.ZH_HANS
+    val info = AudioRoutes.info(context(), next, tier, tierDetail, resolution, requestedMode,
+      english = place(if (ownerIsEnglish) ownerPlaying else otherPlaying), chinese = place(if (ownerIsEnglish) otherPlaying else ownerPlaying))
     route = info
     events.route.emit(info)
   }
@@ -505,11 +641,12 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
     }
   }
 
-  /** Heard from the loudspeaker: both voices in speakerTurns; the other voice in earsAndSpeaker. */
-  private fun isSpeakerVoice(target: String): Boolean = when (resolution.mode) {
+  /** Heard from the loudspeaker: both voices in speakerTurns; the phone's voice in earsAndSpeaker; never a `none` voice. */
+  private fun isSpeakerVoice(target: String): Boolean = !isMuted(target) && when (resolution.mode) {
     ModeResolver.Mode.SPEAKER_TURNS -> true
-    ModeResolver.Mode.EARS_AND_SPEAKER -> target == config?.otherLanguage?.stringValue &&
-      (tier == SpeakerTier.SIMULTANEOUS || (tier == SpeakerTier.UNAVAILABLE && plan?.otherGains?.any { it > 0f } == true))
+    ModeResolver.Mode.EARS_AND_SPEAKER -> target == speakerTarget &&
+      (tier == SpeakerTier.SIMULTANEOUS || (tier == SpeakerTier.UNAVAILABLE &&
+        (if (ownerOnPhone) plan?.ownerGains else plan?.otherGains)?.any { it > 0f } == true))
     else -> false
   }
 
@@ -570,6 +707,8 @@ internal class LiveEngine(private val handler: Handler, private val events: Engi
 
   /** Schedules one translated chunk on its voice (now, or when the guard releases it). */
   private fun play(pcm: ShortArray, target: String, receivedMs: Double) {
+    // A language placed `none`: its text goes on, its voice is not played (nor heard by the echo rules).
+    if (isMuted(target)) return
     val voice = voices[target] ?: return
     val voiced = AudioLevel.voicedSpan(pcm, LiveProtocol.OUTPUT_SAMPLE_RATE)
     val scheduled = voice.enqueue(pcm, voiced, route?.outputLatencyMs ?: 0.0) ?: return

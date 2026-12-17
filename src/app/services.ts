@@ -8,7 +8,8 @@ import { Linking } from 'nitro-ui-core'
 import { createLearningCore, createMmkvStorage, loadDictionary, type LearningCore } from '../core'
 import { createLiveEngine, DEFAULT_LIVE_CONFIG, NativeLiveEngine } from '../live'
 import type { LiveConfig } from '../live/types'
-import { createSettingsStore, useSettingOf, useSettingsOf, type Settings, type SettingsStore } from './settings'
+import { audioChoiceOf, createSettingsStore, useSettingOf, useSettingsOf, type Settings, type SettingsStore } from './settings'
+import { engineAudio, modeOfPlaces } from './audioRoute'
 import { createLiveSession, type LiveSession } from './liveSession'
 import { defaultSpeakerName } from './speakerNames'
 import type { Speech } from './speech'
@@ -62,12 +63,15 @@ export const core: LearningCore = createLearningCore({
 
 /** The engine config for the current settings. */
 export function liveConfig(current: Settings = settingsStore.get()): LiveConfig {
+  // Where each language plays and the microphone (engine contract 2026-12-16), with `outputMode` derived for an engine
+  // that does not read places yet (spread from a value, so it type-checks before and after the spec has them).
+  const { exact: _exact, ...audio } = engineAudio(audioChoiceOf(current), current.ownerEar)
   return {
     ...DEFAULT_LIVE_CONFIG,
     apiKey: current.apiKey,
     ownerEar: current.ownerEar,
-    outputMode: current.outputMode,
     enableClipSaving: current.saveClips,
+    ...audio,
   }
 }
 
@@ -108,11 +112,16 @@ settingsStore.subscribe(() => {
   }
   if (!engine.isRunning) return
   const restart = next.ownerEar !== previous.ownerEar || next.saveClips !== previous.saveClips
-  // A new output mode applies in place (no dropped speech) when the engine can; otherwise it restarts.
-  if (!restart && next.outputMode !== previous.outputMode && engine.setOutputMode(next.outputMode)) return
-  if (restart || next.outputMode !== previous.outputMode) {
-    void engine.stop().then(() => engine.start(liveConfig(next)))
-  }
+  const audioChanged =
+    next.englishPlace !== previous.englishPlace || next.chinesePlace !== previous.chinesePlace || next.inputSource !== previous.inputSource
+  if (!restart && !audioChanged) return
+  // A new Audio choice applies in place, with no dropped speech: through `setPlaces` when the engine has it, else (an
+  // older engine) through `setOutputMode` when both choices are output modes. Otherwise the engine restarts with it.
+  if (!restart && engine.setPlaces(next.englishPlace, next.chinesePlace, next.inputSource)) return
+  const before = modeOfPlaces(audioChoiceOf(previous), previous.ownerEar)
+  const after = modeOfPlaces(audioChoiceOf(next), next.ownerEar)
+  if (!restart && before !== undefined && after !== undefined && engine.setOutputMode(after)) return
+  void engine.stop().then(() => engine.start(liveConfig(next)))
 })
 
 // One sound at a time, natively. While live translation runs, the player shares the live engine's audio

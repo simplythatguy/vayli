@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { createMemorySecureStore } from '../../../app/secureStore'
-import { DEFAULT_SETTINGS, createSettingsStore, type Settings } from '../../../app/settings'
+import { DEFAULT_SETTINGS, audioChoiceOf, audioPatch, createSettingsStore, type Settings } from '../../../app/settings'
 
 function stores() {
   const plain = new Map<string, string>()
@@ -9,8 +9,9 @@ function stores() {
   return { plain, secure, open }
 }
 
-/** Every field Settings writes, with a non-default value. */
-const CHANGES: { [K in keyof Settings]: Settings[K] } = {
+/** The Audio choice's three fields are written together (below); every other field Settings writes, with a non-default value. */
+type Single = Exclude<keyof Settings, 'englishPlace' | 'chinesePlace' | 'inputSource'>
+const CHANGES: { [K in Single]?: Settings[K] } = {
   apiKey: 'AIzaSyD4-test-key-0000000000000007Qx',
   ownerEar: 'right',
   outputMode: 'splitEars',
@@ -22,7 +23,7 @@ const CHANGES: { [K in keyof Settings]: Settings[K] } = {
 }
 
 describe('settings store round trip (what every Settings page writes)', () => {
-  for (const key of Object.keys(CHANGES) as (keyof Settings)[]) {
+  for (const key of Object.keys(CHANGES) as Single[]) {
     test(`${key} takes effect at once and survives a relaunch`, () => {
       const s = stores()
       const first = s.open()
@@ -45,6 +46,17 @@ describe('settings store round trip (what every Settings page writes)', () => {
     store.set({ apiKey: '' })
     expect(s.secure.map.size).toBe(0)
     expect(s.open().get().apiKey).toBe('')
+  })
+
+  test('the Audio choice takes effect at once and survives a relaunch', () => {
+    const s = stores()
+    const first = s.open()
+    const choice = { english: 'bothEars', chinese: 'none', input: 'airpods' } as const
+    first.set(audioPatch(choice, 'left'))
+    expect(audioChoiceOf(first.get())).toEqual(choice)
+    expect(audioChoiceOf(s.open().get())).toEqual(choice)
+    // No output mode plays a silent language: older engines are told `auto`.
+    expect(s.open().get().outputMode).toBe('auto')
   })
 
   test('defaults: left ear, automatic output, sound it out, no HSK words, clips saved', () => {

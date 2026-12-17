@@ -3,6 +3,7 @@
 import { device } from './device'
 import type { AudioRouteInfo, LiveEngineKind, LiveIssue, LiveState, RouteWarning } from '../live/types'
 import type { EarMode, IconName, ListenState } from '../ui'
+import type { RouteWithPlaces } from './audioRoute'
 
 /** What a press on the listen control or a notice's text button does. */
 export type LiveAction = 'toggle' | 'addKey' | 'allowMic' | 'openSettings' | 'openBluetooth' | 'retry'
@@ -111,6 +112,9 @@ export function earMode(snapshot: Pick<LiveSnapshot, 'kind' | 'route'>): EarMode
 
 /** A route warning that matters for the mode playing. Turn by turn needs no AirPods; a single AirPod for English needs no stereo. */
 function relevantWarning(route: AudioRouteInfo): RouteWarning {
+  // The engine knows the AirPods are connected while the phone speaker plays (it sent it to the speaker itself, or a
+  // language plays there by choice): nothing to connect (engine contract 2026-12-16, `earbudsConnected`).
+  if (route.warning === 'notHeadphones' && (route as RouteWithPlaces).earbudsConnected === true) return 'none'
   switch (route.activeMode) {
     case 'speakerTurns':
       return 'none'

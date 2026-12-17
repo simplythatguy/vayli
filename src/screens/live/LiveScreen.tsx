@@ -14,7 +14,9 @@ import type { LiveSession, Store, SuggestionData } from '../../app/liveSession'
 import { device } from '../../app/device'
 import { openRoute, openSettings, useAppNavigation } from '../../app/navigation'
 import { ROOMMATE_SPEAKER } from '../../app/liveFeed'
-import { DEFAULT_QUICK_VIEW } from '../../app/settings'
+import { DEFAULT_QUICK_VIEW, audioPatch, createSettingsStore, type SettingsStore } from '../../app/settings'
+import { createMemorySecureStore } from '../../app/secureStore'
+import { audioContext, spotOf, type RouteWithPlaces, type Spot } from '../../app/audioRoute'
 import { renamedSpeakers } from '../../app/speakerNames'
 import type { LearningCore } from '../../core'
 import { appEvents, core, flushLearning, live, openExternal, settings, speakerName, useSetting } from '../../app/services'
@@ -50,6 +52,7 @@ import { Feed } from './Feed'
 import { SpeakerRename } from './SpeakerRename'
 import { createFixtureSession, isLiveFixture, type FixtureScreen } from './fixtures'
 import { WordSheet, type WordSheetTarget } from './WordSheet'
+import { AudioSheet } from './AudioSheet'
 
 function useStore<T>(store: Store<T>): T {
   return useSyncExternalStore(store.subscribe, store.get)
@@ -72,8 +75,20 @@ const routeRow = (): Readonly<Record<EarMode, { label: string; icon: IconName }>
   demo: { label: 'Demo conversation', icon: 'phoneSpeaker' },
 })
 
-function menuFor(mode: EarMode): readonly MenuItem[] {
-  return [{ key: 'Route', ...routeRow()[mode] }, ...PLACES]
+/** A language set to no sound changes what the route row says: the one that plays, or nothing. */
+function silentRow(places: { readonly english: Spot; readonly chinese: Spot } | undefined): { label: string; icon: IconName } | undefined {
+  if (places === undefined) return undefined
+  const en = places.english === 'none'
+  const zh = places.chinese === 'none'
+  if (en && zh) return { label: 'No sound', icon: 'noSound' }
+  if (zh) return { label: 'English only', icon: places.english === 'phone' ? 'phoneSpeaker' : 'earLeft' }
+  if (en) return { label: '中文 only', icon: places.chinese === 'phone' ? 'phoneSpeaker' : 'route' }
+  return undefined
+}
+
+function menuFor(mode: EarMode, places?: { readonly english: Spot; readonly chinese: Spot }): readonly MenuItem[] {
+  const row = (mode === 'demo' ? undefined : silentRow(places)) ?? routeRow()[mode]
+  return [{ key: 'Route', ...row }, ...PLACES]
 }
 
 /** How long the ear row shows after the route changes. */
@@ -155,6 +170,10 @@ function EarRow({ session, mode, guessed, onPress, ear, always, reason }: { sess
   const ears = useStore(session.ears)
   const ownerEar = useSetting('ownerEar')
   const correct = useCallback(() => session.correctBuds(), [session])
+  const route = useSyncExternalStore(session.snapshot.subscribe, () => session.snapshot.get().route) as RouteWithPlaces | undefined
+  // Where each language actually plays (the engine's places, or its mode on an older engine).
+  const ctx = audioContext(route, ear ?? ownerEar)
+  const places = route === undefined ? undefined : { english: spotOf(ctx.playing.english, ctx), chinese: spotOf(ctx.playing.chinese, ctx) }
   const routeKey = useSyncExternalStore(session.snapshot.subscribe, () => routeKeyOf(session))
   const [recent, setRecent] = useState(false)
   useEffect(() => {
@@ -186,6 +205,7 @@ function EarRow({ session, mode, guessed, onPress, ear, always, reason }: { sess
             ownerEar={ear ?? ownerEar}
             englishActive={ears.english}
             chineseActive={ears.chinese}
+            {...(places === undefined ? {} : { places })}
             onPress={onPress}
             {...(guessed ? { onCorrect: correct } : {})}
           />
@@ -272,15 +292,33 @@ export function LiveScreen({ route }: LiveScreenProps) {
   )
 }
 
+/** A fixture's Audio choice lives in its own memory store, so screenshots never change the owner's settings. */
+function fixtureSettings(fixture: FixtureScreen | undefined): SettingsStore {
+  const map = new Map<string, string>()
+  const store = createSettingsStore({ getString: (k) => map.get(k), set: (k, v) => void map.set(k, v) }, createMemorySecureStore())
+  if (fixture?.audio !== undefined) store.set(audioPatch(fixture.audio, 'left'))
+  return store
+}
+
 function Live({ session, learning, fixture }: { session: LiveSession; learning: LearningCore; fixture: FixtureScreen | undefined }) {
   const c = useColors()
+  const audioSettings = useMemo(() => (fixture === undefined ? settings : fixtureSettings(fixture)), [fixture])
+  const [audioOpen, setAudioOpen] = useState(fixture?.audioOpen ?? false)
+  const closeAudio = useCallback(() => setAudioOpen(false), [])
   const navigation = useAppNavigation()
   const insets = useSafeAreaInsets()
   const view = useStore(session.view)
   // The system text size scales the transcript (capped, TRANSCRIPT_SCALE). A change remounts the feed once.
   const textScale = useTextScale(appEvents)
   setTranscriptTextScale(textScale)
-  const kind = useStore(session.snapshot).kind
+  const snap = useStore(session.snapshot)
+  const kind = snap.kind
+  const menuOwnerEar = useSetting('ownerEar')
+  const menuPlaces = useMemo(() => {
+    if (snap.route === undefined) return undefined
+    const ctx = audioContext(snap.route as RouteWithPlaces, menuOwnerEar)
+    return { english: spotOf(ctx.playing.english, ctx), chinese: spotOf(ctx.playing.chinese, ctx) }
+  }, [snap.route, menuOwnerEar])
   const settingAid = useSetting('readingAid')
   // Quick view (14): three toggles at the top of the ⋯ menu; the choice persists and applies to History too.
   const storedView = useSetting('view') ?? DEFAULT_QUICK_VIEW
@@ -416,12 +454,12 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
     (key: string) => {
       setMenuOpen(false)
       if (key === 'Settings') openSettings(navigation)
-      else if (key === 'Route') openSettings(navigation, 'Output')
+      else if (key === 'Route') setAudioOpen(true)
       else openRoute(navigation, key)
     },
     [navigation],
   )
-  const openEarSetting = useCallback(() => openSettings(navigation, 'Output'), [navigation])
+  const openEarSetting = useCallback(() => setAudioOpen(true), [])
 
   const barBottom = insets.bottom + size.bottomBarLift
   const micNeeded = view.page === 'micNeeded'
@@ -505,7 +543,7 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
 
       <Menu
         visible={menuOpen}
-        items={menuFor(view.ears)}
+        items={menuFor(view.ears, menuPlaces)}
         onChoose={choose}
         onClose={closeMenu}
         top={quickRow}
@@ -521,6 +559,7 @@ function Live({ session, learning, fixture }: { session: LiveSession; learning: 
         </View>
       ) : null}
       <WordSheet target={sheet} onClose={closeSheet} {...(fixture?.sheetSaved ? { forceSaved: true } : {})} />
+      <AudioSheet visible={audioOpen} onClose={closeAudio} session={session} settings={audioSettings} />
       </Reveal>
     </View>
   )

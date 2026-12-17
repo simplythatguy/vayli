@@ -290,6 +290,107 @@ do {
   check(fixed.mode == .bothEars && !fixed.isGuess, "explicit mode kept")
 }
 
+// AudioPlaces: which pairs of places play (BRIEF-AUDIO contract), what each resolves to, and the plan for it.
+do {
+  typealias P = AudioPlaces.Place
+  let places: [P] = [.auto, .leftEar, .rightEar, .bothEars, .phone, .none]
+  let concrete: [P] = [.leftEar, .rightEar, .bothEars, .phone, .none]
+  func ok(_ a: P, _ b: P, _ input: AudioPlaces.Input = .phone) -> Bool { AudioPlaces.isSupported(.init(owner: a, other: b, input: input)) }
+  // Phone microphone: both auto; L+R and R+L; both in both ears; ears with the phone either way; both on the phone; none with anything.
+  var expected = Set<String>(["auto auto", "leftEar rightEar", "rightEar leftEar", "bothEars bothEars", "phone phone"])
+  for ear in [P.leftEar, .rightEar, .bothEars] { expected.insert("\(ear) phone"); expected.insert("phone \(ear)") }
+  for place in concrete { expected.insert("none \(place)"); expected.insert("\(place) none") }
+  var supported = Set<String>()
+  for a in places { for b in places where ok(a, b) { supported.insert("\(a) \(b)") } }
+  check(supported == expected, "phone microphone: the 20 supported pairs exactly: extra \(supported.subtracting(expected)), missing \(expected.subtracting(supported))")
+  var withAirPods = Set<String>()
+  for a in places { for b in places where ok(a, b, .airpods) { withAirPods.insert("\(a) \(b)") } }
+  check(withAirPods == ["bothEars bothEars", "bothEars none", "none bothEars", "none none"], "AirPods microphone: both ears or none only: \(withAirPods.sorted())")
+
+  func resolve(_ a: P, _ b: P, _ input: AudioPlaces.Input = .phone, earbuds: Bool = true, mic: Bool = true) -> AudioPlaces.Outcome {
+    AudioPlaces.resolve(.init(owner: a, other: b, input: input), earbudsConnected: earbuds, airpodsMicAvailable: mic)
+  }
+  check(resolve(.auto, .auto) == .automatic, "both auto is automatic")
+  let unsupported = resolve(.leftEar, .bothEars)
+  check(unsupported.mode == nil && unsupported.input == .phone && unsupported.note.contains("can't play"), "an unsupported pair plays automatically and says so")
+  check(resolve(.auto, .phone).mode == nil && !resolve(.auto, .phone).note.isEmpty, "one place auto alone is not supported")
+  check(resolve(.auto, .auto, .airpods).mode == nil && resolve(.auto, .auto, .airpods).input == .phone, "automatic listens on the phone")
+  // Modes.
+  check(resolve(.bothEars, .phone).mode == .earsAndSpeaker && !resolve(.bothEars, .phone).ownerOnPhone, "English in the ears, Chinese on the phone")
+  check(resolve(.phone, .leftEar).mode == .earsAndSpeaker && resolve(.phone, .leftEar).ownerOnPhone, "the swap: the owner's language on the phone")
+  check(resolve(.leftEar, .rightEar).mode == .splitEars && resolve(.leftEar, .rightEar).ownerLeft, "left and right")
+  check(resolve(.rightEar, .leftEar).mode == .splitEars && !resolve(.rightEar, .leftEar).ownerLeft, "right and left")
+  check(resolve(.bothEars, .bothEars).mode == .bothEars, "both in both ears")
+  check(resolve(.phone, .phone).mode == .speakerTurns, "both on the phone take turns")
+  check(resolve(.none, .phone).mode == .speakerTurns && resolve(.phone, .none).mode == .speakerTurns, "one voice on the phone still takes turns")
+  check(resolve(.none, .leftEar).mode == .splitEars && !resolve(.none, .leftEar).ownerLeft, "Chinese alone in the left ear")
+  check(resolve(.rightEar, .none).mode == .splitEars && !resolve(.rightEar, .none).ownerLeft, "English alone in the right ear")
+  check(resolve(.bothEars, .none).mode == .bothEars && resolve(.none, .none).mode == .bothEars, "one or no voice in both ears")
+  // What is connected.
+  let noBuds = resolve(.leftEar, .phone, earbuds: false)
+  check(noBuds.mode == nil && noBuds.note.contains("AirPods aren't connected"), "an ear place without earbuds plays automatically until they connect")
+  check(resolve(.phone, .none, earbuds: false).mode == .speakerTurns, "the phone needs no earbuds")
+  check(resolve(.none, .none, earbuds: false).mode == .bothEars, "no sound needs no earbuds")
+  let call = resolve(.bothEars, .none, .airpods)
+  check(call.mode == .bothEars && call.input == .airpods && call.note.isEmpty, "the AirPods microphone")
+  let noMic = resolve(.bothEars, .bothEars, .airpods, mic: false)
+  check(noMic.mode == .bothEars && noMic.input == .phone && noMic.note.contains("phone listens"), "no AirPods microphone: the phone listens, the places stay")
+  let nothing = resolve(.bothEars, .none, .airpods, earbuds: false, mic: false)
+  check(nothing.mode == nil && nothing.input == .phone && nothing.note.contains("phone listens") && nothing.note.contains("aren't connected"), "AirPods gone: both reasons")
+
+  // Plans for the places.
+  let stereo = OutputPlan.Port(kind: .earbuds, channels: 2)
+  let mono = OutputPlan.Port(kind: .earbuds, channels: 1)
+  let speaker = OutputPlan.Port(kind: .speaker, channels: 1)
+  let dual = OutputPlan.make(ports: [speaker, mono], requested: .earsAndSpeaker, ownerLeft: true, ownerGain: 0.9, otherGain: 0.7)
+  check(dual.ownerGains == [0, 0.9] && dual.otherGains == [0.7, 0], "dual route: English in the earbud, Chinese on the speaker")
+  // The swap is made with the gains exchanged, then the voices exchanged (LiveEngine.applyPlan).
+  let swapped = OutputPlan.make(ports: [speaker, mono], requested: .earsAndSpeaker, ownerLeft: true, ownerGain: 0.7, otherGain: 0.9).swappingVoices()
+  check(swapped.ownerGains == [0.9, 0] && swapped.otherGains == [0, 0.7], "the swap: English on the speaker at its own gain, Chinese in the earbud")
+  check(AudioPlaces.playing(swapped.ownerGains, ports: [speaker, mono]) == .phone && AudioPlaces.playing(swapped.otherGains, ports: [speaker, mono]) == .bothEars,
+        "the swap reads as English phone, Chinese in the (mono) earbud")
+  let one = OutputPlan(channelCount: 2, ownerGains: [1, 1], otherGains: [1, 1], activeMode: .earsAndSpeaker, isDualUnavailable: false)
+  let left = one.keeping(ownerVoice: true, toLeft: true, ports: [stereo])
+  check(left.ownerGains == [1, 0] && left.otherGains == [1, 1], "switching tier: English kept to the left bud")
+  check(one.keeping(ownerVoice: false, toLeft: false, ports: [stereo]).otherGains == [0, 1], "Chinese kept to the right bud")
+  check(dual.keeping(ownerVoice: true, toLeft: true, ports: [speaker, mono]) == dual, "a mono earbud has no side to keep")
+  check(one.keeping(ownerVoice: true, toLeft: true, ports: [speaker]) == one, "the speaker alone has no side")
+  let muted = OutputPlan.make(ports: [stereo], requested: .bothEars, ownerLeft: true, ownerGain: 1, otherGain: 1).muting(owner: false, other: true)
+  check(muted.ownerGains == [1, 1] && muted.otherGains == [0, 0], "Chinese placed none plays nowhere")
+  let split = OutputPlan.make(ports: [stereo], requested: .splitEars, ownerLeft: resolve(.none, .leftEar).ownerLeft, ownerGain: 1, otherGain: 1)
+  check(AudioPlaces.playing(split.otherGains, ports: [stereo]) == .leftEar, "Chinese alone, left ear")
+  // Where each voice reads as playing.
+  check(AudioPlaces.playing([1, 0], ports: [stereo]) == .leftEar && AudioPlaces.playing([0, 1], ports: [stereo]) == .rightEar, "sides")
+  check(AudioPlaces.playing([1, 1], ports: [stereo]) == .bothEars && AudioPlaces.playing([0, 0], ports: [stereo]) == .none, "both and none")
+  check(AudioPlaces.playing([1], ports: [mono]) == .bothEars, "one hands-free AirPod (mono) is both ears")
+  check(AudioPlaces.playing([1, 1], ports: [OutputPlan.Port(kind: .speaker, channels: 2)]) == .phone, "the loudspeaker is the phone")
+  check(AudioPlaces.playing([0], ports: [speaker]) == .none, "silent on the speaker")
+  check(AudioPlaces.playing([1], ports: [OutputPlan.Port(kind: .receiver, channels: 1)]) == .phone, "the receiver is the phone too")
+}
+
+// EarbudPresence: the engine's own loudspeaker override does not read as "AirPods gone" (the owner's first phone run).
+do {
+  var presence = EarbudPresence()
+  check(presence.connected(onRoute: true, headsetListed: false), "AirPods playing over A2DP")
+  // Before the fix (A2DP only, nothing remembered): the switch to the speaker showed the speaker alone, no headset input.
+  presence.override(true, connectedNow: true)
+  check(presence.connected(onRoute: false, headsetListed: false), "speaker forced by the engine, hands-free not listed: still connected")
+  check(presence.connected(onRoute: false, headsetListed: true), "with the hands-free listing: connected whatever the memory")
+  presence.override(true, connectedNow: false)
+  check(presence.connected(onRoute: false, headsetListed: false), "asking again while forced keeps what was connected first")
+  presence.deviceLeft()
+  check(!presence.connected(onRoute: false, headsetListed: false), "a device left while forced: the remembered AirPods may be it")
+  check(presence.connected(onRoute: false, headsetListed: true), "unless the headset is still listed")
+  presence.override(false, connectedNow: false)
+  check(!presence.connected(onRoute: false, headsetListed: false), "not forced: only the route and the listing count")
+  // Ting started before the bud was in: speaker turns force the speaker with nothing connected; the bud then appears
+  // as a listed headset input (hands-free allowed) or on the route.
+  var late = EarbudPresence()
+  late.override(true, connectedNow: false)
+  check(!late.connected(onRoute: false, headsetListed: false), "started with no AirPods")
+  check(late.connected(onRoute: false, headsetListed: true), "the bud put in while the speaker is forced is seen")
+}
+
 // TurnTaking: hold while someone talks, then oldest waiting speech first.
 do {
   var turns = TurnTaking()

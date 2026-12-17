@@ -66,8 +66,18 @@ describe('Settings rows for the screen reader', () => {
     const main = elements(await mount('Settings')).map(spoken)
     expect(main).toContain('Spelling, Sound it out')
     expect(main.find((s) => s.startsWith('Latency'))).toMatch(/^Latency, [\d.]+ s behind$/)
+    // Settings › Audio: each place is one stop that names its language and place; the microphones say what they do.
     const output = elements(await mount('SettingsOutput')).map(spoken)
-    expect(output).toContain('One AirPod each, English in your left ear, Chinese in the right')
+    expect(output).toEqual([
+      'Back', 'Audio', 'Automatic, on',
+      'English, plays in your AirPod', 'English, plays from the iPhone', 'English, no sound',
+      'Chinese, plays in the other AirPod', 'Chinese, plays from the iPhone', 'Chinese, no sound',
+      'Listen with the iPhone', 'Listen with the AirPod',
+    ])
+    // Where each plays now is the selected one (the fixture route plays one AirPod each).
+    const audio = elements(await mount('SettingsOutput'))
+    const selected = audio.filter((h) => (h.props.accessibilityState as { selected?: boolean } | undefined)?.selected === true).map(spoken)
+    expect(selected).toEqual(['English, plays in your AirPod', 'Chinese, plays in the other AirPod', 'Listen with the iPhone'])
   })
 
   test('Data and privacy: "Save audio clips" is one stop, the row, and the switch inside it is not a second one', async () => {

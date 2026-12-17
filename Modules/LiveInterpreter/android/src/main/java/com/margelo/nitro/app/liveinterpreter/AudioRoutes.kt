@@ -34,6 +34,7 @@ internal object AudioRoutes {
   fun info(
     context: Context, plan: OutputPlan?, tier: SpeakerTier = SpeakerTier.OFF, tierDetail: String = "",
     resolution: ModeResolver.Resolution? = null, requested: OutputMode = OutputMode.AUTO,
+    english: Place = Place.NONE, chinese: Place = Place.NONE,
   ): AudioRouteInfo {
     val mono = isMonoAudioEnabled(context)
     val ears = earbuds(context)
@@ -76,6 +77,8 @@ internal object AudioRoutes {
       kind, names.ifEmpty { main?.productName?.toString() ?: "" }, stereo, mono, latencyMs, warning, mode, false,
       tier, tierDetail, 0.0, buds, resolution?.confidence ?: 0.0, requested, resolution?.isGuess ?: false, resolution?.reason ?: "",
       null, false,
+      // Android has no AirPods-microphone path: `inputSource` `airpods` listens on the phone.
+      ears != null, false, english, chinese, InputSource.PHONE,
     )
   }
 }

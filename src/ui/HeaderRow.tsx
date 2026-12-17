@@ -24,9 +24,11 @@ export interface HeaderRowProps {
   readonly insetTop?: boolean
   /** Replaces the title (history search puts its field here). */
   readonly children?: ReactNode
+  /** A text control at the row's end, on the title's first line (Settings › Audio's Automatic). */
+  readonly end?: ReactNode
 }
 
-export const HeaderRow = memo(function HeaderRow({ title, onBack, trailing, insetTop = true, children }: HeaderRowProps) {
+export const HeaderRow = memo(function HeaderRow({ title, onBack, trailing, insetTop = true, children, end }: HeaderRowProps) {
   const c = useColors()
   const insets = useSafeAreaInsets()
   // The title's first line at the current text size: the back and trailing buttons sit on it when the title wraps.
@@ -61,6 +63,7 @@ export const HeaderRow = memo(function HeaderRow({ title, onBack, trailing, inse
           </Text>
         )}
       </View>
+      {end !== undefined ? onFirstLine(end) : null}
       {trailing !== undefined ? onFirstLine(<IconButton icon={trailing.icon} label={trailing.label} onPress={trailing.onPress} />) : null}
     </View>
   )

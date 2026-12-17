@@ -61,4 +61,33 @@ struct OutputPlan: Equatable {
     other[ownerLeft ? right : left] = otherGain
     return OutputPlan(channelCount: total, ownerGains: owner, otherGains: other, activeMode: .splitEars, isDualUnavailable: false)
   }
+
+  /// The same channels with the two voices exchanged (the owner's language on the phone in `earsAndSpeaker`).
+  func swappingVoices() -> OutputPlan {
+    OutputPlan(channelCount: channelCount, ownerGains: otherGains, otherGains: ownerGains, activeMode: activeMode, isDualUnavailable: isDualUnavailable)
+  }
+
+  /// A voice whose place is `none` plays nowhere.
+  func muting(owner: Bool, other: Bool) -> OutputPlan {
+    OutputPlan(channelCount: channelCount,
+               ownerGains: owner ? ownerGains.map { _ in 0 } : ownerGains,
+               otherGains: other ? otherGains.map { _ in 0 } : otherGains,
+               activeMode: activeMode, isDualUnavailable: isDualUnavailable)
+  }
+
+  /// Keeps one voice to one side of a stereo earbud port (`left`: its first channel). A mono earbud port (one AirPod
+  /// in hands-free) and the other ports are left as they are.
+  func keeping(ownerVoice: Bool, toLeft left: Bool, ports: [Port]) -> OutputPlan {
+    var start = 0
+    var gains = ownerVoice ? ownerGains : otherGains
+    for port in ports {
+      let count = max(1, port.channels)
+      if port.kind == .earbuds && count >= 2 && start + 1 < gains.count {
+        gains[left ? start + 1 : start] = 0
+      }
+      start += count
+    }
+    return OutputPlan(channelCount: channelCount, ownerGains: ownerVoice ? gains : ownerGains, otherGains: ownerVoice ? otherGains : gains,
+                      activeMode: activeMode, isDualUnavailable: isDualUnavailable)
+  }
 }

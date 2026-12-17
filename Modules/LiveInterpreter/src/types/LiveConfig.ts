@@ -1,6 +1,8 @@
 import type { Ear } from './Ear'
+import type { InputSource } from './InputSource'
 import type { LiveLanguage } from './LiveLanguage'
 import type { OutputMode } from './OutputMode'
+import type { Place } from './Place'
 import type { ReactionConfig } from './ReactionConfig'
 
 /**
@@ -22,8 +24,17 @@ export interface LiveConfig {
   ownerGain: number
   /** Linear gain 0…2 for the other ear. */
   otherGain: number
-  /** Where each translation plays (see {@linkcode OutputMode}). */
+  /**
+   * Where each translation plays (see {@linkcode OutputMode}). Used when both places are `auto`; otherwise set it to
+   * the mode the places make, for older engines.
+   */
   outputMode: OutputMode
+  /** Where the English voice plays (see {@linkcode Place}); absent means `auto`. */
+  englishPlace?: Place
+  /** Where the Chinese voice plays (see {@linkcode Place}); absent means `auto`. */
+  chinesePlace?: Place
+  /** Which microphone listens (see {@linkcode InputSource}); absent means `phone`. */
+  inputSource?: InputSource
   /** Keep a rolling buffer of microphone audio so `saveClip` can export utterances. */
   enableClipSaving: boolean
   /** Upload chunk length in milliseconds (20…100). */

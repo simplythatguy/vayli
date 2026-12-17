@@ -15,6 +15,7 @@ import { createLearningCore, createMemoryStorage, loadDictionary, type LearningC
 import type { SpeakerDecision } from 'app-speakerid'
 import type { AudioRouteInfo, LiveEvent } from '../../live/types'
 import type { ReadingAid } from '../../theme/tokens'
+import type { AudioChoice, RouteWithPlaces } from '../../app/audioRoute'
 
 export const LIVE_FIXTURES = [
   'live-01-listening-empty',
@@ -62,6 +63,15 @@ export const LIVE_FIXTURES = [
   // paragraph with the owner known; the back-and-forth with the owner not known, so "This is me" moves).
   'voices-para',
   'voices-back-stream',
+  // The Audio sheet (design B, docs/design/mockups/output-visual/b-language-rows): one AirPod on Automatic (a guess),
+  // two AirPods after a correction, no AirPods, 中文 set to no sound, listening with the AirPod.
+  'audio-01-one-airpod-auto',
+  'audio-02-two-airpods-corrected',
+  'audio-03-no-airpods',
+  'audio-04-chinese-silent',
+  'audio-05-airpod-mic',
+  // The ear row with 中文 set to no sound (the sheet closed).
+  'route-chinese-silent',
 ] as const
 export type LiveFixtureName = (typeof LIVE_FIXTURES)[number]
 
@@ -116,6 +126,10 @@ export interface FixtureScreen {
   readonly holdWord?: string
   /** The ear row shows (the route just changed). */
   readonly earRow?: boolean
+  /** The Audio sheet is open. */
+  readonly audioOpen?: boolean
+  /** The Audio choice the sheet shows (a memory store; Automatic when absent). */
+  readonly audio?: AudioChoice
 }
 
 export interface Line {
@@ -170,6 +184,12 @@ const ROUTE_OK: AudioRouteInfo = {
 const ROUTE_TURNS: AudioRouteInfo = {
   ...ROUTE_OK, output: 'speaker', outputName: 'Speaker', outputLatencyMs: 20, warning: 'notHeadphones', activeMode: 'speakerTurns',
   speakerTier: 'off', budsInEar: 'none', requestedMode: 'auto',
+}
+
+/** A route with the engine contract's newer fields (2026-12-16): AirPods connected and where each language plays. */
+function withPlaces(route: AudioRouteInfo, english: RouteWithPlaces['englishPlaying'], chinese: RouteWithPlaces['chinesePlaying']): RouteWithPlaces {
+  const buds = route.output === 'airpods'
+  return { ...route, earbudsConnected: buds, airpodsMicAvailable: buds, englishPlaying: english, chinesePlaying: chinese }
 }
 
 function fixedStore<T>(value: T): Store<T> {
@@ -585,6 +605,42 @@ export function createFixtureSession(name: LiveFixtureName): { session: LiveSess
       lines = [WHAT]
       activity = { silent: false, conversation: true }
       level = 0.6
+      break
+    case 'audio-01-one-airpod-auto':
+      lines = [DINNER, YOU]
+      ears = { english: true, chinese: false }
+      snapshot = { ...snapshot, route: withPlaces({ ...ROUTE_OK, budsInEar: 'unknown', budsConfidence: 0.5, requestedMode: 'auto', isModeGuess: true }, 'bothEars', 'phone') }
+      screen = { audioOpen: true, earRow: true }
+      break
+    case 'audio-02-two-airpods-corrected':
+      lines = [DINNER, YOU]
+      ears = { english: false, chinese: true }
+      snapshot = { ...snapshot, route: withPlaces({ ...ROUTE_OK, activeMode: 'splitEars', speakerTier: 'off', budsInEar: 'two', requestedMode: 'splitEars' }, 'leftEar', 'rightEar') }
+      screen = { audioOpen: true, earRow: true, audio: { english: 'leftEar', chinese: 'rightEar', input: 'phone' } }
+      break
+    case 'audio-03-no-airpods':
+      lines = [DINNER, YOU]
+      ears = { english: false, chinese: true }
+      snapshot = { ...snapshot, route: { ...withPlaces(ROUTE_TURNS, 'phone', 'phone'), earbudsConnected: false, airpodsMicAvailable: false } }
+      screen = { audioOpen: true, earRow: true }
+      break
+    case 'audio-04-chinese-silent':
+      lines = [DINNER, YOU]
+      ears = { english: true, chinese: false }
+      snapshot = { ...snapshot, route: withPlaces({ ...ROUTE_OK, activeMode: 'earsAndSpeaker' }, 'bothEars', 'none') }
+      screen = { audioOpen: true, earRow: true, audio: { english: 'bothEars', chinese: 'none', input: 'phone' } }
+      break
+    case 'route-chinese-silent':
+      lines = [DINNER, YOU]
+      ears = { english: true, chinese: false }
+      snapshot = { ...snapshot, route: withPlaces({ ...ROUTE_OK, activeMode: 'earsAndSpeaker' }, 'bothEars', 'none') }
+      screen = { earRow: true, audio: { english: 'bothEars', chinese: 'none', input: 'phone' } }
+      break
+    case 'audio-05-airpod-mic':
+      lines = [DINNER, YOU]
+      ears = { english: true, chinese: false }
+      snapshot = { ...snapshot, route: withPlaces({ ...ROUTE_OK, activeMode: 'bothEars', warning: 'bluetoothHandsFree', isStereo: false, speakerTier: 'off' }, 'bothEars', 'none') }
+      screen = { audioOpen: true, earRow: true, audio: { english: 'bothEars', chinese: 'none', input: 'airpods' } }
       break
     case 'sheet-01-word':
       lines = [DINNER, YES, PORK]

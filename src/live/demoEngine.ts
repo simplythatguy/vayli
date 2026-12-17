@@ -9,7 +9,7 @@ import { lineMeter, METER_FRAME_MS, type MeterFrame } from './demoMeter'
 import { DEMO_SCRIPT, type DemoLine } from './demoScript'
 import { LiveListeners } from './listeners'
 import { summarize, type StageSample } from './stats'
-import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEvent, LiveLanguage, MeterEvent, OutputMode } from './types'
+import type { AudioRouteInfo, InputSource, LatencySummary, LiveConfig, LiveEngine, LiveEvent, LiveLanguage, MeterEvent, OutputMode, Place } from './types'
 
 export type DemoOptions = {
   /** Multiplies every delay; tests use a small value to run the script quickly. */
@@ -44,6 +44,7 @@ export class DemoLiveEngine implements LiveEngine {
   private samples: StageSample[] = []
   private config: LiveConfig | undefined
   private manualMode: OutputMode | undefined
+  private places: DemoPlaces = AUTOMATIC
   private counter = 0
   private speakingUntil = 0
   private ownerEarUntil = 0
@@ -59,6 +60,8 @@ export class DemoLiveEngine implements LiveEngine {
   start(config: LiveConfig): Promise<void> {
     this.clear()
     this.config = config
+    this.manualMode = undefined
+    this.places = { english: config.englishPlace ?? 'auto', chinese: config.chinesePlace ?? 'auto', input: config.inputSource ?? 'phone' }
     this.emit({ type: 'state', event: { state: 'connecting', issue: 'none', detail: 'Demo', timestampMs: now() } })
     this.emit({ type: 'route', event: this.getRoute() })
     return new Promise((resolve) => {
@@ -97,10 +100,15 @@ export class DemoLiveEngine implements LiveEngine {
     return summarize(this.samples)
   }
 
+  /** The demo has AirPods (with their microphone) connected; the places play as the native engine would play them. */
   getRoute(): AudioRouteInfo {
-    const requested = this.manualMode ?? this.config?.outputMode ?? 'auto'
+    const chosen = this.manualMode === undefined ? placedMode(this.places) : undefined
+    const rejected = this.manualMode === undefined && !isAutomatic(this.places) && chosen === undefined
+    const requested = this.manualMode ?? chosen ?? (rejected ? 'auto' : this.config?.outputMode ?? 'auto')
     const guessed = requested === 'auto'
     const activeMode: OutputMode = guessed ? 'earsAndSpeaker' : requested
+    const playing = chosen === undefined ? playingFor(activeMode, this.config?.ownerEar ?? 'left') : { english: this.places.english, chinese: this.places.chinese }
+    const reason = guessed ? 'AirPods connected; how many are in is unknown, so one is assumed' : 'Chosen by you'
     return {
       output: 'airpods', outputName: 'AirPods (demo)', isStereo: true, isMonoAudioEnabled: false,
       outputLatencyMs: 180, warning: 'none', activeMode, isEchoCancelledInput: false,
@@ -108,7 +116,9 @@ export class DemoLiveEngine implements LiveEngine {
       speakerTierDetail: 'Demo conversation', routeSwitchMs: 0,
       budsInEar: guessed ? 'unknown' : activeMode === 'splitEars' ? 'two' : 'one',
       budsConfidence: guessed ? 0.5 : 1, requestedMode: requested, isModeGuess: guessed,
-      modeReason: guessed ? 'AirPods connected; how many are in is unknown, so one is assumed' : 'Chosen by you',
+      modeReason: rejected ? `That combination can't play, so Ting chooses automatically. ${reason}` : reason,
+      earbudsConnected: true, airpodsMicAvailable: true, englishPlaying: playing.english, chinesePlaying: playing.chinese,
+      inputSource: chosen === undefined ? 'phone' : this.places.input,
     }
   }
 
@@ -122,6 +132,12 @@ export class DemoLiveEngine implements LiveEngine {
 
   setOutputMode(mode: OutputMode): void {
     this.manualMode = mode === 'auto' ? undefined : mode
+    this.emit({ type: 'route', event: this.getRoute() })
+  }
+
+  setPlaces(englishPlace: Place, chinesePlace: Place, inputSource: InputSource): void {
+    this.places = { english: englishPlace, chinese: chinesePlace, input: inputSource }
+    this.manualMode = undefined
     this.emit({ type: 'route', event: this.getRoute() })
   }
 
@@ -208,8 +224,7 @@ export class DemoLiveEngine implements LiveEngine {
 
   /** The other-language voice comes out of the phone's loudspeaker in this route. */
   private phoneSpeaks(): boolean {
-    const mode = this.getRoute().activeMode
-    return mode === 'earsAndSpeaker' || mode === 'speakerTurns'
+    return this.getRoute().chinesePlaying === 'phone'
   }
 
   /** The scripted line's meter frame now, or undefined between lines. */
@@ -241,8 +256,8 @@ export class DemoLiveEngine implements LiveEngine {
       event: {
         // isSpeechDetected keeps the engine's 600 ms hangover meaning: true through a sentence's pauses.
         inputLevel: frame?.level ?? 0, isSpeechDetected: speaking, timestampMs: time,
-        isOwnerEarPlaying: time >= this.ownerEarFrom && time < this.ownerEarUntil,
-        isOtherEarPlaying: time >= this.otherEarFrom && time < this.otherEarUntil,
+        isOwnerEarPlaying: this.getRoute().englishPlaying !== 'none' && time >= this.ownerEarFrom && time < this.ownerEarUntil,
+        isOtherEarPlaying: this.getRoute().chinesePlaying !== 'none' && time >= this.otherEarFrom && time < this.otherEarUntil,
       },
     })
   }
@@ -269,4 +284,36 @@ export class DemoLiveEngine implements LiveEngine {
 
 function now(): number {
   return performance.now()
+}
+
+type DemoPlaces = { english: Place; chinese: Place; input: InputSource }
+const AUTOMATIC: DemoPlaces = { english: 'auto', chinese: 'auto', input: 'phone' }
+const EARS = new Set<Place>(['leftEar', 'rightEar', 'bothEars'])
+
+function isAutomatic(places: DemoPlaces): boolean {
+  return places.english === 'auto' && places.chinese === 'auto' && places.input === 'phone'
+}
+
+/** The mode a supported pair of places plays as (the native `AudioPlaces` rule), or undefined: automatic. */
+function placedMode({ english: a, chinese: b, input }: DemoPlaces): OutputMode | undefined {
+  if (a === 'auto' || b === 'auto') return undefined
+  if (input === 'airpods') return (a === 'bothEars' || a === 'none') && (b === 'bothEars' || b === 'none') ? 'bothEars' : undefined
+  if (a === 'phone' || b === 'phone') {
+    if (a === b || a === 'none' || b === 'none') return 'speakerTurns'
+    return 'earsAndSpeaker'
+  }
+  if (EARS.has(a) && EARS.has(b)) {
+    if (a === 'bothEars' && b === 'bothEars') return 'bothEars'
+    return (a === 'leftEar' && b === 'rightEar') || (a === 'rightEar' && b === 'leftEar') ? 'splitEars' : undefined
+  }
+  return a === 'leftEar' || a === 'rightEar' || b === 'leftEar' || b === 'rightEar' ? 'splitEars' : 'bothEars'
+}
+
+function playingFor(mode: OutputMode, ownerEar: 'left' | 'right'): { english: Place; chinese: Place } {
+  switch (mode) {
+    case 'speakerTurns': return { english: 'phone', chinese: 'phone' }
+    case 'splitEars': return ownerEar === 'left' ? { english: 'leftEar', chinese: 'rightEar' } : { english: 'rightEar', chinese: 'leftEar' }
+    case 'bothEars': return { english: 'bothEars', chinese: 'bothEars' }
+    default: return { english: 'bothEars', chinese: 'phone' }
+  }
 }

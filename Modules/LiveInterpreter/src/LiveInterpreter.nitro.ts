@@ -1,5 +1,6 @@
 import { Android, iOS, type HybridObject } from 'nitro-core'
 import type { AudioRouteInfo } from './types/AudioRouteInfo'
+import type { InputSource } from './types/InputSource'
 import type { LatencySummary } from './types/LatencySummary'
 import type { LevelEvent } from './types/LevelEvent'
 import type { ListenerSubscription } from './types/ListenerSubscription'
@@ -7,6 +8,7 @@ import type { LiveConfig } from './types/LiveConfig'
 import type { LiveState } from './types/LiveState'
 import type { MeterEvent } from './types/MeterEvent'
 import type { OutputMode } from './types/OutputMode'
+import type { Place } from './types/Place'
 import type { ReactionEvent } from './types/ReactionEvent'
 import type { ReactionOutcome } from './types/ReactionOutcome'
 import type { SpeakerEvent } from './types/SpeakerEvent'
@@ -50,6 +52,14 @@ export declare class LiveInterpreter extends HybridObject {
    * disconnected; pass `auto` to hand the choice back.
    */
   setOutputMode(mode: OutputMode): void
+
+  /**
+   * Changes where each language plays and which microphone listens, while listening, as
+   * {@linkcode LiveConfig.englishPlace}, `chinesePlace` and `inputSource` do at start; both places `auto` (with
+   * `phone`) hands the choice back. The translation sessions keep running. Ends a `setOutputMode` choice. What is
+   * really playing is in the route event (`englishPlaying`, `chinesePlaying`, `inputSource`, `modeReason`).
+   */
+  setPlaces(englishPlace: Place, chinesePlace: Place, inputSource: InputSource): void
 
   /** Stops audio and closes both sessions. */
   stop(): Promise<void>

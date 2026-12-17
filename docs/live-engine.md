@@ -57,6 +57,18 @@ The first message on each socket is the setup message. Ting sends exactly this m
   language. The EN session speaks only when Chinese is spoken, and the ZH session only when English is.
 - `sessionResumption: {}` asks the server for resumption handles. A reconnect sends
   `{"handle": "<latest>"}`. The server accepted this setup, and it sent about one handle per second.
+- **Reconnects (AUDIO-ENGINE, 2026-12-16).** A dropped connection reconnects with backoff (250 ms doubling
+  to 8 s, `Backoff`), logged as "connection N ended (reason); reconnecting in X ms, attempt K".
+  - A connection resumed from a handle translates again what was in flight when the handle was taken (the
+    rotation measurement below). Rotations filtered that repeat; reconnects after a drop did not, so the
+    owner could hear a phrase twice after a "Reconnecting". The reconnected connection now gets the same
+    filter (`RotationRepeat`) from its setup ("reconnected as connection N from a handle; its repeat … is
+    filtered"). Not run against the service: there is no recorded drop to replay.
+  - When the app comes back to the front (`UIApplication.didBecomeActiveNotification`: opened again, or the
+    phone unlocked with Ting open), a reconnect waiting for its backoff opens at once ("app active:
+    reconnecting now, not after the backoff"), and a set-up connection must answer a WebSocket ping within
+    1.5 s or is replaced at once ("connection alive, pong in N ms" / "replaced now: …"). A phone that slept
+    can hold a socket that is already dead without having been told.
 - `contextWindowCompression` is required for long sessions. Without it, audio-only sessions end
   after 15 minutes. Google's docs say a connection lasts about 10 minutes and the server announces
   the end with `goAway`; no `goAway` has been seen here (an 11.3-minute probe connection got none), so
@@ -1139,6 +1151,45 @@ worst scheduler lateness. Each underrun, rate change and utterance timing is als
 | `splitEars` | owner's bud only | other bud only |
 | `bothEars` | both ears | both ears |
 
+### Places: where each language plays, and which microphone (AUDIO-ENGINE, 2026-12-16)
+
+The owner's Audio sheet (design B, one row per language) sets `LiveConfig.englishPlace`, `chinesePlace` and
+`inputSource` at start, and `setPlaces(english, chinese, input)` while listening. `Place` is `auto`, `leftEar`,
+`rightEar`, `bothEars`, `phone` or `none`; `InputSource` is `phone` or `airpods`. Both places `auto` (with `phone`) is
+the automatic behaviour above, from `outputMode`; otherwise `outputMode` is only for older engines. The rule is the
+pure `AudioPlaces` (Swift `Core`, Kotlin `core/AudioPlaces.kt`, tested by both suites against the same cases).
+
+| English | Chinese | plays as |
+|---|---|---|
+| an ear place (left, right or both) | `phone` | `earsAndSpeaker` (the tiers below); `leftEar`/`rightEar` keep it to that side when the earbuds are in stereo (the `switching` tier); the dual route's earbud is mono HFP, so a side changes nothing there |
+| `phone` | an ear place | the same, swapped: English from the phone, Chinese in the ears |
+| `leftEar` / `rightEar` | `rightEar` / `leftEar` | `splitEars`, with the sides as placed (not `ownerEar`) |
+| `bothEars` | `bothEars` | `bothEars` |
+| `phone` | `phone` | `speakerTurns` |
+| `none` | anything (and the reverse) | the other's place alone: an ear place as above, `phone` takes turns (the owner's rule for the phone, "if i have none its not live translation its after each person finishes"), both `none` is silence |
+
+- **Rejected pairs** (left with left, one side with both, a single `auto`, `phone` with the AirPods microphone, …)
+  play automatically, and `modeReason` begins "That combination can't play, so Ting chooses automatically".
+- **Ear places without earbuds** play automatically until earbuds connect ("AirPods aren't connected, so Ting
+  chooses automatically until they are"); the chosen places return by themselves when they do.
+- **`none`**: the language keeps its transcription, translation text and learning. Its voice is never scheduled
+  (`LiveEngine.schedule`), so it is not sent to the speaker and the echo gate and talk-over have nothing of it to
+  learn from; what it had queued stops at once when it is muted live. No `VoiceMark` is sent for it.
+- **`inputSource: 'airpods'`**: `.playAndRecord` with `.allowBluetoothHFP` only and the headset input preferred.
+  Hands-free both ways: the AirPods' microphone (it hears the owner best and others less), and one mono sound in both
+  ears. The phone is not a place, so each language is `bothEars` or `none`, and nothing plays from the loudspeaker:
+  no echo windows, no talk-over reference, no turn taking. If the AirPods' microphone is not listed, or the session
+  does not record from it, the phone listens ("The AirPods microphone isn't available, so the phone listens"), and it
+  is tried again when it appears. Android maps it to the phone's microphone.
+- **What really plays** is in the route event: `englishPlaying`, `chinesePlaying` (never `auto`; from the mode and
+  tier, or from the plan's channel gains in `splitEars`/`bothEars`), `inputSource` (the microphone recording),
+  `earbudsConnected`, `airpodsMicAvailable`, and `modeReason` ("Chosen by you", or the note above).
+- A `setOutputMode` one-tap choice still wins until earbuds connect or disconnect; `setPlaces` ends it.
+- A change within the same delivery (a side, a silence) re-routes the audio already on the player with a graph
+  restart; a change of mode, of the phone's language or of the microphone goes through the full mode change below.
+- Not run on a phone yet (the owner has the only one): which places sound right, the AirPods microphone's input
+  rate and quality, whether HFP output really goes back to A2DP when the phone's microphone is chosen again.
+
 ### `auto`: what it can know, and what it chooses
 
 | what the engine sees | `budsInEar` | chosen mode | `isModeGuess` |
@@ -1166,8 +1217,26 @@ worst scheduler lateness. Each underrun, rate change and utterance timing is als
     on the device (step 9 of the procedure below).
   - With the setting off, connected buds stay on the route whether worn or not. `auto` then
     assumes they are worn; that cannot be detected.
-  - While the engine itself forces the loudspeaker, the earbuds are still seen as an available
-    Bluetooth input, so the override is not mistaken for "buds removed".
+  - While the engine itself forces the loudspeaker, the route shows only the speaker. **Before
+    AUDIO-ENGINE this was read as "buds removed"** (the owner's first phone run, 2026-12-16: "It says my
+    AirPods aren't connected even though they are"). The fallback looked for the earbuds as an available
+    Bluetooth input, but `availableInputs` lists a headset's hands-free input only when the category has
+    `.allowBluetoothHFP`, and the phone-microphone session had `.allowBluetoothA2DP` only. So in the
+    `switching` tier the first switch to the speaker made `auto` move to `speakerTurns`, which forces the
+    speaker for good; and a run started before the bud was in started in `speakerTurns` and never saw it.
+  - Now the phone-microphone session also has `.allowBluetoothHFP`, only so the earbuds stay listed
+    whatever plays; the built-in microphone stays preferred (set before and after activation) and the
+    output is checked: if the earbuds ever play hands-free while the phone's microphone records, the option
+    is dropped for the rest of the process ("earbuds play hands-free although the phone's microphone
+    records; the hands-free option is dropped"), and what was connected when the engine forced the
+    speaker counts until a device leaves (`EarbudPresence`, tested in `tests/swift`). After every route
+    change the input is checked to still be the phone's microphone. Apple: "In cases where a single
+    Bluetooth device supports both HFP and A2DP, the HFP ports will be given a higher priority for
+    routing" (AVAudioSessionTypes.h), which is why the output is checked rather than assumed; whether the
+    AirPods stay in A2DP with this option is unverified until the phone run (the `route …` lines say:
+    `out [BluetoothA2DPOutput/…]`).
+  - Apple keeps a loudspeaker override "only until the current route changes"; the phone places ask for
+    it again after a route change that ended it ("the loudspeaker override ended with the route change").
 - **Head tracking (`CMHeadphoneMotionManager`, iOS 14+).** The owner's **AirPods 4 (H2) support it**.
   - Motion is delivered only while a bud is worn, and `CMDeviceMotion.sensorLocation` names the ear
     (`headphoneLeft` / `headphoneRight`) of the bud supplying it.
@@ -1258,7 +1327,7 @@ So the simultaneous tier is `.multiRoute` + `.dualRoute` + `[.allowBluetoothHFP]
 
 #### 4.2 Switching: one output, following the speech
 
-`.playAndRecord` + `.allowBluetoothA2DP`; the earbud is the default output. `OutputSwitcher`,
+`.playAndRecord` + `.allowBluetoothA2DP` (+ `.allowBluetoothHFP` for detection only, see `auto`); the earbud is the default output. `OutputSwitcher`,
 unit-tested in `tests/swift`, decides:
 
 - The output stays with the voice that is playing while it has speech playing or waiting, plus a
@@ -1273,10 +1342,14 @@ unit-tested in `tests/swift`, decides:
   discard it. It is released only once the new output is confirmed.
   - A held backlog drains through the jitter buffer: silent pauses beyond the cushion are dropped,
     and speech above 600 ms of backlog plays up to 1.25× faster.
-  - Audio already on the player during an engine restart is re-queued from the start of its chunk,
-    ahead of anything waiting, and routed for the new channel layout (it is kept as mono PCM, so a
-    change from two to four channels while held no longer drops it). `PlaybackStats.requeuedOnRestartMs`
-    counts it, so up to that much may be heard twice.
+  - Audio already on the player during an engine restart is re-queued ahead of anything waiting and
+    routed for the new channel layout (it is kept as mono PCM, so a change from two to four channels
+    while held no longer drops it). Since AUDIO-ENGINE it resumes from where the player was when the
+    engine stopped, back to the start of that syllable (`TranslationVoice.takeUnplayed`, the talk-over
+    pause's `ResumePoint`); before, every chunk still on the player was re-queued from its start, so each
+    route change, mode change or configuration change replayed up to the Bluetooth output latency
+    (about 0.2 s) plus the chunk in progress. `PlaybackStats.requeuedOnRestartMs` counts what is
+    re-queued.
 
 #### Held audio is bounded (R1-ENGINE)
 
@@ -1620,8 +1693,8 @@ with one AirPod in (`earsAndSpeaker`), phone on the table between you, volume ab
 
 ### `splitEars` (second priority)
 
-`.playAndRecord` + `.allowBluetoothA2DP`. The EN voice goes to the owner's channel and the ZH voice
-to the other channel of the A2DP stereo route; Mono Audio and HFP are reported as warnings. With no
+`.playAndRecord` + `.allowBluetoothA2DP` (+ HFP listing, see `auto`). The EN voice goes to the owner's channel
+(or the side its place names) and the ZH voice to the other channel of the A2DP stereo route; Mono Audio and HFP are reported as warnings. With no
 stereo earbuds (phone speaker, or a route reporting one channel) both languages play everywhere and
 the warning is `notHeadphones` or `monoOutput`. The iOS simulator's only output is "Speaker", so it
 **cannot show the left/right split**.
@@ -1688,7 +1761,20 @@ the console lines or from `getRoute()`.
     - "Gaps in the audio".
     Expected on Wi-Fi: lag 2–3 s, "Audio to your ear" about 0.4 s plus Bluetooth, and gaps close to
     0 per min.
-12. **Report.** Send the coordinator:
+12. **Places and the AirPods microphone (AUDIO-ENGINE).** In the Audio sheet:
+    - English in your bud, Chinese on the phone: the console shows `places asked: …` and the route event
+      `englishPlaying: bothEars` (or your side), `chinesePlaying: phone`. Swap them: English from the
+      phone, Chinese in the bud.
+    - Chinese `none`: Chinese captions go on, nothing plays from the phone.
+    - The AirPod microphone: `route after activate … in [BluetoothHFP…]`, `inputSource: airpods`,
+      English in the bud, Chinese `none` or in the bud; then back to the phone microphone and check the
+      `route changed` line shows `out [BluetoothA2DPOutput…]` again (not HFP).
+    - Earbud detection in every state: with the bud in, while the phone speaks Chinese, the `route changed`
+      lines must keep `earbuds true`. Start Ting with the bud in its case, then put it in: `earbuds true`
+      and the places (or `auto`) move to the bud.
+    - Lock the phone mid-conversation for a minute, unlock: `app active: connection alive, pong in N ms`
+      or `replaced now`, never a wait of seconds.
+13. **Report.** Send the coordinator:
     - the route events (all fields);
     - the Latency page values;
     - `getLatencySummary().playback`;
@@ -1701,16 +1787,19 @@ correction), `speakerTier` / `speakerTierDetail` and `playback.routeSwitches` / 
 
 ## 4b. Input audio: which microphone
 
-**Ting always listens with the phone's built-in microphone, in every mode.** Ways this was
-verified:
+**Ting listens with the phone's built-in microphone unless the owner chooses the AirPods microphone**
+(`inputSource: 'airpods'`, AUDIO-ENGINE; the owner asked for "choosing where input comes from", and the Audio sheet
+says what it costs: "Call mode: hears you best, others less; one sound in both ears"). With the phone's microphone:
 
-- The session prefers `.builtInMic` (`setPreferredInput`).
-- Bluetooth input is never requested: `.allowBluetoothA2DP` only, except in the dual-route tier,
-  where Apple's dual route itself defines "the primary audio route is always the built-in
-  microphone/speaker".
+- The session prefers `.builtInMic` (`setPreferredInput`), before and after activation and again after
+  any route change that moved the input.
+- `.allowBluetoothHFP` is set with `.allowBluetoothA2DP` only so a headset stays listed while the phone
+  speaker plays (earbud detection, §4 `auto`); if a phone puts the earbuds' output in hands-free with it,
+  it is dropped. In the dual-route tier Apple's dual route itself defines "the primary audio route is
+  always the built-in microphone/speaker".
 - Voice processing is never enabled.
 
-Why not the AirPods microphone:
+Why the phone's microphone stays the default, and what the AirPods microphone costs:
 
 1. **It switches the AirPods to the call profile (HFP).** Output becomes mono and narrower-band,
    which breaks the two-language split (`splitEars`) and degrades the translated voice.
@@ -2447,12 +2536,13 @@ Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/
 | `holdMicrophone(hold)` | lends the microphone to tone practice for a few seconds and keeps both sessions open; `false` listens again with no reconnect (docs/platform.md §10.7); `false` on Android |
 | `requestMicrophonePermission()` | shows the system prompt if needed |
 | `requestHeadMotionAccess()` | asks for Motion access, used only to confirm a worn AirPod and its ear (iOS); `false` on Android |
-| `setOutputMode(mode)` | changes the output mode live; a manual choice overrides `auto` until earbuds connect or disconnect |
+| `setOutputMode(mode)` | changes the output mode live; a manual choice overrides `auto` (and the places) until earbuds connect or disconnect |
+| `setPlaces(englishPlace, chinesePlace, inputSource)` | where each language plays and which microphone listens, live (§4 "Places"); both `auto` with `phone` hands back to `outputMode`; ends a `setOutputMode` choice |
 | `deleteClip(utteranceId)` | deletes the clip `saveClip` wrote for the utterance (its logged line was removed, such as a line decided a reaction); runs on the engine's queue after any earlier `saveClip`, so a clip still being written is deleted after it is written; resolves when none is left (R3B-VOICE) |
 | `resolveReaction(reactionId, 'reaction' \| 'turn')` | the app's decision about a run the engine cannot finalise (a candidate, sent as `reaction` with voice `held`): drops or plays its held translated voice; applied at once on the engine's queue; the first answer for a run stands, except that `turn` after `reaction` upgrades it (later audio of the run plays; audio already dropped stays dropped); with none the voice plays 1.2 s after it arrived (4d, R3B-VOICE) |
 | `saveClip(utteranceId)` | path to a 16 kHz mono WAV of the utterance's microphone audio (200 ms before to 300 ms after; last ~2 minutes buffered; needs `enableClipSaving`). Saved in storage the system never clears and that is not backed up: iOS `Application Support/TingRecordedClips/` (excluded from backup), Android `noBackupFilesDir/recorded-clips/` (R1-ENGINE; before, Caches / `cacheDir`, which iOS and Android may empty while saved phrases still point at the clip) |
 | `getLatencySummary()` | p50/p95 per stage (capture, model, playout, lag) over the last 50 utterances, plus `playback` health |
-| `getRoute()` | output kind and name, stereo, Mono Audio, output latency, warning, active mode, echo-cancelled input, `speakerTier`, `speakerTierDetail`, `routeSwitchMs`, `budsInEar`, `budsConfidence`, `requestedMode`, `isModeGuess`, `modeReason`, `budSide`, `isHeadMotionActive` |
+| `getRoute()` | output kind and name, stereo, Mono Audio, output latency, warning, active mode, echo-cancelled input, `speakerTier`, `speakerTierDetail`, `routeSwitchMs`, `budsInEar`, `budsConfidence`, `requestedMode`, `isModeGuess`, `modeReason`, `budSide`, `isHeadMotionActive`, `earbudsConnected`, `airpodsMicAvailable`, `englishPlaying`, `chinesePlaying`, `inputSource` (§4 "Places") |
 | `addOnStateListener` | `{state, issue, detail, timestampMs}`. `issue` is `none`, `noKey`, `microphonePermission`, `network`, `keyRejected`, `audioRoute`, `audioDevice` or `server` |
 | `addOnTranscriptListener` | `{utteranceId, role: source/translation, session, language, text (full text so far), isFinal, timestampMs, speechStartMs, segments?}`; `segments` on source events: the text by script (4c) |
 | `addOnLevelListener` | about 15 Hz: `{inputLevel, isSpeechDetected, isOwnerEarPlaying, isOtherEarPlaying}` |
@@ -2464,7 +2554,7 @@ Spec: `Modules/LiveInterpreter/src/LiveInterpreter.nitro.ts`; types are in `src/
 | `addOnSpeakerListener` | `SpeakerEvent` per speaker decision (early and final) with `mutedVoice` (4i); iOS only |
 
 `LiveConfig`: `apiKey`, `ownerEar` (used by `splitEars`), `ownerLanguage` (`en`), `otherLanguage` (`zh-Hans`), `ownerGain`,
-`otherGain`, `outputMode`, `enableClipSaving`, `chunkMs`, and optional `reaction` (`ReactionConfig`:
+`otherGain`, `outputMode`, optional `englishPlace`, `chinesePlace` (absent: `auto`) and `inputSource` (absent: `phone`), `enableClipSaving`, `chunkMs`, and optional `reaction` (`ReactionConfig`:
 the thresholds of 4d plus `holdVoice` and `dropRepeats`). The API key is passed in from JS, used
 only in the socket URL, and never logged.
 
@@ -2539,10 +2629,11 @@ await engine.start({ ...DEFAULT_LIVE_CONFIG, apiKey })
   - Options: `{ timeScale, loop }`.
   - `saveClip` rejects, because the demo has no recorded audio.
   - `createLiveEngine` returns it when no key is set (the "demo" state).
-- `DEFAULT_LIVE_CONFIG`: `auto`, left ear (used by `splitEars`), `en`/`zh-Hans`, gains 1, clip
-  saving on, 40 ms.
-- `LiveEngine.setOutputMode?(mode)` is optional on the interface: both engines implement it, and
-  existing fakes still type-check.
+- `DEFAULT_LIVE_CONFIG`: `auto`, places `auto`/`auto` with the `phone` microphone, left ear (used by
+  `splitEars`), `en`/`zh-Hans`, gains 1, clip saving on, 40 ms.
+- `LiveEngine.setOutputMode?(mode)` and `setPlaces?(english, chinese, input)` are optional on the interface: both
+  engines implement them, and existing fakes still type-check. The demo engine has AirPods (and their microphone)
+  connected and reports the places as the native rule plays them (`tools/live-probe/tests/demoEngine.test.ts`).
 
 ## 7. Platform notes
 
@@ -2632,11 +2723,11 @@ slow, or any capture that delivered nothing.
 | `sh Modules/LiveInterpreter/tests/swift/tracker/run.sh results/<run>.json clips/<clip>.json [--oracle <tsv>]` (`TRACKER=<file>` builds it with another `UtteranceTracker.swift`) | a recorded run with its clip's speech times through the Swift `UtteranceTracker`: where every translation piece was placed and each line's final source and translation (§1, R4) |
 | `bun test tools/live-probe/tests` | PCM framing, resampling, levels, stereo routing and mixing, protocol shapes, playback policy, stats, the demo engine timeline (with segments), and the probe's copy of the rotation repeat filter |
 | `bun test Modules/LiveInterpreter/tests/run-decisions.test.ts` | `tests/fixtures/run-decisions.jsonl` is what the core's `lineForm` and `decideByBehaviour` decide (rewrite with `UPDATE_RUN_DECISIONS=1`) |
-| `sh Modules/LiveInterpreter/tests/kotlin/run.sh` (needs `JAVA_HOME`, openjdk 17) | the Android core's `LineForm` and run decisions against the core's fixtures, `HeldAudio`, the rotation rules, the floor tracker's voice boundary, the voice guard's candidates and the reaction → turn upgrade (`VoiceGuardCheck.kt`), and the utterance tracker on run 1's late translation, the stall and skip cases, held source pieces and the constructed conversations, on the JVM. Each run compiles into a new empty directory and stops with exit 1, naming the files, when a compile fails (before R7 it ran the previous build's classes) |
+| `sh Modules/LiveInterpreter/tests/kotlin/run.sh` (needs `JAVA_HOME`, openjdk 17) | the Android core's `LineForm` and run decisions against the core's fixtures, `HeldAudio`, the rotation rules, the floor tracker's voice boundary, the voice guard's candidates and the reaction → turn upgrade (`VoiceGuardCheck.kt`), and the utterance tracker on run 1's late translation, the stall and skip cases, held source pieces and the constructed conversations, and the places rule (`AudioPlacesCheck.kt`, the same cases as the Swift core), on the JVM. Each run compiles into a new empty directory and stops with exit 1, naming the files, when a compile fails (before R7 it ran the previous build's classes) |
 | `bun tools/live-probe/mixed-clips.ts` | makes the mixed-language and reaction clips (`mix-*`, `ack-*`, `platform-*`) and a `.json` beside each with where every part was placed |
 | `bun tools/live-probe/timeline.ts results/<run>.json clips/<clip>.json` | what each session returned over time for one probe run of one composed clip (probe with `--gap-ms 1000`) |
 | `sh Modules/LiveInterpreter/tests/swift/replay/run.sh results/<run>.json clips/<clip>.json [--chunks] [--no-hold] [--no-repeats] [--app silent\|nocheck\|check:<ms>]` | replays a recorded run through the Swift `VoiceGuard`: every reaction decision, held, dropped and released audio, with the reason for each dropped chunk; `--app` models the app's answer for candidates (4d) and prints each run's end state |
-| `sh Modules/LiveInterpreter/tests/swift/run.sh` | the Swift core compiled with `swiftc` on macOS: resampler (chunk-edge continuity, anti-aliasing), chunker, routing, jitter buffer, stats, backoff, ring buffer, WAV, VAD, protocol, utterance tracker, output plan, echo gate, script detection, the rotation repeat filter, the run decisions against the core's fixture, the voice guard's candidates and the reaction → turn upgrade, a late translation (run 1, a stall, a skip), the meter (band split, scaling, attack and release, floor adaptation, voice gate and hangover, muting, pacing, recorded clips) |
+| `sh Modules/LiveInterpreter/tests/swift/run.sh` | the Swift core compiled with `swiftc` on macOS: resampler (chunk-edge continuity, anti-aliasing), chunker, routing, jitter buffer, stats, backoff, ring buffer, WAV, VAD, protocol, utterance tracker, output plan, echo gate, script detection, the rotation repeat filter, the run decisions against the core's fixture, the voice guard's candidates and the reaction → turn upgrade, a late translation (run 1, a stall, a skip), the meter (band split, scaling, attack and release, floor adaptation, voice gate and hangover, muting, pacing, recorded clips), the places rule and its plans (`AudioPlaces`, `OutputPlan` swap, side and mute), earbud presence under the engine's own speaker override (`EarbudPresence`) |
 | `sh Modules/LiveInterpreter/tests/swift/capture/run.sh [seconds]` | capture stress: many start/stop and route-change cycles, a slow engine queue and a slow reader; fails on a stale delivery or a waiting audio thread (§7, "Capture") |
 | `sh Modules/LiveInterpreter/tests/swift/voice/run.sh <24 kHz wav> [minutes]` | the real `TranslationVoice` held for minutes (macOS, offline rendering): memory while holding and playing out, and that every held chunk plays (§4.2, "Held audio") |
 | `GEMINI_API_KEY=… bun tools/live-probe/probe.ts --rotate-at-ms 14000 --rotation cut\|drain\|pause\|idle [--rotate-deadline-ms N] …` | forces a connection rotation mid-stream with each policy (§1, "Connection rotation") |
@@ -2644,7 +2735,7 @@ slow, or any capture that delivered nothing.
 | `GEMINI_API_KEY=… bun tools/live-probe/idle-probe.ts [--idle-s 300] [--total-s 680] [--no-end] clip.wav` | a long session with minutes of no audio: whether the connection survives, how translation resumes, and any `goAway` |
 | `bun tools/live-probe/speaker-clips.ts [owner=24] [roommate=20] [unknown=16]` | two-voice test clip from real ASCEND speakers (`clips/speakers.wav`, `.json` with the teaching utterances and the parts); needs `bun tools/speaker-probe/fetch-ascend.ts` first |
 | `CLIP=speakers GEMINI_API_KEY=… bun tools/live-probe/harness-server.ts` with `bun run nitro-ui test --platform ios --device <udid> Speakers` | E2 on the simulator: a control run (owner unknown) and a taught run (owner and roommate learned, "this is me"); every utterance's decision, mute and voiced time, the speaker worker's cost (4i) |
-| `sh Modules/LiveInterpreter/tests/swift/typecheck.sh` | typechecks the iOS engine files (not only `Core`) on macOS against `tests/swift/stubs` |
+| `sh Modules/LiveInterpreter/tests/swift/typecheck.sh` | typechecks every iOS engine file except `HybridLiveInterpreter.swift` against the iOS simulator SDK (needs Xcode), with the Nitro types stubbed in `tests/swift/stubs/NitroStubs.swift` (before AUDIO-ENGINE it built for macOS against hand stubs of the AVAudioSession files, and failed since 6465dbf) |
 | `sh Modules/LiveInterpreter/tests/swift/meter/run.sh clip.wav [--gain-db G] [--noise-db N] [--rows] [--json out]` | the meter feed for a clip as the engine would send it (4g) |
 | `sh tools/live-probe/short-clips.sh` then `GEMINI_API_KEY=… bun tools/live-probe/probe.ts --gap-ms 2500 tools/live-probe/clips/short-*.wav` | one-word utterances both ways: what each session returns (§1, "Very short utterances"); the script also builds `clips/sides.wav` |
 | `GEMINI_API_KEY=… CLIP=sides bun tools/live-probe/harness-server.ts` with `bun run nitro-ui test --platform ios --device <udid> Sides` | the side and language of every transcript event through both real sessions, and the voice marks (§1 contract, 4h) |

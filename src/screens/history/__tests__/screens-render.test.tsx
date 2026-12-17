@@ -87,17 +87,17 @@ function pushesFor(_: string): string {
 }
 
 describe('Settings screens mount with every fixture state', () => {
-  test('settings-01 main list: the one-AirPod case has no ear choices', async () => {
+  test('settings-01 main list: Audio always; the one-AirPod case has no ear choice', async () => {
     const text = await mount('Settings', { devState: 'populated' })
     for (const s of ['Gemini key', '•••• 7Qx', 'Speakers', 'Words you know', 'HSK 2', 'Spelling', 'Sound it out', 'Data and privacy', 'Latency', '0.62 s behind', 'About']) {
       expect(text).toContain(s)
     }
     expect(text).toMatch(/Speakers \| 2/)
     expect(text).not.toContain('Your ear')
-    expect(text).not.toContain('Output')
-    // Once two AirPods have been in use, the ear choices appear.
+    expect(text).toMatch(/Audio \| Automatic/)
+    // Once two AirPods have been in use, the ear choice appears.
     const two = await mount('Settings', { devState: 'twoBuds' })
-    for (const s of ['Your ear', 'Left', 'Right', 'Output', 'Automatic']) expect(two).toContain(s)
+    for (const s of ['Your ear', 'Left', 'Right', 'Audio', 'Automatic']) expect(two).toContain(s)
   })
 
   test('settings-02 key: set, checking, rejected, offline, no clipboard, none', async () => {
@@ -114,20 +114,15 @@ describe('Settings screens mount with every fixture state', () => {
     expect(none).toContain('Stored only on this iPhone.')
   })
 
-  test('output modes with their real availability', async () => {
+  test('Settings › Audio: the language rows, Automatic, the microphones, and why a choice is blocked', async () => {
     const ok = await mount('SettingsOutput', { devState: 'populated' })
-    expect(ok).toContain('English in your left ear, Chinese in the right')
-    expect(ok).toContain('Automatic')
-    // The engine's own reason stays visible on a refused mode.
+    for (const s of ['Audio', 'Automatic', 'English', '中文', 'iPhone', 'AirPod']) expect(ok).toContain(s)
+    // The engine's own reason when the AirPods and the speaker cannot play together, for the choice that needs both.
     const refused = await mount('SettingsOutput', { devState: 'routeSpeakerRefused' })
     expect(refused).toContain('This phone would not switch to its speaker (route refused): English plays in the earbud; Chinese is captions only.')
-    const switching = await mount('SettingsOutput', { devState: 'routeSpeakerSwitching' })
-    expect(switching).toContain('so the sound switches between them.')
-    const guess = await mount('SettingsOutput', { devState: 'routeAutoGuess' })
-    expect(guess).toContain('Now: AirPods and speaker, a guess')
-    expect(guess).toContain('AirPods connected; how many are in is unknown, so one is assumed.')
-    expect(await mount('SettingsOutput', { devState: 'routeMono' })).toContain("Mono Audio is on, so the ears can't be split.")
-    expect(await mount('SettingsOutput', { devState: 'noHeadphones' })).toContain("AirPods aren't connected.")
+    // No AirPods: no microphone to choose, nothing about AirPods.
+    const none = await mount('SettingsOutput', { devState: 'noHeadphones' })
+    expect(none).not.toContain('AirPod')
   })
 
   test('settings-07 reading aid: three spellings, no "None"', async () => {

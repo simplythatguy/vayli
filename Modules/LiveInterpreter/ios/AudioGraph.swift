@@ -71,9 +71,11 @@ final class AudioGraph {
     observer = NotificationCenter.default.addObserver(
       forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
     ) { [weak self] _ in
+      // The system stopped the engine just before this: the voices resume from what had played by now.
+      let stoppedAtMs = MonotonicClock.nowMs()
       self?.queue.async {
         guard let self, !self.holdsRestarts else { return }
-        self.restart()
+        self.restart(stoppedAtMs: stoppedAtMs)
       }
     }
   }
@@ -94,10 +96,12 @@ final class AudioGraph {
     }
   }
 
-  /// After an interruption or route change the engine stops; reconnect with the new formats.
-  func restart() {
-    let ownerInFlight = ownerVoice.takeInFlight()
-    let otherInFlight = otherVoice.takeInFlight()
+  /// After an interruption or route change the engine stops; reconnect with the new formats. Each voice plays again
+  /// what it had not played when the engine stopped (`stoppedAtMs`, now when nil), from the start of that syllable.
+  func restart(stoppedAtMs: Double? = nil) {
+    let stopMs = stoppedAtMs ?? MonotonicClock.nowMs()
+    let ownerInFlight = ownerVoice.takeUnplayed(stoppedAtMs: stopMs)
+    let otherInFlight = otherVoice.takeUnplayed(stoppedAtMs: stopMs)
     capture?.stop()
     capture = nil
     engine.stop()

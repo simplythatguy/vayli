@@ -19,6 +19,11 @@ import os
 /// - The replacement's re-translation of what the old connection already said is dropped
 ///   (`RotationRepeat`); a piece that may be one waits for what follows, at most `RotationRepeatRule.holdMs`.
 /// Every event carries its connection's number (1, 2, … per session) so the engine can log it.
+///
+/// A reconnect after a dropped connection resumes from the latest handle too, so it is filtered for the same repeat
+/// (`RotationRepeat`, from when its setup completes). When the app comes back to the front (`wake`), a reconnect
+/// waiting for its backoff opens at once, and a live connection must answer a ping within `wakePingMs` or is replaced
+/// at once (a phone that slept can hold a socket that is already dead).
 /// All callbacks run on `queue`.
 final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   enum Status: Equatable {
@@ -74,6 +79,12 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   private var resumptionHandle: String?
   private var attempt = 0
   private var stopped = false
+  /// The active connection was opened again from a handle after a drop: its repeat is filtered from its setup.
+  private var filtersOnSetup = false
+  /// Why the last connection ended, for the reconnect log.
+  private var lastEnd = ""
+  /// A live connection must answer a ping this fast when the app comes back.
+  static let wakePingMs = 1500
 
   init(target: String, apiKey: String, queue: DispatchQueue, maxPendingMessages: Int) {
     self.target = target
@@ -163,6 +174,11 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
     case .setupComplete:
       readyTasks.insert(task.taskIdentifier)
       attempt = 0
+      if task === active && filtersOnSetup {
+        filtersOnSetup = false
+        log.info("\(self.target, privacy: .public) reconnected as connection \(self.connectionNumbers[task.taskIdentifier] ?? 0) from a handle; its repeat of the old connection's words is filtered")
+        startRepeatFilter(atMs: receivedMs)
+      }
       if task === standby {
         standby = nil
         waitingReplacement = task
@@ -254,6 +270,65 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
     case .audio(let pcm): return AudioLevel.voicedSpan(pcm, sampleRate: LiveProtocol.outputSampleRate) != nil
     case .transcript: return true
     default: return false
+    }
+  }
+
+  /// Opens the active connection again from the latest handle (when there is one; its repeat is then filtered).
+  private func reopen() {
+    if resumptionHandle != nil {
+      replacementHandleMs = plan.handleMs
+      filtersOnSetup = true
+    }
+    active = openTask()
+  }
+
+  /// The app is in front again (foreground, or unlocked with Ting open). A reconnect waiting for its backoff opens now;
+  /// a set-up connection must answer a ping within `wakePingMs`, else it is replaced now. A connection still being set
+  /// up keeps its own timeout.
+  func wake(_ why: String) {
+    guard !stopped else { return }
+    guard let task = active else {
+      log.info("\(self.target, privacy: .public) \(why, privacy: .public): reconnecting now, not after the backoff (attempt \(self.attempt), last end \(self.lastEnd, privacy: .public))")
+      attempt = 0
+      return reopen()
+    }
+    guard readyTasks.contains(task.taskIdentifier) else { return }
+    let sentMs = MonotonicClock.nowMs()
+    var answered = false
+    task.sendPing { [weak self] error in
+      self?.queue.async {
+        answered = true
+        guard let self, !self.stopped, self.active === task else { return }
+        if let error {
+          self.replaceNow(task, because: "\(why): ping failed after \(Int(MonotonicClock.nowMs() - sentMs)) ms (\(error.localizedDescription))")
+        } else {
+          self.log.info("\(self.target, privacy: .public) \(why, privacy: .public): connection alive, pong in \(Int(MonotonicClock.nowMs() - sentMs)) ms")
+        }
+      }
+    }
+    queue.asyncAfter(deadline: .now() + .milliseconds(Self.wakePingMs)) { [weak self] in
+      guard let self, !answered, !self.stopped, self.active === task else { return }
+      self.replaceNow(task, because: "\(why): no pong in \(Self.wakePingMs) ms")
+    }
+  }
+
+  /// Drops a connection that is dead without having said so and opens the next one at once.
+  private func replaceNow(_ task: URLSessionWebSocketTask, because why: String) {
+    lastEnd = why
+    log.info("\(self.target, privacy: .public) connection \(self.connectionNumbers[task.taskIdentifier] ?? 0) replaced now: \(why, privacy: .public)")
+    readyTasks.remove(task.taskIdentifier)
+    active = nil
+    task.cancel(with: .goingAway, reason: nil)
+    attempt = 0
+    onStatus?(.reconnecting)
+    reopen()
+  }
+
+  static func describe(_ reason: CloseReason) -> String {
+    switch reason {
+    case .keyRejected: return "key rejected"
+    case .network: return "network"
+    case .server(let detail, let retryable): return "server \(detail)\(retryable ? "" : ", final")"
     }
   }
 
@@ -387,17 +462,21 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
       stopped = true
       onStatus?(.failed(reason))
     case .network, .server(_, true):
+      lastEnd = Self.describe(reason)
       if standby != nil {
+        // The replacement opened from `replacementHandleMs` takes over: the same repeat as a reconnect.
         active = standby
         standby = nil
+        filtersOnSetup = true
         return
       }
       onStatus?(.reconnecting)
       let delay = Backoff.delay(attempt: attempt, jitter: Double.random(in: 0...1))
+      log.info("\(self.target, privacy: .public) connection \(self.connectionNumbers[task.taskIdentifier] ?? 0) ended (\(self.lastEnd, privacy: .public)); reconnecting in \(Int(delay * 1000)) ms, attempt \(self.attempt + 1)")
       attempt += 1
       queue.asyncAfter(deadline: .now() + delay) { [weak self] in
         guard let self, !self.stopped, self.active == nil else { return }
-        self.active = self.openTask()
+        self.reopen()
       }
     }
   }

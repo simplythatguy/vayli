@@ -39,6 +39,10 @@ class HybridLiveInterpreter : HybridLiveInterpreterSpec() {
     handler.post { engine.setOutputMode(mode) }
   }
 
+  override fun setPlaces(englishPlace: Place, chinesePlace: Place, inputSource: InputSource) {
+    handler.post { engine.setPlaces(englishPlace, chinesePlace, inputSource) }
+  }
+
   override fun stop(): Promise<Unit> {
     val promise = Promise<Unit>()
     handler.post {

@@ -41,6 +41,11 @@ final class HybridLiveInterpreter: HybridLiveInterpreterSpec {
     queue.async { engine.setOutputMode(mode) }
   }
 
+  func setPlaces(englishPlace: Place, chinesePlace: Place, inputSource: InputSource) throws {
+    let engine = self.engine
+    queue.async { engine.setPlaces(english: englishPlace, chinese: chinesePlace, input: inputSource) }
+  }
+
   func stop() throws -> any Promise<Void> {
     let engine = self.engine
     return Promise_void.parallel(queue) { engine.stop() }

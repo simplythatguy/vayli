@@ -2,6 +2,7 @@
 // The API key goes to the SecureStore; everything else is one JSON value in plain storage.
 import { useSyncExternalStore } from 'react'
 import type { Ear, OutputMode } from '../live/types'
+import { choiceOfMode, modeOfPlaces, parseChoice, type AudioChoice, type InputSource, type Place } from './audioRoute'
 import { defaultReadingAid, type ReadingAid } from '../theme/tokens'
 import type { SecureStore } from './secureStore'
 
@@ -24,7 +25,17 @@ export interface Settings {
   readonly apiKey: string
   /** The ear that hears English. */
   readonly ownerEar: Ear
+  /**
+   * The older engines' name for where the translations play, kept in step with the places below (derived from them;
+   * `auto` when no mode plays them exactly). Settings saved before places existed are migrated from it.
+   */
   readonly outputMode: OutputModeSetting
+  /** Where English plays (the Audio sheet). Both places `auto` with the phone's microphone is Automatic. */
+  readonly englishPlace: Place
+  /** Where 中文 plays. */
+  readonly chinesePlace: Place
+  /** The one microphone listening for both languages. */
+  readonly inputSource: InputSource
   readonly readingAid: ReadingAid
   /** Display names by the engine's stable speaker id ("S1" → "Lin"). */
   readonly speakerNames: Readonly<Record<string, string>>
@@ -56,6 +67,9 @@ export const DEFAULT_SETTINGS: Settings = {
   // Picked by the AirPods in the ears (owner, 2026-12-07): none → turn by turn from the phone, one → English in
   // the AirPod and Chinese from the phone speaker, two → one AirPod each.
   outputMode: 'auto',
+  englishPlace: 'auto',
+  chinesePlace: 'auto',
+  inputSource: 'phone',
   readingAid: defaultReadingAid,
   speakerNames: {},
   hskSeedLevel: 0,
@@ -115,9 +129,16 @@ function parse(raw: string | undefined): Omit<Settings, 'apiKey'> {
       if (typeof name === 'string' && name.trim() !== '') names[id] = name
     }
   }
+  const ownerEar: Ear = value.ownerEar === 'right' ? 'right' : value.ownerEar === 'left' ? 'left' : d.ownerEar
+  const storedMode = parseOutputMode(value.outputMode) ?? d.outputMode
+  // Settings saved before places existed carry only the output mode: the same places, from the phone's microphone.
+  const audio = parseChoice(value.englishPlace, value.chinesePlace, value.inputSource) ?? choiceOfMode(storedMode, ownerEar)
   return {
-    ownerEar: value.ownerEar === 'right' ? 'right' : value.ownerEar === 'left' ? 'left' : d.ownerEar,
-    outputMode: parseOutputMode(value.outputMode) ?? d.outputMode,
+    ownerEar,
+    outputMode: modeOfPlaces(audio, ownerEar) ?? 'auto',
+    englishPlace: audio.english,
+    chinesePlace: audio.chinese,
+    inputSource: audio.input,
     readingAid: READING_AIDS.includes(value.readingAid as ReadingAid) ? (value.readingAid as ReadingAid) : d.readingAid,
     speakerNames: names,
     hskSeedLevel: typeof value.hskSeedLevel === 'number' && value.hskSeedLevel >= 0 && value.hskSeedLevel <= 6 ? Math.floor(value.hskSeedLevel) : d.hskSeedLevel,
@@ -127,6 +148,25 @@ function parse(raw: string | undefined): Omit<Settings, 'apiKey'> {
   }
 }
 
+const mirror = (p: Place): Place => (p === 'leftEar' ? 'rightEar' : p === 'rightEar' ? 'leftEar' : p)
+
+/**
+ * The places kept in step with a patch that does not set them: a new output mode (older callers) plays its own places,
+ * and a new ear mirrors the bud places (they are the owner's side and the other side).
+ */
+function placesFollowing(current: Settings, patch: Partial<Settings>): Partial<Settings> {
+  if (patch.englishPlace !== undefined || patch.chinesePlace !== undefined || patch.inputSource !== undefined) return {}
+  const ear = patch.ownerEar ?? current.ownerEar
+  if (patch.outputMode !== undefined && patch.outputMode !== current.outputMode) {
+    const c = choiceOfMode(patch.outputMode, ear)
+    return { englishPlace: c.english, chinesePlace: c.chinese, inputSource: c.input }
+  }
+  if (patch.ownerEar !== undefined && patch.ownerEar !== current.ownerEar) {
+    return { englishPlace: mirror(current.englishPlace), chinesePlace: mirror(current.chinesePlace) }
+  }
+  return {}
+}
+
 export function createSettingsStore(storage: StringStorage, secure: SecureStore): SettingsStore {
   let current: Settings = Object.freeze({ ...parse(storage.getString(SETTINGS_KEY)), apiKey: secure.get(API_KEY) ?? '' })
   const listeners = new Set<() => void>()
@@ -134,7 +174,7 @@ export function createSettingsStore(storage: StringStorage, secure: SecureStore)
   return {
     get: () => current,
     set: (patch) => {
-      const next: Settings = Object.freeze({ ...current, ...patch })
+      const next: Settings = Object.freeze({ ...current, ...patch, ...placesFollowing(current, patch) })
       const changed = (Object.keys(patch) as (keyof Settings)[]).some((key) => next[key] !== current[key])
       if (!changed) return
       const keyChanged = next.apiKey !== current.apiKey
@@ -165,4 +205,14 @@ export function useSettingsOf(store: SettingsStore): Settings {
 /** One field; re-renders only when that field changes. */
 export function useSettingOf<K extends keyof Settings>(store: SettingsStore, key: K): Settings[K] {
   return useSyncExternalStore(store.subscribe, () => store.get()[key])
+}
+
+/** The stored Audio choice. */
+export function audioChoiceOf(settings: Pick<Settings, 'englishPlace' | 'chinesePlace' | 'inputSource'>): AudioChoice {
+  return { english: settings.englishPlace, chinese: settings.chinesePlace, input: settings.inputSource }
+}
+
+/** The settings patch that stores an Audio choice, with `outputMode` kept in step for older engines. */
+export function audioPatch(choice: AudioChoice, ownerEar: Ear): Pick<Settings, 'englishPlace' | 'chinesePlace' | 'inputSource' | 'outputMode'> {
+  return { englishPlace: choice.english, chinesePlace: choice.chinese, inputSource: choice.input, outputMode: modeOfPlaces(choice, ownerEar) ?? 'auto' }
 }

@@ -51,6 +51,13 @@ final class LiveEngine {
   private var resolution = ModeResolver.resolve(requested: nil, manual: nil, earbudsConnected: false)
   private var manualMode: ModeResolver.Mode?
   private var lastEarbudsConnected: Bool?
+  /// The owner's places and microphone (`LiveConfig` at start, `setPlaces` while listening), what they resolve to on
+  /// this route, and the delivery applied to the audio session and graph.
+  private var choice = AudioPlaces.Choice.automatic
+  private var placed = AudioPlaces.Outcome.automatic
+  private var applied: Delivery?
+  /// The microphone recording (the AirPods' only once the audio session confirmed it).
+  private var inputInUse: AudioPlaces.Input = .phone
   private var turns = TurnTaking()
   private var echoText = EchoText()
   // earsAndSpeaker delivery (see SpeakerTier and docs/live-engine.md §4).
@@ -137,7 +144,7 @@ final class LiveEngine {
     self.events = events
     audioSession = AudioSessionController(queue: queue)
     motion = HeadphoneMotionObserver(queue: queue)
-    audioSession.onRouteChange = { [weak self] in self?.routeChanged() }
+    audioSession.onRouteChange = { [weak self] reason in self?.routeChanged(reason) }
     motion.onChange = { [weak self] reading in
       guard let self, self.config != nil else { return }
       self.log.info("head motion \(reading.isActive ? "active" : "inactive", privacy: .public), sensor \(String(describing: reading.side), privacy: .public)")
@@ -145,7 +152,10 @@ final class LiveEngine {
     }
     audioSession.onInterruptionBegan = { [weak self] in self?.handlePause(.interruptionBegan) }
     audioSession.onInterruptionEnded = { [weak self] shouldResume in self?.handlePause(.interruptionEnded(shouldResume: shouldResume)) }
-    audioSession.onAppActive = { [weak self] in self?.handlePause(.appBecameActive) }
+    audioSession.onAppActive = { [weak self] in
+      self?.handlePause(.appBecameActive)
+      self?.wakeSessions("app active")
+    }
     audioSession.onMediaServicesReset = { [weak self] in self?.graph?.restart() }
     audioSession.onVolumeChange = { [weak self] in
       guard let self, self.talkOver != nil else { return }
@@ -210,9 +220,18 @@ final class LiveEngine {
       log.info("route before start (earbuds \(connected, privacy: .public)): \(AudioSessionController.routeLine(), privacy: .public)")
       lastEarbudsConnected = connected
       manualMode = nil
-      resolution = ModeResolver.resolve(requested: Self.requested(config.outputMode), manual: nil, earbudsConnected: connected)
-      activation = try audioSession.activate(wantsDualRoute: resolution.mode == .earsAndSpeaker)
-      log.info("route after activate (mode \(String(describing: self.resolution.mode), privacy: .public), dual \(activation.isDualRoute, privacy: .public)): \(AudioSessionController.routeLine(), privacy: .public)")
+      choice = Self.choice(english: config.englishPlace, chinese: config.chinesePlace, input: config.inputSource, ownerLanguage: config.ownerLanguage)
+      // The AirPods' microphone is tried when asked for; the session says whether it records.
+      placed = AudioPlaces.resolve(choice, earbudsConnected: connected, airpodsMicAvailable: connected || audioSession.airpodsMicAvailable())
+      resolution = resolveMode(manual: nil, earbudsConnected: connected)
+      activation = try audioSession.activate(wantsDualRoute: resolution.mode == .earsAndSpeaker, input: placed.input)
+      if activation.input != placed.input {
+        placed = AudioPlaces.resolve(choice, earbudsConnected: connected, airpodsMicAvailable: false)
+        resolution = resolveMode(manual: nil, earbudsConnected: connected)
+      }
+      inputInUse = activation.input
+      applied = Delivery(mode: resolution.mode, places: activePlaces, input: inputInUse)
+      log.info("route after activate (mode \(String(describing: self.resolution.mode), privacy: .public), places \(self.describePlaces(), privacy: .public), dual \(activation.isDualRoute, privacy: .public)): \(AudioSessionController.routeLine(), privacy: .public)")
     } catch {
       return fail(.audiodevice, "Audio session: \(error.localizedDescription)")
     }
@@ -385,13 +404,13 @@ final class LiveEngine {
         tierDetail = "iOS 26.2 is needed to play to the earbud and the speaker together, so the sound switches between them"
       }
       speakerOnly = false
-      graph?.otherVoice.hold()
+      speakerVoice?.hold()
       try? audioSession.setSpeakerOverride(false)
       return
     }
     tier = .unavailable
     speakerOnly = true
-    tierDetail = "No earbud connected: Chinese plays from the phone speaker; English is captions only"
+    tierDetail = "No earbud connected: \(speakerLanguageName) plays from the phone speaker; \(earLanguageName) is captions only"
     try? audioSession.setSpeakerOverride(true)
   }
 
@@ -417,9 +436,13 @@ final class LiveEngine {
     let ownerGain = Float(config.ownerGain)
     let otherGain = Float(config.otherGain)
     let newPlan: OutputPlan
+    let places = activePlaces
     switch (resolution.mode, tier) {
     case (.earsAndSpeaker, .simultaneous):
-      newPlan = OutputPlan.make(ports: ports, requested: .earsAndSpeaker, ownerLeft: true, ownerGain: ownerGain, otherGain: otherGain)
+      // Made for the earbud voice and the phone voice, then given to the owner's and the other voice.
+      let made = OutputPlan.make(ports: ports, requested: .earsAndSpeaker, ownerLeft: true,
+                                 ownerGain: ownerOnPhone ? otherGain : ownerGain, otherGain: ownerOnPhone ? ownerGain : otherGain)
+      newPlan = ownerOnPhone ? made.swappingVoices() : made
     case (.speakerTurns, _):
       // One loudspeaker, one voice at a time (TurnTaking releases them in turn).
       let channels = max(1, ports.reduce(0) { $0 + max(1, $1.channels) })
@@ -430,30 +453,56 @@ final class LiveEngine {
     case (.earsAndSpeaker, _):
       // One output at a time: whichever voice is released plays on all of its channels.
       let channels = max(1, ports.reduce(0) { $0 + max(1, $1.channels) })
-      let ownerOn = tier == .switching || !speakerOnly
-      let otherOn = tier == .switching || speakerOnly
+      let earOn = tier == .switching || !speakerOnly
+      let phoneOn = tier == .switching || speakerOnly
+      let ownerOn = ownerOnPhone ? phoneOn : earOn
+      let otherOn = ownerOnPhone ? earOn : phoneOn
       newPlan = OutputPlan(channelCount: channels,
                            ownerGains: [Float](repeating: ownerOn ? ownerGain : 0, count: channels),
                            otherGains: [Float](repeating: otherOn ? otherGain : 0, count: channels),
                            activeMode: .earsAndSpeaker, isDualUnavailable: tier == .unavailable)
     default:
       let requested: OutputPlan.Mode = resolution.mode == .bothEars ? .bothEars : .splitEars
-      newPlan = OutputPlan.make(ports: ports, requested: requested, ownerLeft: config.ownerEar == .left,
+      newPlan = OutputPlan.make(ports: ports, requested: requested, ownerLeft: places?.ownerLeft ?? (config.ownerEar == .left),
                                 ownerGain: ownerGain, otherGain: otherGain)
     }
-    let changed = newPlan != plan
-    plan = newPlan
-    graph.ownerVoice.setGains(newPlan.ownerGains)
-    graph.otherVoice.setGains(newPlan.otherGains)
+    var placedPlan = newPlan
+    if let places {
+      // One bud's side for the earbud voice of earsAndSpeaker; no sound for a `none` voice.
+      let earPlace = ownerOnPhone ? places.other : places.owner
+      if resolution.mode == .earsAndSpeaker, earPlace == .leftEar || earPlace == .rightEar {
+        placedPlan = placedPlan.keeping(ownerVoice: !ownerOnPhone, toLeft: earPlace == .leftEar, ports: ports)
+      }
+      placedPlan = placedPlan.muting(owner: places.owner == .none, other: places.other == .none)
+    }
+    let changed = placedPlan != plan
+    plan = placedPlan
+    planPorts = ports
+    graph.ownerVoice.setGains(placedPlan.ownerGains)
+    graph.otherVoice.setGains(placedPlan.otherGains)
     if changed && restart { graph.restart() }
     publishRoute()
   }
 
   private func publishRoute() {
-    let requested: OutputMode = manualMode.map(Self.outputMode) ?? config?.outputMode ?? .auto
+    // What was asked for: the one-tap mode, else the places' mode (automatic when they cannot play now), else `outputMode`.
+    let requested: OutputMode
+    if let manualMode {
+      requested = Self.outputMode(manualMode)
+    } else if !choice.isAutomatic {
+      requested = placed.mode.map(Self.outputMode) ?? .auto
+    } else {
+      requested = config?.outputMode ?? .auto
+    }
+    let playing = playingPlaces()
+    let ownerIsEnglish = config?.ownerLanguage != .zhHans
+    let places = AudioRouteReader.Places(
+      earbudsConnected: lastEarbudsConnected ?? audioSession.earbudsConnected(), airpodsMicAvailable: audioSession.airpodsMicAvailable(),
+      english: Self.place(ownerIsEnglish ? playing.owner : playing.other), chinese: Self.place(ownerIsEnglish ? playing.other : playing.owner),
+      input: inputInUse == .airpods ? .airpods : .phone)
     let info = AudioRouteReader.current(plan: plan, isMonoAudioEnabled: audioSession.isMonoAudioEnabled,
                                         tier: tier, tierDetail: tierDetail, switchMs: lastSwitchMs,
-                                        resolution: resolution, requested: requested, motion: motion.reading)
+                                        resolution: resolution, requested: requested, motion: motion.reading, places: places)
     route = info
     events.route.emit(info)
   }
@@ -471,15 +520,15 @@ final class LiveEngine {
 
   /// Moves the single output to whichever voice has speech waiting (`OutputSwitcher` rules).
   private func updateSwitching() {
-    guard tier == .switching, let graph else { return }
+    guard tier == .switching, let earVoice, let speakerVoice else { return }
     let nowMs = MonotonicClock.nowMs()
     // A voice paused for a talker waits for them, so it does not hold the output either.
-    let otherPaused = talkOverHeld.contains(config?.otherLanguage.stringValue ?? "")
+    let speakerPaused = talkOverHeld.contains(speakerTarget ?? "")
     guard let target = switcher.update(nowMs: nowMs,
-                                       earbudSpeech: graph.ownerVoice.hasPendingSpeech(nowMs: nowMs),
-                                       speakerSpeech: graph.otherVoice.hasPendingSpeech(nowMs: nowMs) && !otherPaused) else { return }
+                                       earbudSpeech: earVoice.hasPendingSpeech(nowMs: nowMs),
+                                       speakerSpeech: speakerVoice.hasPendingSpeech(nowMs: nowMs) && !speakerPaused) else { return }
     // The outgoing voice is idle; hold it so anything new waits for its turn.
-    (target == .speaker ? graph.ownerVoice : graph.otherVoice).hold()
+    (target == .speaker ? earVoice : speakerVoice).hold()
     switchRequest += 1
     let request = switchRequest
     do {
@@ -502,7 +551,7 @@ final class LiveEngine {
   }
 
   private func confirmSwitch() {
-    guard let graph, let target = switcher.pending else { return }
+    guard let earVoice, let speakerVoice, let target = switcher.pending else { return }
     let ms = switcher.confirm(nowMs: MonotonicClock.nowMs())
     lastSwitchMs = ms
     routeSwitches += 1
@@ -511,18 +560,18 @@ final class LiveEngine {
     let nowMs = MonotonicClock.nowMs()
     let latency = route?.outputLatencyMs ?? 0
     if target == .speaker {
-      let content = graph.otherVoice.release()
-      if content > 0, let other = config?.otherLanguage.stringValue {
-        echoGates[other, default: EchoGate()].addPlayback(startMs: nowMs + latency, endMs: nowMs + latency + content)
+      let content = speakerVoice.release()
+      if content > 0, let speakerTarget {
+        echoGates[speakerTarget, default: EchoGate()].addPlayback(startMs: nowMs + latency, endMs: nowMs + latency + content)
       }
     } else {
-      graph.ownerVoice.release()
+      earVoice.release()
     }
     log.info("output switched to \(target == .speaker ? "speaker" : "earbud", privacy: .public) in \(Int(ms)) ms")
   }
 
   private func switchRefused(_ reason: String) {
-    guard let graph else { return }
+    guard let earVoice, let speakerVoice else { return }
     let target = switcher.pending
     switcher.cancel()
     switchFailures += 1
@@ -530,14 +579,14 @@ final class LiveEngine {
     // Give the output back to the voice that had it.
     if target == .speaker {
       try? audioSession.setSpeakerOverride(false)
-      graph.ownerVoice.release()
+      earVoice.release()
     } else {
-      graph.otherVoice.release()
+      speakerVoice.release()
     }
     if switchFailures >= 2 {
       tier = .unavailable
       speakerOnly = false
-      tierDetail = "This phone would not switch to its speaker (\(reason)): English plays in the earbud; Chinese is captions only"
+      tierDetail = "This phone would not switch to its speaker (\(reason)): \(earLanguageName) plays in the earbud; \(speakerLanguageName) is captions only"
       applyPlan(ports: AudioSessionController.ports(), restart: true)
       if state == .listening { enterListening() }
     }
@@ -715,7 +764,8 @@ final class LiveEngine {
 
   /// Schedules one chunk of translated audio on its voice.
   private func schedule(_ pcm: [Int16], target: String, receivedMs: Double) {
-    guard let voice = voices[target] else { return }
+    // A language placed `none`: its text goes on, its voice is not played (nor heard by the echo rules).
+    guard !isMuted(target), let voice = voices[target] else { return }
     let voiced = AudioLevel.voicedSpan(pcm, sampleRate: LiveProtocol.outputSampleRate)
     let latency = route?.outputLatencyMs ?? 0
     guard let scheduled = voice.enqueue(pcm, voiced: voiced, outputLatencyMs: latency), let voiced else { return }
@@ -978,7 +1028,8 @@ final class LiveEngine {
     announceSession(true)
     let activation: AudioSessionController.Activation
     do {
-      activation = try audioSession.activate(wantsDualRoute: resolution.mode == .earsAndSpeaker)
+      activation = try audioSession.activate(wantsDualRoute: resolution.mode == .earsAndSpeaker, input: applied?.input ?? .phone)
+      inputInUse = activation.input
     } catch {
       log.info("resume refused: \(error.localizedDescription, privacy: .public)")
       announceSession(false)
@@ -1226,11 +1277,12 @@ final class LiveEngine {
   /// Whether this voice is heard from the phone's loudspeaker: both in `speakerTurns`; in
   /// `earsAndSpeaker` the other-language voice (unless the only output left is the earbud).
   private func isSpeakerVoice(_ target: String) -> Bool {
+    if isMuted(target) { return false }
     switch resolution.mode {
     case .speakerTurns:
       return true
     case .earsAndSpeaker:
-      guard target == config?.otherLanguage.stringValue else { return false }
+      guard target == speakerTarget else { return false }
       return tier == .simultaneous || tier == .switching || (tier == .unavailable && speakerOnly)
     default:
       return false
@@ -1262,22 +1314,181 @@ final class LiveEngine {
     }
   }
 
-  /// The owner's one-tap choice while listening (`auto` hands the choice back).
+  /// The owner's one-tap choice while listening (`auto` hands the choice back). It wins over the places until earbuds
+  /// connect or disconnect, or `setPlaces` is called.
   func setOutputMode(_ mode: OutputMode) {
-    guard let config else { return }
+    guard config != nil else { return }
     manualMode = Self.requested(mode)
-    let next = ModeResolver.resolve(requested: Self.requested(config.outputMode), manual: manualMode,
-                                    earbudsConnected: audioSession.earbudsConnected())
-    transition(to: next)
+    transition(to: resolveMode(manual: manualMode, earbudsConnected: audioSession.earbudsConnected()))
+  }
+
+  /// Where each language plays and which microphone listens, while listening (`LiveInterpreter.setPlaces`).
+  func setPlaces(english: Place, chinese: Place, input: InputSource) {
+    guard let config else { return }
+    choice = Self.choice(english: english, chinese: chinese, input: input, ownerLanguage: config.ownerLanguage)
+    manualMode = nil
+    let connected = audioSession.earbudsConnected()
+    placed = AudioPlaces.resolve(choice, earbudsConnected: connected, airpodsMicAvailable: connected || audioSession.airpodsMicAvailable())
+    log.info("places asked: English \(english.stringValue, privacy: .public), Chinese \(chinese.stringValue, privacy: .public), input \(input.stringValue, privacy: .public) → \(self.describePlaces(), privacy: .public)")
+    transition(to: resolveMode(manual: nil, earbudsConnected: connected))
+  }
+
+  /// What is applied to the audio session and graph: a change of any part is a transition. `owner`/`other`: the
+  /// places when they decide (nil when automatic or under a one-tap mode).
+  struct Delivery: Equatable {
+    let mode: ModeResolver.Mode
+    let owner: AudioPlaces.Place?
+    let other: AudioPlaces.Place?
+    let input: AudioPlaces.Input
+
+    init(mode: ModeResolver.Mode, places: AudioPlaces.Outcome?, input: AudioPlaces.Input) {
+      self.mode = mode
+      owner = places?.owner
+      other = places?.other
+      self.input = input
+    }
+
+    var ownerOnPhone: Bool { owner == .phone }
+  }
+
+  /// The owner's places, when they decide what plays (not automatic, and no one-tap `setOutputMode` over them).
+  private var activePlaces: AudioPlaces.Outcome? { manualMode == nil && placed.mode != nil ? placed : nil }
+  /// The microphone the places ask for (the phone's under a one-tap mode or automatic).
+  private var wantedInput: AudioPlaces.Input { manualMode == nil ? placed.input : .phone }
+  /// In `earsAndSpeaker` and `speakerTurns`: the owner's language is the one the phone plays.
+  private var ownerOnPhone: Bool { activePlaces?.ownerOnPhone ?? false }
+  /// In `earsAndSpeaker`: the language heard from the phone (the other one, unless the owner placed theirs there).
+  private var speakerTarget: String? { ownerOnPhone ? config?.ownerLanguage.stringValue : config?.otherLanguage.stringValue }
+  private var earVoice: TranslationVoice? { ownerOnPhone ? graph?.otherVoice : graph?.ownerVoice }
+  private var speakerVoice: TranslationVoice? { ownerOnPhone ? graph?.ownerVoice : graph?.otherVoice }
+  private var speakerLanguageName: String { Self.languageName(speakerTarget) }
+  private var earLanguageName: String { Self.languageName(ownerOnPhone ? config?.otherLanguage.stringValue : config?.ownerLanguage.stringValue) }
+
+  static func languageName(_ target: String?) -> String {
+    target?.hasPrefix("zh") == true ? "Chinese" : "English"
+  }
+
+  /// A language placed `none`.
+  private func isMuted(_ target: String) -> Bool {
+    guard let places = activePlaces, let config else { return false }
+    return target == config.ownerLanguage.stringValue ? places.owner == .none : places.other == .none
+  }
+
+  /// The mode for the places (or automatic when they cannot play now), or for `LiveConfig.outputMode` and a one-tap
+  /// choice when the places are automatic.
+  private func resolveMode(manual: ModeResolver.Mode?, earbudsConnected: Bool) -> ModeResolver.Resolution {
+    guard let config else { return resolution }
+    guard manual == nil, !choice.isAutomatic else {
+      return ModeResolver.resolve(requested: Self.requested(config.outputMode), manual: manual, earbudsConnected: earbudsConnected)
+    }
+    let auto = ModeResolver.resolve(requested: placed.mode, manual: nil, earbudsConnected: earbudsConnected)
+    guard placed.mode != nil else {
+      return ModeResolver.Resolution(mode: auto.mode, buds: auto.buds, confidence: auto.confidence, isGuess: auto.isGuess,
+                                     reason: placed.note.isEmpty ? auto.reason : "\(placed.note). \(auto.reason)")
+    }
+    let ears = [placed.owner, placed.other].filter(\.isEar)
+    let buds: ModeResolver.Buds
+    if !earbudsConnected {
+      buds = .none
+    } else if ears.contains(.leftEar) && ears.contains(.rightEar) {
+      buds = .two
+    } else if ears.contains(.leftEar) || ears.contains(.rightEar) {
+      buds = .one
+    } else {
+      buds = .unknown
+    }
+    return ModeResolver.Resolution(mode: auto.mode, buds: buds, confidence: buds == .unknown ? 0.5 : 1, isGuess: false,
+                                   reason: placed.note.isEmpty ? "Chosen by you" : placed.note)
+  }
+
+  /// The places in one line, for the log.
+  private func describePlaces() -> String {
+    guard placed.mode != nil else { return "automatic\(placed.note.isEmpty ? "" : " (\(placed.note))")" }
+    return "owner's language \(placed.owner), other \(placed.other), \(placed.input == .airpods ? "AirPods" : "phone") microphone\(placed.note.isEmpty ? "" : " (\(placed.note))")"
+  }
+
+  static func choice(english: Place?, chinese: Place?, input: InputSource?, ownerLanguage: LiveLanguage) -> AudioPlaces.Choice {
+    let english = place(english)
+    let chinese = place(chinese)
+    let ownerIsEnglish = ownerLanguage != .zhHans
+    return AudioPlaces.Choice(owner: ownerIsEnglish ? english : chinese, other: ownerIsEnglish ? chinese : english,
+                              input: input == .airpods ? .airpods : .phone)
+  }
+
+  static func place(_ place: Place?) -> AudioPlaces.Place {
+    switch place {
+    case .leftear?: return .leftEar
+    case .rightear?: return .rightEar
+    case .bothears?: return .bothEars
+    case .phone?: return .phone
+    case .none?: return .none
+    case .auto?, nil: return .auto
+    }
+  }
+
+  static func place(_ place: AudioPlaces.Place) -> Place {
+    switch place {
+    case .leftEar: return .leftear
+    case .rightEar: return .rightear
+    case .bothEars: return .bothears
+    case .phone: return .phone
+    case .none: return .none
+    case .auto: return .auto
+    }
+  }
+
+  /// The ports `applyPlan` last planned for.
+  private var planPorts: [OutputPlan.Port] = []
+
+  /// Where each voice really plays now (the route event's `englishPlaying` / `chinesePlaying`); never `auto`.
+  private func playingPlaces() -> (owner: AudioPlaces.Place, other: AudioPlaces.Place) {
+    guard let config, let plan else { return (.none, .none) }
+    var owner: AudioPlaces.Place
+    var other: AudioPlaces.Place
+    switch resolution.mode {
+    case .speakerTurns:
+      (owner, other) = (.phone, .phone)
+    case .earsAndSpeaker:
+      let chosenEar = activePlaces.map { ownerOnPhone ? $0.other : $0.owner } ?? .bothEars
+      let ear: AudioPlaces.Place = tier == .unavailable && speakerOnly ? .none : chosenEar
+      let phone: AudioPlaces.Place = tier == .unavailable && !speakerOnly ? .none : .phone
+      (owner, other) = ownerOnPhone ? (phone, ear) : (ear, phone)
+    case .splitEars, .bothEars:
+      owner = AudioPlaces.playing(plan.ownerGains, ports: planPorts)
+      other = AudioPlaces.playing(plan.otherGains, ports: planPorts)
+    }
+    if isMuted(config.ownerLanguage.stringValue) { owner = .none }
+    if isMuted(config.otherLanguage.stringValue) { other = .none }
+    return (owner, other)
+  }
+
+  /// A voice just given no sound stops at once: what it had queued is dropped (its text stays), and it no longer
+  /// counts as the phone's voice for the echo rules.
+  private func silenceMuted() {
+    for (target, voice) in voices where isMuted(target) {
+      voice.stop()
+      if graph?.engine.isRunning == true { voice.play() }
+      echoGates[target] = nil
+      talkOverHeld.remove(target)
+    }
   }
 
   /// Applies a new resolution live: the translation sessions keep running, speech waiting in the
   /// voices is held across the change and played afterwards, audio on the player is re-queued.
   private func transition(to next: ModeResolver.Resolution) {
-    let previous = resolution.mode
+    let previous = applied
     resolution = next
-    guard let graph, next.mode != previous else { return publishRoute() }
-    log.info("output mode \(String(describing: previous), privacy: .public) → \(String(describing: next.mode), privacy: .public): \(next.reason, privacy: .public)")
+    let wanted = Delivery(mode: next.mode, places: activePlaces, input: wantedInput)
+    guard let graph, wanted != previous else { return publishRoute() }
+    applied = wanted
+    log.info("output \(String(describing: previous?.mode), privacy: .public) → \(String(describing: next.mode), privacy: .public), places \(self.describePlaces(), privacy: .public): \(next.reason, privacy: .public)")
+    silenceMuted()
+    if let previous, previous.mode == wanted.mode, previous.input == wanted.input, previous.ownerOnPhone == wanted.ownerOnPhone {
+      // The same delivery with other sides or silences: new gains, and the audio on the player re-routed by a restart.
+      applyPlan(ports: AudioSessionController.ports(), restart: true)
+      if state == .listening { enterListening() }
+      return
+    }
     graph.ownerVoice.hold()
     graph.otherVoice.hold()
     // The new mode releases both voices by its own rules, a voice paused for a talker included.
@@ -1286,20 +1497,28 @@ final class LiveEngine {
     try? audioSession.setSpeakerOverride(false)
     let activation: AudioSessionController.Activation
     do {
-      activation = try audioSession.activate(wantsDualRoute: next.mode == .earsAndSpeaker)
+      activation = try audioSession.activate(wantsDualRoute: next.mode == .earsAndSpeaker, input: wanted.input)
     } catch {
       return fail(.audiodevice, "Audio session: \(error.localizedDescription)")
+    }
+    inputInUse = activation.input
+    if activation.input != wanted.input {
+      // The AirPods' microphone was not there after all: the places resolve again with the phone's.
+      placed = AudioPlaces.resolve(choice, earbudsConnected: audioSession.earbudsConnected(), airpodsMicAvailable: false)
+      resolution = resolveMode(manual: manualMode, earbudsConnected: audioSession.earbudsConnected())
+      applied = Delivery(mode: resolution.mode, places: activePlaces, input: inputInUse)
+      log.info("the AirPods microphone did not record; places \(self.describePlaces(), privacy: .public)")
     }
     isDualRoute = activation.isDualRoute
     tier = .off
     chooseTier(ports: activation.ports)
     applyPlan(ports: activation.ports, restart: false)
     graph.restart()
-    switch next.mode {
+    switch resolution.mode {
     case .speakerTurns:
       enterSpeakerTurns()
     case .earsAndSpeaker where tier == .switching:
-      graph.ownerVoice.release()
+      earVoice?.release()
     default:
       graph.ownerVoice.release()
       graph.otherVoice.release()
@@ -1429,20 +1648,26 @@ final class LiveEngine {
       lagMs: record.firstTranslationPlayedMs - record.speechStartMs))
   }
 
-  private func routeChanged() {
+  private func routeChanged(_ reason: String) {
     // A recorder holding the microphone changes the session itself; the release re-plans the route.
-    guard let config, !micHeld else { return }
-    // Earbuds connected or disconnected: the owner's manual choice ends and `auto` decides again.
+    guard config != nil, !micHeld else { return }
+    // Earbuds connected or disconnected (seen whatever plays, the engine's own loudspeaker override included), or the
+    // AirPods' microphone came or went while it is asked for: the one-tap choice ends and the places or `auto` decide again.
     let connected = audioSession.earbudsConnected()
-    log.info("route changed (earbuds \(connected, privacy: .public), override \(self.audioSession.isSpeakerOverridden, privacy: .public)): \(AudioSessionController.routeLine(), privacy: .public)")
-    if connected != lastEarbudsConnected {
-      lastEarbudsConnected = connected
-      // Another route: the phone's echo path may not be the one learned (its own output switches keep it).
-      echoPathChanged("route changed")
-      followMotion(earbudsConnected: connected)
-      manualMode = nil
-      let next = ModeResolver.resolve(requested: Self.requested(config.outputMode), manual: nil, earbudsConnected: connected)
-      if next.mode != resolution.mode { return transition(to: next) }
+    let micAvailable = audioSession.airpodsMicAvailable()
+    log.info("route changed (\(reason, privacy: .public); earbuds \(connected, privacy: .public), AirPods mic \(micAvailable, privacy: .public), override \(self.audioSession.isSpeakerOverridden, privacy: .public), input \(self.inputInUse == .airpods ? "AirPods" : "phone", privacy: .public)): \(AudioSessionController.routeLine(), privacy: .public)")
+    let micChanged = choice.input == .airpods && micAvailable != (inputInUse == .airpods)
+    if connected != lastEarbudsConnected || micChanged {
+      if connected != lastEarbudsConnected {
+        lastEarbudsConnected = connected
+        // Another route: the phone's echo path may not be the one learned (its own output switches keep it).
+        echoPathChanged("route changed")
+        followMotion(earbudsConnected: connected)
+        manualMode = nil
+      }
+      placed = AudioPlaces.resolve(choice, earbudsConnected: connected, airpodsMicAvailable: micAvailable)
+      let next = resolveMode(manual: manualMode, earbudsConnected: connected)
+      if Delivery(mode: next.mode, places: activePlaces, input: wantedInput) != applied { return transition(to: next) }
       resolution = next
     }
     let ports = AudioSessionController.ports()
@@ -1451,15 +1676,28 @@ final class LiveEngine {
     } else if tier == .switching, switcher.pending == nil, switcher.current == .earbud, !ports.contains(where: { $0.kind == .earbuds }) {
       tier = .unavailable
       speakerOnly = true
-      tierDetail = "The earbud disconnected: Chinese plays from the phone speaker; English is captions only"
-      graph?.otherVoice.release()
+      tierDetail = "The earbud disconnected: \(speakerLanguageName) plays from the phone speaker; \(earLanguageName) is captions only"
+      speakerVoice?.release()
       try? audioSession.setSpeakerOverride(true)
     } else if tier == .unavailable, resolution.mode == .earsAndSpeaker, ports.contains(where: { $0.kind == .earbuds }) {
       chooseTier(ports: ports)
       if tier == .switching { switcher = OutputSwitcher() }
     }
+    // Apple keeps a loudspeaker override "only until the current route changes": the phone places ask for it again.
+    let wantsSpeaker = resolution.mode == .speakerTurns || (resolution.mode == .earsAndSpeaker && tier == .unavailable && speakerOnly)
+    if wantsSpeaker, !AudioSessionController.ports().contains(where: { $0.kind == .speaker }) {
+      log.info("the loudspeaker override ended with the route change; asking for it again")
+      try? audioSession.setSpeakerOverride(true)
+    }
     applyPlan(ports: AudioSessionController.ports(), restart: true)
     if state == .listening { enterListening() }
+  }
+
+  /// The app is in front again (foreground, or the phone unlocked with Ting open): a reconnect waiting for its backoff
+  /// happens now, and a connection that may have died while the phone slept proves it is alive (`TranslateSession.wake`).
+  private func wakeSessions(_ why: String) {
+    guard config != nil else { return }
+    sessions.forEach { $0.wake(why) }
   }
 
   // MARK: Queries
@@ -1471,8 +1709,11 @@ final class LiveEngine {
 
   /// Safe from any thread; reads the system route when no run has published one.
   func currentRoute() -> AudioRouteInfo {
-    route ?? AudioRouteReader.current(plan: nil, isMonoAudioEnabled: false, tier: .off, tierDetail: "", switchMs: 0,
-                                      resolution: nil, requested: .auto)
+    if let route { return route }
+    let places = AudioRouteReader.Places(earbudsConnected: audioSession.earbudsConnected(), airpodsMicAvailable: audioSession.airpodsMicAvailable(),
+                                         english: .none, chinese: .none, input: .phone)
+    return AudioRouteReader.current(plan: nil, isMonoAudioEnabled: false, tier: .off, tierDetail: "", switchMs: 0,
+                                    resolution: nil, requested: .auto, places: places)
   }
 
   /// Saved utterance clips: Application Support, which iOS never purges (Caches can be emptied while

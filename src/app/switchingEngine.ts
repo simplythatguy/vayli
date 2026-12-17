@@ -2,7 +2,8 @@
 // the demo conversation when not, and swaps between them when the key changes, so screens can
 // hold `engine` once and never re-subscribe.
 import { LiveListeners } from '../live/listeners'
-import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEngineKind, LiveEvent, MeterEvent, OutputMode, SpeakerEvent } from '../live/types'
+import { placesOfMode } from './audioRoute'
+import type { AudioRouteInfo, InputSource, LatencySummary, LiveConfig, LiveEngine, LiveEngineKind, LiveEvent, MeterEvent, OutputMode, Place, SpeakerEvent } from '../live/types'
 
 /** Development: a recorded clip fed through the real engine in place of the microphone (`startFromFile`). */
 export interface Replay {
@@ -144,7 +145,23 @@ export class SwitchingLiveEngine implements LiveEngine {
   setOutputMode(mode: OutputMode): boolean {
     if (this.current.setOutputMode === undefined) return false
     this.current.setOutputMode(mode)
-    if (this.running !== undefined) this.running = { ...this.running, outputMode: mode }
+    if (this.running !== undefined) {
+      // The places the mode plays, so a restart after an engine swap plays the same (engine contract 2026-12-16).
+      const places = placesOfMode(mode, this.running.ownerEar)
+      const audio = { englishPlace: places.english, chinesePlace: places.chinese }
+      this.running = { ...this.running, outputMode: mode, ...audio }
+    }
+    return true
+  }
+
+  /**
+   * Changes where each language plays and which microphone listens while listening, without restarting the sessions.
+   * Returns false when the engine underneath cannot (then restart it with the new config).
+   */
+  setPlaces(englishPlace: Place, chinesePlace: Place, inputSource: InputSource): boolean {
+    if (this.current.setPlaces === undefined) return false
+    this.current.setPlaces(englishPlace, chinesePlace, inputSource)
+    if (this.running !== undefined) this.running = { ...this.running, englishPlace, chinesePlace, inputSource }
     return true
   }
 

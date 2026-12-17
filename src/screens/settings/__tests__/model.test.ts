@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { AudioRouteInfo, LatencySummary, OutputMode } from '../../../live/types'
+import type { AudioRouteInfo, LatencySummary } from '../../../live/types'
 import {
   bytes,
   cumulative,
@@ -12,8 +12,6 @@ import {
   mergeSpeakers,
   renamePerson,
   maskKey,
-  outputModeAvailability,
-  outputReason,
   renameSpeaker,
   seconds,
 } from '../model'
@@ -24,88 +22,6 @@ const AIRPODS: AudioRouteInfo = {
   output: 'airpods', outputName: 'AirPods Pro', isStereo: true, isMonoAudioEnabled: false,
   outputLatencyMs: 180, warning: 'none', activeMode: 'splitEars', isEchoCancelledInput: false,
 }
-
-function modes(route: AudioRouteInfo | undefined, requested: OutputMode = 'splitEars') {
-  return Object.fromEntries(outputModeAvailability(route, requested, 'left').map((m) => [m.mode, m]))
-}
-
-describe('output mode availability from route info', () => {
-  test('Automatic first, then the four manual modes, in the settings order', () => {
-    expect(outputModeAvailability(AIRPODS, 'auto', 'left').map((m) => m.mode)).toEqual(['auto', 'earsAndSpeaker', 'splitEars', 'bothEars', 'speakerTurns'])
-  })
-
-  test('stereo AirPods: every mode can be chosen; the split is the one playing', () => {
-    const m = modes(AIRPODS)
-    expect(Object.values(m).every((x) => x.available)).toBe(true)
-    expect(m.splitEars!.active).toBe(true)
-    expect(m.splitEars!.detail).toBe('English in your left ear, Chinese in the right')
-    expect(m.earsAndSpeaker!.detail).toBe('English in AirPods, Chinese from iPhone')
-  })
-
-  test("Automatic shows what the engine picked and, in full under the list, its reason; a guess says so", () => {
-    const route: AudioRouteInfo = { ...AIRPODS, activeMode: 'earsAndSpeaker', requestedMode: 'auto', isModeGuess: true, modeReason: 'AirPods connected; how many are in is unknown, so one is assumed' }
-    const m = modes(route, 'auto')
-    expect(m.auto!.detail).toBe('Now: AirPods and speaker, a guess')
-    expect(outputReason(route, 'auto')).toBe('AirPods connected; how many are in is unknown, so one is assumed.')
-    expect(outputReason(AIRPODS, 'splitEars')).toBeUndefined()
-    expect(m.auto!.active).toBe(false)
-    expect(m.earsAndSpeaker!.active).toBe(true)
-    expect(modes(undefined, 'auto').auto!.detail).toBe('Picks by the AirPods in your ears')
-  })
-
-  test("the phone refuses AirPods + speaker: the row says so and the engine's own reason shows in full", () => {
-    const route: AudioRouteInfo = { ...AIRPODS, warning: 'dualOutputUnavailable', activeMode: 'splitEars', speakerTier: 'unavailable', speakerTierDetail: 'this phone would not switch to its speaker' }
-    const refused = modes(route, 'earsAndSpeaker')
-    expect(refused.earsAndSpeaker!.available).toBe(false)
-    expect(refused.earsAndSpeaker!.detail).toBe("This iPhone can't play both now")
-    expect(outputReason(route, 'earsAndSpeaker')).toBe('This phone would not switch to its speaker.')
-    expect(refused.splitEars!.active).toBe(true)
-    // Without the engine's words, a plain reason still shows.
-    expect(outputReason({ ...AIRPODS, warning: 'dualOutputUnavailable', activeMode: 'splitEars' }, 'earsAndSpeaker')).toBe(
-      "This iPhone won't play the AirPods and its speaker together.",
-    )
-    // Requested but the engine reports a different active mode: also refused, even without the warning.
-    expect(modes({ ...AIRPODS, activeMode: 'splitEars' }, 'earsAndSpeaker').earsAndSpeaker!.available).toBe(false)
-    expect(modes({ ...AIRPODS, activeMode: 'earsAndSpeaker' }, 'earsAndSpeaker').earsAndSpeaker!.active).toBe(true)
-  })
-
-  test('one output at a time: still available, and the engine says why', () => {
-    const route: AudioRouteInfo = { ...AIRPODS, activeMode: 'earsAndSpeaker', speakerTier: 'switching', speakerTierDetail: 'iOS 26.2 is needed, so the sound switches' }
-    expect(modes(route, 'earsAndSpeaker').earsAndSpeaker).toMatchObject({ available: true, active: true, detail: 'One output at a time on this iPhone' })
-    expect(outputReason(route, 'earsAndSpeaker')).toBe('iOS 26.2 is needed, so the sound switches.')
-  })
-
-  test('mono audio, hands-free Bluetooth and a mono output block only the split', () => {
-    expect(modes({ ...AIRPODS, isMonoAudioEnabled: true, warning: 'monoAudio' }).splitEars).toMatchObject({
-      available: false,
-      detail: "Mono Audio is on, so the ears can't be split.",
-      active: false,
-    })
-    expect(modes({ ...AIRPODS, warning: 'bluetoothHandsFree' }).splitEars!.detail).toBe('The AirPods are in hands-free mode, which is mono.')
-    expect(modes({ ...AIRPODS, isStereo: false, warning: 'monoOutput' }).splitEars!.detail).toBe("This output can't play stereo.")
-    expect(modes({ ...AIRPODS, warning: 'monoAudio' }).bothEars!.available).toBe(true)
-  })
-
-  test('no AirPods: split and AirPods + speaker wait for them; the phone speaker modes play', () => {
-    const m = modes({ ...AIRPODS, output: 'speaker', warning: 'notHeadphones' })
-    expect(m.splitEars).toMatchObject({ available: false, detail: "AirPods aren't connected." })
-    expect(m.earsAndSpeaker).toMatchObject({ available: false, detail: "AirPods aren't connected." })
-    expect(m.bothEars!.available).toBe(true)
-    expect(m.speakerTurns!.available).toBe(true)
-    const none = modes({ ...AIRPODS, output: 'none' })
-    expect(none.bothEars!.available).toBe(false)
-  })
-
-  test('before the engine reports a route, nothing is claimed unavailable', () => {
-    const m = modes(undefined)
-    expect(Object.values(m).every((x) => x.available && !x.active)).toBe(true)
-  })
-
-  test('the right ear swaps the split description', () => {
-    expect(modes(AIRPODS, 'splitEars').splitEars!.detail).toBe('English in your left ear, Chinese in the right')
-    expect(outputModeAvailability(AIRPODS, 'splitEars', 'right').find((m) => m.mode === 'splitEars')!.detail).toBe('English in your right ear, Chinese in the left')
-  })
-})
 
 describe('latency readout', () => {
   const summary: LatencySummary = {

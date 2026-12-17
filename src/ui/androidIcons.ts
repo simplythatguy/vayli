@@ -20,6 +20,7 @@ import learn from '../assets/icons/material/learn.svg'
 import mic from '../assets/icons/material/mic.svg'
 import micOff from '../assets/icons/material/micOff.svg'
 import more from '../assets/icons/material/more.svg'
+import noSound from '../assets/icons/material/noSound.svg'
 import offline from '../assets/icons/material/offline.svg'
 import paste from '../assets/icons/material/paste.svg'
 import phoneSpeaker from '../assets/icons/material/phoneSpeaker.svg'
@@ -58,6 +59,7 @@ export const androidIcons = {
   mic,
   micOff,
   more,
+  noSound,
   offline,
   paste,
   phoneSpeaker,

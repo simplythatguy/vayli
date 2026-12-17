@@ -2,9 +2,18 @@ import AVFoundation
 
 /// Describes the current outputs and whether the requested split can work on them.
 enum AudioRouteReader {
+  /// What is connected and where each language plays (the route event's newer fields).
+  struct Places {
+    let earbudsConnected: Bool
+    let airpodsMicAvailable: Bool
+    let english: Place
+    let chinese: Place
+    let input: InputSource
+  }
+
   static func current(plan: OutputPlan?, isMonoAudioEnabled: Bool, tier: SpeakerTier, tierDetail: String, switchMs: Double,
                       resolution: ModeResolver.Resolution?, requested: OutputMode,
-                      motion: HeadphoneMotionObserver.Reading = .init()) -> AudioRouteInfo {
+                      motion: HeadphoneMotionObserver.Reading = .init(), places: Places) -> AudioRouteInfo {
     let session = AVAudioSession.sharedInstance()
     let outputs = session.currentRoute.outputs
     let latencyMs = (session.outputLatency + session.ioBufferDuration) * 1000
@@ -33,7 +42,9 @@ enum AudioRouteReader {
                             activeMode: activeMode, isEchoCancelledInput: echoCancelled,
                             speakerTier: tier, speakerTierDetail: tierDetail, routeSwitchMs: switchMs,
                             budsInEar: buds, budsConfidence: confidence, requestedMode: requested, isModeGuess: isGuess, modeReason: reason,
-                            budSide: side, isHeadMotionActive: motion.isActive)
+                            budSide: side, isHeadMotionActive: motion.isActive,
+                            earbudsConnected: places.earbudsConnected, airpodsMicAvailable: places.airpodsMicAvailable,
+                            englishPlaying: places.english, chinesePlaying: places.chinese, inputSource: places.input)
     }
     let kind = outputKind(main)
     let isStereo = (main.channels?.count ?? 2) >= 2 && main.portType != .bluetoothHFP
@@ -58,7 +69,9 @@ enum AudioRouteReader {
                           outputLatencyMs: latencyMs, warning: warning, activeMode: activeMode, isEchoCancelledInput: echoCancelled,
                           speakerTier: tier, speakerTierDetail: tierDetail, routeSwitchMs: switchMs,
                           budsInEar: buds, budsConfidence: confidence, requestedMode: requested, isModeGuess: isGuess, modeReason: reason,
-                            budSide: side, isHeadMotionActive: motion.isActive)
+                            budSide: side, isHeadMotionActive: motion.isActive,
+                            earbudsConnected: places.earbudsConnected, airpodsMicAvailable: places.airpodsMicAvailable,
+                            englishPlaying: places.english, chinesePlaying: places.chinese, inputSource: places.input)
   }
 
   private static func outputKind(_ port: AVAudioSessionPortDescription) -> AudioOutputKind {

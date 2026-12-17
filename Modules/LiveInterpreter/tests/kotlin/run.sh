@@ -48,3 +48,7 @@ compile \
   $(for name in TalkOver CaptureGate EchoText WavCodec AudioLevel; do printf '%s ' "$here/../../android/src/main/java/com/margelo/nitro/app/liveinterpreter/core/$name.kt"; done) \
   "$here/stubs/LiveProtocolRatesStub.kt" "$here/TalkOverCheck.kt"
 "$java" -cp "$out:$stdlib" TalkOverCheckKt "$root/tools/live-probe/clips"
+compile \
+  "$here/../../android/src/main/java/com/margelo/nitro/app/liveinterpreter/core/AudioPlaces.kt" "$here/../../android/src/main/java/com/margelo/nitro/app/liveinterpreter/core/ModeResolver.kt" \
+  "$here/AudioPlacesCheck.kt"
+"$java" -cp "$out:$stdlib" AudioPlacesCheckKt

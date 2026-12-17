@@ -33,9 +33,11 @@ export interface PageProps {
   readonly footer?: ReactNode
   /** One statement instead of content, centred in the space under the header. The header stays as every page draws it. */
   readonly centred?: boolean
+  /** A text control at the header's end (Settings › Audio's Automatic). */
+  readonly headerEnd?: ReactNode
 }
 
-export function Page({ title, children, footer, centred = false }: PageProps) {
+export function Page({ title, children, footer, centred = false, headerEnd }: PageProps) {
   const c = useColors()
   const navigation = useStack()
   const insets = useSafeAreaInsets()
@@ -45,7 +47,7 @@ export function Page({ title, children, footer, centred = false }: PageProps) {
   const soft = useScrollEdges([children])
   return (
     <View layout={{ flex: 1 }} style={{ background: c.page }}>
-      <HeaderRow title={title} onBack={back} />
+      <HeaderRow title={title} onBack={back} {...(headerEnd === undefined ? {} : { end: headerEnd })} />
       {centred ? (
         <View layout={{ flex: 1, paddingBottom: insets.bottom }}>{children}</View>
       ) : (

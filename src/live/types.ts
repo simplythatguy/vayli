@@ -1,13 +1,13 @@
 // The one interface the UI uses for live translation. Both the native engine and the demo
 // engine implement it, so screens never know which one is running.
 import type {
-  AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, MeterEvent, OutputMode, ReactionEvent, ReactionOutcome, SpeakerEvent, StateEvent, TranscriptEvent, UtteranceTiming, VoiceMark,
+  AudioRouteInfo, InputSource, LatencySummary, LevelEvent, LiveConfig, MeterEvent, OutputMode, Place, ReactionEvent, ReactionOutcome, SpeakerEvent, StateEvent, TranscriptEvent, UtteranceTiming, VoiceMark,
 } from 'app-liveinterpreter'
 
 export type {
   AudioRouteInfo, LatencySummary, LevelEvent, LiveConfig, MeterEvent, ReactionEvent, SpeakerEvent, StateEvent, TranscriptEvent, UtteranceTiming, VoiceMark,
 } from 'app-liveinterpreter'
-export type { BudsInEar, Ear, LiveIssue, LiveLanguage, LiveState, OutputMode, PlaybackStats, RouteWarning, SpeakerTier, TranscriptRole } from 'app-liveinterpreter'
+export type { BudsInEar, Ear, InputSource, LiveIssue, LiveLanguage, LiveState, OutputMode, Place, PlaybackStats, RouteWarning, SpeakerTier, TranscriptRole } from 'app-liveinterpreter'
 export type { ReactionConfig, ReactionDecision, ReactionOutcome, ReactionVoice, TranscriptSegment } from 'app-liveinterpreter'
 
 export type LiveEvent =
@@ -53,6 +53,13 @@ export interface LiveEngine {
    */
   setOutputMode?(mode: OutputMode): void
   /**
+   * Where each language plays and which microphone listens, while listening (`LiveConfig.englishPlace`,
+   * `chinesePlace`, `inputSource` at start). Both places `auto` with `phone` hands the choice back; an unsupported pair
+   * plays automatically. The route event says what really plays (`englishPlaying`, `chinesePlaying`, `inputSource`,
+   * `modeReason`). Both engines implement it.
+   */
+  setPlaces?(englishPlace: Place, chinesePlace: Place, inputSource: InputSource): void
+  /**
    * The listen control's bars: about 30 `MeterEvent`s a second while listening (docs/live-engine.md §4g),
    * on their own channel so they never pass through `subscribe`'s listeners. A still reading (nobody
    * speaking) is sent once, not repeated. Returns the unsubscribe function. Both engines implement it.
@@ -89,6 +96,9 @@ export const DEFAULT_LIVE_CONFIG: Omit<LiveConfig, 'apiKey'> = {
   ownerGain: 1,
   otherGain: 1,
   outputMode: 'auto',
+  englishPlace: 'auto',
+  chinesePlace: 'auto',
+  inputSource: 'phone',
   enableClipSaving: true,
   chunkMs: 40,
 }

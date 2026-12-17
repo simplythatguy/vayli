@@ -1,42 +1,41 @@
-// Output: where the two translations play. Automatic (the default) first, then the manual modes, each with
-// its real availability on the current audio route as the engine reports it, in one line. A mode the phone
-// can't do now stays choosable (the AirPods may connect later). Under the list, the engine's own sentence
-// in full: why Automatic picked what it did (and when the AirPod count is a guess), or why AirPods and
-// phone speaker was refused or plays one output at a time.
+// Settings › Audio (design B, docs/design/mockups/output-visual/b-language-rows/06-settings-page): the same panel as
+// Live's Audio sheet on a page. Where each language plays and which microphone listens; Automatic in the header.
+// The route is the engine's own (the live session's remembered bud count applies on Live).
 
-import { ListRow } from '../../ui'
+import { useEffect, useState } from 'react'
+import { View } from 'nitro-ui-renderer'
+import type { EngineLike } from '../history/deps'
 import { useDeps } from '../history/deps'
 import { withDevState, type ScreenProps } from '../history/devState'
-import { Group, Note, Page, useAudioRoute, useSetting } from './common'
-import { outputModeAvailability, outputReason } from './model'
+import { space } from '../../theme/tokens'
+import { AudioPanel, AutomaticControl, useAudio } from '../live/AudioPanel'
+import { Page, useAudioRoute } from './common'
+
+/** Which language's voice is playing, from the engine's level events. */
+function usePlaying(engine: EngineLike) {
+  const [playing, setPlaying] = useState({ english: false, chinese: false })
+  useEffect(
+    () =>
+      engine.subscribe((event) => {
+        if (event.type !== 'level') return
+        const { isOwnerEarPlaying: english, isOtherEarPlaying: chinese } = event.event
+        setPlaying((p) => (p.english === english && p.chinese === chinese ? p : { english, chinese }))
+      }),
+    [engine],
+  )
+  return playing
+}
 
 function OutputScreen(_: ScreenProps) {
   const { settings, engine } = useDeps()
-  const mode = useSetting(settings, 'outputMode')
-  const ear = useSetting(settings, 'ownerEar')
   const route = useAudioRoute(engine)
-  const options = outputModeAvailability(route, mode, ear)
-  const reason = outputReason(route, mode)
+  const audio = useAudio({ settings, route })
+  const playing = usePlaying(engine)
   return (
-    <Page title="Output">
-      <Group first>
-        {options.map((option) => (
-          <ListRow
-            key={option.mode}
-            title={option.label}
-            subtitle={option.detail}
-            selected={option.mode === mode}
-            onPress={() => settings.set({ outputMode: option.mode })}
-            a11y={{
-              label: option.label,
-              value: option.detail,
-              role: 'button',
-              state: { selected: option.mode === mode, disabled: !option.available },
-            }}
-          />
-        ))}
-      </Group>
-      {reason !== undefined ? <Note text={reason} /> : null}
+    <Page title="Audio" headerEnd={<AutomaticControl automatic={audio.model.automatic} onPress={audio.onAutomatic} />}>
+      <View layout={{ marginTop: space.s24, paddingHorizontal: space.margin }}>
+        <AudioPanel model={audio.model} ownerEar={audio.ownerEar} playing={playing} onSpot={audio.onSpot} onInput={audio.onInput} />
+      </View>
     </Page>
   )
 }

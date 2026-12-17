@@ -1,6 +1,6 @@
 import { LiveInterpreter } from 'app-liveinterpreter'
 import { LiveListeners } from './listeners'
-import type { AudioRouteInfo, LatencySummary, LiveConfig, LiveEngine, LiveEvent, MeterEvent, OutputMode, ReactionOutcome, SpeakerEvent } from './types'
+import type { AudioRouteInfo, InputSource, LatencySummary, LiveConfig, LiveEngine, LiveEvent, MeterEvent, OutputMode, Place, ReactionOutcome, SpeakerEvent } from './types'
 
 /** The real engine: audio, sockets and playback run natively; this only forwards events. */
 export class NativeLiveEngine implements LiveEngine {
@@ -36,6 +36,10 @@ export class NativeLiveEngine implements LiveEngine {
 
   setOutputMode(mode: OutputMode): void {
     this.native.setOutputMode(mode)
+  }
+
+  setPlaces(englishPlace: Place, chinesePlace: Place, inputSource: InputSource): void {
+    this.native.setPlaces(englishPlace, chinesePlace, inputSource)
   }
 
   subscribe(listener: (event: LiveEvent) => void): () => void {

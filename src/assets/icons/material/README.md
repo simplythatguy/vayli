@@ -23,6 +23,7 @@ Material Symbols, Outlined, weight 400, 48 px, from `@material-symbols/svg-400@0
 | slower | slow_motion_video | tortoise |
 | mic | mic | mic |
 | micOff | mic_off | mic.slash |
+| noSound | volume_off | speaker.slash |
 | stop | stop-fill | stop.fill |
 | retry | replay | arrow.counterclockwise |
 | check | check | checkmark |

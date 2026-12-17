@@ -1,7 +1,9 @@
 import type { AudioOutputKind } from './AudioOutputKind'
 import type { BudsInEar } from './BudsInEar'
 import type { Ear } from './Ear'
+import type { InputSource } from './InputSource'
 import type { OutputMode } from './OutputMode'
+import type { Place } from './Place'
 import type { RouteWarning } from './RouteWarning'
 import type { SpeakerTier } from './SpeakerTier'
 
@@ -46,4 +48,18 @@ export interface AudioRouteInfo {
   budSide?: Ear
   /** Head-tracking motion is arriving from the earbuds: at least one bud is being worn. */
   isHeadMotionActive?: boolean
+  /**
+   * Earbuds or headphones are connected, whatever is playing now (also while the engine itself plays from the
+   * phone's speaker). The places `leftEar`, `rightEar` and `bothEars` need it. Always set by the engines; optional
+   * only so older literals still type-check.
+   */
+  earbudsConnected?: boolean
+  /** The AirPods' (or another headset's) microphone can be chosen as `inputSource: 'airpods'`. iOS only. */
+  airpodsMicAvailable?: boolean
+  /** Where the English voice is playing now (never `auto`; `none` when it has no sound). */
+  englishPlaying?: Place
+  /** Where the Chinese voice is playing now (never `auto`; `none` when it has no sound). */
+  chinesePlaying?: Place
+  /** The microphone listening now (`phone` after a fallback from `airpods`). */
+  inputSource?: InputSource
 }

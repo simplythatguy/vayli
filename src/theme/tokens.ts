@@ -283,6 +283,25 @@ export const ack = {
 } as const
 
 /**
+ * The Audio sheet and Settings › Audio (design B, docs/design/mockups/output-visual/b-language-rows): one row per
+ * language, its name (`chunkLine.lead.en`) and a still level mark at the start, its places at the end. A place is a glyph
+ * with a 16 × 2 bar under it when chosen: `ink` chosen, `inkQuiet` not (two cues, readable in greyscale), the 44
+ * pressed circle on the glyph. Under the rows, the one microphone row.
+ */
+export const audioSheet = {
+  /** The sheet's title row: "Audio" and Automatic. */
+  titleRow: 48,
+  row: 76,
+  /** Between a language's name and its level mark. */
+  nameGap: 10,
+  place: { width: 56, height: 64, glyphBox: 34, glyph: 32, budsGlyph: 30, noneGlyph: 26, barGap: 7 },
+  /** The places sit 6 past the content edge so the last glyph's ink lines up with it. */
+  placesOverhang: 6,
+  level: { bar: 2.5, gap: 2, playing: [5, 10, 13, 8, 4], still: 2, height: 14 },
+  input: { row: 48, top: 20, gap: 20, glyph: 18, mic: 20, labelGap: 7, check: 14 },
+} as const
+
+/**
  * Quick view (14.3): three icon toggles at the top of the ⋯ menu, each with one word under its glyph (round 1 review:
  * ABC, pencil and speech bubble are not familiar symbols for "how it sounds", "word marks" and "what was said", and
  * minimal-ui gives an icon that could be misread one word). On: `ink` glyph and word with a 16 × 2 bar 5 under the
@@ -628,6 +647,7 @@ export const icon = {
   route: 'airpods.gen4',
   budsBoth: 'airpods.gen4', // the ear row's one-tap correction: "both AirPods are in"
   phoneSpeaker: 'iphone', // a language playing from the phone (ear row, earsAndSpeaker and turn-by-turn)
+  noSound: 'speaker.slash', // a language set to no sound (the Audio sheet, the ear row)
   alert: 'exclamationmark.triangle',
   key: 'key',
   trash: 'trash',
@@ -642,5 +662,5 @@ export const icon = {
  * `dottedUnderline.color` its dark number, as the mockup builder still reads them (it pins its own light values);
  * the app reads `useColors()`.
  */
-export const theme = { ref, colors, color: colors.dark, material, wordMark, dottedUnderline: { ...dottedUnderline, color: colors.dark.ink }, zh, readingAid, en, gloss, softEdge, transcript, space, radius, size, motion, ease, choreo, press, wave, haptic, icon } as const
+export const theme = { ref, colors, audioSheet, color: colors.dark, material, wordMark, dottedUnderline: { ...dottedUnderline, color: colors.dark.ink }, zh, readingAid, en, gloss, softEdge, transcript, space, radius, size, motion, ease, choreo, press, wave, haptic, icon } as const
 export type Theme = typeof theme
