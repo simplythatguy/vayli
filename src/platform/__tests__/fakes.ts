@@ -23,6 +23,8 @@ export interface FakeSoundPlayer extends NativeSoundPlayer {
   /** Throws on the next play. */
   failNext: Error | undefined
   finish(id: number, completed?: boolean): void
+  /** The voice turned out to be missing after the play began (Android's engine finds out late). */
+  finishUnplayable(id: number): void
   tick(progress: PlaybackProgress): void
   readonly lastId: number
 }
@@ -39,7 +41,7 @@ export function fakeSoundPlayer(durationMs = 1000): FakeSoundPlayer {
       fake.failNext = undefined
       throw error
     }
-    if (current !== 0) finished.emit({ id: current, completed: false })
+    if (current !== 0) finished.emit({ id: current, completed: false, unplayable: false })
     lastId += 1
     current = lastId
     return { id: lastId, durationMs: durationMs / rate, estimated }
@@ -63,7 +65,7 @@ export function fakeSoundPlayer(durationMs = 1000): FakeSoundPlayer {
       if (current !== 0) {
         const id = current
         current = 0
-        finished.emit({ id, completed: false })
+        finished.emit({ id, completed: false, unplayable: false })
       }
     },
     getProgress: () => ({ id: current, positionMs: 0, durationMs }),
@@ -71,7 +73,11 @@ export function fakeSoundPlayer(durationMs = 1000): FakeSoundPlayer {
     addOnProgressListener: (listener) => progress.add(listener),
     finish(id, completed = true) {
       if (current === id) current = 0
-      finished.emit({ id, completed })
+      finished.emit({ id, completed, unplayable: false })
+    },
+    finishUnplayable(id) {
+      if (current === id) current = 0
+      finished.emit({ id, completed: false, unplayable: true })
     },
     tick: (event) => progress.emit(event),
   }

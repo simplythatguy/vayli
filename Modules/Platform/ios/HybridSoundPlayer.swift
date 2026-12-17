@@ -191,7 +191,7 @@ final class HybridSoundPlayer: HybridSoundPlayerSpec {
     let now = PlaybackNotice.nowMs()
     PlaybackNotice.post(active: false, startMs: now, endMs: now, audibleToMicrophone: PlaybackSession.isAudibleToMicrophone())
     if state.snapshot() == nil { stopTimer() }
-    finishedListeners.emit(PlaybackEnd(id: Double(id), completed: completed))
+    finishedListeners.emit(PlaybackEnd(id: Double(id), completed: completed, unplayable: false))
   }
 
   private func startTimer() {

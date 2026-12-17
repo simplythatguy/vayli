@@ -63,18 +63,20 @@ class SoundPlayer {
   getProgress(): { id; positionMs; durationMs }          // id 0 when idle; cheap, every frame is fine
   voiceFor(language): VoiceInfo | undefined
   recordOutput(path?: string): void                      // diagnostics, iOS only
-  addOnFinishedListener((e: { id; completed }) => void)  // once per play; completed false when stopped or replaced
+  addOnFinishedListener((e: { id; completed; unplayable }) => void)  // once per play; completed false when stopped or replaced
   addOnProgressListener((p) => void)                     // 10 per second while playing
 }
 ```
 
-One sound at a time: a play replaces the current one, which reports `completed: false`. Rates outside 0.25–4 throw, as does an unreadable file or a missing voice. `createPlatformSpeechPlayer` turns a throw into a warning plus an end event, so a waiting caller never hangs.
+One sound at a time: a play replaces the current one, which reports `completed: false`. Rates outside 0.25–4 throw, as does an unreadable file or a missing voice. `createPlatformSpeechPlayer` turns a throw into a warning plus an end event, so a waiting caller never hangs. A play that began but made no sound because no voice could speak it ends with `unplayable: true` (Android only; a stop or a newer play never sets it), and the app shows "No voice" in its sound pair as it does for a play that throws (`src/platform/appSpeech.ts`).
 
 **iOS.** Its own `AVAudioEngine`: player → `AVAudioUnitTimePitch` (pitch 0, overlap 16) → main mixer. At rate 1 the time-pitch unit is bypassed, so normal speed is untouched. The engine runs only while a sound plays. The device voice is rendered with `AVSpeechSynthesizer.write` into buffers that go through the same player, instead of `speak()`. A synthesizer that plays by itself can deactivate the app's audio session when it finishes, which would cut the live interpreter off. Rendering also gives the voice the same progress, notices and exact length (known once rendering finishes; estimated until then). The voice always renders at its normal rate; slow plays the rendering through the same time-pitch unit as files. The utterance's own `rate` is not proportional to speed and differs per voice: on the simulator, "0.65 × default" made zh-CN only 1.20× longer and made en-US *shorter*.
 
 **Choosing the Mandarin voice.** With Siri set to Cantonese, resolving a voice by language (`AVSpeechSynthesisVoice(language: "zh-CN")`, or an utterance with no voice) can return the Cantonese voice and read Mandarin text in Cantonese. `VoicePicker` never resolves by language. It lists the installed voices, keeps only those whose own language is exactly `zh-CN` (never `zh-HK`, `zh-TW` or `yue`), drops novelty and Personal Voice entries and the old MacinTalk voices (`com.apple.speech.synthesis.voice.*`, such as Fred), takes the highest quality, and sets that voice on the utterance by identifier. `prefersAssistiveTechnologySettings` is off.
 
 **Android.** `MediaPlayer` with `PlaybackParams().setSpeed(rate).setPitch(1f)` (Sonic time stretch), and `TextToSpeech` with the best offline voice for the exact locale (`zh-CN`, `en-US`) and `setSpeechRate(rate)`. Usage media, content type speech.
+
+Whether the engine can speak a language is known only once it has started, and Google's engine lists its voices a moment after that: on the emulator, 4 of 4 plays made at a cold launch found no Chinese voice in the list although the data was installed (HEAD dropped 2 of 4 such plays with no sound and no notice). So a play that comes while the engine starts waits for it; with no voice listed yet but the language available (`isLanguageAvailable`), the engine speaks with its own voice for the locale (`VoiceChooser.select`), and only a language it has no data for, an engine that failed to start, or an engine error before any audio (`onError` before `onStart`, or `ERROR_NOT_INSTALLED_YET`) ends the play as `unplayable`. Checked on the emulator (`docs/design/built/android/m4/`): with the Mandarin packs removed and no network, the engine accepted the play, tried its server voice and failed before any audio, and the pair showed "No voice" (HEAD showed nothing); with the engine disabled, "No voice" (HEAD left the play pending until tapped); a play stopped by a tap showed no notice.
 
 ### Living with the live interpreter
 
@@ -114,6 +116,8 @@ One sound at a time: a play replaces the current one, which reports `completed: 
 `AppEvents.getTextScale()` and `addOnTextScaleListener`. iOS: `UIFontMetrics(.body)` for the current content size category divided by 17 pt. The values are about 0.82 at the smallest setting, 1 at the default, 1.35 at the largest standard setting, and up to about 3.1 with Larger Accessibility Sizes. Android: `Configuration.fontScale`. `useTextScale(appEvents)` re-renders on change.
 
 Android draws `Text` sizes as density-independent points, like iOS (`patches/nitro-ui-renderer@0.4.0.patch`, `HybridLabel.kt`): NitroUI 0.4.0 drew them in scaled pixels, so the system font scale was applied twice to the transcript (once by the app, once by Android) and once, uncapped, to every other label. At font scale 2.0 on the emulator the transcript's Chinese lines ended in "…", the first-run note was cut to "Stored only on this", and menu rows to "Spell…" and "Demo conver."; after the change the transcript grows to the 1.35 cap and the rest keeps its designed size, as on iOS (`docs/design/built/android/*-font200.png`). As on iOS, text outside the transcript does not follow the system text size.
+
+A chunk's closing mark hangs past the column into the margin (`src/ui/transcript/layout.ts`, "Hanging punctuation"). In a List whose margin is content padding (Live's feed), each row is only the column's width, and NitroUI 0.4.0's Android List clipped every row to its cell (the `RecyclerView` and each cell wrapper clip their children by default), so the mark was cut at the column edge; iOS collection view cells do not clip. The renderer patch turns that clipping off (`HybridListView.kt`), and the mark now hangs on Android as on iOS; nothing else moved (frame difference limited to the mark, `docs/design/built/android/m4/`).
 
 ## 9. Portrait only
 

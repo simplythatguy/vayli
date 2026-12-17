@@ -19,4 +19,18 @@ internal object VoiceChooser {
       .filter { !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features }
       .maxWithOrNull(compareBy<Voice> { it.quality }.thenBy { -it.latency })
   }
+
+  /**
+   * Whether the engine can speak `language`. Google's engine lists its voices a moment after it connects, so a
+   * language with data on the phone but no voice listed yet still counts.
+   */
+  fun canSpeak(tts: TextToSpeech, language: SpeechLanguage): Boolean =
+    best(tts, language) != null || tts.isLanguageAvailable(locale(language)) >= TextToSpeech.LANG_AVAILABLE
+
+  /** Sets the engine to speak `language`: its best voice, or, while the voice list loads, the engine's own for the locale. */
+  fun select(tts: TextToSpeech, language: SpeechLanguage): Boolean {
+    best(tts, language)?.let { return tts.setVoice(it) == TextToSpeech.SUCCESS }
+    val locale = locale(language)
+    return tts.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE && tts.setLanguage(locale) >= TextToSpeech.LANG_AVAILABLE
+  }
 }

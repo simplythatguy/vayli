@@ -147,4 +147,36 @@ describe('app speech on the native player', () => {
     await next
     expect(speech.getUnplayable()).toBeUndefined()
   })
+
+  test('a voice found missing only after the play began is named; a play the owner stopped or replaced is not', async () => {
+    const { native, speech } = setup()
+    // Android: the engine was still starting when the play began, then had no Mandarin voice.
+    const late = speech.play('你好')
+    await tick()
+    await tick()
+    native.finishUnplayable(native.lastId)
+    await late
+    expect(speech.getUnplayable()?.target.text).toBe('你好')
+
+    const stopped = speech.play('谢谢')
+    await tick()
+    await tick()
+    speech.stop()
+    await stopped
+    expect(speech.getUnplayable()).toBeUndefined()
+
+    const replaced = speech.play('一')
+    await tick()
+    await tick()
+    const replacedNative = native.lastId
+    const after = speech.play('二')
+    await replaced
+    native.finish(replacedNative, false)
+    expect(speech.getUnplayable()).toBeUndefined()
+    await tick()
+    await tick()
+    native.finish(native.lastId, false)
+    await after
+    expect(speech.getUnplayable()).toBeUndefined()
+  })
 })

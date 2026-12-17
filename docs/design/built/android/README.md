@@ -45,3 +45,33 @@ Cold launch, Release, after `am force-stop`, three runs: `am start -W` TotalTime
 - Sound: the emulator ran with `-no-audio`. With Google's Chinese voice pack installed, both speeds reached the TTS engine (`Synthesis request for locale zho-CHN`, voice `cmn-cn-x-cce-local`); nobody heard it. Without the pack (the emulator's first state) the play buttons did nothing and said nothing.
 - TalkBack navigation: TalkBack ran and put focus on each screen's first control, but this emulator would not take TalkBack gestures from `adb` (injected taps activate controls directly; raw `sendevent` swipes and Alt+arrow were ignored). Names and states were read from the accessibility tree TalkBack uses (`uiautomator dump --windows`).
 - Everything that needs a key, a microphone, AirPods or a real phone: Live listening, the foreground notification, speaker voices, tone practice (Android has none yet), the Keystore round trip.
+
+# M4-ANDROID (2026-12-16)
+
+Same emulator and Release build path as above. The hanging-mark and "No voice" frames come from a temporary screen mounted through `src/index.tsx` (removed): History-style and Live-style Lists of transcript turns whose Chinese fills a row and ends "？", and a sound pair for 你好 that plays once at launch.
+
+| File | What |
+|---|---|
+| `m4/hang-list-1.0-before-dark.png` | Live-style List (margin as the List's content padding), HEAD: the 15-character line's "？" cut at the column edge (top right of 点) |
+| `m4/hang-list-{1.0,2.0}-after-{dark,light}.png` | After the renderer change: the mark hangs into the margin. Against the before frame at 1.0 only x 1027–1041 px, y 1716–1765 px differ (the cut part of the mark); at 2.0 the frames are identical (no row reaches the edge at the 1.35 cap on this screen width) |
+| `m4/hang-rowpadding-1.0-head-dark.png` | History-style List (margin inside the row), HEAD: never clipped, so History was not affected |
+| `m4/novoice-late-before-after-dark.png` | Mandarin voice packs removed, network off, play at launch: HEAD (top) shows the pair as if nothing happened; after (bottom) "No voice" |
+| `m4/novoice-stopped-play-dark.png` | Voice installed, a launch play stopped by a tap, 0.4 s and 1.9 s after, twice: the pair comes back, no notice |
+| `m4/appearance-switch-menu-open-blank.png` | Open defect: switching dark to light with the ⋯ menu open left a black screen (see below) |
+| `settings-*-{dark,light}.png` | Every Settings page re-shot on this build (cold launch in each appearance). The Data page includes M4-IOS's uncommitted working-tree changes to `DataScreen.tsx` as they stood at 18:30 |
+
+## TalkBack, driven from the Mac
+
+What works: root adb, then touch events written to the emulator's touchscreen (`sendevent` on `/dev/input/event1`) with `ABS_MT_PRESSURE` and `ABS_MT_TOUCH_MAJOR` set. Without pressure Android treats the contact as hovering, which is why the earlier raw swipes did nothing. A finger resting on a control is explore-by-touch; a fast one-finger fling is TalkBack's next or previous. TalkBack's "Display speech output" (`pref_tts_overlay`, set in its preferences file and restored after) shows each spoken piece on screen. What does not work: `input tap`/`swipe` (injected input skips touch exploration; a tap activates the control directly), `input keycombination ALT DPAD_RIGHT` (TalkBack reacts once, focus does not move) and `adb emu event send` with Alt+Right.
+
+Spoken, in order (pieces joined; the hint "Double-tap to activate. Double-tap and hold to long press" follows a pause on every button):
+- **Live** (demo running): "Demo conversation, Button"; each chunk as one phrase, Chinese then English ("嘿，你买完菜了吗？ Hey, did you finish the groceries?"); each Chinese word as a button with its pinyin and state ("嘿, hēi", "大概, dà gài, new word", "星期六, xīng qī liù, new word"); each English word as a separate stop ("Let", "me", "tell", "On", "Saturday"). Fourteen steps ended on the ⋯ button ("Button" and the hint); the transcript kept streaming, so the walk did not reach the other two bottom controls in order.
+- **⋯ menu**: on opening, focus takes the whole menu panel. Then "Spelling, Switch, Off", "Word marks, Switch, On", "What was said, Switch, On", "Demo conversation, Button", "Search, Button", "Phrases, Button", "History, Button", "Settings, Button"; next wraps to Spelling.
+- **Search** ("water"): the field as an edit box with the hint "English or 中文"; "Clear, Button"; "Cancel, Button"; each result as one button ("水, shuǐ, water", "浇灌, jiāoguàn, to water", "溍, jìn, water", "浇, jiāo, to pour liquid").
+- **Word sheet** (水): "Close, Button"; "水"; "Play 水, Button"; "Play 水 slowly, Button"; "shuǐ"; "water"; "Mark known, Button"; "Save, Button"; next wraps to Close and never reaches the results behind the sheet, though they stay in the accessibility tree.
+- **Settings**: "Back, Button"; "Settings, Heading"; "Gemini key, Not set, Button"; "Speakers, Button"; "Words you know, None, Button"; "Spelling, Sound it out, Button"; "Data and privacy, 0 B, Button"; "Latency, Button"; "About, Button".
+
+Found, not fixed (outside this unit):
+- Every pressable control offers "double-tap and hold to long press", including ones with no long-press action. `src/ui/press.ts` builds each control from a `LongPressGestureRecognizer` (the 'hold' mode uses one with duration 0; the 'tap' mode always adds a 0.5 s one), and NitroUI's Android `GestureDispatcher` marks any view with a long-press recognizer long-clickable.
+- On Live, each English word is its own TalkBack stop.
+- Switching appearance while a screen is pushed or the ⋯ menu is open: the recreated activity drew a black screen and, on a Settings page, the system reported "Input dispatching timed out (Application does not have a focused window)" and showed its "isn't responding" dialog. On Live with nothing open, the switch works.

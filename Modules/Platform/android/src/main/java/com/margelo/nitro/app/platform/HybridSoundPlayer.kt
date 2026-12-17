@@ -25,13 +25,15 @@ class HybridSoundPlayer : HybridSoundPlayerSpec() {
   private val finishedListeners = ListenerSet<PlaybackEnd>()
   private val progressListeners = ListenerSet<PlaybackProgress>()
   private var media: MediaPlayer? = null
-  private var ttsReady = false
-  private var afterTtsReady: (() -> Unit)? = null
+  /** The engine's start: null while it binds, then whether it started. */
+  private var ttsStarted: Boolean? = null
+  private val ttsReady get() = ttsStarted == true
+  private var afterTtsStart: (() -> Unit)? = null
   private val tts: TextToSpeech = TextToSpeech(context) { status ->
     main.post {
-      ttsReady = status == TextToSpeech.SUCCESS
-      afterTtsReady?.invoke()
-      afterTtsReady = null
+      ttsStarted = status == TextToSpeech.SUCCESS
+      afterTtsStart?.invoke()
+      afterTtsStart = null
     }
   }
   private val ticker = object : Runnable {
@@ -56,9 +58,15 @@ class HybridSoundPlayer : HybridSoundPlayerSpec() {
       }
 
       @Deprecated("Deprecated in Java")
-      override fun onError(utteranceId: String) {
+      override fun onError(utteranceId: String) = onError(utteranceId, TextToSpeech.ERROR)
+
+      // Before any audio, or for voice data that is not on the phone, the play made no sound.
+      override fun onError(utteranceId: String, errorCode: Int) {
         val id = idOf(utteranceId) ?: return
-        main.post { if (state.end(id)) wrapUp(id, false) }
+        main.post {
+          val silent = !state.hasStarted(id) || errorCode == TextToSpeech.ERROR_NOT_INSTALLED_YET
+          if (state.end(id)) wrapUp(id, false, unplayable = silent)
+        }
       }
 
       override fun onStop(utteranceId: String, interrupted: Boolean) = Unit
@@ -94,26 +102,24 @@ class HybridSoundPlayer : HybridSoundPlayerSpec() {
 
   override fun speak(text: String, language: SpeechLanguage, rate: Double, session: SessionUse): PlaybackStart {
     checkRate(rate)
-    if (ttsReady && VoiceChooser.best(tts, language) == null) {
+    if (ttsStarted == false || (ttsReady && !VoiceChooser.canSpeak(tts, language))) {
       throw IllegalStateException("No ${language.stringValue} voice is installed")
     }
     val durationMs = estimateMs(text, language) / rate
     val (id, replaced) = state.begin(durationMs, true)
     replaced?.let { halt(it) }
     if (session == SessionUse.OWN) focus.request()
+    // While the engine is still starting, whether it has a voice is known only once it has started: a play
+    // that finds none then ends as `unplayable`, so the owner is told rather than left with silence.
     val say = say@{
       if (!state.isCurrent(id)) return@say
-      val voice = VoiceChooser.best(tts, language)
-      if (voice == null) {
-        if (state.end(id)) wrapUp(id, false)
-        return@say
-      }
-      tts.voice = voice
-      tts.setSpeechRate(rate.toFloat())
-      tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ting-$id")
-      Unit
+      val queued = ttsReady &&
+        VoiceChooser.select(tts, language) &&
+        tts.setSpeechRate(rate.toFloat()) == TextToSpeech.SUCCESS &&
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ting-$id") == TextToSpeech.SUCCESS
+      if (!queued && state.end(id)) wrapUp(id, false, unplayable = true)
     }
-    if (ttsReady) say() else afterTtsReady = say
+    if (ttsStarted != null) say() else afterTtsStart = say
     return PlaybackStart(id.toDouble(), durationMs, true)
   }
 
@@ -176,18 +182,18 @@ class HybridSoundPlayer : HybridSoundPlayerSpec() {
     media = null
   }
 
-  private fun wrapUp(id: Int, completed: Boolean) {
+  private fun wrapUp(id: Int, completed: Boolean, unplayable: Boolean = false) {
     if (state.snapshot() == null) {
       focus.abandon()
       main.removeCallbacks(ticker)
     }
-    finished(id, completed)
+    finished(id, completed, unplayable)
   }
 
-  private fun finished(id: Int, completed: Boolean) {
+  private fun finished(id: Int, completed: Boolean, unplayable: Boolean = false) {
     val now = PlaybackState.nowMs()
     PlaybackNotice.post(false, now, now, focus.isAudibleToMicrophone())
-    finishedListeners.emit(PlaybackEnd(id.toDouble(), completed))
+    finishedListeners.emit(PlaybackEnd(id.toDouble(), completed, unplayable))
   }
 
   private fun idOf(utteranceId: String): Int? = utteranceId.removePrefix("ting-").toIntOrNull()

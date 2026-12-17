@@ -24,7 +24,7 @@ export function createPlatformSpeech({ player, speech }: PlatformSpeechOptions):
   let playing: SpeechPlaying | undefined
   let unplayable: SpeechUnplayable | undefined
   let unplayableTimer: ReturnType<typeof setTimeout> | undefined
-  let pending: { id: number; nativeId: number | undefined; resolve: () => void } | undefined
+  let pending: { id: number; target: SpeechTarget; nativeId: number | undefined; resolve: () => void } | undefined
   let plays = 0
   const listeners = new Set<() => void>()
   const notify = () => {
@@ -61,8 +61,12 @@ export function createPlatformSpeech({ player, speech }: PlatformSpeechOptions):
 
   // A play that could not start at all (id 0) ends through `begin` resolving undefined, so a clip that cannot
   // open can still fall back to the voice.
+  // A voice found missing only after the play began (Android's engine) ends it as `unplayable`; a stop or a newer
+  // play never does.
   player.onEnd((end) => {
-    if (pending !== undefined && end.id === pending.nativeId) finish(pending.id)
+    if (pending === undefined || end.id !== pending.nativeId) return
+    if (end.unplayable) markUnplayable(pending.id, pending.target)
+    finish(pending.id)
   })
   player.onProgress((progress) => {
     if (pending !== undefined && progress.id === pending.nativeId) setDuration(pending.id, progress.durationMs)
@@ -101,7 +105,7 @@ export function createPlatformSpeech({ player, speech }: PlatformSpeechOptions):
       playing = { target, slow, durationMs: Math.max(400, target.text.length * perChar) * (slow ? 1 / SLOW_RATE : 1), id }
       notify()
       return new Promise<void>((resolve) => {
-        pending = { id, nativeId: undefined, resolve }
+        pending = { id, target, nativeId: undefined, resolve }
         begin(target, slow).then(
           (started) => {
             if (pending?.id !== id) return

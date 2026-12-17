@@ -137,6 +137,28 @@ index 00e7b1a..73b930a 100644
        label.includeFontPadding = false
        label.ellipsize = TextUtils.TruncateAt.END
        val measure = textMeasure(label)
+diff --git a/android/src/main/java/com/margelo/nitro/renderer/HybridListView.kt b/android/src/main/java/com/margelo/nitro/renderer/HybridListView.kt
+index 9450810..6dda940 100644
+--- a/android/src/main/java/com/margelo/nitro/renderer/HybridListView.kt
++++ b/android/src/main/java/com/margelo/nitro/renderer/HybridListView.kt
+@@ -70,6 +70,9 @@
+       }
+     })
+     recyclerView.clipToPadding = false
++    // Rows draw past their cell, as collection view cells do on iOS: a transcript line's closing mark hangs past
++    // the column into the List's content padding.
++    recyclerView.clipChildren = false
+     recyclerView.isVerticalScrollBarEnabled = true
+     recyclerView.isHorizontalScrollBarEnabled = true
+     itemAnimator.supportsChangeAnimations = false
+@@ -520,6 +523,7 @@
+ 
+   private class CellView(context: Context, private val content: ViewState) : ViewGroup(context) {
+     init {
++      clipChildren = false
+       addView(content.view)
+     }
+ 
 diff --git a/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt b/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt
 index 2fce484..f870a1c 100644
 --- a/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt

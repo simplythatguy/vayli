@@ -21,6 +21,10 @@ internal class PlaybackState {
   @Synchronized
   fun isCurrent(id: Int) = current?.id == id
 
+  /** Whether `id` is current and its sound has begun. */
+  @Synchronized
+  fun hasStarted(id: Int) = current?.let { it.id == id && it.startMs != null } == true
+
   @Synchronized
   fun markStarted(id: Int) {
     if (current?.id == id) current?.startMs = nowMs()

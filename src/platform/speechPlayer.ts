@@ -49,7 +49,7 @@ export function createPlatformSpeechPlayer(options: PlatformSpeechPlayerOptions 
   const failed = (error: unknown): undefined => {
     report(error)
     current = undefined
-    const end: PlaybackEnd = { id: 0, completed: false }
+    const end: PlaybackEnd = { id: 0, completed: false, unplayable: true }
     for (const listener of [...ends]) listener(end)
     return undefined
   }
