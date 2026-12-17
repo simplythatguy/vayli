@@ -157,13 +157,25 @@ enum AccessibilityApplier {
       base.setTraits = false
     }
 
-    // A polite live region speaks its new label once it changes (the snackbar, a field's error), never on first show.
-    if props.live == .polite, let label = props.label, !label.isEmpty, base.spokenLabel != nil, base.spokenLabel != label,
-       view.window != nil, UIAccessibility.isVoiceOverRunning {
-      UIAccessibility.post(notification: .announcement, argument: label)
+    // A polite live region speaks its label when it shows and again whenever the label changes. Each one in the app (a
+    // sound pair's "No voice", the snackbar, a field's error) is a new view when it appears, so VoiceOver would read it
+    // only if focus landed on it.
+    if props.live == .polite, let label = props.label, !label.isEmpty, base.spokenLabel != label {
+      announce(label, from: view)
     }
     base.spokenLabel = props.label ?? ""
     applySpan(props.hidden == true ? nil : props.span, to: view)
+  }
+
+  /// Speaks `label` once the view is on screen (after this commit), queued behind what VoiceOver is saying. Focus stays
+  /// where it is. Skipped when the view left the window or its label changed in the meantime (that label speaks instead).
+  private static func announce(_ label: String, from view: UIView) {
+    DispatchQueue.main.async { [weak view] in
+      guard let view, view.window != nil, view.accessibilityLabel == label, !view.accessibilityElementsHidden else { return }
+      let spoken = NSAttributedString(string: label, attributes: [.accessibilitySpeechQueueAnnouncement: true])
+      UIAccessibility.post(notification: .announcement, argument: spoken)
+      if AccessibilityTreeDump.logAnnouncements { NSLog("[A11yAnnounce] \"%@\" (VoiceOver %@)", label, UIAccessibility.isVoiceOverRunning ? "on" : "off") }
+    }
   }
 
   private static var spanKey: UInt8 = 0
@@ -232,6 +244,9 @@ enum AccessibilityApplier {
 enum AccessibilityTreeDump {
   /// `TING_A11Y_VERBOSE=1`: also every text label met and every subtree left out, with why.
   static let verbose = ProcessInfo.processInfo.environment["TING_A11Y_VERBOSE"] != nil
+  /// `TING_A11Y_ANNOUNCE=1`: log `[A11yAnnounce]` with each announcement a live region posts (the simulator has no
+  /// screen reader to hear it).
+  static let logAnnouncements = ProcessInfo.processInfo.environment["TING_A11Y_ANNOUNCE"] != nil
   static func scheduleIfAsked() {
     scheduleActionIfAsked()
     scheduleEscapeIfAsked()

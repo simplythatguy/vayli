@@ -13,8 +13,12 @@ import { useColors } from '../../theme/scheme'
 import { useDeps } from '../history/deps'
 import { withDevState, type ScreenProps } from '../history/devState'
 import { CentredStatement } from '../history/rows'
-import { FixedValue, Group, Page, useAudioRoute, useLatency, useMeaningState } from './common'
+import { Group, Page, useAudioRoute, useLatency, useMeaningState } from './common'
 import { meaningWords, routeRows } from './model'
+
+/** Measured values sit in a fixed end-aligned width, so a new number never moves its row; the gap rate is wider. */
+const VALUE = 96
+const GAPS = 112
 
 function LatencyScreen(_: ScreenProps) {
   const c = useColors()
@@ -43,15 +47,15 @@ function LatencyScreen(_: ScreenProps) {
         </Text>
       </View>
       <Group>
-        <ListRow title="Slowest 5%" trailing={<FixedValue text={view.lagWorst} />} />
+        <ListRow title="Slowest 5%" value={view.lagWorst} valueWidth={VALUE} />
       </Group>
       <Group>
         {view.stages.map((stage) => (
-          <ListRow key={stage.label} title={stage.label} trailing={<FixedValue text={stage.typical} />} />
+          <ListRow key={stage.label} title={stage.label} value={stage.typical} valueWidth={VALUE} />
         ))}
       </Group>
       <Group>
-        <ListRow title="Gaps in the audio" trailing={<FixedValue text={view.gapsPerMinute} width={112} />} />
+        <ListRow title="Gaps in the audio" value={view.gapsPerMinute} valueWidth={GAPS} />
       </Group>
       {rows.length > 0 ? (
         <Group>

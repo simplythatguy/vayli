@@ -1,3 +1,4 @@
+installed data
   "Back" [button] @6,51 48x48
   "Data and privacy" [header,text] @54,58 316x34
   "Save audio clips" value="On" [button,toggle] @0,119 390x56

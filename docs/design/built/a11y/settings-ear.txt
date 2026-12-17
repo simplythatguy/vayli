@@ -1,0 +1,16 @@
+installed settingsEar
+  "Back" [button] @6,51 48x48
+  "Settings" [header,text] @54,58 316x34
+  "Gemini key" value="•••• 7Qx" [button] @0,119 390x56
+  "Speakers" value="2" [button] @0,175 390x56
+  "Left" [button,selected] @239,259 51x48
+  "Right" [button] @310,259 60x48
+  "Your ear" [text] @20,271 207x24
+  "Output" value="One AirPod each" [button] @0,311 390x56
+  "Words you know" value="HSK 2" [button] @0,391 390x56
+  "Spelling" value="Sound it out" [button] @0,447 390x56
+  "Data and privacy" value="4.2 MB" [button] @0,527 390x56
+  "Latency" value="0.62 s behind" [button] @0,583 390x56
+  "About" [button] @0,639 390x56
+-- 13 elements, 0 without a label, 1 unreachable controls
+UNREACHABLE FloatingBarHostingView<FloatingBarContainer> @0,0 390x844

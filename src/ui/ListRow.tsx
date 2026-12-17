@@ -4,6 +4,10 @@
 //
 // Option rows (`selected` set, settings-04 / settings-07): selected is `ink` medium with a trailing check;
 // unselected is `inkQuiet`, with its trailing value also `inkQuiet`.
+//
+// Screen reader: a row is one element read "title, subtitle, value". A row that acts (`onPress`) also acts for its
+// trailing control, which the screen reader then skips (one stop, on Android too). A row whose trailing control is
+// the thing to use and that does nothing itself is not an element: its title is read, then the control.
 
 import { memo, type ReactNode } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
@@ -19,6 +23,8 @@ export interface ListRowProps {
   readonly titleLang?: 'en' | 'zh'
   readonly subtitle?: string
   readonly value?: string
+  /** A fixed width for the value, end-aligned, so a changing number never moves the row (Latency). */
+  readonly valueWidth?: number
   /** Opens another screen: draws the chevron. */
   readonly chevron?: boolean
   /** Makes this an option row. */
@@ -37,7 +43,7 @@ const CHEVRON = 16
 
 export const ListRow = memo(function ListRow(props: ListRowProps) {
   const c = useColors()
-  const { title, titleLang = 'en', subtitle, value, chevron = false, selected, leadingIcon, trailing, disabled = false } = props
+  const { title, titleLang = 'en', subtitle, value, valueWidth, chevron = false, selected, leadingIcon, trailing, disabled = false } = props
   const option = selected !== undefined
   const press = { onPress: props.onPress, onLongPress: props.onLongPress, disabled, scale: false, mode: 'tap' as const }
   const recognizers = usePress(press)
@@ -48,10 +54,12 @@ export const ListRow = memo(function ListRow(props: ListRowProps) {
   const titleType = titleLang === 'zh' ? zh.row : en.body
   const titleWeight = option && selected === true ? 'medium' : titleType.weight
   const spokenValue = [subtitle, value].filter((v) => v !== undefined && v.length > 0).join(', ')
+  const pressable = props.onPress !== undefined || props.onLongPress !== undefined
+  const element = props.a11y !== undefined || pressable || trailing === undefined
 
   return (
     <View
-      gestureRecognizers={props.onPress !== undefined || props.onLongPress !== undefined ? recognizers : undefined}
+      gestureRecognizers={pressable ? recognizers : undefined}
       layout={{
         minHeight: subtitle !== undefined ? size.rowTwo : size.rowOne,
         paddingHorizontal: space.margin,
@@ -61,12 +69,14 @@ export const ListRow = memo(function ListRow(props: ListRowProps) {
       }}
       style={{ background: forced?.background }}
       {...a11yProps(
-        props.a11y ?? {
-          label: title,
-          value: spokenValue.length > 0 ? spokenValue : undefined,
-          role: option ? 'button' : props.onPress !== undefined ? 'button' : 'text',
-          state: { selected: option ? selected : undefined, disabled },
-        },
+        !element
+          ? undefined
+          : (props.a11y ?? {
+              label: title,
+              value: spokenValue.length > 0 ? spokenValue : undefined,
+              role: option ? 'button' : props.onPress !== undefined ? 'button' : 'text',
+              state: { selected: option ? selected : undefined, disabled },
+            }),
       )}
     >
       {leadingIcon !== undefined ? <Icon name={leadingIcon} size={22} color={titleInk} /> : null}
@@ -94,11 +104,18 @@ export const ListRow = memo(function ListRow(props: ListRowProps) {
         ) : null}
       </View>
       {value !== undefined ? (
-        <Text fontSize={en.body.size} lineHeight={en.body.lineHeight} color={valueInk} numberOfLines={1} iosRenderer="core-text">
+        <Text
+          fontSize={en.body.size}
+          lineHeight={en.body.lineHeight}
+          color={valueInk}
+          numberOfLines={1}
+          iosRenderer="core-text"
+          {...(valueWidth === undefined ? {} : { textAlign: 'end' as const, layout: { width: valueWidth } })}
+        >
           {value}
         </Text>
       ) : null}
-      {trailing}
+      {trailing !== undefined && element ? <View {...a11yProps({ hidden: true })}>{trailing}</View> : trailing}
       {chevron ? <Icon name="forward" size={CHEVRON} color={c.inkQuiet} /> : null}
       {option ? (
         <View layout={{ width: 20, alignItems: 'center' }}>

@@ -225,6 +225,24 @@ describe('every state mounts and shows what its mockup shows', () => {
     // The card's word is the spotlight, and its gloss line follows the English.
     expect(t).toContain('红烧肉 | hoong | - | shao | - | roh | red braised pork')
   })
+  test('learn-04 the answer resolves as soon as the front is gone: the card waits out the front once', async () => {
+    const { choreo } = await import('../../../theme/tokens')
+    const r = makeRenderer()
+    r.render(createElement(screens.ReviewSession!, { route: { params: { fixture: 'listenRevealed' } } }))
+    await settle()
+    const answer: { delay?: number }[] = []
+    const visit = (h: Host) => {
+      const entrance = h.props.entrance as { from: { blur?: number }; timing: { duration: number; delay?: number } } | undefined
+      if (entrance !== undefined && entrance.timing.duration === choreo.answer.duration && entrance.from.blur === choreo.answer.look.blur) answer.push(entrance.timing)
+      h.children.forEach(visit)
+    }
+    visit(r.root)
+    r.unmount()
+    // The sentence, the sound pair and the grade bar. `ListenCard` mounts them only once `leave` has finished, so a
+    // delay of their own was a second wait on an empty card (0.22 s, M5).
+    expect(answer).toHaveLength(3)
+    for (const timing of answer) expect(timing.delay ?? 0).toBe(0)
+  })
   test('learn-05 speaking card ready', async () => {
     const t = await mount('ReviewSession', { fixture: 'speak' })
     expect(t).toMatch(/9 of \d+/)

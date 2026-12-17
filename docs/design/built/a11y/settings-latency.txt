@@ -2,11 +2,11 @@
   "Latency" [header,text] @54,58 316x34
   "0.62 s" [text] @20,127 350x64
   "behind the speaker, last 42 lines" [text] @20,191 350x20
-  "Slowest 5%" [text] @0,235 390x56
-  "Microphone to Google" [text] @0,315 390x56
-  "First translated audio" [text] @0,371 390x56
-  "Audio to your ear" [text] @0,427 390x56
-  "Gaps in the audio" [text] @0,507 390x56
+  "Slowest 5%" value="1.04 s" [text] @0,235 390x56
+  "Microphone to Google" value="0.11 s" [text] @0,315 390x56
+  "First translated audio" value="0.38 s" [text] @0,371 390x56
+  "Audio to your ear" value="0.13 s" [text] @0,427 390x56
+  "Gaps in the audio" value="0.4 per min" [text] @0,507 390x56
   "Playing" value="One AirPod each" [text] @0,587 390x56
   "Reaction check" value="No key" [text] @0,667 390x56
 -- 11 elements, 0 without a label, 1 unreachable controls

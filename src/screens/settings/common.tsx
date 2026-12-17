@@ -89,24 +89,6 @@ export function Note({ text, top = space.s16 }: { readonly text: string; readonl
   )
 }
 
-/** A value in a fixed-width, end-aligned frame so changing numbers never move the row. */
-export function FixedValue({ text, width = 96 }: { readonly text: string; readonly width?: number }) {
-  const c = useColors()
-  return (
-    <Text
-      fontSize={en.body.size}
-      lineHeight={en.body.lineHeight}
-      color={c.inkSecondary}
-      textAlign="end"
-      numberOfLines={1}
-      iosRenderer="core-text"
-      layout={{ width }}
-    >
-      {text}
-    </Text>
-  )
-}
-
 /** Runs `compute` after the first frame (for whole-log scans) and again when `deps` change. */
 export function useDeferred<T>(compute: () => T, deps: readonly unknown[]): T | undefined {
   const [value, setValue] = useState<T | undefined>(undefined)

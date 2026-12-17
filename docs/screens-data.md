@@ -57,7 +57,7 @@ The Conversation fixture for the 9:40 PM conversation is `{ devState: 'populated
 - `ConversationRow`, `DayHeader`, `SearchHitRow`, `EmphasisText` (`history/rows.tsx`). `EmphasisText` draws a sentence as runs cut at word edges and match edges. A matched run is `ink` with a 2 pt underline. Every run reserves the 2 pt, so baselines stay level.
 - `CenteredHeader`, `CentredStatement` (`history/rows.tsx`): the section 7 centred title and the single centred statement.
 - The search field in the header: magnifier, `TextInput`, a 2 pt hairline and Cancel.
-- `Page`, `Group`, `Note`, `FixedValue` (`settings/common.tsx`).
+- `Page`, `Group`, `Note` (`settings/common.tsx`).
 
 ## Hooks for other units
 

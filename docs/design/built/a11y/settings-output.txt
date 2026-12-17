@@ -1,3 +1,4 @@
+installed output
   "Back" [button] @6,51 48x48
   "Output" [header,text] @54,58 316x34
   "Automatic" value="Now: One AirPod each" [button,selected] @0,119 390x72

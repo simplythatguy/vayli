@@ -38,7 +38,7 @@ export interface AccessibilityProps {
   hidden?: boolean
   /** Only this view's subtree can be reached while it is on screen (sheets, menus). */
   modal?: boolean
-  /** `polite`: a new label is announced when it changes. */
+  /** `polite`: the label is announced when the view shows and again when it changes; focus does not move. */
   live?: AccessibilityLive
   /**
    * The element's focus box also covers the next `span - 1` sibling views: a word drawn one box per character is one

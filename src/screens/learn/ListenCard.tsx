@@ -4,13 +4,13 @@
 // Revealed (14.5, learn-04): speaker and day, the sentence in the calm transcript (plain, with the card's
 // word as its spotlight; words open the sheet, hold one for its peek), the English, the card word's gloss
 // line, the sound pair, and the grade bar. Drawn by the kit's TranscriptTurn, like Live and History.
-// Show (docs/MOTION.md, "Review cards"): the front defocuses away, then the answer comes into focus block
-// by block, 35 ms apart.
+// Show (docs/MOTION.md, "Review cards"): the front defocuses away, then the answer comes into focus, all at once,
+// as soon as the front is gone.
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
 import { toLineWords } from '../../app/lineWords'
-import { en, space, type ReadingAid } from '../../theme/tokens'
+import { choreo, en, space, type ReadingAid } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import { Pill, Reveal, stepOut, TranscriptTurn, type LineWord, type MotionView, type TranscriptLineData } from '../../ui'
 import type { SessionItem } from './session'
@@ -23,6 +23,11 @@ import { heardDay } from './shared/when'
 /** "Lin, Tuesday" sits 14 under the large pair's glyphs; their 72 hit areas hang 20 below the 32 glyphs. */
 const LARGE_SLACK = (72 - 32) / 2
 const LABEL_UNDER_GLYPHS = 14 - LARGE_SLACK
+/**
+ * The answer's step without its delay. `answer` waits out the front's `leave` for a caller that starts both together;
+ * this card mounts the answer only once the front has gone (`reveal`), so that delay was a second wait on an empty card.
+ */
+const ANSWER = { ...choreo.answer, delay: 0 }
 /** A motion view in the bottom bar lays its content out as the bar does (a row; the pill takes the width). */
 const BAR_CONTENT = { flex: 1, flexDirection: 'row', alignItems: 'center' } as const
 
@@ -107,15 +112,15 @@ export const ListenCard = memo(function ListenCard({ item, mode, onOpenWord, rev
   return (
     <View key="answer" layout={{ flex: 1 }}>
       <View layout={{ flex: 1, justifyContent: 'center', paddingHorizontal: space.margin }}>
-        <Reveal step="answer" order={0}>
+        <Reveal step={ANSWER} order={0}>
           <TranscriptTurn line={content.line} mode={mode} onWordPress={onOpenWord} spacing={0} />
         </Reveal>
-        <Reveal step="answer" order={1} layout={{ marginTop: space.s20 }}>
+        <Reveal step={ANSWER} order={1} layout={{ marginTop: space.s20 }}>
           <SoundPair target={content.target} align="start" label={content.label ?? item.text} />
         </Reveal>
       </View>
       <BottomBar>
-        <Reveal step="answer" order={2} layout={BAR_CONTENT}>
+        <Reveal step={ANSWER} order={2} layout={BAR_CONTENT}>
           {grades}
         </Reveal>
       </BottomBar>

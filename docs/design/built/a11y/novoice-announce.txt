@@ -1,0 +1,23 @@
+# M5: a sound pair whose "No voice" notice shows at 3 s, goes at 8 s, shows at 10 s, goes at 15 s (temporary screen; Release, "Ting Motion", iOS 27.2, dark)
+# Launched with TING_A11Y_DUMP="2,5,9,12,17" TING_A11Y_ANNOUNCE=1. Log lines [A11yAnnounce] (process start 20:21:53):
+2026-12-16 20:21:56.532 [A11yAnnounce] "No Chinese voice on this iPhone" (VoiceOver off)
+2026-12-16 20:22:03.525 [A11yAnnounce] "No Chinese voice on this iPhone" (VoiceOver off)
+
+## dump at 2 s
+  "Play 你好" [button] @143,398 52x48
+  "Play 你好 slowly" [button] @195,398 52x48
+-- 2 elements, 0 without a label, 0 unreachable controls
+## dump at 5 s
+  "No Chinese voice on this iPhone" @143,398 104x48
+-- 1 elements, 0 without a label, 0 unreachable controls
+## dump at 9 s
+  "Play 你好" [button] @143,398 52x48
+  "Play 你好 slowly" [button] @195,398 52x48
+-- 2 elements, 0 without a label, 0 unreachable controls
+## dump at 12 s
+  "No Chinese voice on this iPhone" @143,398 104x48
+-- 1 elements, 0 without a label, 0 unreachable controls
+## dump at 17 s
+  "Play 你好" [button] @143,398 52x48
+  "Play 你好 slowly" [button] @195,398 52x48
+-- 2 elements, 0 without a label, 0 unreachable controls
