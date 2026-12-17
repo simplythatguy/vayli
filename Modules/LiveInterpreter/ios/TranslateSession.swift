@@ -337,11 +337,16 @@ final class TranslateSession: NSObject, URLSessionWebSocketDelegate {
   func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
                   didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
     let text = reason.map { String(decoding: $0, as: UTF8.self) } ?? ""
+    log.info("\(self.target, privacy: .public) closed by the server: code \(closeCode.rawValue, privacy: .public) \(text, privacy: .public)")
     ended(webSocketTask, because: CloseReason.classify(code: closeCode.rawValue, reason: text))
   }
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     guard let socket = task as? URLSessionWebSocketTask else { return }
+    if let error {
+      let closeText = socket.closeReason.map { String(decoding: $0, as: UTF8.self) } ?? ""
+      log.info("\(self.target, privacy: .public) connection ended: \(error.localizedDescription, privacy: .public) (close \(socket.closeCode.rawValue, privacy: .public) \(closeText, privacy: .public))")
+    }
     if error != nil, socket.closeCode == .invalid {
       ended(socket, because: .network)
     } else if socket.closeCode != .invalid {
