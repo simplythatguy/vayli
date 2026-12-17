@@ -1,0 +1,18 @@
+Page: com.simplythatguy.vayli
+App: com.simplythatguy.vayli
+Snapshot: 15 nodes
+@e1 [application] "Ting"
+  @e2 [other] "水利"
+    @e3 [button] "Close"
+    @e4 [scroll-area] [scrollable]
+      @e5 [text] "水利"
+      @e6 [button] "Play 水利"
+      @e7 [button] "Play 水利 slowly"
+      @e8 [text] "shuǐlì"
+      @e9 [text] "water conservancy"
+      @e10 [text] "literally “water sharp”"
+      @e11 [other] "Horizontal scroll bar, 1 page"
+      @e12 [other] "Horizontal scroll bar, 1 page"
+    @e13 [button] "Mark known"
+    @e14 [button] "Save"
+  @e15 [toolbar] "Toolbar"

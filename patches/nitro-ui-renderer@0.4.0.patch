@@ -95,8 +95,73 @@ index 84166ac4eb123464634989d9a265a718f9912fd8..fd054ce3c7aba7015bbbc476b2395a53
      const element = createElement(App)
      renderRoot(element, controller)
      return new Window(scene, controller)
+diff --git a/android/src/main/java/com/margelo/nitro/renderer/AndroidHost.kt b/android/src/main/java/com/margelo/nitro/renderer/AndroidHost.kt
+index 16395f284b42a83ece56e7ef0fa5cf12cf1f485e..8cb8fc54321923457552d96e0d3b7f9cbb81edc1 100644
+--- a/android/src/main/java/com/margelo/nitro/renderer/AndroidHost.kt
++++ b/android/src/main/java/com/margelo/nitro/renderer/AndroidHost.kt
+@@ -10,6 +10,9 @@ interface ActivityAttachment {
+   fun onActivityAttached(activity: FragmentActivity)
+ 
+   fun onActivityDetached()
++
++  /** Ting patch: the Activity took a configuration change in place (the appearance; see `configurationChanged`). */
++  fun onConfigurationChanged(activity: FragmentActivity) {}
+ }
+ 
+ object AndroidHost {
+@@ -68,6 +71,17 @@ object AndroidHost {
+     for (attachment in current) attachment.onActivityAttached(activity)
+   }
+ 
++  /**
++   * Ting patch: the app's Activity declares `android:configChanges="uiMode"`, so a light/dark switch reaches it here
++   * instead of recreating it (recreation lost pushed screens and open menus, and drew a black window). The views stay;
++   * the attachments hear the new configuration (the appearance listeners re-render JS in the new scheme).
++   */
++  fun configurationChanged(activity: FragmentActivity) {
++    if (currentActivity !== activity) return
++    val current = buildList { for (attachment in attachments.keys) add(attachment) }
++    for (attachment in current) attachment.onConfigurationChanged(activity)
++  }
++
+   fun detach(activity: FragmentActivity, preserve: Boolean) {
+     if (currentActivity !== activity) return
+     keyboardDismissal?.close()
+diff --git a/android/src/main/java/com/margelo/nitro/renderer/GestureDispatcher.kt b/android/src/main/java/com/margelo/nitro/renderer/GestureDispatcher.kt
+index b730f04ff673166ad9ac45ff5ffb85522b23788b..1b6bd91e85e6c6f8a3ed956b797a3830566bc3fb 100644
+--- a/android/src/main/java/com/margelo/nitro/renderer/GestureDispatcher.kt
++++ b/android/src/main/java/com/margelo/nitro/renderer/GestureDispatcher.kt
+@@ -48,7 +48,9 @@ class GestureDispatcher(private val host: ViewState, recognizers: Array<HybridGe
+           it is HybridLongPressGestureRecognizer && it.minimumPressDuration == 0.0
+       }
+     if (clickable) view.setOnClickListener { for (handler in handlers) handler.onClick(host.owner) }
+-    val longClickable = handlers.any { it is HybridLongPressGestureRecognizer }
++    // Ting patch: a long-press recognizer with no duration is a press (the clickable case above); only a timed one is a
++    // long press, so only that makes the view long-clickable and has TalkBack offer "double-tap and hold".
++    val longClickable = handlers.any { it is HybridLongPressGestureRecognizer && it.minimumPressDuration > 0.0 }
+     if (longClickable)
+       view.setOnLongClickListener {
+         var handled = false
+diff --git a/android/src/main/java/com/margelo/nitro/renderer/HybridAppearance.kt b/android/src/main/java/com/margelo/nitro/renderer/HybridAppearance.kt
+index f202573775e11351f4dbcb9dcf677b29f40b2b22..6cae39d6e6e4ab289ca9278f04e05cbed4c89f60 100644
+--- a/android/src/main/java/com/margelo/nitro/renderer/HybridAppearance.kt
++++ b/android/src/main/java/com/margelo/nitro/renderer/HybridAppearance.kt
+@@ -39,7 +39,12 @@ class HybridAppearance : HybridAppearanceSpec(), ActivityAttachment {
+   }
+ 
+   // Switching dark mode recreates the Activity, so the new Activity carries the new scheme.
+-  override fun onActivityAttached(activity: FragmentActivity) {
++  override fun onActivityAttached(activity: FragmentActivity) = emitIfChanged(activity)
++
++  // Ting patch: or the Activity handles the switch in place (AndroidHost.configurationChanged).
++  override fun onConfigurationChanged(activity: FragmentActivity) = emitIfChanged(activity)
++
++  private fun emitIfChanged(activity: FragmentActivity) {
+     val colorScheme = colorScheme(activity)
+     if (colorScheme == lastColorScheme) return
+     lastColorScheme = colorScheme
 diff --git a/android/src/main/java/com/margelo/nitro/renderer/HybridLabel.kt b/android/src/main/java/com/margelo/nitro/renderer/HybridLabel.kt
-index 00e7b1a..73b930a 100644
+index 00e7b1a433b80bb968d4a06f94c48466a3f9d0bc..73b930a028b7f2db23b43e2880f41719de894678 100644
 --- a/android/src/main/java/com/margelo/nitro/renderer/HybridLabel.kt
 +++ b/android/src/main/java/com/margelo/nitro/renderer/HybridLabel.kt
 @@ -29,7 +29,9 @@ private constructor(
@@ -138,10 +203,10 @@ index 00e7b1a..73b930a 100644
        label.ellipsize = TextUtils.TruncateAt.END
        val measure = textMeasure(label)
 diff --git a/android/src/main/java/com/margelo/nitro/renderer/HybridListView.kt b/android/src/main/java/com/margelo/nitro/renderer/HybridListView.kt
-index 9450810..6dda940 100644
+index 945081000bda76cb86de3c93b04c544d1a8550e6..6dda94011c142de0e141909ccb4158a6d8d6e540 100644
 --- a/android/src/main/java/com/margelo/nitro/renderer/HybridListView.kt
 +++ b/android/src/main/java/com/margelo/nitro/renderer/HybridListView.kt
-@@ -70,6 +70,9 @@
+@@ -70,6 +70,9 @@ class HybridListView private constructor(
        }
      })
      recyclerView.clipToPadding = false
@@ -151,7 +216,7 @@ index 9450810..6dda940 100644
      recyclerView.isVerticalScrollBarEnabled = true
      recyclerView.isHorizontalScrollBarEnabled = true
      itemAnimator.supportsChangeAnimations = false
-@@ -520,6 +523,7 @@
+@@ -520,6 +523,7 @@ class HybridListView private constructor(
  
    private class CellView(context: Context, private val content: ViewState) : ViewGroup(context) {
      init {
@@ -160,7 +225,7 @@ index 9450810..6dda940 100644
      }
  
 diff --git a/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt b/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt
-index 2fce484..f870a1c 100644
+index 2fce484c7c009b127135e2fa33ce62a3fbb423a4..f870a1ca1fd6931def25346d59020cbbc82eda6a 100644
 --- a/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt
 +++ b/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt
 @@ -1,6 +1,5 @@
@@ -183,17 +248,18 @@ index 2fce484..f870a1c 100644
        editor.minWidth = 0
        editor.minHeight = 0
 diff --git a/android/src/main/java/com/margelo/nitro/renderer/NativeTextInputView.kt b/android/src/main/java/com/margelo/nitro/renderer/NativeTextInputView.kt
-index dddd9ca..36c0e42 100644
+index dddd9caf2c9c9981fb8ea73f9e1edef44eea9aa6..6b1d84821c78f7d59bb650526050a2431409843d 100644
 --- a/android/src/main/java/com/margelo/nitro/renderer/NativeTextInputView.kt
 +++ b/android/src/main/java/com/margelo/nitro/renderer/NativeTextInputView.kt
-@@ -47,6 +47,26 @@ internal class NativeTextInputView(context: Context) : EditText(context) {
+@@ -47,6 +47,50 @@ internal class NativeTextInputView(context: Context) : EditText(context) {
        return TextRange(first, last)
      }
  
 +  /**
 +   * Ting patch: text and hint colours come from the Activity theme (`textColorPrimary`, `textColorHint`) instead of
-+   * fixed black and grey, so a field stays legible in the dark appearance. Read again on attach, because the view
-+   * moves to the recreated Activity when the appearance changes.
++   * fixed black and grey, so a field stays legible in the dark appearance. Read again on attach, and when the
++   * appearance changes in place (the Activity handles `uiMode`), when the caret, handles and selection are taken
++   * again too: the field made them from the old appearance's theme and keeps them.
 +   */
 +  fun applyThemeColors() {
 +    val values = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary, android.R.attr.textColorHint))
@@ -205,16 +271,39 @@ index dddd9ca..36c0e42 100644
 +    }
 +  }
 +
++  private fun applyThemeMarks() {
++    val values = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorHighlight, android.R.attr.colorControlActivated))
++    try {
++      highlightColor = values.getColor(0, highlightColor)
++      // Tinted here rather than reloaded: a reloaded caret drawable comes back from the drawable cache in the old tint.
++      val ink = values.getColor(1, currentTextColor)
++      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
++        textCursorDrawable?.let { textCursorDrawable = it.mutate().apply { setTint(ink) } }
++        textSelectHandle?.let { setTextSelectHandle(it.mutate().apply { setTint(ink) }) }
++        textSelectHandleLeft?.let { setTextSelectHandleLeft(it.mutate().apply { setTint(ink) }) }
++        textSelectHandleRight?.let { setTextSelectHandleRight(it.mutate().apply { setTint(ink) }) }
++      }
++    } finally {
++      values.recycle()
++    }
++  }
++
 +  override fun onAttachedToWindow() {
 +    super.onAttachedToWindow()
 +    applyThemeColors()
++  }
++
++  override fun onConfigurationChanged(newConfig: android.content.res.Configuration?) {
++    super.onConfigurationChanged(newConfig)
++    applyThemeColors()
++    applyThemeMarks()
 +  }
 +
    override fun setText(text: CharSequence?, type: TextView.BufferType?) {
      val current = getText()?.toString() ?: ""
      val proposed = text?.toString() ?: ""
 diff --git a/android/src/main/java/com/margelo/nitro/renderer/NitroFragment.kt b/android/src/main/java/com/margelo/nitro/renderer/NitroFragment.kt
-index 6cfff44..a645e68 100644
+index 6cfff445f77bbcdd1b4011e2e7f27e2d7986ee5d..a645e68d5f009d3653b36a8737f29c2021f51403 100644
 --- a/android/src/main/java/com/margelo/nitro/renderer/NitroFragment.kt
 +++ b/android/src/main/java/com/margelo/nitro/renderer/NitroFragment.kt
 @@ -1,12 +1,18 @@
@@ -324,7 +413,7 @@ index 6cfff44..a645e68 100644
 +  }
 +}
 diff --git a/android/src/main/java/com/margelo/nitro/renderer/TextMeasurement.kt b/android/src/main/java/com/margelo/nitro/renderer/TextMeasurement.kt
-index d465380..1532c11 100644
+index d465380c57630e4480d2844a2f46eded33b1f394..1532c1197521da99953537ed9f7ef0ddd6d38654 100644
 --- a/android/src/main/java/com/margelo/nitro/renderer/TextMeasurement.kt
 +++ b/android/src/main/java/com/margelo/nitro/renderer/TextMeasurement.kt
 @@ -15,7 +15,15 @@ internal fun textMeasure(label: TextView): LayoutNode.Measure =

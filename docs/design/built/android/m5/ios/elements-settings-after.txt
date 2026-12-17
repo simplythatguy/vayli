@@ -1,0 +1,17 @@
+Page: com.simplythatguy.vayli
+App: com.simplythatguy.vayli
+Snapshot: 14 nodes
+@e1 [application] "Ting"
+  @e2 [button] "Back"
+  @e3 [text] "Settings"
+  @e4 [scroll-area] [scrollable]
+    @e5 [button] "Gemini key"
+    @e6 [button] "Speakers"
+    @e7 [button] "Words you know"
+    @e8 [button] "Spelling"
+    @e9 [button] "Data and privacy"
+    @e10 [button] "Latency"
+    @e11 [button] "About"
+    @e12 [other] "Horizontal scroll bar, 1 page"
+    @e13 [other] "Horizontal scroll bar, 1 page"
+  @e14 [toolbar] "Toolbar"

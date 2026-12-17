@@ -9,7 +9,9 @@
 //   minimumPressDuration 0, the pattern from the NitroUI animation guide. Pressed on touch-down, the
 //   action runs on release, nothing on cancel. A long press (0.5 s) can run a second action.
 // - 'tap' (rows inside a scroll view): a TapGestureRecognizer, so a drag that starts on a row still
-//   scrolls. The pressed state shows briefly when the tap lands.
+//   scrolls. The pressed state shows briefly when the tap lands. A 0.5 s LongPressGestureRecognizer joins it only
+//   when there is an `onLongPress`: Android marks any view with a timed long-press recognizer long-clickable, and
+//   TalkBack then offers "double-tap and hold to long press" (patches/nitro-ui-renderer: a duration-0 one is a press).
 
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import {
@@ -83,6 +85,7 @@ export function usePress(options: PressOptions): PressRecognizer[] {
   const latest = useRef(options)
   latest.current = options
   const mode = options.mode ?? 'hold'
+  const holds = mode === 'tap' && options.onLongPress !== undefined
 
   const recognizers = useMemo<PressRecognizer[]>(() => {
     if (mode === 'tap') {
@@ -94,6 +97,7 @@ export function usePress(options: PressOptions): PressRecognizer[] {
         setTimeout(() => pressOut(layerOf(latest.current, view), latest.current), pressToken.in.duration * 1000)
         o.onPress?.()
       }
+      if (!holds) return [tap]
       const long = new LongPressGestureRecognizer()
       long.minimumPressDuration = LONG_PRESS_MS / 1000
       long.onLongPress = (recognizer, view) => {
@@ -146,7 +150,7 @@ export function usePress(options: PressOptions): PressRecognizer[] {
       }
     }
     return [hold]
-  }, [mode])
+  }, [mode, holds])
 
   const disabled = options.disabled === true
   useLayoutEffect(() => {

@@ -71,7 +71,43 @@ Spoken, in order (pieces joined; the hint "Double-tap to activate. Double-tap an
 - **Word sheet** (水): "Close, Button"; "水"; "Play 水, Button"; "Play 水 slowly, Button"; "shuǐ"; "water"; "Mark known, Button"; "Save, Button"; next wraps to Close and never reaches the results behind the sheet, though they stay in the accessibility tree.
 - **Settings**: "Back, Button"; "Settings, Heading"; "Gemini key, Not set, Button"; "Speakers, Button"; "Words you know, None, Button"; "Spelling, Sound it out, Button"; "Data and privacy, 0 B, Button"; "Latency, Button"; "About, Button".
 
-Found, not fixed (outside this unit):
+Found, not fixed (outside this unit; all three fixed in M5 below):
 - Every pressable control offers "double-tap and hold to long press", including ones with no long-press action. `src/ui/press.ts` builds each control from a `LongPressGestureRecognizer` (the 'hold' mode uses one with duration 0; the 'tap' mode always adds a 0.5 s one), and NitroUI's Android `GestureDispatcher` marks any view with a long-press recognizer long-clickable.
 - On Live, each English word is its own TalkBack stop.
 - Switching appearance while a screen is pushed or the ⋯ menu is open: the recreated activity drew a black screen and, on a Settings page, the system reported "Input dispatching timed out (Application does not have a focused window)" and showed its "isn't responding" dialog. On Live with nothing open, the switch works.
+
+# M5-SWITCH (2026-12-16)
+
+Same emulator, Release builds (`bun run android --build-only --release --abi arm64-v8a`); "before" is the M4 Release APK (HEAD `a209c11`). iOS on the simulator "Ting Motion" (iOS 27.2), Release; the appearance set through the device tool's `settings appearance`, element dumps from its accessibility snapshot (`snapshot --actions`: elements, labels, traits and custom actions as XCTest reads them, not what VoiceOver speaks).
+
+## Appearance switch with a screen open
+
+Cause: NitroUI 0.4.0 lets Android recreate the activity on a light/dark change and re-hosts the retained React tree in the new one. With a pushed screen, the ⋯ menu, a sheet or Search open, the recreated window never drew its first frame: `dumpsys window` showed it `DRAW_PENDING`, not shown, and `dumpsys gfxinfo` counted the same 445 frames before and after, so the system had no focused window to give input to (the "isn't responding" dialog). Which pre-draw gate held it (the splash screen's keep condition, which waits for no pending layout, or the window's own hold-one-frame listener) was not pinned down. Live with nothing open redrew.
+
+Fix: the activity takes the change in place (`android:configChanges="uiMode|fontScale"`; `MainActivity.onConfigurationChanged` sets the window background and system bars for the new appearance and calls `AndroidHost.configurationChanged`, renderer patch), the renderer's appearance listener tells JS, and the same views re-render in the new colours. A text field re-reads its text and hint colours and re-tints its caret, handles and selection (a reloaded caret drawable came back white from the drawable cache, invisible on white, so it is tinted from `colorControlActivated`).
+
+| File | What |
+|---|---|
+| `m5/switch-menu-before.png` | ⋯ menu open, dark → light: black |
+| `m5/switch-settings-key-before.png` | Settings, then Gemini key pushed, then light: black |
+| `m5/switch-search-before.png` | Search "water" (keyboard up), then light: black; right, the same list with the keyboard down |
+| `m5/switch-sheet-before.png` | Word sheet over the results, then light: black |
+| `m5/switch-menu-after.png` | Menu open: dark → light → dark, the menu stays open and redraws (the demo keeps running behind it) |
+| `m5/switch-settings-key-typed-after.png` | Gemini key with "typedtext" typed: switch to light keeps the page, the text and the focus; typing continues ("typedtextmore") |
+| `m5/switch-caret-after.png` | The caret, six frames each: dark, after the switch to light (black caret), after the switch back (white) |
+| `m5/switch-search-scrolled-and-sheet-after.png` | Search scrolled down: light keeps the scroll; the sheet opened in light, then dark |
+| `m5/fontscale-settings-pushed-before.png` | Before `fontScale` joined the list: font scale 1.0 → 1.3 with Settings pushed was black (the same recreation) |
+| `m5/fontscale-settings-pushed-after.png` | After: Settings pushed, font scale 1.3 (the page stays; its labels keep their size by design), Back to Live (the transcript at the larger scale), font scale 1.0 again (it shrinks) |
+| `m5/ios/switch-*.png` | iOS, before any change: menu, Gemini key with typed text, Search scrolled and its sheet, each dark → light → dark, all redrawn in place; `switch-sheet-after.png` the same on the M5 build. iOS needed no change |
+
+## TalkBack
+
+Driven as in M4 (root, touches with pressure, "Display speech output" on and removed after).
+
+- **Long press offered only where there is one.** Before, "More" said "Button … Double-tap to activate. Double-tap and hold to long press"; after, "More, Button … Double-tap to activate" (`m5/talkback-more-hint-*.png`). A Settings row: "Speakers, Button, Double-tap to activate" (`talkback-settings-row-after.png`). A Search recent, whose long press opens its menu, still offers the hold (`talkback-search-recent-hold-after.png`). The node dump after (`m5/live-nodes-after.txt`): "Demo conversation", the bottom controls and every English line clickable only; the transcript's Chinese words keep long-clickable (their 0.35 s hold).
+- **The English line.** Before, a finger on an English line focused the whole line but TalkBack spoke it a word at a time ("Hello," … "tonight", one text view per word); after, it is one button named by its sentence and spoken at once ("Hello, tonight let's cook together,", `talkback-english-line-*.png`). A swipe walk through the running demo (12 steps on HEAD) also visited single English words; it moves too much to count stops, so the claims above rest on the touch probes. A chunk element is now one stop (screen-reader focusable), so text inside it is never a stop of its own.
+
+## iOS: nothing lost or gained
+
+Element dumps before (the same build without the two JS changes) and after, `m5/ios/elements-*.txt`: Live (each finished chunk one element, lead line first, the same "Look up" actions; no new English element), the ⋯ menu, Settings, Search results and the word sheet. Menu, Settings and Search are identical; Live differs only in what the running demo had scrolled into view; the sheet was dumped for 水利 before and 水 after (same controls and order).
+

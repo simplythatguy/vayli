@@ -1,0 +1,14 @@
+Page: com.simplythatguy.vayli
+App: com.simplythatguy.vayli
+Snapshot: 11 nodes
+@e1 [application] "Ting"
+  @e2 [other] "Menu"
+    @e3 [switch] "Spelling"
+    @e4 [switch] "Word marks"
+    @e5 [switch] "What was said"
+    @e6 [button] "Demo conversation"
+    @e7 [button] "Search"
+    @e8 [button] "Phrases"
+    @e9 [button] "History"
+    @e10 [button] "Settings"
+  @e11 [toolbar] "Toolbar"

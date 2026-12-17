@@ -17,7 +17,8 @@ import java.lang.ref.WeakReference
 
 /**
  * Screen-reader semantics for the renderer's views (docs/ui-kit.md, "Accessibility"), the TalkBack side of the iOS
- * applier: label to content description, role to the node's class name and heading, state to selected, checked and
+ * applier: an element to one focus stop (screen-reader focusable), label to content description, role to the node's
+ * class name and heading, state to selected, checked and
  * enabled on the node, value to the state description (Android 11+), hidden to "no, hide descendants", live regions,
  * and a modal pane that hides its siblings while it is open.
  */
@@ -32,11 +33,20 @@ class HybridAccessibility : HybridAccessibilitySpec() {
       props.accessible == true -> View.IMPORTANT_FOR_ACCESSIBILITY_YES
       else -> View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     }
-    target.contentDescription = props.label
     val toggle = props.role == AccessibilityRole.SWITCH || props.role == AccessibilityRole.TOGGLE
-    val value = props.value ?: if (toggle && props.checked != null) (if (props.checked == true) "On" else "Off") else null
+    // A value is a state (TalkBack's state description) only for controls that have one: On/Off, a level, a field's
+    // text. Any other value (a settings row's "1.04 s") is read after the label, as VoiceOver reads it: TalkBack's
+    // default order speaks a state before the name ("1.04 s, Slowest 5%").
+    val stateful = toggle || props.role == AccessibilityRole.ADJUSTABLE || props.role == AccessibilityRole.PROGRESS ||
+      props.role == AccessibilityRole.SEARCH
+    val afterLabel = !stateful && props.value != null && props.label != null
+    target.contentDescription = if (afterLabel) "${props.label}, ${props.value}" else props.label
+    val value = if (afterLabel) null else props.value ?: if (toggle && props.checked != null) (if (props.checked == true) "On" else "Off") else null
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) target.stateDescription = value
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      // An element is one TalkBack stop, as on iOS: its own label is read and the text inside it is not a stop of its
+      // own (a Live chunk's English words were each a stop). Controls inside it stay their own stops.
+      target.isScreenReaderFocusable = props.accessible == true
       target.isAccessibilityHeading = props.role == AccessibilityRole.HEADER
       target.accessibilityPaneTitle = if (props.modal == true) props.label ?: "" else null
     }

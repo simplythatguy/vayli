@@ -1,0 +1,19 @@
+Page: com.simplythatguy.vayli
+App: com.simplythatguy.vayli
+Snapshot: 16 nodes
+@e1 [application] "Ting"
+  @e2 [button] "Demo conversation"
+  @e3 [collection]
+    @e4 [cell]
+      @e5 [button] "8:13 PM, rename"
+      @e6 [other] "Hello, tonight let's cook together, 你好，今天晚上我们一起做饭吧，" actions: ["Look up 你好", "Look up 今天", "Look up 晚上", "Look up 我们", "Look up 一起", "Look up 做饭", "Look up 吧"]
+      @e7 [other] "what do you want to eat? 你想吃什么？" actions: ["Look up 你", "Look up 想", "Look up 吃", "Look up 什么"]
+    @e8 [cell]
+      @e9 [other] "当然，我今晚可以做饭。 Sure, I can cook tonight." actions: ["Look up 当然", "Look up 我", "Look up 今晚", "Look up 可以", "Look up 做饭"]
+      @e10 [other] "来点蔬菜面怎么样？ How about noodles with some vegetables?" actions: ["Look up 来", "Look up 点", "Look up 蔬菜", "Look up 面", "Look up 怎么样"]
+    @e11 [other] "Horizontal scroll bar, 1 page"
+    @e12 [other] "Horizontal scroll bar, 1 page"
+  @e13 [button] "Learn"
+  @e14 [button] "Add your key"
+  @e15 [button] "More"
+  @e16 [toolbar] "Toolbar"

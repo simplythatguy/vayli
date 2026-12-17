@@ -2,8 +2,8 @@
   <!--
     Ting draws every control itself (no stock Material components or colours, docs/ui-kit.md). The theme only
     paints the window in the page colour before the first frame, so launching shows no flash of the wrong colour,
-    and sets the system-bar icons for the page: dark icons on white, light icons on black. The system recreates
-    the activity when the appearance changes, so these follow it.
+    and sets the system-bar icons for the page: dark icons on white, light icons on black. The activity takes an
+    appearance change in place (MainActivity.onConfigurationChanged), which sets the window and bars again.
   -->
   <style name="NitroUITheme" parent="Theme.Material3.DayNight.NoActionBar">
     <!-- Text fields: caret and handles in ink, selection in ink at low alpha (no stock purple). -->

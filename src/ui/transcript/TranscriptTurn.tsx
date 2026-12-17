@@ -289,8 +289,12 @@ function timesOf(count: number, said: { readonly at: number; readonly step: numb
   return out
 }
 
-/** A chunk's English: tapping it opens the sentence, pressed as a layer in its own shape (13.3: 8 past each end). */
-const PressableEnglish = memo(function PressableEnglish({ children, onPress }: { readonly children: ReactNode; readonly onPress?: () => void }) {
+/**
+ * A chunk's English: tapping it opens the sentence, pressed as a layer in its own shape (13.3: 8 past each end). To a
+ * screen reader it is one button named by the sentence (Android draws the line one view per word, which TalkBack read
+ * word by word); on iOS the chunk around it is the element.
+ */
+const PressableEnglish = memo(function PressableEnglish({ children, label, onPress }: { readonly children: ReactNode; readonly label: string; readonly onPress?: () => void }) {
   const latest = useRef(onPress)
   latest.current = onPress
   const recognizers = usePress({ mode: 'tap', onPress: () => latest.current?.() })
@@ -301,6 +305,7 @@ const PressableEnglish = memo(function PressableEnglish({ children, onPress }: {
       gestureRecognizers={recognizers}
       layout={{ marginHorizontal: -pad.x, paddingHorizontal: pad.x, marginTop: -pad.top, paddingTop: pad.top, paddingBottom: pad.bottom }}
       style={{ cornerRadius: pad.radius }}
+      {...a11yProps({ label, role: 'button' })}
     >
       {children}
     </View>
@@ -432,7 +437,7 @@ const Chunk = memo(
         }
       } else if (chunk.english.length > 0 || (chunk.englishPartial ?? '').length > 0) {
         return (
-          <PressableEnglish key={`${chunk.id}:en`} {...(onEnglishPress === undefined ? {} : { onPress: onEnglishPress })}>
+          <PressableEnglish key={`${chunk.id}:en`} label={joinEnglish(chunk.english, chunk.englishPartial)} {...(onEnglishPress === undefined ? {} : { onPress: onEnglishPress })}>
             <EnglishLine text={chunk.english} partial={chunk.englishPartial} ink={c[ink]} partialInk={c.inkTertiary} type={type} {...(reveal === undefined ? {} : { reveal })} {...(revealMs === undefined ? {} : { revealMs })} />
           </PressableEnglish>
         )

@@ -119,6 +119,8 @@ Android draws `Text` sizes as density-independent points, like iOS (`patches/nit
 
 A chunk's closing mark hangs past the column into the margin (`src/ui/transcript/layout.ts`, "Hanging punctuation"). In a List whose margin is content padding (Live's feed), each row is only the column's width, and NitroUI 0.4.0's Android List clipped every row to its cell (the `RecyclerView` and each cell wrapper clip their children by default), so the mark was cut at the column edge; iOS collection view cells do not clip. The renderer patch turns that clipping off (`HybridListView.kt`), and the mark now hangs on Android as on iOS; nothing else moved (frame difference limited to the mark, `docs/design/built/android/m4/`).
 
+Android takes a font scale change in place, as it does a light/dark change (`android:configChanges="uiMode|fontScale"` on `MainActivity`): the activity is not recreated, the views stay, and `addOnTextScaleListener` still hears the new scale from the application's configuration callback. NitroUI 0.4.0 recreated the activity, and with a screen pushed or a menu, sheet or Search open the recreated window never drew (black, then "isn't responding"; `docs/design/built/android/m5/`).
+
 ## 9. Portrait only
 
 `android/app/src/main/AndroidManifest.xml`: `android:screenOrientation="portrait"` on `MainActivity`.
