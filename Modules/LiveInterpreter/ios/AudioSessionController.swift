@@ -117,6 +117,14 @@ final class AudioSessionController {
     }
   }
 
+  /// One line describing the session's route, for the console (diagnosing earbud detection on the phone).
+  static func routeLine(_ session: AVAudioSession = .sharedInstance()) -> String {
+    let outputs = session.currentRoute.outputs.map { "\($0.portType.rawValue)/\($0.portName)" }.joined(separator: ",")
+    let inputs = session.currentRoute.inputs.map { "\($0.portType.rawValue)/\($0.portName)" }.joined(separator: ",")
+    let available = (session.availableInputs ?? []).map { "\($0.portType.rawValue)/\($0.portName)" }.joined(separator: ",")
+    return "out [\(outputs)] in [\(inputs)] available [\(available)] category \(session.category.rawValue) options \(session.categoryOptions.rawValue)"
+  }
+
   static func hasSpeakerAndEarbuds(_ ports: [OutputPlan.Port]) -> Bool {
     ports.contains { $0.kind == .speaker } && ports.contains { $0.kind == .earbuds }
   }

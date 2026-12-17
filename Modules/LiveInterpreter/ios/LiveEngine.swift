@@ -207,10 +207,12 @@ final class LiveEngine {
     let activation: AudioSessionController.Activation
     do {
       let connected = audioSession.earbudsConnected()
+      log.info("route before start (earbuds \(connected, privacy: .public)): \(AudioSessionController.routeLine(), privacy: .public)")
       lastEarbudsConnected = connected
       manualMode = nil
       resolution = ModeResolver.resolve(requested: Self.requested(config.outputMode), manual: nil, earbudsConnected: connected)
       activation = try audioSession.activate(wantsDualRoute: resolution.mode == .earsAndSpeaker)
+      log.info("route after activate (mode \(String(describing: self.resolution.mode), privacy: .public), dual \(activation.isDualRoute, privacy: .public)): \(AudioSessionController.routeLine(), privacy: .public)")
     } catch {
       return fail(.audiodevice, "Audio session: \(error.localizedDescription)")
     }
@@ -574,6 +576,7 @@ final class LiveEngine {
   }
 
   private func fail(_ issue: LiveIssue, _ detail: String) {
+    log.error("start failed (\(String(describing: issue), privacy: .public)): \(detail, privacy: .public)")
     stopEverything()
     setState(.error, issue, detail)
     finishStart()
@@ -1431,6 +1434,7 @@ final class LiveEngine {
     guard let config, !micHeld else { return }
     // Earbuds connected or disconnected: the owner's manual choice ends and `auto` decides again.
     let connected = audioSession.earbudsConnected()
+    log.info("route changed (earbuds \(connected, privacy: .public), override \(self.audioSession.isSpeakerOverridden, privacy: .public)): \(AudioSessionController.routeLine(), privacy: .public)")
     if connected != lastEarbudsConnected {
       lastEarbudsConnected = connected
       // Another route: the phone's echo path may not be the one learned (its own output switches keep it).

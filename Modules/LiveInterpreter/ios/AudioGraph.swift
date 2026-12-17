@@ -1,4 +1,5 @@
 import AVFoundation
+import os
 
 /// The one AVAudioEngine: microphone → sink (no voice processing), and two translation voices →
 /// main mixer → output. The output has `channelCount` channels: two for earbuds, or the speaker's
@@ -30,6 +31,11 @@ final class AudioGraph {
     self.queue = queue
     self.ownerVoice = ownerVoice
     self.otherVoice = otherVoice
+    // Touch the input node before anything else is attached, so the engine's I/O unit is built with its
+    // input enabled. Attached later, the iPhone 14 reported a 0 Hz input format and "input hw format invalid".
+    let hardware = engine.inputNode.inputFormat(forBus: 0)
+    Logger(subsystem: "com.simplythatguy.vayli", category: "engine").info(
+      "graph made: input hw \(hardware.sampleRate, privacy: .public) Hz \(hardware.channelCount, privacy: .public) ch, permission \(String(describing: MicrophonePermission.status), privacy: .public), category \(AVAudioSession.sharedInstance().category.rawValue, privacy: .public)")
     ownerVoice.attach(to: engine)
     otherVoice.attach(to: engine)
   }
@@ -52,8 +58,10 @@ final class AudioGraph {
   /// Starts output, and the microphone when `microphone` is given. Delivery runs on the engine queue.
   func start(microphone: (([Int16], Double) -> Void)?) throws {
     deliver = microphone
-    connectOutputs()
+    // The input node first: on the iPhone, an engine whose outputs are connected before the input node is
+    // first touched builds an output-only I/O unit, and the input then reports a 0 Hz format.
     if microphone != nil { try attachMicrophone() }
+    connectOutputs()
     engine.prepare()
     try engine.start()
     recorder?.tap(engine.mainMixerNode)
@@ -97,9 +105,9 @@ final class AudioGraph {
       engine.detach(sink)
       self.sink = nil
     }
-    connectOutputs()
     do {
       if deliver != nil { try attachMicrophone() }
+      connectOutputs()
       engine.prepare()
       try engine.start()
       recorder?.tap(engine.mainMixerNode)
@@ -117,8 +125,24 @@ final class AudioGraph {
   private func attachMicrophone() throws {
     guard let deliver else { return }
     let input = engine.inputNode
-    let format = input.outputFormat(forBus: 0)
-    guard format.sampleRate > 0, format.channelCount > 0 else { throw Failure.noMicrophone }
+    var format = input.outputFormat(forBus: 0)
+    if format.sampleRate <= 0 || format.channelCount == 0 {
+      // Fall back to the hardware's own input format (seen on the iPhone 14: output side 0 Hz, 2 channels).
+      let hardware = input.inputFormat(forBus: 0)
+      let rate = hardware.sampleRate > 0 ? hardware.sampleRate : AVAudioSession.sharedInstance().sampleRate
+      let channels = hardware.channelCount > 0 ? hardware.channelCount : AVAudioChannelCount(max(1, AVAudioSession.sharedInstance().inputNumberOfChannels))
+      if hardware.sampleRate > 0, hardware.channelCount > 0, rate > 0,
+         let fallback = AVAudioFormat(standardFormatWithSampleRate: rate, channels: channels) { format = fallback }
+    }
+    guard format.sampleRate > 0, format.channelCount > 0 else {
+      let session = AVAudioSession.sharedInstance()
+      let inputs = session.currentRoute.inputs.map { "\($0.portType.rawValue)/\($0.portName)" }.joined(separator: ",")
+      let outputs = session.currentRoute.outputs.map { "\($0.portType.rawValue)/\($0.portName)" }.joined(separator: ",")
+      let available = (session.availableInputs ?? []).map { $0.portType.rawValue }.joined(separator: ",")
+      Logger(subsystem: "com.simplythatguy.vayli", category: "engine").error(
+        "no microphone format: rate \(format.sampleRate, privacy: .public) channels \(format.channelCount, privacy: .public) category \(session.category.rawValue, privacy: .public) mode \(session.mode.rawValue, privacy: .public) inputs [\(inputs, privacy: .public)] outputs [\(outputs, privacy: .public)] available [\(available, privacy: .public)] inputAvailable \(session.isInputAvailable, privacy: .public) hwRate \(session.sampleRate, privacy: .public) inChannels \(session.inputNumberOfChannels, privacy: .public)")
+      throw Failure.noMicrophone
+    }
     let worker = CaptureWorker(inputRate: format.sampleRate, queue: queue, generations: captureGenerations, deliver: deliver)
     let ring = worker.ring
     let rate = format.sampleRate
