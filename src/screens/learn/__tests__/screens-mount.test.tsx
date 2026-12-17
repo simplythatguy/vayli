@@ -243,6 +243,56 @@ describe('every state mounts and shows what its mockup shows', () => {
     expect(answer).toHaveLength(3)
     for (const timing of answer) expect(timing.delay ?? 0).toBe(0)
   })
+  test('learn-04 revealed: the play buttons say the sentence, not who said it when (round 9 U5)', async () => {
+    const r = makeRenderer()
+    r.render(createElement(screens.ReviewSession!, { route: { params: { fixture: 'listenRevealed' } } }))
+    await settle()
+    const labels: string[] = []
+    const visit = (h: Host) => {
+      const label = h.props.accessibilityLabel
+      if (typeof label === 'string' && label.startsWith('Play ')) labels.push(label)
+      h.children.forEach(visit)
+    }
+    visit(r.root)
+    r.unmount()
+    expect(labels).toEqual(['Play 我做了红烧肉，做多了。', 'Play 我做了红烧肉，做多了。 slowly'])
+  })
+  test('labels follow the system text size up to the cap, in place; the transcript keeps its own scale (round 9 I1)', async () => {
+    const { setUiTextScale, UI_TEXT_SCALE } = await import('../../../ui/textSize')
+    const { en } = await import('../../../theme/tokens')
+    const sizes = (h: Host, out: Map<string, number[]> = new Map()) => {
+      if (h.type === 'Text') {
+        const c = h.props.children
+        const text = Array.isArray(c) ? c.join('') : String(c ?? '')
+        out.set(text, [...(out.get(text) ?? []), h.props.fontSize as number])
+      }
+      h.children.forEach((child) => sizes(child, out))
+      return out
+    }
+    const r = makeRenderer()
+    try {
+      r.render(createElement(screens.ReviewSession!, { route: { params: { fixture: 'listenRevealed' } } }))
+      await settle()
+      const before = sizes(r.root)
+      expect(before.get('Again')).toEqual([en.button.size])
+      // A change redraws the mounted labels without a new render from above (a store subscription).
+      setUiTextScale(1.4)
+      await settle()
+      const after = sizes(r.root)
+      expect(after.get('Again')).toEqual([Math.round(en.button.size * 1.4 * 2) / 2])
+      // The transcript turn's speaker line is sized by the transcript's own rule: the label scale adds nothing.
+      const speaker = [...before.keys()].find((k) => k.startsWith('Lin, '))!
+      expect(before.get(speaker)).toBeDefined()
+      expect(after.get(speaker)).toEqual(before.get(speaker))
+      // Past the cap the size stops.
+      setUiTextScale(3.1)
+      await settle()
+      expect(sizes(r.root).get('Again')).toEqual([Math.round(en.button.size * UI_TEXT_SCALE.max * 2) / 2])
+    } finally {
+      setUiTextScale(1)
+      r.unmount()
+    }
+  })
   test('learn-05 speaking card ready', async () => {
     const t = await mount('ReviewSession', { fixture: 'speak' })
     expect(t).toMatch(/9 of \d+/)

@@ -4,7 +4,8 @@
 // the label and icon refocus in place ("Save" → "✓ Saved"). Nothing pops.
 
 import { memo, useRef } from 'react'
-import { Text, View, type LayoutLength, type ViewRef } from 'nitro-ui-renderer'
+import { View, type LayoutLength, type ViewRef } from 'nitro-ui-renderer'
+import { Text } from './Text'
 import { en, motion, radius, size, space } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps, type A11y } from './a11y'
@@ -67,7 +68,9 @@ export const Pill = memo(function Pill(props: PillProps) {
       ref={ref}
       gestureRecognizers={recognizers}
       layout={{
-        height: size.pill,
+        // A floor: at a large system text size the label wraps and the pill grows; it keeps its 28 corners.
+        minHeight: size.pill,
+        paddingVertical: space.s8,
         flex: width === undefined ? 1 : undefined,
         width,
         paddingHorizontal: size.pillPadding,
@@ -94,7 +97,7 @@ export const Pill = memo(function Pill(props: PillProps) {
     >
       <MotionViewHost
         ref={content}
-        layout={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.s8 }}
+        layout={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.s8, flexShrink: 1 }}
         isUserInteractionEnabled={false}
       >
         {loading ? (
@@ -107,8 +110,9 @@ export const Pill = memo(function Pill(props: PillProps) {
           lineHeight={en.button.lineHeight}
           fontWeight={en.button.weight}
           color={ink}
-          numberOfLines={1}
-          iosRenderer="core-text"
+          textAlign="center"
+          layout={{ flexShrink: 1 }}
+          iosRenderer="label"
         >
           {label}
         </Text>

@@ -52,7 +52,30 @@ describe('phrase bank', () => {
     expect(meaning.literal).toBe('you good')
     expect(meaning.meaning).toMatch(/^hello/)
     expect(meaning.source).toBe('dictionary')
-    expect(core.phraseMeaning('你吃饭了吗').literal).toBe('you have a meal (done) ?')
+    // Round 9 fixes (council A4): a word-by-word join is no meaning, and no "literally" either.
+    expect(core.phraseMeaning('你吃饭了吗')).toMatchObject({ literal: '', meaning: '' })
+  })
+
+  test('a phrase means what the English it was heard with says for it (council round 9 A4)', () => {
+    const { core, clock } = createTestCore()
+    const say = (id: string, text: string, translation: string) => core.finalizeUtterance({ id, time: clock.now, speaker: 'S1', language: 'zh', text, translation })
+    // Never heard with English: one sense for the whole phrase, or nothing.
+    expect(core.phraseMeaning('我做多了')).toMatchObject({ literal: '', meaning: '', source: 'dictionary' })
+    expect(core.phraseMeaning('一起点外卖吧').meaning).toBe('')
+    expect(core.phraseMeaning('走吧').meaning).toMatch(/go|leave/)
+    // Heard as a whole line: the line's English.
+    say('a', '我做多了。', 'I made too much.')
+    expect(core.phraseMeaning('我做多了')).toMatchObject({ meaning: 'I made too much.', source: 'translation' })
+    // Heard as one clause of a line: the English under that clause.
+    say('b', '菜快过期了，我们一起点外卖吧。', "The vegetables are about to expire, let's order takeout together.")
+    expect(core.phraseMeaning('菜快过期了').meaning).toMatch(/expire/)
+    expect(core.phraseMeaning('我们一起点外卖吧').meaning).toMatch(/order takeout/)
+    // One word inside a clause: the sense the English picks.
+    say('c', '不好意思我来晚了。', "Sorry, I'm late.")
+    expect(core.phraseMeaning('不好意思').meaning).toBe('sorry')
+    // A Gemini meaning still comes first.
+    core.savePhrase('我做多了', { literal: 'I made many', meaning: 'I cooked too much' })
+    expect(core.phraseMeaning('我做多了').meaning).toBe('I cooked too much')
   })
 
   test('a word\'s literal line reads as its parts\' own short meanings, once each, and is left out when it adds nothing', () => {

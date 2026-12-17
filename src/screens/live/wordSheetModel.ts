@@ -42,13 +42,19 @@ export function lineText(line: Pick<TranscriptLineData, 'words'>): string {
   return line.words.map((word) => word.text + (word.trailing ?? '')).join('')
 }
 
-/** The core's view of the target word inside its sentence, so readings and gloss are the ones used there. */
-function inContext(core: LearningCore, target: WordSheetTarget): WordView | undefined {
+/** The target word inside its sentence: readings as said there, and its meaning there (`core.wordInLine`, as History shows it). */
+function inContext(core: LearningCore, target: WordSheetTarget): Pick<WordView, 'readings' | 'pinyin' | 'respelling' | 'gloss'> | undefined {
   const word = target.word
   const line = target.source?.line
   if (word === undefined || line === undefined) return undefined
   const start = Number(word.id.slice(word.id.lastIndexOf(':') + 1))
-  const views = core.view(lineText(line))
+  // A logged line's own Chinese (the drawn sentence drops spaces, so its offsets are the log's); a live line's as drawn.
+  const logged = core.log.get(line.id)
+  const ref = logged !== undefined ? { id: line.id, text: logged.language === 'zh' ? logged.text : logged.translation } : { id: line.id, text: lineText(line), translation: line.english }
+  const found = core.wordInLine(ref, start)
+  if (found !== undefined && found.word === word.text) return { readings: found.readings, pinyin: found.pinyin, respelling: found.respelling, gloss: found.meaning }
+  const text = lineText(line)
+  const views = core.view(text)
   return views.find((view) => view.start === start && view.text === word.text) ?? views.find((view) => view.text === word.text)
 }
 

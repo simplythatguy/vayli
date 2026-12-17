@@ -282,7 +282,7 @@ export class Segmenter {
       // Round 9: a count kept as a set term (一家 + 店), a verb + 在 (存在 + 卡里) and a degree word kept with a quality's
       // first character (真牛 + 逼) are split by the words after them, which may still grow (一口 + 洗 + 衣机): open while
       // those words are among the last three of the run.
-      if (tokens.slice(k + 1, k + 4).some((after) => after.end >= end) && (this.countKeptWhole(token) || this.putAt(token) || this.degreeKept(token))) return token.start
+      if (tokens.slice(k + 1, k + 4).some((after) => after.end >= end) && (this.countKeptWhole(token) || this.putAt(token) || this.degreeKept(token) || isDoubled(token))) return token.start
       if ((token.text.length >= 2 && token.text.endsWith('好') && EASE_DEGREE.test(token.text.slice(0, -1))) || (EASE_DEGREE.test(token.text) && next.startsWith('好'))) {
         // From the first of the degree words before it (不 + 太 + 好: 不太好 may part into all three).
         let first = k
@@ -382,6 +382,7 @@ export class Segmenter {
     splitOClock(text, out, firstIndex, dictionary)
     splitDecimal(text, out, firstIndex, dictionary)
     splitCountedThing(text, out, firstIndex, dictionary)
+    splitMouthful(text, out, firstIndex, dictionary)
     splitPutAt(text, out, firstIndex, dictionary)
     splitDegreeFromQuality(text, out, firstIndex, dictionary)
     splitEasyTo(text, out, firstIndex, dictionary)
@@ -397,6 +398,7 @@ export class Segmenter {
     splitResultFromObject(text, out, firstIndex, dictionary)
     splitMannerFromThing(text, out, firstIndex, dictionary)
     splitMomsFromCurse(text, out, firstIndex, dictionary)
+    splitDoubledVerb(text, out, firstIndex, dictionary)
   }
 
   /**
@@ -855,18 +857,41 @@ function splitCountFromWord(text: string, list: Token[], from: number, dictionar
   }
 }
 
-/** A count word's own English: what makes 一个, 一些, 几点 the count they read as, not a set term. */
-const COUNT_HEAD = /^(a|an|one|once|first|some|a few|several|each|every|half|how many|what|which|the least)\b/i
+/**
+ * A count word's own English: what makes 一个, 一些, 几点 the count they read as, not a set term. Not "first": 一号
+ * "first day of the month", 一声 "first tone" and 一轮 "first round" are an order, and before a thing (一号楼, 一声雷,
+ * 一轮比赛) the numeral counts (round 9 fixes, A1).
+ */
+const COUNT_HEAD = /^(a|an|one|once|some|a few|several|each|every|half|how many|what|which|the least)\b/i
 /** Words after a count that are said of it, never what it counts: 一家都来了, 三条就够了. */
 const NOT_COUNTED = /^(是|在|有|的|了|和|跟|给|被|把|比|说|要|会|能|可以|已经|一直|一起)$|^[这那哪都也就还又才再很太真挺不没别]/
+/**
+ * Kept words that say how something is done, not how many (round 9 fixes, council A1): 一起 "together", 一道
+ * "together", 一口 "readily; flatly", 一味 "persistently", 一度 "for a time", 一则 "on the one hand", 四处 "everywhere".
+ */
+const HOW_DONE = /^(together|in company|altogether|readily|flatly|persistently|stubbornly|blindly|for a time|at one time|on the one hand|everywhere|all over|simultaneously)\b/i
+/**
+ * Kept words that are never a count of the thing after them, by what they mean (round 9 fixes, council A1): 一手 "a skill;
+ * first-hand" (一手好菜 "cooks well", 一手房), 一身 "the whole body" (一身汗 "covered in sweat"), and spans of time,
+ * 一宿 "one whole night", 一刻 "a quarter of an hour".
+ */
+const NEVER_A_COUNT = /^(a skill|whole body|one whole night|all night|a quarter of an hour)\b/i
 
-/** Numerals + one measure character that the dictionary keeps as a word whose English is no count: 一家, 三条, 三台. */
+/**
+ * Numerals + one measure character that the dictionary keeps as a word whose English is no count: 一家, 三条, 三台.
+ * A kept word that says how something is done (`HOW_DONE`) and is an everyday word (HSK 1-3) is never one: 一起 is
+ * "together" in every household line (一起点外卖, 一起火锅？; 一起事故 "an accident" is news, not speech). The rarer
+ * ones count before a thing like any other (一道菜, 一口饭, 一度电), since before a deed no count word splits.
+ */
 function countKeptWhole(dictionary: Dictionary, word: string, entryId: number): boolean {
   if (word.length < 2 || ![...word.slice(0, -1)].every((ch) => CHINESE_NUMERALS.includes(ch) || ch === '几')) return false
   const measure = dictionary.lookup(word.slice(-1))
   if (measure === undefined || !measure.readings.some((reading) => reading.senses.some((sense) => /\bclassifier\b/.test(sense)))) return false
   const own = dictionary.entry(entryId)
-  return own.properOnly || !COUNT_HEAD.test(own.readings[0]?.senses[0] ?? '')
+  if (own.properOnly) return true
+  const first = own.readings[0]?.senses[0] ?? ''
+  if (COUNT_HEAD.test(first) || NEVER_A_COUNT.test(first)) return false
+  return !(HOW_DONE.test(first) && own.hsk >= 1 && own.hsk <= 3)
 }
 
 /**
@@ -888,6 +913,45 @@ function splitCountedThing(text: string, list: Token[], from: number, dictionary
     if (dictionary.isParticle(thing.entryId) || acts(dictionary, thing) || NOT_COUNTED.test(thing.text) || isNumeralChar(thing.text.charCodeAt(0))) continue
     const number = wordToken(text, word.start, word.end - 1, dictionary)
     if (number !== undefined) list.splice(k, 1, number, measure)
+  }
+}
+
+/** A word of one character said twice (通通, 天天, 偷偷): `splitDoubledVerb` may take its second half. */
+const isDoubled = (token: Token): boolean => token.kind === 'word' && token.text.length === 2 && token.text.charAt(0) === token.text.charAt(1)
+
+/**
+ * A verb and its object said with the verb twice, "do it a little" (round 9 fixes, council A7): 通通风 is 通 + 通风 "to
+ * ventilate", not 通通 "all" + 风 "wind". Only when the doubled word is followed by the rest of a verb + object word
+ * whose object does not act on its own (风, 步, 天): 偷偷看 stays 偷偷 "secretly" + 看, 天天吃 stays 天天 + 吃.
+ */
+function splitDoubledVerb(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = from; k + 1 < list.length; k++) {
+    const doubled = list[k]!
+    const object = list[k + 1]!
+    if (!isDoubled(doubled) || object.start !== doubled.end || object.kind !== 'word' || acts(dictionary, object) || dictionary.isParticle(object.entryId)) continue
+    const whole = wordToken(text, doubled.start + 1, object.end, dictionary)
+    const first = wordToken(text, doubled.start, doubled.start + 1, dictionary)
+    if (whole === undefined || first === undefined || !dictionary.entry(whole.entryId).readings.some((reading) => reading.senses.some((sense) => sense.startsWith('to ')))) continue
+    list.splice(k, 2, first, whole)
+  }
+}
+
+/**
+ * A number before 口 + a thing counts mouthfuls (round 9 fixes, seen while testing council A1): 喝了一口水 is 一 口 水
+ * "a mouthful of water", not 一 + 口水 "saliva". Only 口: other measures start everyday words that follow a number
+ * whole (两方面, 三年级, 一片面包), and 口 + a thing after a number is always the count. Not a noun suffix (两口子) and
+ * not when the number and the word make a dictionary word of their own (一口气).
+ */
+function splitMouthful(text: string, list: Token[], from: number, dictionary: Dictionary): void {
+  for (let k = Math.max(from, 1); k < list.length; k++) {
+    const word = list[k]!
+    const number = touching(list, k)
+    if (number === undefined || !isNumeralToken(number) || word.kind !== 'word' || word.text.length !== 2 || word.text.charAt(0) !== '口' || /[子儿头们]$/.test(word.text)) continue
+    if (dictionary.idAt(text, number.start, word.end - number.start) >= 0) continue
+    const unit = wordToken(text, word.start, word.start + 1, dictionary)
+    const thing = wordToken(text, word.start + 1, word.end, dictionary)
+    if (unit === undefined || thing === undefined || dictionary.isParticle(thing.entryId) || acts(dictionary, thing)) continue
+    list.splice(k, 1, unit, thing)
   }
 }
 

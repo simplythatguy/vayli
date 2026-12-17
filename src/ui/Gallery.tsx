@@ -4,7 +4,8 @@
 // The small grey captions name what each sample shows; they are Gallery chrome, not part of the design.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ScrollView, ScrollViewContent, Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { ScrollView, ScrollViewContent, View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { Text } from './Text'
 import { en, readingAid, size, space, zh, type ReadingAid } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { Badge } from './Badge'

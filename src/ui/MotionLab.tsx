@@ -4,7 +4,8 @@
 // chrome, not part of the design.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { Text } from './Text'
 import type { Label } from 'nitro-ui-renderer/hybrids'
 import { en, readingAid, size, space, zh } from '../theme/tokens'
 import { useColors } from '../theme/scheme'

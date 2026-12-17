@@ -9,16 +9,19 @@
 //
 // A play that could make no sound (`notice`): the pair goes out and the notice resolves in its place, one short line in
 // `en.secondary` `inkTertiary` inside the pair's own footprint, lined up with the same edge; when the notice is gone the
-// pair comes back. Strictly out then in, and nothing around it moves.
+// pair comes back. Strictly out then in, and nothing around it moves. Where the phone has its own screen to add a voice
+// (Android), the notice carries `action`: its line is then a quiet text button ("Get voice") that opens that screen.
 
 import { memo, useCallback } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from './Text'
 import { en, size as tokens } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
 import { iconDrawnWidth } from './Icon'
 import { IconButton } from './IconButton'
 import { Swap } from './motion/Swap'
+import { TextButton } from './TextButton'
 
 export interface SoundPairPlaying {
   readonly slow: boolean
@@ -42,7 +45,14 @@ export interface SoundPairProps {
   /** While the microphone records on a speaking card. */
   readonly disabled?: boolean
   /** Shown in the pair's place while its last play could make no sound: `text` on screen, `spoken` to VoiceOver. */
-  readonly notice?: { readonly text: string; readonly spoken: string }
+  readonly notice?: SoundPairNotice
+}
+
+export interface SoundPairNotice {
+  readonly text: string
+  readonly spoken: string
+  /** The system's way to get the missing voice, where there is one: the line becomes a text button. */
+  readonly action?: () => void
 }
 
 const REGULAR = { width: 52, height: 48, glyph: tokens.icon } as const
@@ -85,7 +95,8 @@ export const SoundPair = memo(function SoundPair({ onPlay, playing, ink: inkProp
   )
   return (
     // The footprint stays the pair's whichever is shown.
-    <Swap contentKey={notice === undefined ? 'pair' : 'notice'} layout={{ width: box.width * 2, height: box.height, ...pull }}>
+    // At a large system text size the notice may need more than the pair's width: it takes it (min, not fixed).
+    <Swap contentKey={notice === undefined ? 'pair' : 'notice'} layout={{ minWidth: box.width * 2, minHeight: box.height, ...pull }}>
       {notice === undefined ? (
         pair
       ) : (
@@ -97,11 +108,15 @@ export const SoundPair = memo(function SoundPair({ onPlay, playing, ink: inkProp
             // On the glyphs' edge, as the pair's glyphs are.
             ...(align === 'start' ? { paddingLeft: slack } : align === 'end' ? { paddingRight: slack } : {}),
           }}
-          {...a11yProps({ label: notice.spoken, live: 'polite' })}
+          {...a11yProps(notice.action === undefined ? { label: notice.spoken, live: 'polite' } : undefined)}
         >
-          <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} numberOfLines={1} iosRenderer="core-text">
-            {notice.text}
-          </Text>
+          {notice.action === undefined ? (
+            <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTertiary} iosRenderer="label">
+              {notice.text}
+            </Text>
+          ) : (
+            <TextButton label={notice.text} tone="escape" pressMode="tap" onPress={notice.action} a11y={{ label: notice.spoken, role: 'button', live: 'polite' }} />
+          )}
         </View>
       )}
     </Swap>

@@ -15,7 +15,9 @@
 // a new callback identity re-renders every turn (their words still bail out).
 
 import { memo, useMemo, useRef, type ReactNode } from 'react'
-import { TapGestureRecognizer, Text, View } from 'nitro-ui-renderer'
+import { TapGestureRecognizer, View } from 'nitro-ui-renderer'
+import { Text } from '../Text'
+import { TranscriptScope } from '../textSize'
 import { ack as ackStyle, chunkLine, gloss, size, soundLine, space, speakerLine, transcript, type ChunkRole, type ReadingAid } from '../../theme/tokens'
 import { useColors, type ColorRole } from '../../theme/scheme'
 import { a11yProps, type A11y } from '../a11y'
@@ -576,7 +578,9 @@ export const TranscriptTurn = memo(
     const bottom = line.speakerSlot === true ? Math.max(0, spacing - slotHeight()) : spacing
 
     return (
-      // One left edge for every turn (10.17): the lead line's language says whose turn it is.
+      // One left edge for every turn (10.17): the lead line's language says whose turn it is. Its type is scaled by the
+      // transcript's own rule (`scaledType`), so the kit's Text adds no second scale inside it.
+      <TranscriptScope value>
       <View layout={{ paddingBottom: bottom, ...(minHeight === undefined ? {} : { minHeight: minHeight + bottom }) }}>
       <View ref={content} layout={{ gap: between }}>
         {slot ? (
@@ -621,6 +625,7 @@ export const TranscriptTurn = memo(
         })}
       </View>
       </View>
+      </TranscriptScope>
     )
   },
   (a, b) =>

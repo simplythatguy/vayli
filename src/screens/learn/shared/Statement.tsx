@@ -2,7 +2,8 @@
 // at most one short line under it, centred horizontally and in the free space vertically. It comes into
 // focus where it sits (MOTION.md, "centred statements"): the title, then the line 80 ms later.
 
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from '../../../ui/Text'
 import { en } from '../../../theme/tokens'
 import { useColors } from '../../../theme/scheme'
 import { Reveal } from '../../../ui'

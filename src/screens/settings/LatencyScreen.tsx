@@ -6,7 +6,8 @@
 // (`meaningWords`: no key, quota used up, offline): short lines are then shown and voiced as turns unless their own
 // form makes them reactions.
 
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import { ListRow } from '../../ui'
 import { en, space } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'

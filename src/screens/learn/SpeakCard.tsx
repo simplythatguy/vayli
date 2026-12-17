@@ -16,11 +16,12 @@
 // listen-and-self-grade: the same reply and sound pair, and the grade bar in place of the microphone.
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import type { ReviewRating } from '../../core'
 import { choreo, en, readingAid, size, space, zh, type ReadingAid } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
-import { haptic, IconButton, Pill, PitchLine, Reveal } from '../../ui'
+import { haptic, IconButton, Pill, PitchLine, Reveal, scaled, useUiTextScale } from '../../ui'
 import { expectedOf, replyColumns, type ReplyColumn } from './reply'
 import type { SessionItem } from './session'
 import { BottomBar } from './shared/BottomBar'
@@ -255,10 +256,13 @@ const Column = memo(function Column(props: {
 }) {
   const c = useColors()
   const { column, mode, phase, target, voice, call, heardTone } = props
-  const aidHeight = readingAid.syllable.lineHeight
+  // The aid and the Chinese follow the system text size (the kit's Text), so the column and the plain columns' offset
+  // follow it too: a respelling never cuts ("ch…"), and punctuation stays on the Chinese line.
+  const textScale = useUiTextScale()
+  const aidHeight = scaled(readingAid.syllable.lineHeight, textScale)
   if (column.kind === 'plain') {
     return (
-      <View layout={{ paddingHorizontal: 2, paddingTop: SLOT + aidHeight, paddingBottom: YOU_LINE }}>
+      <View layout={{ paddingHorizontal: 2, paddingTop: SLOT + aidHeight, paddingBottom: scaled(YOU_LINE, textScale) }}>
         <Text fontSize={zh.live.size} lineHeight={zh.live.lineHeight} color={c.ink} iosRenderer="label">
           {column.text}
         </Text>
@@ -267,7 +271,7 @@ const Column = memo(function Column(props: {
   }
   const aid = mode === 'pinyin' ? column.pinyin : column.respelling
   return (
-    <View layout={{ width: COLUMN, alignItems: 'center' }}>
+    <View layout={{ minWidth: COLUMN, paddingHorizontal: 4, alignItems: 'center' }}>
       <View layout={{ height: SLOT, justifyContent: 'flex-end', alignItems: 'center' }}>
         {phase === 'ready' ? (
           <View layout={{ marginBottom: 3 }}>
@@ -277,13 +281,13 @@ const Column = memo(function Column(props: {
           <ToneContour target={target ?? []} voice={voice} showTarget order={phase === 'result' ? column.index : 0} />
         )}
       </View>
-      <Text fontSize={readingAid.syllable.size} lineHeight={aidHeight} color={c.inkSecondary} numberOfLines={1} iosRenderer="core-text">
+      <Text fontSize={readingAid.syllable.size} lineHeight={readingAid.syllable.lineHeight} color={c.inkSecondary} numberOfLines={1} iosRenderer="core-text">
         {aid}
       </Text>
       <Text fontSize={zh.live.size} lineHeight={zh.live.lineHeight} color={c.ink} numberOfLines={1} iosRenderer="core-text">
         {column.text}
       </Text>
-      <View layout={{ height: YOU_LINE, flexDirection: 'row', alignItems: 'center', gap: space.s4 }}>
+      <View layout={{ height: scaled(YOU_LINE, textScale), flexDirection: 'row', alignItems: 'center', gap: space.s4 }}>
         {call === 'different' && heardTone !== null ? (
           <Reveal step="answer" delay={traceDone(column.index)} layout={{ flexDirection: 'row', alignItems: 'center', gap: space.s4 }}>
             <Text fontSize={en.meta.size} lineHeight={YOU_LINE} fontWeight={en.meta.weight} color={c.inkTertiary} numberOfLines={1} iosRenderer="core-text">

@@ -8,13 +8,13 @@ import {
   Keyboard,
   ScrollView,
   ScrollViewContent,
-  Text,
   View,
   useKeyboardInset,
   useSafeAreaInsets,
   type TextInputRef,
   type ViewRef,
 } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import { useSetting } from '../../app/services'
 import { useAppNavigation } from '../../app/navigation'
 import type { Search } from '../../core/search'

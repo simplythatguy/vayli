@@ -69,6 +69,8 @@ type Context = {
   readonly reaction?: boolean
   /** Whether what starts at `next` is something done: `isDone`. */
   readonly done?: boolean
+  /** Whether a token is only a name (a city, a person): the dictionary has it as proper only. */
+  readonly proper?: (token: Token | undefined) => boolean
 }
 
 /** Words that point at a thing, so the word after them, or they themselves, are a subject (这个得修). */
@@ -119,7 +121,7 @@ const isCounting = (token: Token | undefined) =>
  * Picks the reading of a one-character word from its neighbours. Returns
  * numbered pinyin, or undefined to use the dictionary default.
  */
-function contextReading(char: string, { prev, next, before, doing = () => false, thing = () => false, head, following, quality = () => false, reaction = false, done = false }: Context): string | undefined {
+function contextReading(char: string, { prev, next, before, doing = () => false, thing = () => false, head, following, quality = () => false, reaction = false, done = false, proper = () => false }: Context): string | undefined {
   const p = prev?.text
   const n = next?.text
   switch (char) {
@@ -199,6 +201,22 @@ function contextReading(char: string, { prev, next, before, doing = () => false,
     case '量':
       if (n !== undefined && ['一下', '体温'].includes(n)) return 'liang2'
       return undefined
+    case '倒':
+      // Round 9 fixes (council A6): dǎo "to fall" when a thing that stands falls over (树倒了, 椅子倒了) or is knocked
+      // over (推倒了, 撞倒了, 累倒了); what is poured (水倒了吗, 垃圾倒了吗) and whatever is done the wrong way up (字写倒了)
+      // keep dào.
+      if (p !== undefined && /^(推|撞|碰|绊|刮|吹|压|砍|踢|累|病|晕|冻|热)$/.test(p) && (next === undefined || next.kind === 'punct' || n === '了')) return 'dao3'
+      // The thing is the clause's subject, right before it: 垃圾满了，该倒了 (该 "should") keeps dào.
+      if (p !== undefined && head === prev && n === '了' && (following === undefined || following.kind === 'punct') && thing(prev) && !doing(prev) && !quality(prev) && !PRONOUNS.has(p) && !NOT_BEFORE_PARTICLE_GUO.has(p) && !/^(该|应该|都|也|还|已经|水|茶|汤|酒|垃圾|咖啡|牛奶|饮料|油|开水|热水|果汁|奶|啤酒)$/.test(p)) return 'dao3'
+      return undefined
+    case '调':
+      // Round 9 fixes (council A3): at home 调 is tiáo "to adjust" (把空调调低, 声音调高一点, 闹钟调好了, 调成静音). It is
+      // diào "to transfer" when someone is moved (被调到上海, 把他调走了, 调回北京: away, here, or to a named place) and the
+      // noun diào "key; tune" after 的 or a count (这首歌的调太高了).
+      if (p === '被' || (n !== undefined && ['走', '去', '来', '过去', '过来', '走了'].includes(n))) return 'diao4'
+      if (n !== undefined && ['到', '回', '往'].includes(n) && following !== undefined && (proper(following) || ['公司', '总部', '部门', '外地', '国外', '老家'].includes(following.text))) return 'diao4'
+      if (p !== undefined && (p === '的' || isCounting(prev) || DEMONSTRATIVES.has(p)) && (next === undefined || next.kind === 'punct' || !doing(next))) return 'diao4'
+      return 'tiao2'
     case '中':
       if (n === '了' && p !== undefined && !['在', '从', '其'].includes(p)) return 'zhong4'
       return undefined
@@ -395,7 +413,7 @@ export function annotate(dictionary: Dictionary, tokens: readonly Token[]): Anno
     let isParticle = false
     if (token.kind === 'word') {
       const prev = tokens[t - 1]
-      const context: Context = { prev, next: tokens[t + 1], before: prev === undefined || prev.kind === 'punct' ? undefined : tokens[t - 2], doing: (other) => doing(dictionary, other), thing: (other) => isThing(dictionary, other), head: clauseHead === token ? undefined : clauseHead, following: tokens[t + 2], quality: (other) => isQuality(dictionary, other), reaction: token.text === '得' && isReaction(dictionary, tokens, t + 1), done: token.text === '得' && isDone(dictionary, tokens, t + 1) }
+      const context: Context = { prev, next: tokens[t + 1], before: prev === undefined || prev.kind === 'punct' ? undefined : tokens[t - 2], doing: (other) => doing(dictionary, other), thing: (other) => isThing(dictionary, other), head: clauseHead === token ? undefined : clauseHead, following: tokens[t + 2], quality: (other) => isQuality(dictionary, other), reaction: token.text === '得' && isReaction(dictionary, tokens, t + 1), done: token.text === '得' && isDone(dictionary, tokens, t + 1), proper: (other) => other !== undefined && other.kind === 'word' && other.entryId >= 0 && dictionary.entry(other.entryId).properOnly }
       numbered = surnameReading(dictionary, tokens, t) ?? pickReading(dictionary, token, context)
       const entry = dictionary.entry(token.entryId)
       const reading = entry.readings.find((item) => item.numbered === numbered) ?? entry.readings[0]

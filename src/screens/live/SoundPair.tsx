@@ -1,18 +1,31 @@
 // The kit's sound pair (13.19) connected to the app's speech service: play at normal speed or slowly,
 // tap either while it plays to stop it, and the playing glyph draws its playback line at the speed of the
 // audio. Every screen that plays a word or phrase uses this (or `useSpeechPair` with the kit pair).
-// A play that could make no sound shows "No voice" in the pair's place for a moment (`SpeechUnplayable`).
+// A play that could make no sound shows "No voice" in the pair's place for a moment (`SpeechUnplayable`). Where the
+// phone has a screen to add voices (Android), that moment shows "Get voice" instead, which opens it; nowhere else.
 import { memo, useCallback, useSyncExternalStore } from 'react'
 import { device } from '../../app/device'
 import { speech, type SpeechTarget } from '../../app/services'
-import { haptic, SoundPair as KitSoundPair, type SoundPairPlaying } from '../../ui'
+import { haptic, SoundPair as KitSoundPair, type SoundPairNotice, type SoundPairPlaying } from '../../ui'
 
-export type SoundPairNotice = { readonly text: string; readonly spoken: string }
+export type { SoundPairNotice }
 
-/** The pair's words when its play made no sound: short on screen, the whole reason to VoiceOver. */
-export function unplayableNotice(target: SpeechTarget): SoundPairNotice {
+/** The system's screen for adding a voice; set by `installPlatform` (Android only). */
+export interface VoiceInstallRoute {
+  available(): boolean
+  install(): boolean
+}
+let voiceInstaller: VoiceInstallRoute | undefined
+export function setVoiceInstaller(installer: VoiceInstallRoute | undefined): void {
+  voiceInstaller = installer
+}
+
+/** The pair's words when its play made no sound: short on screen, the whole reason to the screen reader. */
+export function unplayableNotice(target: SpeechTarget, installer: VoiceInstallRoute | undefined = voiceInstaller): SoundPairNotice {
   const language = (target.language ?? 'zh') === 'zh' ? 'Chinese' : 'English'
-  return { text: 'No voice', spoken: `No ${language} voice on this ${device.name}` }
+  const missing = `No ${language} voice on this ${device.name}`
+  if (installer === undefined || !installer.available()) return { text: 'No voice', spoken: missing }
+  return { text: 'Get voice', spoken: `${missing}. Get voice`, action: () => void installer.install() }
 }
 
 /** What the speech service is playing for `target`, the `onPlay(slow)` handler for a sound pair, and its notice. */

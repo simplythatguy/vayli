@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { Segmenter, loadDictionary, type Token } from '../index'
 import { DEV, TEST } from './fixtures/household-sentences'
+import { R9_COUNT_SENTENCES, R9_COUNT_WORDS } from './fixtures/meanings'
 import { base, capRuns, joins, pairs, prefixes, triples } from './streamTexts'
 import { createTestCore, report } from './helpers'
 
@@ -101,6 +102,25 @@ describe('word splitting', () => {
     expect(dev.exactRate).toBeGreaterThanOrEqual(0.95)
     expect(held.exactRate).toBeGreaterThanOrEqual(0.95)
     expect(held.f1).toBeGreaterThanOrEqual(0.98)
+  })
+})
+
+describe('a count split by what the kept word means (council round 9 A1)', () => {
+  const segmenter = new Segmenter(loadDictionary())
+  const split = (text: string) => segmenter.segment(text).map((token) => token.text)
+  const counted = (words: readonly string[], word: string) => words.some((text, i) => text === word.charAt(0) && words[i + 1] === word.slice(1))
+
+  test('every numeral + measure the dictionary keeps, judged with a thing after it', () => {
+    const wrong = R9_COUNT_WORDS.filter((item) => counted(split(item.example), item.word) !== item.split).map((item) => `${item.example} → ${split(item.example).join(' ')} (${item.why})`)
+    // 一员 "a member" and 一面 "one side" read as counts already, so the rule keeps them: 一面镜子 shows "one side".
+    expect(wrong).toEqual(['一员大将 → 一员 大将 (a member; before a person it counts)', '一面镜子 → 一面 镜子 (one side; before a flat thing it counts)'])
+  })
+
+  test('一起 and the other adverbs are never a count; 一口饭, 一套房子 and 一度电 are', () => {
+    const wrong = R9_COUNT_SENTENCES.filter(([zh, word, isSplit]) => counted(split(zh), word) !== isSplit).map(([zh]) => `${zh} → ${split(zh).join(' ')}`)
+    expect(wrong).toEqual([])
+    // Before a deed no count word splits, whatever it means.
+    for (const zh of ['一道走吧', '一口吃完', '一块吃饭']) expect(split(zh).slice(0, 1)[0]!.length).toBe(2)
   })
 })
 

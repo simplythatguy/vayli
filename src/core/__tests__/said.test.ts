@@ -12,8 +12,9 @@ const dictionary = loadDictionary()
 /** 9:42 PM local time, so the fact line's clock reads the same in any time zone. */
 const EVENING = new Date(2026, 11, 7, 21, 42).getTime()
 
-function setup(options: { ownerKnown?: boolean; start?: number } = {}) {
-  const storage = createMemoryStorage()
+function setup(options: { ownerKnown?: boolean; start?: number; storage?: ReturnType<typeof createMemoryStorage> } = {}) {
+  const storage = options.storage ?? createMemoryStorage()
+  const rule = { ownerKnown: options.ownerKnown ?? true }
   const clock: TestClock = {
     now: options.start ?? EVENING,
     advance(ms) {
@@ -26,7 +27,7 @@ function setup(options: { ownerKnown?: boolean; start?: number } = {}) {
     writeScheduler: manualScheduler,
     srs: { enableFuzz: false },
     now: () => clock.now,
-    ownerKnown: () => options.ownerKnown ?? true,
+    ownerKnown: () => rule.ownerKnown,
   })
   let next = 0
   /** Logs a line said now by `speaker` and returns its id. */
@@ -42,7 +43,9 @@ function setup(options: { ownerKnown?: boolean; start?: number } = {}) {
     clock.advance(-YEAR)
     return cards.sort((a, b) => a.direction.localeCompare(b.direction))
   }
-  return { core, storage, clock, say, cardsOf }
+  /** The word's cards exactly (every field), to compare states. */
+  const exact = (word: string) => JSON.stringify(cardsOf(word))
+  return { core, storage, clock, say, cardsOf, exact, rule }
 }
 
 const YEAR = 365 * 24 * 60 * MINUTE
@@ -121,6 +124,7 @@ describe('You said it', () => {
 
     core.log.update(id, { speaker: 'S1' })
     expect(core.describeWord('冰箱').saidAt).toBeNull()
+    expect(cardsOf('冰箱').map((card) => card.reps)).toEqual([0, 0])
   })
 
   test("a Chinese word inside the owner's English is said (11.4), with or without speaker recognition", () => {
@@ -146,6 +150,177 @@ describe('You said it', () => {
     say(OWNER_SPEAKER, '冰箱坏了。')
     const line = { source: 'owner', startedAt: EVENING, words: [] } as unknown as TranscriptLineData
     expect(wordSheetModel(core, { text: '冰箱', source: { line, speaker: 'You' } }).said).toBeUndefined()
+  })
+})
+
+describe('You said it: one credit per line, taken back with the line (round 9, U1)', () => {
+  const STORY = '冰箱坏了。'
+
+  test("reviewers' sequence: logged as the owner's, then roommate ↔ owner five times: never more than one credit, and none while it is a roommate's", () => {
+    const { core, say, cardsOf, exact } = setup()
+    core.practise('冰箱')
+    const before = exact('冰箱')
+    const id = say(OWNER_SPEAKER, STORY)
+    const credited = exact('冰箱')
+    expect(cardsOf('冰箱').map((card) => card.reps)).toEqual([1, 1])
+    for (let i = 0; i < 5; i++) {
+      core.log.update(id, { speaker: 'S1' })
+      expect(exact('冰箱')).toBe(before)
+      expect(core.describeWord('冰箱').saidAt).toBeNull()
+      expect(core.getState('冰箱')).toBe('practising')
+      core.log.update(id, { speaker: OWNER_SPEAKER })
+      expect(exact('冰箱')).toBe(credited)
+      expect(core.describeWord('冰箱').saidAt).toBe(EVENING)
+    }
+    expect(core.summary().reviewedToday).toBe(0)
+  })
+
+  test('logged as a roommate first, then owner ↔ roommate five times, an hour apart: the one credit is the first one, every time', () => {
+    const { core, clock, say, cardsOf, exact } = setup()
+    core.practise('冰箱')
+    const before = exact('冰箱')
+    const id = say('S1', STORY)
+    expect(exact('冰箱')).toBe(before)
+    core.log.update(id, { speaker: OWNER_SPEAKER })
+    const credited = exact('冰箱')
+    for (let i = 0; i < 5; i++) {
+      clock.advance(60 * MINUTE)
+      core.log.update(id, { speaker: 'S1' })
+      expect(exact('冰箱')).toBe(before)
+      core.log.update(id, { speaker: OWNER_SPEAKER })
+      // The same credit, not a new one at the later time.
+      expect(exact('冰箱')).toBe(credited)
+    }
+    expect(cardsOf('冰箱').map((card) => card.reps)).toEqual([1, 1])
+  })
+
+  test("reviewers' sequence: deleting the owner's line puts the cards back and leaves no credit stored", () => {
+    const { core, storage, say, exact } = setup()
+    core.practise('冰箱')
+    const before = exact('冰箱')
+    const id = say(OWNER_SPEAKER, STORY)
+    core.flush()
+    expect(storage.keys('k/c/')).toEqual([`k/c/${id}`])
+    core.log.remove([id])
+    expect(exact('冰箱')).toBe(before)
+    expect(core.describeWord('冰箱').saidAt).toBeNull()
+    core.flush()
+    expect(storage.keys('k/c/')).toEqual([])
+  })
+
+  test("reviewers' sequence: the only owner line corrected away: cards, state, time and the word sheet are as if it was never said", () => {
+    const { core, say, exact } = setup()
+    core.practise('冰箱')
+    const before = exact('冰箱')
+    const id = say(OWNER_SPEAKER, STORY)
+    core.log.update(id, { speaker: 'S2' })
+    expect(exact('冰箱')).toBe(before)
+    expect(core.getState('冰箱')).toBe('practising')
+    expect(core.describeWord('冰箱').saidAt).toBeNull()
+    expect(wordSheetModel(core, { text: '冰箱' }).said).toBeUndefined()
+  })
+
+  test('reviewed after the credit, then corrected away: the review stays (the later state); back to the owner adds nothing', () => {
+    const { core, clock, say, exact, cardsOf } = setup()
+    core.practise('冰箱')
+    const id = say(OWNER_SPEAKER, STORY)
+    clock.advance(30 * MINUTE)
+    core.review(cardsOf('冰箱')[0]!.id, 3)
+    const reviewed = exact('冰箱')
+    core.log.update(id, { speaker: 'S1' })
+    expect(exact('冰箱')).toBe(reviewed)
+    core.log.update(id, { speaker: OWNER_SPEAKER })
+    expect(exact('冰箱')).toBe(reviewed)
+  })
+
+  test('corrected away, reviewed, then back to the owner: one new credit on top of the review', () => {
+    const { core, clock, say, exact, cardsOf } = setup()
+    core.practise('冰箱')
+    const id = say(OWNER_SPEAKER, STORY)
+    core.log.update(id, { speaker: 'S1' })
+    clock.advance(30 * MINUTE)
+    core.review(cardsOf('冰箱')[0]!.id, 3)
+    const reviewed = cardsOf('冰箱').map((card) => card.reps)
+    core.log.update(id, { speaker: OWNER_SPEAKER })
+    expect(cardsOf('冰箱').map((card) => card.reps)).toEqual(reviewed.map((reps) => reps + 1))
+    // And away again: that credit comes out, the review stays.
+    const back = exact('冰箱')
+    core.log.update(id, { speaker: 'S1' })
+    expect(cardsOf('冰箱').map((card) => card.reps)).toEqual(reviewed)
+    core.log.update(id, { speaker: OWNER_SPEAKER })
+    expect(exact('冰箱')).toBe(back)
+  })
+
+  test("two owner lines: the earlier corrected away keeps its credit (the later line's is on top); the later one corrected away comes out", () => {
+    const { core, clock, say, cardsOf, exact } = setup()
+    core.practise('冰箱')
+    const first = say(OWNER_SPEAKER, STORY)
+    const once = exact('冰箱')
+    clock.advance(30 * MINUTE)
+    const second = say(OWNER_SPEAKER, '我明天买一个新冰箱。')
+    expect(cardsOf('冰箱').map((card) => card.reps)).toEqual([2, 2])
+    core.log.update(first, { speaker: 'S1' })
+    expect(cardsOf('冰箱').map((card) => card.reps)).toEqual([2, 2])
+    core.log.update(second, { speaker: 'S1' })
+    expect(exact('冰箱')).toBe(once)
+    // The time follows the owner's lines left: none.
+    expect(core.describeWord('冰箱').saidAt).toBeNull()
+  })
+
+  test('a word not in the deck when said: nothing moves when it joins the deck and the line goes back and forth', () => {
+    const { core, say, cardsOf } = setup()
+    const id = say(OWNER_SPEAKER, STORY)
+    core.practise('冰箱')
+    core.log.update(id, { speaker: 'S1' })
+    core.log.update(id, { speaker: OWNER_SPEAKER })
+    expect(cardsOf('冰箱').map((card) => card.reps)).toEqual([0, 0])
+    expect(core.describeWord('冰箱').saidAt).toBe(EVENING)
+  })
+
+  test('the credit that made a word known comes out with the line: it is practising again', () => {
+    const { core, clock, say, cardsOf } = setup()
+    core.practise('冰箱')
+    // Reviews until one more Good recall takes the listen card past 21 days.
+    for (let i = 0; i < 20; i++) {
+      const listen = cardsOf('冰箱')[0]!
+      clock.now = Math.max(clock.now, listen.due)
+      core.review(listen.id, 3)
+      if (cardsOf('冰箱')[0]!.stability >= 10) break
+    }
+    clock.now = cardsOf('冰箱')[0]!.due
+    expect(core.getState('冰箱')).toBe('practising')
+    const id = say(OWNER_SPEAKER, STORY)
+    expect(cardsOf('冰箱')[0]!.stability).toBeGreaterThanOrEqual(21)
+    expect(core.getState('冰箱')).toBe('known')
+    core.log.update(id, { speaker: 'S1' })
+    expect(core.getState('冰箱')).toBe('practising')
+    core.log.update(id, { speaker: OWNER_SPEAKER })
+    expect(core.getState('冰箱')).toBe('known')
+  })
+
+  test('the Chinese inside an English owner line: the same, corrected away and back', () => {
+    const { core, say, cardsOf, exact } = setup({ ownerKnown: false })
+    core.practise('酱油')
+    const before = exact('酱油')
+    const id = say(OWNER_SPEAKER, 'Can you get me some 酱油?', 'en')
+    for (let i = 0; i < 3; i++) {
+      core.log.update(id, { speaker: 'S1' })
+      expect(exact('酱油')).toBe(before)
+      core.log.update(id, { speaker: OWNER_SPEAKER })
+      expect(cardsOf('酱油').map((card) => card.reps)).toEqual([1, 1])
+    }
+  })
+
+  test('after a restart the credit is still known: corrected away, the cards come back', () => {
+    const storage = createMemoryStorage()
+    const first = setup({ storage })
+    first.core.practise('冰箱')
+    const before = first.exact('冰箱')
+    const id = first.say(OWNER_SPEAKER, STORY)
+    first.core.flush()
+    const second = setup({ storage })
+    second.core.log.update(id, { speaker: 'S1' })
+    expect(second.exact('冰箱')).toBe(before)
   })
 })
 
@@ -258,5 +433,125 @@ describe('participation', () => {
     }
     expect(core.describeWord('饺子').heardCount).toBe(3)
   })
-})
 
+  describe('taken back (round 9, U2)', () => {
+    /** A roommate line, then the owner a minute later. */
+    const talk = (setupOptions: Parameters<typeof setup>[0] = {}) => {
+      const env = setup(setupOptions)
+      env.say('S1', '饺子好吃吗？')
+      env.clock.advance(MINUTE)
+      const owner = env.say(OWNER_SPEAKER, 'Yes, really good.', 'en')
+      return { ...env, owner }
+    }
+
+    test("reviewers' sequence: the owner line that released the talk, corrected away and back five times: 1, 0, 1, 0 … never 2", () => {
+      const { core, owner } = talk()
+      expect(core.describeWord('饺子').heardCount).toBe(1)
+      for (let i = 0; i < 5; i++) {
+        core.log.update(owner, { speaker: 'S2' })
+        expect(core.describeWord('饺子').heardCount).toBe(0)
+        expect(core.getState('饺子')).toBe('new')
+        core.log.update(owner, { speaker: OWNER_SPEAKER })
+        expect(core.describeWord('饺子').heardCount).toBe(1)
+      }
+    })
+
+    test('deleting the owner line holds the talk again; a later owner line near it counts it again', () => {
+      const { core, clock, say, owner } = talk()
+      core.log.remove([owner])
+      expect(core.describeWord('饺子').heardCount).toBe(0)
+      clock.advance(30 * 1000)
+      say(OWNER_SPEAKER, 'Dumplings!', 'en')
+      expect(core.describeWord('饺子').heardCount).toBe(1)
+    })
+
+    test('another owner line still near it: corrected away, the talk stays counted', () => {
+      const { core, clock, say, owner } = talk()
+      clock.advance(30 * 1000)
+      say(OWNER_SPEAKER, 'Want some?', 'en')
+      core.log.update(owner, { speaker: 'S2' })
+      expect(core.describeWord('饺子').heardCount).toBe(1)
+    })
+
+    test('a line counted when logged because the owner was near (not released later) is reconsidered too', () => {
+      const { core, clock, say } = setup()
+      const owner = say(OWNER_SPEAKER, 'Dinner?', 'en')
+      clock.advance(MINUTE)
+      say('S1', '饺子好吃吗？')
+      expect(core.describeWord('饺子').heardCount).toBe(1)
+      core.log.update(owner, { speaker: 'S2' })
+      expect(core.describeWord('饺子').heardCount).toBe(0)
+    })
+
+    test("the owner's own Chinese line corrected away, with no owner near it: its words are held back like a roommate's", () => {
+      const { core, say } = setup()
+      const id = say(OWNER_SPEAKER, '饺子很好吃。')
+      expect(core.describeWord('饺子').heardCount).toBe(1)
+      core.log.update(id, { speaker: 'S2' })
+      expect(core.describeWord('饺子').heardCount).toBe(0)
+      core.log.update(id, { speaker: OWNER_SPEAKER })
+      expect(core.describeWord('饺子').heardCount).toBe(1)
+    })
+
+    test("the owner's reaction taken off the line it fell in: the talk around it is held again", () => {
+      const { core, clock, say } = setup()
+      const story = say('S1', '饺子好吃吗？')
+      clock.advance(MINUTE)
+      say('S1', '我妈妈包的饺子最好吃。')
+      core.log.update(story, { acks: [{ id: 'r1', text: 'yeah', language: 'en', chunk: 0 }] })
+      expect(core.describeWord('饺子').heardCount).toBe(2)
+      core.log.update(story, { acks: undefined })
+      expect(core.describeWord('饺子').heardCount).toBe(0)
+    })
+
+    test('lines counted before speaker recognition knew the owner are never taken back', () => {
+      const { core, clock, say, rule } = setup({ ownerKnown: false })
+      say('S1', '饺子好吃吗？')
+      clock.advance(MINUTE)
+      rule.ownerKnown = true
+      const owner = say(OWNER_SPEAKER, 'Yes.', 'en')
+      core.log.update(owner, { speaker: 'S2' })
+      expect(core.describeWord('饺子').heardCount).toBe(1)
+    })
+
+    test('a deleted roommate line that was counted still gives its count back once, not twice', () => {
+      const { core, clock, say, owner } = talk()
+      clock.advance(30 * 1000)
+      const second = say('S1', '饺子还有吗？')
+      expect(core.describeWord('饺子').heardCount).toBe(2)
+      core.log.update(owner, { speaker: 'S2' })
+      expect(core.describeWord('饺子').heardCount).toBe(0)
+      core.log.remove([second])
+      expect(core.describeWord('饺子').heardCount).toBe(0)
+      core.log.update(owner, { speaker: OWNER_SPEAKER })
+      expect(core.describeWord('饺子').heardCount).toBe(1)
+    })
+  })
+
+  describe("the owner's reactions in Chinese (round 9, U3)", () => {
+    const story = () => {
+      const env = setup()
+      const id = env.say('S1', '饺子好吃吗？')
+      return { ...env, id }
+    }
+    test("a reaction recorded as the owner's (speaker recognition knew the voice) counts the talk, in Chinese too", () => {
+      const { core, id } = story()
+      core.log.update(id, { acks: [{ id: 'r1', text: '嗯', language: 'zh', speaker: OWNER_SPEAKER, chunk: 0 }] })
+      expect(core.describeWord('饺子').heardCount).toBe(1)
+    })
+    test("a reaction recorded as another roommate's does not, in Chinese or English", () => {
+      const { core, id } = story()
+      core.log.update(id, { acks: [{ id: 'r1', text: '对对对', language: 'zh', speaker: 'S2', chunk: 0 }] })
+      expect(core.describeWord('饺子').heardCount).toBe(0)
+      core.log.update(id, { acks: [{ id: 'r2', text: 'OK', language: 'en', speaker: 'S2', chunk: 0 }] })
+      expect(core.describeWord('饺子').heardCount).toBe(0)
+    })
+    test('reactions recorded before they carried a speaker: English is the owner\'s, Chinese is not', () => {
+      const { core, id } = story()
+      core.log.update(id, { acks: [{ id: 'r1', text: '嗯', language: 'zh', chunk: 0 }] })
+      expect(core.describeWord('饺子').heardCount).toBe(0)
+      core.log.update(id, { acks: [{ id: 'r2', text: 'yeah', language: 'en', chunk: 0 }] })
+      expect(core.describeWord('饺子').heardCount).toBe(1)
+    })
+  })
+})

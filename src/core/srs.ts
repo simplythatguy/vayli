@@ -231,6 +231,30 @@ export class ReviewScheduler {
   }
 
   /**
+   * The word's or phrase's cards exactly as they are, as one string: equal strings mean nothing changed them. `"{}"`
+   * when it has no cards. `restore` puts them back.
+   */
+  snapshot(kind: CardKind, text: string): string {
+    const cards: Partial<Record<CardDirection, StoredCard>> = {}
+    for (const direction of ['listen', 'speak'] as const) {
+      const stored = this.all().get(cardId(kind, direction, text))
+      if (stored !== undefined) cards[direction] = stored
+    }
+    return JSON.stringify(cards)
+  }
+
+  /** Puts back cards taken with `snapshot`: each card in it is written as it was; a card not in it is removed. */
+  restore(kind: CardKind, text: string, snapshot: string): void {
+    const cards = JSON.parse(snapshot) as Partial<Record<CardDirection, StoredCard>>
+    for (const direction of ['listen', 'speak'] as const) {
+      const id = cardId(kind, direction, text)
+      const stored = cards[direction]
+      if (stored !== undefined) this.put(id, stored)
+      else if (this.all().delete(id)) this.storage.remove(CARD + id)
+    }
+  }
+
+  /**
    * Cards due at `now`: cards already in review first (most overdue first),
    * then new cards in the order they were added, up to `newLimit`.
    */

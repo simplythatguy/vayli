@@ -9,7 +9,7 @@ describe('Phrases', () => {
       core.finalizeUtterance({ id, time: clock.now, speaker, language: 'zh', text, translation: '' })
     say('a', 'S1', '你吃饭了吗？')
     say('b', 'S2', '我做多了，你吃一点。')
-    say('c', 'S2', '我做多了。')
+    core.finalizeUtterance({ id: 'c', time: clock.now, speaker: 'S2', language: 'zh', text: '我做多了。', translation: 'I made too much.' })
     // Only saved phrases are listed.
     expect(phraseRows(core)).toEqual([])
     core.savePhrase('我做多了')
@@ -21,7 +21,8 @@ describe('Phrases', () => {
     expect(made.literal).toBeUndefined()
     expect(made.dots).toBe(false)
     expect(made.reading.syllables.every((s) => /^[a-z]+$/.test(s.text))).toBeTrue()
-    expect(made.meaning.length).toBeGreaterThan(0)
+    // The English it was heard with (council round 9 A4); with none, the row shows no meaning rather than a word-by-word one.
+    expect(made.meaning).toBe('I made too much.')
     // No two rows for one phrase.
     expect(new Set(rows.map((r) => r.text)).size).toBe(rows.length)
   })

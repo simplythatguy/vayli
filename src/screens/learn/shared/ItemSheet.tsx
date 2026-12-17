@@ -12,7 +12,8 @@
 // source line when it was heard at home (each word tappable, retargets the sheet); then the actions.
 
 import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from '../../../ui/Text'
 import { toLineWords } from '../../../app/lineWords'
 import type { LearningCore } from '../../../core'
 import { OWNER_SPEAKER } from '../../../core/replies'

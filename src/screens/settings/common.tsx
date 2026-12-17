@@ -3,7 +3,8 @@
 // engine so a page re-renders only for what it shows.
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ScrollView, ScrollViewContent, Text, View, useKeyboardInset, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { ScrollView, ScrollViewContent, View, useKeyboardInset, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import type { Settings, SettingsStore } from '../../app/settings'
 import type { AudioRouteInfo } from '../../live/types'
 import { HeaderRow, SoftEdges } from '../../ui'
@@ -13,7 +14,6 @@ import { useColors } from '../../theme/scheme'
 import type { EngineLike } from '../history/deps'
 import type { MeaningState } from './model'
 import type { ClipFiles, HistoryStats, HistoryStore } from '../history/store'
-import { CenteredHeader } from '../history/rows'
 import { useStack } from '../history/nav'
 import { latencyView, type LatencyView } from './model'
 
@@ -31,7 +31,7 @@ export interface PageProps {
   readonly children: ReactNode
   /** Docked at the bottom, 12 above the safe area (the Gemini key page's "Paste key"). */
   readonly footer?: ReactNode
-  /** One statement instead of content: the title is centred too (section 7). */
+  /** One statement instead of content, centred in the space under the header. The header stays as every page draws it. */
   readonly centred?: boolean
 }
 
@@ -45,7 +45,7 @@ export function Page({ title, children, footer, centred = false }: PageProps) {
   const soft = useScrollEdges([children])
   return (
     <View layout={{ flex: 1 }} style={{ background: c.page }}>
-      {centred ? <CenteredHeader title={title} onBack={back} /> : <HeaderRow title={title} onBack={back} />}
+      <HeaderRow title={title} onBack={back} />
       {centred ? (
         <View layout={{ flex: 1, paddingBottom: insets.bottom }}>{children}</View>
       ) : (

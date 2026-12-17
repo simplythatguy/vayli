@@ -3,7 +3,7 @@ import { loadDictionary, MAX_MEANING_LENGTH, meaningInSentence } from '../index'
 import { Analyzer } from '../analyzer'
 import { COMMON_SURNAMES } from '../segment'
 import { decideSpotlight } from '../calm'
-import { BLIND, BLIND10, BLIND10_GROUPS, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, BLIND7, BLIND8, BLIND9, BLIND9_GROUPS, DEV, GRAMMAR, R7_FAMILIES, R9_FAMILIES, TEST, type MeaningCase } from './fixtures/meanings'
+import { BLIND, BLIND10, BLIND10_GROUPS, BLIND2, BLIND3, BLIND4, BLIND5, BLIND6, BLIND7, BLIND8, BLIND9, BLIND9_GROUPS, DEV, GRAMMAR, R7_FAMILIES, R9_FAMILIES, R9_FIX_FAMILIES, R9_TRANSLATION_OVER_RULE, TEST, type MeaningCase } from './fixtures/meanings'
 import { report } from './helpers'
 
 const dictionary = loadDictionary()
@@ -887,4 +887,73 @@ describe('meaning in this sentence', () => {
   })
 
   // The same 163 cases through Gemini (`refineLines`) run in gemini-live.test.ts, with the real key.
+})
+
+describe('round 9 fixes (council round 9: A3, A6, A7)', () => {
+  const at = (zh: string, word: string, en = '') => {
+    const tokens = analyzer.split(zh)
+    const index = tokens.findIndex((token) => token.text === word)
+    return index < 0 ? { meaning: `not split out: ${tokens.map((t) => t.text).join(' ')}`, reading: '' } : { meaning: meaningInSentence(dictionary, tokens, index, en).meaning, reading: tokens[index]!.numbered }
+  }
+
+  test('the families, written before running, with the translation and without', () => {
+    const lines: string[] = []
+    const misses: string[] = []
+    for (const [name, cases] of R9_FIX_FAMILIES) {
+      const offline = score(cases, false)
+      const translated = score(cases, true)
+      lines.push(`${name} ${offline.right}/${cases.length} (${translated.right} with the translation)`)
+      misses.push(...offline.misses, ...translated.misses.map((miss) => `[en] ${miss}`))
+    }
+    report(`round-9 fix families: ${lines.join(', ')}${misses.length > 0 ? `; misses: ${misses.join('; ')}` : ''}`)
+    expect(misses).toEqual([
+      // The English says "too heavy": 拿不动's own "to find too heavy" is right, not "can't".
+      '[en] 箱子太重了，我拿不动。 拿不动 → to find too heavy',
+      // 要 + 不会 is how the splitter reads 要不会 after a comma, as it must in 要不会做就问我 ("if you can't, ask me").
+      '多穿点，要不会感冒的。 要不 → split as 多 穿 点 ， 要 不会 感冒 的 。',
+      '带把伞，要不会淋湿。 要不 → split as 带 把 伞 ， 要 不会 淋湿 。',
+      '[en] 多穿点，要不会感冒的。 要不 → split as 多 穿 点 ， 要 不会 感冒 的 。',
+      '[en] 带把伞，要不会淋湿。 要不 → split as 带 把 伞 ， 要 不会 淋湿 。',
+    ])
+  })
+
+  test('调 is read tiáo "to adjust" at home and diào when someone is moved or a song has a key', () => {
+    const [, cases] = R9_FIX_FAMILIES[0]!
+    const readings = cases.map((testCase) => at(testCase.zh, '调').reading)
+    expect(readings).toEqual([...Array(12).fill('tiao2'), ...Array(4).fill('diao4')])
+    expect(analyzer.split('把空调调低一点。').find((token) => token.text === '调')!.respelling).toBe(analyzer.split('空调').find((token) => token.text === '空调')!.readings[1]!.respelling)
+  })
+
+  test('the translation defeats a rule it contradicts, and only then', () => {
+    const wrong = R9_TRANSLATION_OVER_RULE.filter((testCase) => !testCase.ok.test(at(testCase.zh, testCase.word, testCase.en).meaning)).map((testCase) => `${testCase.zh} ${testCase.word} → ${at(testCase.zh, testCase.word, testCase.en).meaning}`)
+    expect(wrong).toEqual([])
+    // The rule stands when the English agrees, or says it with words another word of the line owns.
+    expect(at('我明天要去。', '要', "I'm going tomorrow.").meaning).toBe('going to; will')
+    expect(at('车停在楼下。', '停', 'The car is parked downstairs.').meaning).toMatch(/park/)
+    // One light English word is no evidence: "get some cash", "the meeting runs until three", "dead tired".
+    expect(at('我去楼下取个钱。', '取', "I'm going downstairs to get some cash.").meaning).toMatch(/withdraw/)
+    expect(at('会议开到三点。', '开', 'The meeting runs until three.').meaning).toMatch(/hold/)
+  })
+
+  test('倒 falls (dǎo) when a standing thing goes over, and stays dào when poured or upside down', () => {
+    expect(at('树倒了。', '倒').reading).toBe('dao3')
+    expect(at('椅子倒了。', '倒').reading).toBe('dao3')
+    expect(at('水倒了吗？', '倒').reading).toBe('dao4')
+    expect(at('字写倒了。', '倒').reading).toBe('dao4')
+  })
+
+  test('这间 and the measures beside it stand for "this one"; the verb said twice is "a little"', () => {
+    for (const zh of ['我住这间。', '就这间吧。', '这间。', '那间更大。']) expect(at(zh, '间').meaning).toBe('(measure: rooms)')
+    expect(at('那张是谁的？', '张').meaning).toMatch(/measure/)
+    // A measure that is a household thing on its own stays that thing.
+    expect(at('这床很舒服。', '床').meaning).toMatch(/bed/)
+    expect(at('这水太烫了。', '水').meaning).toBe('water')
+    expect(analyzer.split('开窗通通风。').map((token) => token.text).join(' ')).toBe('开 窗 通 通风 。')
+    expect(at('开窗通通风。', '通').meaning).toBe('(briefly; a little)')
+    expect(at('开窗通通风。', '通风').meaning).toBe('to ventilate')
+    for (const [zh, first] of [['散散步', '散'], ['聊聊天', '聊'], ['晒晒太阳', '晒']] as const) expect(at(zh, first).meaning).toBe('(briefly; a little)')
+    // A doubled adverb before a verb stays: 偷偷看, 天天吃.
+    expect(analyzer.split('偷偷看').map((token) => token.text)).toEqual(['偷偷', '看'])
+    expect(analyzer.split('天天吃').map((token) => token.text)).toEqual(['天天', '吃'])
+  })
 })

@@ -7,7 +7,9 @@
 // going out of focus.
 
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
-import { TapGestureRecognizer, Text, View, type LayoutLength, type ViewRef } from 'nitro-ui-renderer'
+import { TapGestureRecognizer, View, type LayoutLength, type ViewRef } from 'nitro-ui-renderer'
+import { Text } from './Text'
+import { scaled, useUiTextScale } from './textSize'
 import { choreo, en, radius, size } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
@@ -30,6 +32,7 @@ export interface MenuItem {
 }
 
 const ROW_RADIUS = radius.largeIncreased - size.menuInset
+const MENU_MAX_WIDTH = 350
 
 const MenuRow = memo(function MenuRow({
   item,
@@ -48,12 +51,12 @@ const MenuRow = memo(function MenuRow({
   return (
     <View
       gestureRecognizers={recognizers}
-      layout={{ height: size.menuRow, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 14 }}
+      layout={{ minHeight: size.menuRow, paddingHorizontal: 12, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 14 }}
       style={{ background: forced?.background, cornerRadius: ROW_RADIUS }}
       {...a11yProps({ label: item.label, role: 'button' })}
     >
       {item.icon !== undefined ? <Icon name={item.icon} color={ink} /> : null}
-      <Text fontSize={en.body.size} lineHeight={en.body.lineHeight} color={ink} numberOfLines={1} iosRenderer="core-text">
+      <Text fontSize={en.body.size} lineHeight={en.body.lineHeight} color={ink} layout={{ flexShrink: 1 }} iosRenderer="label">
         {item.label}
       </Text>
     </View>
@@ -77,9 +80,11 @@ export const MenuSurface = memo(function MenuSurface({
   top,
   animateRows = false,
 }: MenuSurfaceProps & { readonly animateRows?: boolean }) {
+  // Wider with the system text size, up to the screen's margins (iPhone 14: 390 − 2 × 20); rows wrap past that.
+  const width = Math.min(scaled(size.menuWidth, useUiTextScale()), MENU_MAX_WIDTH)
   return (
     <GlassSurface
-      layout={{ width: size.menuWidth, padding: size.menuInset }}
+      layout={{ width, padding: size.menuInset }}
       kind="surface"
       cornerRadius={radius.largeIncreased}
     >

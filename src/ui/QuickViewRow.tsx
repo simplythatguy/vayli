@@ -4,7 +4,9 @@
 // A tap toggles at once and the menu stays open. Each is a switch for VoiceOver ("What was said, on").
 
 import { memo, useRef } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from './Text'
+import { scaled, useUiTextScale } from './textSize'
 import { press, quickView } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
@@ -24,6 +26,18 @@ export interface QuickViewToggle {
 
 const WORD_TOP = quickView.glyphCenter + quickView.glyph / 2 + quickView.wordGap
 
+/** The row's height and each toggle's width at a system text size: the word under the glyph grows, the glyph does not. */
+function geometry(textScale: number): { row: number; pitch: number; wordLine: number } {
+  const wordLine = scaled(quickView.word.lineHeight, textScale)
+  return {
+    wordLine,
+    row: Math.max(quickView.row, WORD_TOP + wordLine + quickView.bar.gap + quickView.bar.height + 8),
+    pitch: Math.max(quickView.pitch, Math.min(MAX_PITCH, scaled(quickView.pitch, textScale))),
+  }
+}
+/** Three toggles inside the widest menu (350 − 2 × 8). */
+const MAX_PITCH = 110
+
 const Toggle = memo(function Toggle({ toggle, onToggle }: { readonly toggle: QuickViewToggle; readonly onToggle: (key: string) => void }) {
   const c = useColors()
   const latest = useRef(onToggle)
@@ -38,10 +52,11 @@ const Toggle = memo(function Toggle({ toggle, onToggle }: { readonly toggle: Qui
     layer,
   })
   const ink = toggle.on ? c.ink : c.inkQuiet
+  const g = geometry(useUiTextScale())
   return (
     <View
       gestureRecognizers={recognizers}
-      layout={{ width: quickView.pitch, height: quickView.row, alignItems: 'center' }}
+      layout={{ width: g.pitch, height: g.row, alignItems: 'center' }}
       {...a11yProps({ label: toggle.label, role: 'switch', state: { checked: toggle.on } })}
     >
       <View
@@ -57,7 +72,8 @@ const Toggle = memo(function Toggle({ toggle, onToggle }: { readonly toggle: Qui
         fontSize={quickView.word.size}
         lineHeight={quickView.word.lineHeight}
         color={ink}
-        numberOfLines={1}
+        textAlign="center"
+        iosRenderer="label"
         {...a11yProps({ hidden: true })}
       >
         {toggle.word}
@@ -67,7 +83,7 @@ const Toggle = memo(function Toggle({ toggle, onToggle }: { readonly toggle: Qui
           isUserInteractionEnabled={false}
           layout={{
             position: 'absolute',
-            top: WORD_TOP + quickView.word.lineHeight + quickView.bar.gap,
+            top: WORD_TOP + g.wordLine + quickView.bar.gap,
             width: quickView.bar.width,
             height: quickView.bar.height,
           }}
@@ -84,8 +100,9 @@ export interface QuickViewRowProps {
 }
 
 export const QuickViewRow = memo(function QuickViewRow({ toggles, onToggle }: QuickViewRowProps) {
+  const g = geometry(useUiTextScale())
   return (
-    <View layout={{ height: quickView.row, flexDirection: 'row', justifyContent: 'center' }}>
+    <View layout={{ height: g.row, flexDirection: 'row', justifyContent: 'center' }}>
       {toggles.map((t) => (
         <Toggle key={t.key} toggle={t} onToggle={onToggle} />
       ))}

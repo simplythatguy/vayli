@@ -4,8 +4,9 @@
 // it out.
 
 import { useMemo } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
-import { ListRow, RespelledSyllables } from '../../ui'
+import { View } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
+import { ListRow, RespelledSyllables, useUiTextScale } from '../../ui'
 import { readingAid } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import { useDeps } from '../history/deps'
@@ -14,6 +15,8 @@ import { Group, Page, useSetting } from './common'
 import { READING_AIDS } from './model'
 
 const EXAMPLE = '谢谢'
+/** The largest standard text size (iOS Extra Extra Extra Large); above it "Both" stacks its two spellings. */
+const STACK_ABOVE = 1.35
 
 function Pinyin({ text }: { readonly text: string }) {
   const c = useColors()
@@ -29,6 +32,7 @@ function ReadingAidScreen(_: ScreenProps) {
   const { core, settings } = useDeps()
   const stored = useSetting(settings, 'readingAid')
   const mode = stored === 'none' ? 'soundItOut' : stored
+  const stacked = useUiTextScale() > STACK_ABOVE
 
   const example = useMemo(() => {
     const words = core.view(EXAMPLE)
@@ -43,10 +47,18 @@ function ReadingAidScreen(_: ScreenProps) {
     soundItOut: respelled,
     pinyin: <Pinyin text={example.pinyin} />,
     both: (
+      // Past the standard text sizes the pinyin goes under the respelling, so the row's label keeps its words whole.
+      stacked ? (
+        <View layout={{ alignItems: 'flex-end' }}>
+          {respelled}
+          <Pinyin text={example.pinyin} />
+        </View>
+      ) : (
       <View layout={{ flexDirection: 'row', alignItems: 'flex-end' }}>
         {respelled}
         <Pinyin text={` / ${example.pinyin}`} />
       </View>
+      )
     ),
   } as const
 

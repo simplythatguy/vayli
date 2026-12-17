@@ -697,7 +697,7 @@ export class LiveFeed {
     const id = `${turn.id}:ack`
     turn.ack = { turn: target, id }
     target.line.addAck({ id, text, language: turn.spoken, chunk: Math.max(0, target.line.currentChunk()) })
-    target.reactions.push({ id: turn.id, text, language: turn.spoken, chunk: Math.max(0, target.line.currentChunk()) })
+    target.reactions.push({ id: turn.id, text, language: turn.spoken, speaker: this.loggedSpeaker(turn), chunk: Math.max(0, target.line.currentChunk()) })
     this.writeReactions(target)
     this.reactionIds.push(turn.id)
     while (this.reactionIds.length > KEPT_REACTIONS) {

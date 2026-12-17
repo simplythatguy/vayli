@@ -1,9 +1,12 @@
 // Header row (13.17): 56 tall under the status bar: the back icon button (48, chevron.left 22) then the
 // title (`en.title`) on the same line, never stacked. At most one trailing icon button. The back button's
-// 48 hit area starts 6 pt from the edge so the glyph lines up with the 20 pt text edge.
+// 48 hit area starts 6 pt from the edge so the glyph lines up with the 20 pt text edge. At a large system text size the
+// title wraps and the row grows (56 is its floor); the back button stays on the title's first line.
 
 import { memo, type ReactNode } from 'react'
-import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { Text } from './Text'
+import { scaled, useUiTextScale } from './textSize'
 import { en, size, space } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
@@ -26,18 +29,23 @@ export interface HeaderRowProps {
 export const HeaderRow = memo(function HeaderRow({ title, onBack, trailing, insetTop = true, children }: HeaderRowProps) {
   const c = useColors()
   const insets = useSafeAreaInsets()
+  // The title's first line at the current text size: the back and trailing buttons sit on it when the title wraps.
+  const titlePad = (size.headerHeight - en.title.lineHeight) / 2
+  const firstLine = titlePad * 2 + scaled(en.title.lineHeight, useUiTextScale())
+  const own = children === undefined
+  const onFirstLine = (button: ReactNode) => (own ? <View layout={{ height: firstLine, justifyContent: 'center' }}>{button}</View> : button)
   return (
     <View
       layout={{
         paddingTop: insetTop ? insets.top : 0,
-        height: size.headerHeight + (insetTop ? insets.top : 0),
+        minHeight: size.headerHeight + (insetTop ? insets.top : 0),
         paddingLeft: onBack !== undefined ? BACK_INSET : space.margin,
         paddingRight: trailing !== undefined ? BACK_INSET : space.margin,
         flexDirection: 'row',
-        alignItems: 'center',
+        alignItems: own ? 'flex-start' : 'center',
       }}
     >
-      {onBack !== undefined ? <IconButton icon="back" label="Back" glyph={BACK_GLYPH} onPress={onBack} /> : null}
+      {onBack !== undefined ? onFirstLine(<IconButton icon="back" label="Back" glyph={BACK_GLYPH} onPress={onBack} />) : null}
       <View layout={{ flex: 1 }}>
         {children ?? (
           <Text
@@ -45,15 +53,15 @@ export const HeaderRow = memo(function HeaderRow({ title, onBack, trailing, inse
             lineHeight={en.title.lineHeight}
             fontWeight={en.title.weight}
             color={c.ink}
-            numberOfLines={1}
-            iosRenderer="core-text"
+            layout={{ paddingVertical: titlePad }}
+            iosRenderer="label"
             {...a11yProps({ label: title, role: 'header' })}
           >
             {title}
           </Text>
         )}
       </View>
-      {trailing !== undefined ? <IconButton icon={trailing.icon} label={trailing.label} onPress={trailing.onPress} /> : null}
+      {trailing !== undefined ? onFirstLine(<IconButton icon={trailing.icon} label={trailing.label} onPress={trailing.onPress} />) : null}
     </View>
   )
 })

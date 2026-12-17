@@ -9,7 +9,8 @@
 // the two-AirPods symbol: a tap says "both are in" (one AirPod each). Symbols are Apple's own (section 11).
 
 import { memo, type ReactNode } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from './Text'
 import { en, size, space } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
@@ -93,7 +94,7 @@ export const EarStatus = memo(function EarStatus(props: EarStatusProps) {
     <View
       gestureRecognizers={recognizers}
       layout={{
-        height: size.earStatusHeight,
+        minHeight: size.earStatusHeight,
         paddingHorizontal: space.margin,
         flexDirection: 'row',
         alignItems: 'center',

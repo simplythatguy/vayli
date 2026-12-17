@@ -5,7 +5,7 @@
 // no rise, no slide. A new message re-runs the arrival.
 
 import { memo, useEffect, useLayoutEffect, useRef } from 'react'
-import { Text } from 'nitro-ui-renderer'
+import { Text } from './Text'
 import { en, motion, radius, size, space } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
@@ -59,7 +59,7 @@ export const Snackbar = memo(function Snackbar({ message, actionLabel, onAction,
         fontSize={en.secondary.size}
         lineHeight={en.secondary.lineHeight}
         color={c.inkSecondary}
-        numberOfLines={2}
+        iosRenderer="label"
         layout={{ flex: 1, paddingVertical: space.s4 }}
       >
         {message}

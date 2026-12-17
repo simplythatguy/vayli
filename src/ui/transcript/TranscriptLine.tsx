@@ -27,6 +27,7 @@ import { claimPeek, closePeek, releasePeek } from './peek'
 import { PeekContent } from './ReadingAid'
 import type { LineVariant, LineWord } from './types'
 import { sameWord, Word, type WordEvents } from './Word'
+import { TranscriptScope } from '../textSize'
 
 export interface TranscriptLineProps {
   readonly words: readonly LineWord[]
@@ -261,6 +262,9 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
     drawn.current = keys
   })
   return (
+    // Sized by the transcript's own scale (`lineMetrics`/`metricsFor`), here and wherever the line is drawn (a sheet's
+    // sentence too): the kit's Text adds no second scale inside it.
+    <TranscriptScope value>
     <View ref={container}>
       {/* A hanging line keeps the room its closing mark needs past the margin (layout.ts, "Hanging punctuation"). */}
       <MotionRevealHost ref={front as never} layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', ...(hangLast ? { paddingRight: hangRoom(metrics.glyph.size) } : {}) }}>
@@ -300,5 +304,6 @@ export const TranscriptLine = memo(function TranscriptLine(props: TranscriptLine
         </MotionViewHost>
       ) : null}
     </View>
+    </TranscriptScope>
   )
 }, propsEqual)

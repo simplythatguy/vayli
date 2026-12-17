@@ -298,11 +298,17 @@ export class Knowledge {
 }
 
 const HELD = 'k/x/'
+const HELD_BACK = '1'
+const COUNTED = 'c'
 
 /**
- * Logged Chinese lines held back from "heard" by the participation rule: no owner line was near them when they were
- * logged. One is counted, and leaves this set, when an owner line within the window arrives. Stored, so a line still
- * held when the app closes stays uncounted, and deleting it takes back nothing it never gave.
+ * The participation rule's mark on a roommate's Chinese line (`k/x/<id>`). Held (`"1"`): no owner line or reaction was
+ * near it when it was logged, so it gave nothing to "heard"; it is counted, and becomes counted, when one arrives within
+ * the window. Counted (`"c"`): it was counted because of an owner line or reaction near it, so it is reconsidered when
+ * that evidence is taken back (corrected to someone else, deleted). Lines counted for any other reason (the owner's
+ * own lines, lines logged before speaker recognition knew the owner, lines from builds before this mark) have none and
+ * are never reconsidered. Stored, so a line still held when the app closes stays uncounted, and deleting it takes back
+ * nothing it never gave.
  */
 export class HeldLines {
   private readonly storage: KeyValueStorage
@@ -311,15 +317,60 @@ export class HeldLines {
     this.storage = storage
   }
 
+  /** Held back: it gave nothing to "heard". */
   has(id: string): boolean {
-    return this.storage.getString(HELD + id) !== undefined
+    const mark = this.storage.getString(HELD + id)
+    return mark !== undefined && mark !== COUNTED
+  }
+
+  /** Counted because of owner evidence near it. */
+  counted(id: string): boolean {
+    return this.storage.getString(HELD + id) === COUNTED
   }
 
   add(id: string): void {
-    this.storage.set(HELD + id, '1')
+    this.storage.set(HELD + id, HELD_BACK)
+  }
+
+  markCounted(id: string): void {
+    this.storage.set(HELD + id, COUNTED)
   }
 
   delete(id: string): void {
     this.storage.remove(HELD + id)
+  }
+}
+
+const CREDIT = 'k/c/'
+
+/**
+ * One word's "You said it" credit from one owner line. `null`: the word had no review cards when the line was credited,
+ * so the credit moved nothing and never will. Otherwise the word's cards just before (`b`) and just after (`a`) the
+ * credit (`ReviewScheduler.snapshot`), and whether the credit is in the cards now (`in`).
+ */
+export type SaidCredit = { in: boolean; b: string; a: string } | null
+
+/**
+ * "You said it" credits per owner line (`k/c/<utterance id>`: word → `SaidCredit`). A line has a record from the moment
+ * it is first credited until it is deleted, so a line is credited once however often its speaker changes.
+ */
+export class SaidCredits {
+  private readonly storage: KeyValueStorage
+
+  constructor(storage: KeyValueStorage) {
+    this.storage = storage
+  }
+
+  get(id: string): Record<string, SaidCredit> | undefined {
+    const raw = this.storage.getString(CREDIT + id)
+    return raw === undefined ? undefined : (JSON.parse(raw) as Record<string, SaidCredit>)
+  }
+
+  set(id: string, credits: Readonly<Record<string, SaidCredit>>): void {
+    this.storage.set(CREDIT + id, JSON.stringify(credits))
+  }
+
+  delete(id: string): void {
+    this.storage.remove(CREDIT + id)
   }
 }

@@ -2,7 +2,8 @@
 // or "Nothing due" with "Practise speaking". The header's search opens Search in every state.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ScrollView, ScrollViewContent, Text, View } from 'nitro-ui-renderer'
+import { ScrollView, ScrollViewContent, View } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import { openRoute, useAppNavigation } from '../../app/navigation'
 import { RECORD_LAUNCH } from '../../app/devLaunch'
 import { space, zh } from '../../theme/tokens'

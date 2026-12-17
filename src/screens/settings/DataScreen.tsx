@@ -62,15 +62,15 @@ function DataScreen({ route }: ScreenProps) {
 
   const stats = storage?.stats
   const clipCount = pending !== null ? 0 : (stats?.clipPaths.length ?? 0)
+  // Nothing kept shows no value (no "0 B", no "0"): the disabled delete row under it already says there is nothing.
   const clipValue =
-    stats === undefined
+    stats === undefined || clipCount === 0
       ? undefined
-      : clipCount === 0
-        ? '0 MB'
-        : storage?.clipBytes != null
-          ? bytes(storage.clipBytes)
-          : `${count(clipCount)} ${clipCount === 1 ? 'clip' : 'clips'}`
+      : storage?.clipBytes != null && storage.clipBytes > 0
+        ? bytes(storage.clipBytes)
+        : `${count(clipCount)} ${clipCount === 1 ? 'clip' : 'clips'}`
   const conversations = stats?.conversations ?? 0
+  const shown = (n: number) => (n === 0 ? undefined : count(n))
 
   return (
     <View layout={{ flex: 1 }}>
@@ -88,12 +88,12 @@ function DataScreen({ route }: ScreenProps) {
           <ListRow title="Delete clips" leadingIcon="trash" disabled={clipCount === 0} onPress={() => setConfirm('clips')} />
         </Group>
         <Group>
-          <ListRow title="Conversations" value={stats === undefined ? undefined : count(conversations)} />
+          <ListRow title="Conversations" value={shown(conversations)} />
           <ListRow title="Delete all conversations" leadingIcon="trash" disabled={conversations === 0 && speakers.length === 0} onPress={() => setConfirm('conversations')} />
         </Group>
         {voices.active ? (
           <Group>
-            <ListRow title="Voices" value={count(voiceCount)} />
+            <ListRow title="Voices" value={shown(voiceCount)} />
             <ListRow title="Forget voices" leadingIcon="trash" disabled={speakers.length === 0} onPress={() => setConfirm('voices')} />
           </Group>
         ) : null}

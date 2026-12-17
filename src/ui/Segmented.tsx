@@ -4,7 +4,8 @@
 // focus in its own option's slot (docs/MOTION.md: nothing moves).
 
 import { memo } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from './Text'
 import { en, size } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
@@ -42,7 +43,7 @@ const Option = memo(function Option({
   return (
     <View
       gestureRecognizers={recognizers}
-      layout={{ height: size.minTarget, paddingLeft: CHECK + CHECK_GAP, justifyContent: 'center' }}
+      layout={{ minHeight: size.minTarget, paddingLeft: CHECK + CHECK_GAP, justifyContent: 'center' }}
       {...a11yProps({ label, role: 'button', state: { selected } })}
     >
       {selected ? (

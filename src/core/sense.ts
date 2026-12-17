@@ -256,6 +256,9 @@ const isVerb = (token: AnnotatedToken | undefined): token is AnnotatedToken =>
 /** Verbs of moving or carrying, which take 来 去 回 进 出 起 after them (拿来, 带回, 搬进). */
 const MOTION = /^(拿|带|送|寄|搬|跑|走|回|进|出|上|下|过|买|借|传|递|扔|放|叫|接|拉|推|抱|开|飞|爬|跳|站|坐|穿|找|取|捡|提|收|端|抬|扛|运|捎|退|发|还|交)/
 /** What a word means right after a verb (a result or direction complement): 吃完, 做好, 买到, 关上, 坐下, 拿来. */
+/** What is poured (倒水, 垃圾倒了吗), and where pouring sends it (倒进碗里, 倒在杯子里, 倒掉): see the 倒 rule. */
+const POURED = /^(水|茶|汤|酒|垃圾|咖啡|牛奶|饮料|油|开水|热水|冷水|果汁|奶|啤酒|可乐)$/
+const POURED_TO = /^(进|出|在|到|上|下|掉|满|完|好|回|入|给|出来|进去|下去)$/
 const RESULT: Record<string, string> = {
   完: '(finished)',
   好: '(done; ready)',
@@ -282,6 +285,8 @@ const RESULT: Record<string, string> = {
   脏: '(dirty)',
   破: '(broken; torn)',
   熟: '(cooked; done)',
+  // Round 9 fixes (council A6): 开不动, 搬不动, 走不动: can't move it, or can't go on (too heavy, too tired, broken).
+  不动: "(can't; too heavy or tired)",
 }
 const DIRECTION: Record<string, string> = { 来: '(here; this way)', 去: '(there; away)', 回: '(back)', 进: '(in)', 出: '(out)', 起: '(up)', 回来: '(back here)', 回去: '(back there)', 过来: '(over here)', 过去: '(over there)', 起来: '(up; start to)', 出来: '(out)', 下来: '(down)', 下去: '(down; on)', 上来: '(up here)', 进来: '(in here)', 进去: '(in there)' }
 /** Time words that put 再 "then": 等一下我们再吃, 吃完再走. */
@@ -352,7 +357,8 @@ const PARTICLES: Record<string, Rule> = {
     if (c.prev !== undefined && c.attached && (/^(完|好|到|掉|光|走)$/.test(c.prev.text) || isVerbResult(c.dictionary, c.prev.text))) return '(completed action)'
     // After a result said right after its verb (洗干净了, 擦干了, 摔坏了): the action is done, not a change of state.
     const verb = c.before[c.before.length - 2]
-    if (c.prev !== undefined && c.attached && RESULT[c.prev.text] !== undefined && isVerb(verb) && verb.end === c.prev.start) return '(completed action)'
+    // 走不动了, 开不动了: "can't … any more" is a change, not something done (round 9 fixes).
+    if (c.prev !== undefined && c.attached && RESULT[c.prev.text] !== undefined && !c.prev.text.startsWith('不') && isVerb(verb) && verb.end === c.prev.start) return '(completed action)'
     return '(change: now)'
   },
   // At a clause end after a pronoun it names whose (这是我的 "mine", 是你的吗 "yours"); after anything else it is emphasis.
@@ -535,17 +541,27 @@ function measureMeaning(c: Context, list: readonly Alternative[]): string | unde
   if (c.token.text.length !== 1 || c.prev === undefined || !c.attached) return undefined
   if (!(c.prev.kind === 'number' || NUMERALS.test(c.prev.text) || /^[这那哪每几]$/.test(c.prev.text))) return undefined
   const next = c.next
-  if (next !== undefined && !(next.learnable && !next.particle && !acts(next))) return undefined
   // After 这/那 a measure counts the thing named next (这间房, 那管牙膏); before what is said of it, the word is that
   // thing itself (这水太烫了, 这床很舒服, 这票多少钱: round 6, once measure senses were kept through the sense limit).
-  if (/^[这那]$/.test(c.prev.text) && (next === undefined || SAID_OF.test(next.text) || PRONOUNS.has(next.text))) return undefined
-  const own = MEASURE[c.token.text]
-  if (own !== undefined) return own
+  // Round 9 fixes (council A7): a measure that is no thing at home on its own stands for "this one" there (我住这间,
+  // 就这间吧, 那间更大, 那张是谁的): 间 alone is "between", never a room.
+  const saidOf = /^[这那]$/.test(c.prev.text) && (next === undefined || next.particle || SAID_OF.test(next.text) || PRONOUNS.has(next.text) || /^(是|有)$/.test(next.text))
+  if (saidOf && STANDS_FOR_ONE.test(c.token.text)) return MEASURE[c.token.text] ?? measureOf(list)
+  if (next !== undefined && !(next.learnable && !next.particle && !acts(next))) return undefined
+  if (saidOf) return undefined
+  return MEASURE[c.token.text] ?? measureOf(list)
+}
+
+/** A measure word's own line: a unit it names ("pair", "piece"), else what it counts ("(measure: rooms)"). */
+function measureOf(list: readonly Alternative[]): string | undefined {
   const unit = list.find((alternative) => !alternative.marked && UNIT.test(alternative.text))
   if (unit !== undefined) return unit.text
   const counted = list.find((alternative) => alternative.classifier && /^\(?classifier for /i.test(alternative.text))
   return counted === undefined ? undefined : measureLine(counted.text.replace(/^\(?classifier for /i, '').replace(/\)$/, ''))
 }
+
+/** Measures that after 这/那 with nothing counted are "this one": 这间, 那件, 这辆, 那张 (their own first senses are no household thing). */
+const STANDS_FOR_ONE = /^(间|件|辆|位|张|条|本|台|套|双|份|支|根|只|篇|首|部|座|栋|所|颗|粒|片|节|盏|扇|匹|头|枝)$/
 
 /**
  * What the commonest measure words count, where CC-CEDICT's own words run past one line or lead with a rare use (round 9,
@@ -1086,13 +1102,38 @@ const RULES: Record<string, Rule> = {
   },
   // 帮 is "to help" in 你帮我拿一下 even when the English says "for me".
   帮: () => 'to help',
+  // Round 9 fixes (council A6): 要不 opening what is offered (你要不先洗澡？, 要不我们叫外卖吧, 要不改天吧) is "how about;
+  // maybe". After a clause it says what happens if not (快点，要不就迟到了; 早点睡，要不明天起不来), and so it does before
+  // 就, 会, 还 or 也. A suggestion asks (？) or proposes (吧), so a line that does either keeps it.
+  要不: (c) => {
+    const t = c.translation
+    if (t.has(/ (otherwise|or else) /)) return 'otherwise'
+    if (t.has(/ (how about|why not|why don't|maybe|perhaps|shall we|should we|what if|let us|let's) /)) return 'how about; maybe'
+    if (c.next !== undefined && /^(就|会|还|也|又|不然)$/.test(c.next.text)) return 'otherwise'
+    const asks = c.tokens.slice(c.index + 1).some((t2) => /^[？?]$/.test(t2.text)) || c.after.some((t2) => t2.text === '吧')
+    const opens = c.prev === undefined && c.index > 0 && /^[，,；;]$/.test(c.tokens[c.index - 1]?.text ?? '')
+    return opens && !asks ? 'otherwise' : 'how about; maybe'
+  },
+  // Round 9 fixes (council A3): tiáo "to adjust" (把空调调低), diào "to transfer" (被调到上海), or the noun diào "key;
+  // tune" (这首歌的调太高了); annotate.ts picks the reading. CC-CEDICT's tiáo leads with "to harmonize".
+  调: (c) => {
+    if (c.token.numbered === 'tiao2') return 'to adjust; to set'
+    if (c.token.numbered !== 'diao4') return undefined
+    return c.prev !== undefined && (c.prev.text === '的' || NUMERALS.test(c.prev.text) || /^(这|那|个|这个|那个)$/.test(c.prev.text)) ? 'key; tune (music)' : 'to transfer'
+  },
   // 倒垃圾, 倒水, 倒杯茶: pouring or emptying something out. Before a verb, or before a word that starts as a degree
-  // word or a negation does (这个倒不错, 倒挺好, 我倒觉得), it is "actually; though".
+  // word or a negation does (这个倒不错, 倒挺好, 我倒觉得), it is "actually; though". Round 9 fixes (council A6): turned
+  // over (把杯子倒过来, 手机倒过来拿) or done the wrong way up (字写倒了, 照片挂倒了), unless a liquid is poured
+  // (把水倒过来); and where it goes after it (倒进碗里, 倒在杯子里) is pouring, not "actually". annotate.ts reads
+  // 树倒了 as dǎo "to fall".
   倒: (c) => {
     if (c.token.numbered !== 'dao4') return undefined
     const next = c.next
-    if (next !== undefined && next.learnable && !next.particle && (acts(next) || /^(是|不|没|也|还|挺|很|真|蛮|有点|太)/.test(next.text))) return 'actually; though'
-    return c.object !== undefined ? 'to pour out; to empty' : undefined
+    const poured = [...c.before, ...c.after].some((t2) => POURED.test(t2.text))
+    if (!poured && next !== undefined && /^(过来|过去)$/.test(next.text)) return 'to turn upside down'
+    if (!poured && c.attached && isVerb(c.prev) && c.after.every((t2) => t2.particle)) return 'upside down; reversed'
+    if (next !== undefined && next.learnable && !next.particle && !POURED_TO.test(next.text) && (acts(next) || /^(是|不|没|也|还|挺|很|真|蛮|有点|太)/.test(next.text))) return 'actually; though'
+    return c.object !== undefined || (next !== undefined && POURED_TO.test(next.text)) ? 'to pour out; to empty' : undefined
   },
   // 我来洗碗, 我来吧: taking a job on, said right after 我. 我来了, 我马上就来, 我们下次再来, 他来洗碗 stay "to come".
   来: (c) => {
@@ -1253,6 +1294,8 @@ const RULES: Record<string, Rule> = {
     // The thing named first (这个灯怎么开, 空调开了吗): the topic is what is turned on.
     if (c.object === undefined && c.before.some((t2) => TURN_ON_OBJECTS.test(t2.text) && t2.text !== '火')) return 'to turn on'
     if (object === '车' || t.has(/ (drive|drives|drove|driving) /)) return 'to drive'
+    // Round 9 fixes (council A6): the vehicle named first (这辆车开不动了, 车开得很快, 滴滴开到楼下了).
+    if ((c.object === undefined || acts(c.object) || c.object.text.startsWith('不')) && c.before.some((t2) => VEHICLE.test(t2.text))) return 'to drive'
     if (object.startsWith('会') || t.has(/ (meeting) /)) return 'to hold (a meeting)'
     if (t.has(/ (boil|boils|boiled|boiling) /)) return 'to boil'
     // 水开了, 水快开了, 汤还没开: what is on the stove comes to the boil (adverbs may stand between).
@@ -1695,6 +1738,35 @@ function actsHere(dictionary: Dictionary, tokens: readonly AnnotatedToken[], ind
   return RULES[token.text]!(contextOf(dictionary, tokens, index, translationOf(translation)))?.startsWith('to ') ?? false
 }
 
+/** English words too light to tell one sense from another: see `translationOverRule`. */
+const LIGHT_ENGLISH: ReadonlySet<string> = new Set(['get', 'take', 'make', 'do', 'have', 'run', 'go', 'come', 'put', 'set', 'give', 'keep', 'hold', 'dead'].map(stem))
+/**
+ * A word's own rule against what the translation says (round 9 fixes, council A6): the rule reads the words around it,
+ * the translation says what was meant, and when they disagree the translation wins. They disagree when no word of the
+ * rule's meaning is in the translation and one of the word's own senses is there whole (车停在楼下 "The car stopped
+ * downstairs": 停 is "to stop", not the rule's "to park (a car)"; 我明天要去 "I want to go tomorrow": 要 is "to want").
+ * Words of the translation that another word of the line says are not evidence for this one: "go" in "I want to go"
+ * is 去's, so it does not hold up 要's "going to; will", and "car" is 车's. A sense that is one light English word
+ * (`LIGHT_ENGLISH`: "get", "run", "dead") is no evidence on its own: English says "get some cash" for 取钱 "to withdraw",
+ * "the meeting runs until three" for 开会, "dead tired" for 困死了.
+ */
+function translationOverRule(c: Context, meaning: string): string | undefined {
+  const translation = c.translation
+  if (translation.stems.size === 0) return undefined
+  const claimed = new Set<string>()
+  for (const other of c.tokens) if (other !== c.token && other.learnable && !other.particle) for (const s of contentStems(other.gloss)) claimed.add(s)
+  const heard = (s: string) => translation.stems.has(s) && !claimed.has(s)
+  const said = contentStems(meaning.replace(/[()]/g, ' '))
+  if (said.some(heard)) return undefined
+  const senses = readingSenses(c.dictionary, c.token)
+  if (senses === undefined) return undefined
+  const found = alternatives(senses.senses, senses.key).find(
+    (alternative) =>
+      !alternative.weak && !alternative.marked && !alternative.classifier && alternative.stems.every(heard) && !(alternative.stems.length === 1 && LIGHT_ENGLISH.has(alternative.stems[0]!)) && !alternative.stems.some((s) => said.some((x) => sameRoot(s, x))),
+  )
+  return found?.text
+}
+
 /**
  * The meaning of `tokens[index]` in this sentence. `translation` is the
  * turn's English from the engine (may be ""). Pure and cheap: rules, then
@@ -1712,6 +1784,9 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
   const context = contextOf(dictionary, tokens, index, translationOf(translation))
   // 阿姨你好, 叔叔好, 姐早: a title said to someone before a greeting is how they are called.
   if (TITLE_MEANING[token.text] !== undefined && greetedAfter(context)) return { meaning: TITLE_MEANING[token.text]!, source: 'rule' }
+  // Round 9 fixes (council A7): a verb said twice before its verb + object word, "do it a little": 散散步, 聊聊天, 通通风.
+  const following = context.next
+  if (token.text.length === 1 && following !== undefined && following.start === token.end && following.text.length >= 2 && following.text.charAt(0) === token.text && (acts(following) || toBeDoneWord(context, following))) return { meaning: '(briefly; a little)', source: 'rule' }
   if (token.particle) {
     const particle = PARTICLES[token.text]
     if (particle !== undefined) {
@@ -1735,7 +1810,11 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
   const rule = RULES[token.text]
   if (rule !== undefined) {
     const meaning = rule(context)
-    if (meaning !== undefined) return { meaning: shorten(meaning), source: 'rule' }
+    if (meaning !== undefined) {
+      const heard = translationOverRule(context, meaning)
+      if (heard !== undefined) return { meaning: heard, source: 'translation' }
+      return { meaning: shorten(meaning), source: 'rule' }
+    }
   }
   const senses = readingSenses(dictionary, token)
   if (senses === undefined) return { meaning: token.gloss, source: 'dictionary' }
@@ -1744,6 +1823,11 @@ export function meaningInSentence(dictionary: Dictionary, tokens: readonly Annot
   if (exaggerated !== undefined) return { meaning: exaggerated, source: 'rule' }
   const measure = measureMeaning(context, list)
   if (measure !== undefined) return { meaning: measure, source: 'rule' }
+  // Round 9 fixes (council A7): after the verb said twice (通通风, 晒晒太阳) the verb + object word is the deed: 通风 "to
+  // ventilate", where CC-CEDICT leads with "airy".
+  const doubledBefore = context.prev !== undefined && context.attached && token.text.length >= 2 && context.prev.text === token.text.charAt(0)
+  const deed = doubledBefore ? list.find((alternative) => alternative.text.startsWith('to ') && !alternative.marked && !alternative.classifier) : undefined
+  if (deed !== undefined) return { meaning: deed.text, source: 'rule' }
   const classifierOk = context.prev !== undefined && (context.prev.kind === 'number' || NUMERALS.test(context.prev.text) || /^[这那哪每几]$/.test(context.prev.text))
   // Round 9 (M1-CORE): after "must", "should" or "need to" a word is something to be done (鸡蛋得冷藏, 牛奶要冷藏, 这件事得
   // 调查, 你得休息): its "to …" sense, where CC-CEDICT leads with the noun ("refrigeration", "investigation", "rest").

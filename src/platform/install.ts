@@ -6,18 +6,21 @@ import { Platform } from 'nitro-ui-core'
 import { setDeviceIsIPhone } from '../app/device'
 import { setClipFiles } from '../screens/history/deps'
 import { setToneRecorder } from '../screens/learn/tone'
+import { setVoiceInstaller } from '../screens/live/SoundPair'
 import { setClipboardReader } from '../screens/settings/clipboard'
 import { setHapticDriver } from '../ui/haptics'
 import { createClipboardReader } from './clipboard'
 import { createPlatformClipFiles } from './clipFiles'
 import { createHapticDriver } from './haptics'
 import { createPlatformToneRecorder, type PlatformToneRecorder, type PlatformToneRecorderOptions } from './toneRecorder'
+import { createVoiceInstaller } from './voiceData'
 
 export function installPlatform(): void {
   setDeviceIsIPhone(Platform.OS === 'ios')
   setHapticDriver(createHapticDriver())
   setClipboardReader(createClipboardReader())
   setClipFiles(createPlatformClipFiles())
+  setVoiceInstaller(createVoiceInstaller())
 }
 
 /**

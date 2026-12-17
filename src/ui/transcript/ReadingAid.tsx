@@ -7,7 +7,8 @@
 // after syllable, the way the voice moved.
 
 import { memo } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from '../Text'
 import { a11yProps } from '../a11y'
 import { en, peek, readingAid, type TypeStyle } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'

@@ -35,7 +35,9 @@ function SettingsScreen({ route }: ScreenProps) {
 
   const speakers = useDeferred(() => listSpeakers(core.log, names, now(), history.forgotten()).length, [version, names])
   const storage = useStorage(history, clipFiles, version)
-  const storageValue = storage === undefined ? undefined : bytes(storage.stats.transcriptBytes + (storage.clipBytes ?? 0))
+  // Nothing kept shows no value, never "0 B".
+  const kept = storage === undefined ? 0 : storage.stats.transcriptBytes + (storage.clipBytes ?? 0)
+  const storageValue = kept === 0 ? undefined : bytes(kept)
 
   return (
     <Page title="Settings">

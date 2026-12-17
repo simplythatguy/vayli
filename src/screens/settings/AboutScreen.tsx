@@ -2,7 +2,8 @@
 // src/assets/dict/NOTICE.md) and the other notices. Each notice opens its source.
 
 import { Linking } from 'nitro-ui-core'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import { ListRow, usePress } from '../../ui'
 import { en, space } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
@@ -19,7 +20,7 @@ function NoticeBlock({ notice }: { readonly notice: Notice }) {
       gestureRecognizers={url !== undefined ? recognizers : undefined}
       layout={{ paddingHorizontal: space.margin, paddingVertical: space.s12 }}
     >
-      <Text fontSize={en.body.size} lineHeight={en.body.lineHeight} color={c.ink} numberOfLines={1} iosRenderer="core-text">
+      <Text fontSize={en.body.size} lineHeight={en.body.lineHeight} color={c.ink} iosRenderer="label">
         {notice.title}
       </Text>
       {notice.lines.map((line, i) => (

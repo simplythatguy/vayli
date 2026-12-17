@@ -2,7 +2,8 @@ import type { Analyzer } from './analyzer'
 import type { AnnotatedToken } from './annotate'
 import { requestJson, type GeminiOptions } from './gemini'
 import type { Knowledge } from './knowledge'
-import { contentStems } from './sense'
+import { alignFinal, type ChunkRange } from './chunks'
+import { contentStems, meaningInSentence } from './sense'
 import type { KeyValueStorage } from './storage'
 import type { Dictionary } from './dict/dictionary'
 
@@ -25,7 +26,15 @@ export interface PhraseMeaning {
   readonly usage: string
   /** Typical replies to it. */
   readonly replies: readonly Reply[]
-  readonly source: 'gemini' | 'dictionary'
+  /** `translation`: the English of a logged line it was heard in, the part of it that says this phrase. */
+  readonly source: 'gemini' | 'translation' | 'dictionary'
+}
+
+/** A logged line a phrase was heard in: what `PhraseBank` needs of an `Utterance`. */
+export interface HeardLine {
+  readonly language: 'zh' | 'en'
+  readonly text: string
+  readonly translation: string
 }
 
 /** Meanings a caller already has (from a Gemini translation), stored with a saved phrase. */
@@ -274,12 +283,15 @@ export class PhraseBank {
   private readonly storage: KeyValueStorage
   private readonly analyzer: Analyzer
   private readonly knowledge: Knowledge
+  private readonly lineOf: (utteranceId: string) => HeardLine | undefined
   private phrases: Map<string, StoredPhrase> | null = null
 
-  constructor(storage: KeyValueStorage, analyzer: Analyzer, knowledge: Knowledge) {
+  /** `lineOf` gives a logged line by id, so a phrase's meaning can come from the English it was heard with. */
+  constructor(storage: KeyValueStorage, analyzer: Analyzer, knowledge: Knowledge, lineOf: (utteranceId: string) => HeardLine | undefined = () => undefined) {
     this.storage = storage
     this.analyzer = analyzer
     this.knowledge = knowledge
+    this.lineOf = lineOf
   }
 
   /** Counts the phrases of one final Chinese utterance. */
@@ -381,11 +393,64 @@ export class PhraseBank {
     return this.storage.getString(SAVED + text) !== undefined
   }
 
-  /** Stored meaning (from Gemini) or one built from dictionary glosses. */
+  /**
+   * Stored meaning (from Gemini), else what the English of a line it was heard in says for it (`heardMeaning`), else
+   * one from the dictionary (`dictionaryMeaning`).
+   */
   meaning(text: string): PhraseMeaning {
     const raw = this.storage.getString(MEANING + text)
     if (raw !== undefined) return JSON.parse(raw) as PhraseMeaning
-    return this.dictionaryMeaning(text)
+    return this.heardMeaning(text) ?? this.dictionaryMeaning(text)
+  }
+
+  /**
+   * The English a phrase was heard with (round 9 fixes, council A4): the latest logged line it was heard in that has a
+   * translation, aligned to the phrase. The whole line's English when the phrase is the line; when it is one clause of
+   * the line, the part of the English the transcript's aligner (`alignFinal`) puts under that clause; when it is one
+   * word inside a clause, the sense the English picks (不好意思 in 不好意思我来晚了: "sorry"). Undefined when no such line says it, and the dictionary answers.
+   */
+  heardMeaning(text: string): PhraseMeaning | undefined {
+    const stored = this.all().get(text)
+    if (stored === undefined) return undefined
+    for (const id of [...stored.u].reverse()) {
+      const line = this.lineOf(id)
+      if (line === undefined || line.language !== 'zh' || line.translation.trim().length === 0) continue
+      const english = this.englishIn(line, text)
+      if (english === undefined || english.length === 0) continue
+      return { literal: this.dictionaryMeaning(text).literal, meaning: english, usage: '', replies: [], source: 'translation' }
+    }
+    return undefined
+  }
+
+  private englishIn(line: HeardLine, phrase: string): string | undefined {
+    const bare = (value: string) => value.replace(/[\s\p{P}]+/gu, '')
+    if (bare(line.text) === bare(phrase)) return line.translation.trim()
+    const at = line.text.indexOf(phrase)
+    if (at < 0) return undefined
+    const end = at + phrase.length
+    const tokens = this.analyzer.split(line.text)
+    // The line's clauses, each with its marks, and the English the aligner gives each (the transcript's aligner, at
+    // clause marks rather than chunk ends: a chunk often holds two clauses).
+    const ranges: ChunkRange[] = []
+    let start = 0
+    for (const token of tokens) {
+      if (token.kind !== 'punct') continue
+      const next = tokens[tokens.indexOf(token) + 1]
+      if (next !== undefined && next.kind === 'punct') continue
+      if (bare(line.text.slice(start, token.end)).length > 0) ranges.push({ start, end: token.end, endsWith: /[。！？.!?]/.test(token.text) ? 'sentence' : 'clause' })
+      start = token.end
+    }
+    if (bare(line.text.slice(start)).length > 0) ranges.push({ start, end: line.text.length, endsWith: 'final' })
+    const clause = ranges.findIndex((range) => bare(line.text.slice(range.start, range.end)) === bare(phrase))
+    if (clause >= 0 && ranges.length > 1) {
+      const aligned = alignFinal(line.text, ranges, line.translation)[clause]
+      if (aligned !== undefined && !aligned.joined && aligned.english.trim().length > 0) return aligned.english.trim().replace(/[,;:]$/, '')
+    }
+    // One word inside a clause: the sense its line's English picks.
+    const index = tokens.findIndex((token) => token.start === at && token.end === end)
+    if (index < 0 || !tokens[index]!.learnable) return undefined
+    const found = meaningInSentence(this.analyzer.dictionary, tokens, index, line.translation)
+    return found.source === 'translation' || found.source === 'rule' ? found.meaning : undefined
   }
 
   /** Phrases with stored Gemini meanings that occur in `text`, longest first. */
@@ -398,27 +463,32 @@ export class PhraseBank {
       .map((phrase) => ({ text: phrase, meaning: this.meaning(phrase) }))
   }
 
-  /** Offline meaning from CC-CEDICT: literal word by word, real meaning when the phrase is one dictionary word. */
+  /**
+   * Offline meaning from CC-CEDICT, with no translation to go by. One sense for the whole phrase when it has one: a
+   * dictionary word (你好 "hello", with its parts literally "you good"), the same with particles at its end left out
+   * (走吧, 好了吗: the word's meaning in that line), or a verb + 不/得 + result (睡不着). Otherwise nothing (round 9 fixes,
+   * council A4): a word-by-word join read as a meaning ("do many (done)" for 做多了, "one rise a bit") is worse than none,
+   * so meaning and literal are both "" and the card shows no English line.
+   */
   dictionaryMeaning(text: string): PhraseMeaning {
     const potential = canOrCannot(this.analyzer.dictionary, text.replace(/[\s\p{P}]+/gu, ''))
     if (potential !== undefined) return { ...potential, usage: '', replies: [], source: 'dictionary' }
-    const tokens = this.analyzer.split(text).filter((token) => token.kind !== 'punct' && token.kind !== 'space')
+    const all = this.analyzer.split(text)
+    const tokens = all.filter((token) => token.kind !== 'punct' && token.kind !== 'space')
     const dictionary = this.analyzer.dictionary
-    let literal: string
-    let meaning: string
+    const none: PhraseMeaning = { literal: '', meaning: '', usage: '', replies: [], source: 'dictionary' }
     if (tokens.length === 1 && tokens[0]!.kind === 'word' && tokens[0]!.text.length > 1) {
       const word = tokens[0]!
       const senses = (dictionary.entry(word.entryId).readings.find((reading) => reading.numbered === word.numbered) ?? dictionary.entry(word.entryId).readings[0])?.senses ?? []
-      meaning = senses[0] ?? word.gloss
-      literal = partsLiteral(dictionary, word.text, senses)
-    } else {
-      literal = tokens
-        .map((token) => (token.particle ? (PARTICLE_LITERAL[token.text] ?? '') : token.gloss.length > 0 ? literalPiece(token.gloss) : token.text))
-        .filter((piece) => piece.length > 0)
-        .join(' ')
-      meaning = literal
+      return { literal: partsLiteral(dictionary, word.text, senses), meaning: senses[0] ?? word.gloss, usage: '', replies: [], source: 'dictionary' }
     }
-    return { literal, meaning, usage: '', replies: [], source: 'dictionary' }
+    // One word and the particles after it: that word as this line says it.
+    const words = tokens.filter((token) => !token.particle)
+    if (words.length === 1 && words[0]!.kind === 'word' && tokens.indexOf(words[0]!) === 0) {
+      const meaning = meaningInSentence(dictionary, all, all.indexOf(words[0]!)).meaning
+      return meaning.length === 0 ? none : { literal: '', meaning, usage: '', replies: [], source: 'dictionary' }
+    }
+    return none
   }
 
   /**

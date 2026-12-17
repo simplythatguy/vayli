@@ -11,7 +11,8 @@
 // When the content is taller than the sheet's maximum (90% of the screen), the body scrolls and the actions
 // row stays pinned at the bottom (14.3).
 import { useCallback, useMemo, useReducer, useState, useSyncExternalStore, type ReactElement } from 'react'
-import { ScrollView, ScrollViewContent, Text, View } from 'nitro-ui-renderer'
+import { ScrollView, ScrollViewContent, View } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import { core, speakerName, useSetting, type SpeechTarget } from '../../app/services'
 import { ROOMMATE_SPEAKER } from '../../app/liveFeed'
 import { formatClock } from '../../core/time'

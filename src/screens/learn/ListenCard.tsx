@@ -8,7 +8,8 @@
 // as soon as the front is gone.
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import { toLineWords } from '../../app/lineWords'
 import { choreo, en, space, type ReadingAid } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
@@ -116,7 +117,8 @@ export const ListenCard = memo(function ListenCard({ item, mode, onOpenWord, rev
           <TranscriptTurn line={content.line} mode={mode} onWordPress={onOpenWord} spacing={0} />
         </Reveal>
         <Reveal step={ANSWER} order={1} layout={{ marginTop: space.s20 }}>
-          <SoundPair target={content.target} align="start" label={content.label ?? item.text} />
+          {/* The sentence is on screen now: the buttons say it ("Play 冰箱里还有饺子"), not who said it when. */}
+          <SoundPair target={content.target} align="start" />
         </Reveal>
       </View>
       <BottomBar>

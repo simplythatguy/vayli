@@ -9,7 +9,6 @@ import { createLearningCore, createMmkvStorage, loadDictionary, type LearningCor
 import { createLiveEngine, DEFAULT_LIVE_CONFIG, NativeLiveEngine } from '../live'
 import type { LiveConfig } from '../live/types'
 import { createSettingsStore, useSettingOf, useSettingsOf, type Settings, type SettingsStore } from './settings'
-import { createCalmStandIn, type CalmCore } from './calm'
 import { createLiveSession, type LiveSession } from './liveSession'
 import { defaultSpeakerName } from './speakerNames'
 import type { Speech } from './speech'
@@ -155,11 +154,6 @@ export function speakerName(speakerId: string): string {
 }
 
 /** The live session behind the Live screen: feed, engine state, ears, level, suggestion. */
-/**
- * DEPRECATED stand-in kept for History (`screens/history/calmMarks.ts`): the core supplies the spotlight, meanings
- * and stage now (`core.spotlight`, `core.wordInLine`, `core.understanding`, `core.viewConversation`).
- */
-export const calm: CalmCore = createCalmStandIn(core, () => settingsStore.get().hskSeedLevel)
 
 /**
  * Speaker recognition (docs/speaker-id.md): the native module's voiceprints and the live turns' voices. On Android and

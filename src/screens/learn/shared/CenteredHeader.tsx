@@ -2,7 +2,8 @@
 // centre line while the back chevron stays at the leading edge. The kit's HeaderRow puts the title
 // beside the chevron, which is right for running screens only, so the centred form lives here.
 
-import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { Text } from '../../../ui/Text'
 import { en, size, space } from '../../../theme/tokens'
 import { useColors } from '../../../theme/scheme'
 import { IconButton, a11yProps, type IconName } from '../../../ui'

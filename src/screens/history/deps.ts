@@ -4,8 +4,7 @@
 
 import { createContext, useContext } from 'react'
 import { MMKV } from 'nitro-mmkv'
-import type { CalmCore } from '../../app/calm'
-import { calm, core, engine, settings, speech, voices } from '../../app/services'
+import { core, engine, settings, speech, voices } from '../../app/services'
 import type { Voices } from '../../app/voices'
 import type { SettingsStore } from '../../app/settings'
 import type { Speech } from '../../app/speech'
@@ -24,8 +23,6 @@ export interface DataDeps {
   readonly engine: EngineLike
   readonly speech: Speech
   readonly clipFiles: ClipFiles
-  /** The calm transcript's spotlight, meanings and reading stage (src/app/calm.ts). */
-  readonly calm: CalmCore
   /** Whether two AirPods have been in use (Settings shows the ear choices then). */
   readonly buds: BudsSeen
   /** Speaker recognition's voiceprints (Settings › Speakers, Data and privacy). Inactive without the module. */
@@ -61,7 +58,6 @@ function liveDeps(): DataDeps {
     engine,
     speech,
     clipFiles,
-    calm,
     buds,
     voices,
     now: () => Date.now(),

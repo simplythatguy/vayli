@@ -7,7 +7,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   List,
-  Text,
   TextInput,
   View,
   createListDataSource,
@@ -16,6 +15,7 @@ import {
   type ListRenderers,
   type TextInputRef,
 } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import { a11yProps, HeaderRow, Icon, SoftEdges, TextButton, useSoftEdges } from '../../ui'
 import { en, size, space } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'

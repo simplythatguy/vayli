@@ -4,7 +4,7 @@
 // The native stubs first: the session reaches the kit (haptics) and so NitroUI.
 import '../../screens/learn/__tests__/nativeHarness'
 import { describe, expect, test } from 'bun:test'
-import { createLearningCore, createMemoryStorage, loadDictionary, resetGeminiAvailability, type FetchLike } from '../../core'
+import { createLearningCore, createMemoryStorage, loadDictionary, OWNER_SPEAKER, resetGeminiAvailability, type FetchLike } from '../../core'
 import { DEFAULT_LIVE_CONFIG, type AudioRouteInfo, type LiveEngine, type LiveEvent, type MeterEvent, type OutputMode, type TranscriptEvent } from '../../live/types'
 import { createBudsMemory, createMemoryBudsStorage, type BudsMemory } from '../buds'
 import type { createLiveSession as CreateLiveSession } from '../liveSession'
@@ -312,7 +312,7 @@ describe('engine events through the live session', () => {
       expect(ids(live)).toEqual(['u1', 'u3'])
       expect(live.feed.getLines()[0]!.chunks!.flatMap((chunk) => chunk.acks ?? []).map((ack) => ack.text)).toEqual(['Yeah'])
       expect(core.log.get('u2')).toBeUndefined()
-      expect(core.log.get('u1')?.acks).toEqual([{ id: 'u2', text: 'Yeah', language: 'en', chunk: live.feed.getLines()[0]!.chunks!.length - 1 }])
+      expect(core.log.get('u1')?.acks).toEqual([{ id: 'u2', text: 'Yeah', language: 'en', speaker: OWNER_SPEAKER, chunk: live.feed.getLines()[0]!.chunks!.length - 1 }])
       // Never logged, so no clip to delete; its voice is not heard.
       expect(deleted).toEqual([])
       expect(resolved).toEqual(['r-u2 reaction'])

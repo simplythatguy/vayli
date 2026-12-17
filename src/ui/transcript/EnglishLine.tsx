@@ -7,14 +7,16 @@
 // Android: a wrapping row of one `Text` per word (each carrying its following space); words keyed by position and
 // memoised. No word reveal there: a flowing line shows the words that have a time.
 
-import { memo, useMemo } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { memo, useContext, useMemo } from 'react'
+import { View } from 'nitro-ui-renderer'
+import { Text } from '../Text'
 import { Platform } from 'nitro-ui-core'
 import { en, type TypeStyle } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import { MotionTextHost } from '../motion/native'
 import { useWordReveal } from '../motion/flow'
 import { joinEnglish, splitWords } from './words'
+import { scaled, TranscriptScope, useUiTextScale } from '../textSize'
 
 export { joinEnglish, splitWords }
 
@@ -41,8 +43,14 @@ export interface EnglishLineProps {
   readonly revealMs?: number
 }
 
-export const EnglishLine = memo(function EnglishLine({ text, partial, ink: inkProp, partialInk: partialInkProp, type = en.translation, reveal, revealMs }: EnglishLineProps) {
+export const EnglishLine = memo(function EnglishLine({ text, partial, ink: inkProp, partialInk: partialInkProp, type: given = en.translation, reveal, revealMs }: EnglishLineProps) {
   const c = useColors()
+  // Outside a transcript turn (a sheet, a card, the suggestion) the line follows the label scale. Android's words are the
+  // kit's Text, which scales them; iOS draws the line natively (MotionText), so its size is scaled here.
+  const labelScale = useUiTextScale()
+  const inTranscript = useContext(TranscriptScope)
+  const type = given
+  const native = inTranscript || labelScale === 1 ? given : { ...given, size: Math.round(given.size * labelScale * 2) / 2, lineHeight: scaled(given.lineHeight, labelScale) }
   const ink = inkProp ?? c.inkTranslation
   const partialInk = partialInkProp ?? c.inkQuiet
   const whole = joinEnglish(text, partial)
@@ -56,9 +64,9 @@ export const EnglishLine = memo(function EnglishLine({ text, partial, ink: inkPr
         ref={ref as never}
         text={whole}
         flow={flowing}
-        fontSize={type.size}
-        fontWeight={type.weight}
-        lineHeight={type.lineHeight}
+        fontSize={native.size}
+        fontWeight={native.weight}
+        lineHeight={native.lineHeight}
         color={ink}
         {...(quiet === undefined ? {} : { quietFrom: quiet, quietColor: partialInk })}
       />

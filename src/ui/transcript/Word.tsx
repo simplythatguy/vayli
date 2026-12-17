@@ -15,7 +15,8 @@
 //   final ink, and the spotlight colour or the dots cross-fade in place.
 
 import { memo, useMemo, useRef } from 'react'
-import { GestureRecognizerState, LongPressGestureRecognizer, TapGestureRecognizer, Text, View } from 'nitro-ui-renderer'
+import { GestureRecognizerState, LongPressGestureRecognizer, TapGestureRecognizer, View } from 'nitro-ui-renderer'
+import { Text } from '../Text'
 import { dottedUnderline, type TypeStyle } from '../../theme/tokens'
 import { useColors, type ColorRole, type Colors } from '../../theme/scheme'
 import { a11yProps } from '../a11y'

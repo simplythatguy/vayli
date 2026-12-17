@@ -5,7 +5,8 @@
 // leaves "Good" no room in a quarter of the bar (seen on the simulator as "G…").
 
 import { memo } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from '../../../ui/Text'
 import type { ReviewRating } from '../../../core'
 import { en, size, space } from '../../../theme/tokens'
 import { useColors } from '../../../theme/scheme'

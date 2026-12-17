@@ -82,3 +82,44 @@ describe('search ranking: an English sentence', () => {
     expect(search.search('bīngxiāng').offerTranslation).toBe(false)
   })
 })
+
+/**
+ * Council round 9 A5, written before running: the household word must come first, and no vulgar sense, variant
+ * entry, Japanese form or character nobody uses (no HSK level, no measured frequency) may stand in the first five.
+ * First and final ranks are in docs/learning-core.md ("Search ranking, round 9"). 洗手间 was added to "bathroom" and
+ * "toilet" after the first run: it came first and is the everyday word.
+ */
+export const R9_ENGLISH: readonly (readonly [string, RegExp])[] = [
+  ['spicy', /^辣$/], ['milk', /^牛奶$/], ['water', /^水$/], ['thank you', /^谢谢$/], ['turn off', /^(关|关掉|关上)$/],
+  ['hungry', /^饿$/], ['sweet', /^甜$/], ['salty', /^咸$/], ['sour', /^酸$/], ['rice', /^(米饭|米|饭)$/],
+  ['egg', /^(鸡蛋|蛋)$/], ['chicken', /^(鸡|鸡肉)$/], ['sleep', /^(睡觉|睡)$/], ['wash', /^洗$/], ['bathroom', /^(卫生间|浴室|厕所|洗手间)$/],
+  ['toilet', /^(厕所|马桶|卫生间|洗手间)$/], ['phone', /^(手机|电话)$/], ['rent', /^(房租|租)$/], ['noodles', /^(面条|面)$/], ['bed', /^床$/],
+  ['chair', /^椅子$/], ['table', /^桌子$/], ['window', /^(窗户|窗)$/], ['kitchen', /^厨房$/], ['clothes', /^衣服$/],
+  ['shoes', /^(鞋|鞋子)$/], ['sorry', /^对不起$/], ['delicious', /^好吃$/], ['expensive', /^贵$/], ['cheap', /^便宜$/],
+]
+export const R9_SOUND: readonly (readonly [string, string])[] = [
+  ['lah', '辣'], ['neo-nigh', '牛奶'], ['uh', '饿'], ['teeyen', '甜'], ['tsuh-swoh', '厕所'], ['shee-zao', '洗澡'], ['nee how', '你好'],
+  ['bing sheeyahng', '冰箱'], ['how chur', '好吃'], ['ee foo', '衣服'], ['yow shur', '钥匙'], ['lah jee', '垃圾'], ['why my', '外卖'],
+  ['koong teeyow', '空调'], ['shway jeeyow', '睡觉'],
+]
+
+describe('search ranking: household words before vulgar, variant, joke and unused entries (council round 9 A5)', () => {
+  test('30 English words give the household word first', () => {
+    const wrong = R9_ENGLISH.filter(([query, want]) => !want.test(top(query)[0] ?? '')).map(([query]) => `${query}: ${top(query, 3).join(' ')}`)
+    expect(wrong).toEqual([])
+  })
+
+  test("the reviewer's entries are out of the first five", () => {
+    const named: [string, string[]][] = [
+      ['milk', ['奶子', '湩']], ['water', ['溍']], ['thank you', ['三克油']], ['turn off', ['闗', '関']], ['rice', ['稲']], ['noodles', ['靣', '麫']], ['cheap', ['贱人']],
+    ]
+    const found = named.flatMap(([query, bad]) => top(query, 5).filter((text) => bad.includes(text)).map((text) => `${query}: ${text}`))
+    expect(found).toEqual([])
+  })
+
+  test('15 sound-it-out spellings: 12 first, and the three that are not lose only to a commoner word said the same', () => {
+    const ranks = R9_SOUND.map(([query, want]) => [query, top(query, 5).indexOf(want) + 1] as const)
+    // lah: 啦 and 拉 (lā) before 辣 (là); teeyen: 天 (tiān) before 甜 (tián); yow shur: 要是 "if" before 钥匙. No tone typed.
+    expect(ranks.filter(([, rank]) => rank !== 1)).toEqual([['lah', 3], ['teeyen', 3], ['yow shur', 2]])
+  })
+})

@@ -3,7 +3,8 @@
 // a coral Delete pill as equal halves 8 apart. The coral fill is the design system's one exception
 // (14.8): the action is destructive and must win the eye.
 
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import { Pill, Sheet, TextButton } from '../../ui'
 import { en, space } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'

@@ -7,7 +7,8 @@
 // the first speech of a conversation and returns when paused or after 2 minutes of quiet; the focus is the chunk
 // being spoken, the last roommate turn at a pause, and everything while the owner scrolls. One transcript size.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { View, useSafeAreaInsets } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import type { LiveAction, LiveView } from '../../app/liveStatus'
 import type { LiveSession, Store, SuggestionData } from '../../app/liveSession'
 import { device } from '../../app/device'

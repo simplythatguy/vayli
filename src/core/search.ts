@@ -17,6 +17,7 @@ import { markSyllable, parseNumbered, type Tone } from './pinyin'
 import { respellSyllable } from './respell'
 import type { KnownPhraseMeaning } from './phrases'
 import type { KeyValueStorage } from './storage'
+import { isVulgar } from './sense'
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -303,6 +304,26 @@ function payloadOf(dictionary: Dictionary, id: number): string {
 
 /** Frequency score: higher is more common. Cost is -ln p, about 3 (的) to 24 (never seen). */
 const commonness = (dictionary: Dictionary, id: number) => 24 - dictionary.cost(id)
+
+/**
+ * Senses that answer an English word only as a joke or a slang loan (round 9 fixes, council A5): 三克油 "thank you
+ * (humorous phonetic rendering…)". Not "(loanword)": 咖啡 "(loanword) coffee" and 饭 "(loanword) fan" are the answers.
+ */
+const JOKE_SENSE: readonly (readonly [RegExp, number])[] = [
+  [/\bhumorous\b/i, 20],
+  [/\((internet )?slang\)/i, 6],
+]
+/** A vulgar word, whatever sense the query matched (奶子 "(coll.) milk" is first a word for breasts): `demotion`. */
+const VULGAR_SEARCH = /\bboob(y|ies|s)?\b/i
+/** A cheap first look at the packed entry before the full vulgar test. */
+const VULGAR_PAYLOAD = /vulgar|taboo|boob|fuck|cunt|twat|wank|dick|pussy|shit|bitch|asshole|slut|whore|schlong/i
+const DEMOTE_VULGAR = 12
+/** Another form of a commoner character with the same sound and sense: 靣 and 麫 for 面, 稲 for 稻, 闗 and 関 for 关. */
+const DEMOTE_VARIANT = 14
+/** A character with no HSK level and almost never seen (湩 "milk", 溍 "water"). */
+const DEMOTE_RARE = 10
+/** A character this rare (cost, −ln p) with no HSK level is one nobody types for its meaning. */
+const RARE_COST = 15
 
 /** Commonness plus the packed search prior (HSK level, minus obscurity for variants, archaic words, surnames and names). */
 const standing = (dictionary: Dictionary, id: number) => commonness(dictionary, id) + decodePrior(dictionary.data.search.prior, id)
@@ -681,6 +702,11 @@ function meaningMatch(dictionary: Dictionary, id: number, query: string, tokens:
         let q = 0
         // A qualified gloss ("hello (when answering the phone)") is a narrower match.
         if (gloss === query) q = 40 - gi * 0.5 - (glosses[gi]!.includes('(') ? 4 : 0)
+        // Round 9 fixes (council A5): the same thing said whole or named more closely is the answer too: 对不起 "I'm
+        // sorry" for "sorry", 牛奶 "cow's milk" for "milk"; and a bracket that names the query is the sense meant: 辣
+        // "hot (spicy)" for "spicy".
+        else if (gloss.replace(/^(i'm|i am|it's|it is) /, '') === query || new RegExp(`^[a-z]+'s ${query.replace(/[^a-z0-9 ]/g, '')}$`).test(gloss)) q = 39 - gi * 0.5
+        else if (/\(([^)]*)\)/.exec(glosses[gi]!.toLowerCase())?.[1]?.trim() === query) q = 34 - gi * 0.5
         else if (gloss.startsWith(query + ' ')) q = 24
         else if ((' ' + gloss + ' ').includes(' ' + query + ' ')) q = 16
         else if (partialLast) {
@@ -694,6 +720,7 @@ function meaningMatch(dictionary: Dictionary, id: number, query: string, tokens:
       if (quality === 0) continue
       quality -= ri * 3 + si * LATER_SENSE
       for (const [pattern, weight] of OBSCURE) if (pattern.test(raw)) quality -= weight
+      for (const [pattern, weight] of JOKE_SENSE) if (pattern.test(raw)) quality -= weight
       best = Math.max(best, quality)
     }
   }
@@ -862,6 +889,56 @@ export function createSearch(options: SearchOptions): Search {
 
   const ranker = new Ranker(dictionary.size)
 
+  /**
+   * How far a word steps back whatever matched it (round 9 fixes, council A5): a vulgar word, a character that is
+   * another form of a commoner one with the same sound and sense (CC-CEDICT's variants and Japanese forms; the
+   * dictionary build keeps their sense but not the "variant of" note), and a character with no HSK level that is almost
+   * never seen. Worked out once per word, on first need.
+   */
+  const demotions = new Map<number, number>()
+  const prior = (id: number) => decodePrior(dictionary.data.search.prior, id)
+  /** A character's first reading and first sense, read from the packed entry without building it: "mian4|noodles". */
+  const firstSense = (id: number): string => {
+    const payload = payloadOf(dictionary, id)
+    const cut = payload.indexOf(READING_SEPARATOR)
+    const reading = cut < 0 ? payload : payload.slice(0, cut)
+    const split = reading.indexOf(PINYIN_SEPARATOR)
+    const senses = reading.slice(split + 1)
+    const end = senses.indexOf(SENSE_SEPARATOR)
+    const sense = end < 0 ? senses : senses.slice(0, end)
+    return `${reading.slice(0, split).toLowerCase()}|${sense.indexOf('^') >= 0 ? unescapeNonAscii(sense) : sense}`
+  }
+  /** Characters HSK words are written with (search prior above 0), by first reading and sense; built on first need. */
+  let standard: Map<string, number> | undefined
+  const standardFor = (key: string): number | undefined => {
+    if (standard === undefined) {
+      standard = new Map()
+      const singles = dictionary.data.base[2] ?? dictionary.size
+      for (let id = 0; id < singles; id++) {
+        if (prior(id) <= 0) continue
+        const at = firstSense(id)
+        const held = standard.get(at)
+        if (held === undefined || prior(id) > prior(held) || (prior(id) === prior(held) && dictionary.cost(id) < dictionary.cost(held))) standard.set(at, id)
+      }
+    }
+    return standard.get(key)
+  }
+  const demotion = (id: number): number => {
+    const known = demotions.get(id)
+    if (known !== undefined) return known
+    let down = 0
+    const payload = payloadOf(dictionary, id)
+    if (VULGAR_PAYLOAD.test(payload) && dictionary.entry(id).readings.some((reading) => reading.senses.some((sense) => isVulgar(sense) || VULGAR_SEARCH.test(sense)))) down = DEMOTE_VULGAR
+    if (wordLength(dictionary, id) === 1 && prior(id) <= 0) {
+      // Another form of a character HSK words are written with: same sound, same first sense (稲 for 稻, 靣 for 面).
+      const other = standardFor(firstSense(id))
+      if (other !== undefined && other !== id) down = Math.max(down, DEMOTE_VARIANT)
+      else if (dictionary.cost(id) >= RARE_COST) down = Math.max(down, DEMOTE_RARE)
+    }
+    demotions.set(id, down)
+    return down
+  }
+
   /** Returns true when some word answers the query whole (an exact meaning or an exact sound). */
   const searchLatin = (query: string, into: Ranker): boolean => {
     const trimmed = query.trim()
@@ -873,6 +950,10 @@ export function createSearch(options: SearchOptions): Search {
     if (tokens.length > 0) {
       const typed = tokens.join(' ')
       const queries = [{ text: typed, tokens, partial: partialLast }]
+      // "shoes" also searches "shoe" (round 9 fixes, council A5): CC-CEDICT names most things in the singular.
+      const last = tokens[tokens.length - 1]!
+      const singular = last.length > 3 && last.endsWith('s') && !last.endsWith('ss') ? last.replace(/ies$/, 'y').replace(/(ch|sh|x|s)es$/, '$1').replace(/s$/, '') : undefined
+      if (singular !== undefined && singular !== last) queries.push({ text: [...tokens.slice(0, -1), singular].join(' '), tokens: [...tokens.slice(0, -1), singular], partial: false })
       // "fridge" (and "fridg" while typing) also searches "refrigerator".
       for (const [word, formal] of Object.entries(SYNONYMS)) {
         if (word === typed || word === tokens.join('') || (partialLast && typed.length >= 3 && word.startsWith(typed))) {
@@ -898,7 +979,7 @@ export function createSearch(options: SearchOptions): Search {
           const quality = meaningMatch(dictionary, id, normalQuery, q.tokens, q.partial, probe)
           if (quality <= 0) continue
           if (quality >= EXACT_MEANING) englishAnswered = true
-          into.add(id, quality + standing(dictionary, id), 'meaning', -1)
+          into.add(id, quality + standing(dictionary, id) - demotion(id), 'meaning', -1)
         }
       }
     }
@@ -921,7 +1002,7 @@ export function createSearch(options: SearchOptions): Search {
         // A real English word that a gloss answers exactly ("fan", "he") means the English first.
         if (englishAnswered && !toned) quality -= ENGLISH_FIRST
         if (extra === 0 && !partial) answered = true
-        into.add(id, quality + standing(dictionary, id), 'sound', readingIndex)
+        into.add(id, quality + standing(dictionary, id) - demotion(id), 'sound', readingIndex)
       })
     }
     return answered || englishAnswered

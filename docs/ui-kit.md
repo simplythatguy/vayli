@@ -408,21 +408,20 @@ Section 11: every icon is a real SF Symbol on iOS and the matching Material Symb
 
 ---
 
-## Haptics and Reduce Motion: what the native step must add
+## Haptics, Reduce Motion and text size
 
-One app-local Nitro module (`bun run nitro-ui module SystemFeedback`) with:
+Built. Haptics: the Platform module's `HapticFeedback`, wired by `installPlatform()` (`setHapticDriver`). Reduce Motion: `Modules/MotionKit` reports it and `src/ui/motion/native.ts` feeds `setReducedMotion`. Text size: below.
 
-```ts
-export declare class SystemFeedback extends HybridObject {
-  constructor()
-  haptic(kind: 'selection' | 'success' | 'warning'): void      // UISelectionFeedbackGenerator / UINotificationFeedbackGenerator
-  isReduceMotionEnabled(): boolean                                // UIAccessibility.isReduceMotionEnabled
-  addOnReduceMotionChangedListener(cb: (on: boolean) => void): ListenerSubscription
-  contentSizeCategoryScale(): number                              // for text scaling, section 6
-}
-```
+## Text size
 
-Wire it once at startup: `setHapticDriver((k) => feedback.haptic(k))`. Reduce Motion is already done: `Modules/MotionKit` reports it and `src/ui/motion/native.ts` wires it. No component changes.
+Every label follows the phone's text size (iOS Dynamic Type, Android font scale), as one multiplier from `AppEvents` (`docs/platform.md` section 8).
+
+- **The kit's `Text`** (`src/ui/Text.tsx`) is the only `Text` the app uses: NitroUI's own draws fixed points on both platforms. It multiplies `fontSize` (to the half point) and `lineHeight` by the label scale. `src/ui/__tests__/text-size.test.ts` fails on any other import of NitroUI's `Text`; the codemod that moved the app over is one line per file (`import { Text } from '<…>/ui/Text'`).
+- **The label scale** (`src/ui/textSize.ts`): the system value within `UI_TEXT_SCALE` (0.82 to 1.7). App sets it before the first render and on every change (`src/App.tsx`). It is a store: each kit `Text` subscribes, so a change redraws every label in place, memoised ones included, with the screen, back stack, open sheet and typed text kept. Code that turns a size into a length (a value column, the menu's width) reads `useUiTextScale()` and `scaled(points, scale)`; never a module-level constant built from a type token.
+- **The transcript keeps its own rule** (`TRANSCRIPT_SCALE`, 1.35, `src/ui/transcript/layout.ts`): `TranscriptTurn` and `TranscriptLine` set `TranscriptScope`, inside which the kit's `Text` passes sizes through unchanged (they are already scaled by `scaledType`). So a sheet's sentence line and the listening card's answer follow the transcript, and everything around them follows the label scale.
+- **Rows grow, text wraps, nothing is cut.** Heights that hold text are floors (`minHeight`): `HeaderRow` (56; a long title wraps and the back button stays on its first line), `ListRow` (56/72, title, subtitle and value wrap, the value takes at most half the row), `Pill` and `TextButton` (label wraps, centred), menu rows (52), `Segmented`, `EarStatus`, `Badge`. The menu widens with the scale up to the screen's margins (350 on an iPhone 14) and the quick view's words widen their toggles. `SoundPair`'s "No voice" may take more than the pair's width. Settings › Spelling stacks "Both" (respelling over pinyin) above the largest standard size.
+- **The cap, 1.7,** is the largest scale at which no screen clipped or overlapped on an iPhone 14 (390 pt wide). Found on the simulator with the system at its largest Accessibility size and the cap stepped down (Debug, then every screen again in Release, dark and light: `docs/design/built/textsize/`). At 2.2 the listen control read "Add your k…", the grade bar "Ag…" and Settings › Spelling broke "Sound it out" letter by letter; at 1.8 the grade bar's "Good" met its fill's rounded edge; at 1.7 everything is whole. On iOS 27 the first Larger Accessibility size is about 1.45 and the largest standard size 1.35, so the cap is reached at the second accessibility size and above.
+- **Not scaled:** text typed into a `TextInput` and its placeholder (NitroUI 0.4.0 has no font prop on it), icons, pitch lines and tone traces (drawn shapes), and the native English reveal line (`MotionText`, transcript only).
 
 ---
 

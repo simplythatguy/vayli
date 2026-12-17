@@ -6,7 +6,8 @@
 // the title first and its supporting parts after it; moving on, the block defocuses away and the next one
 // resolves in its place. The pill never moves.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Text, View, useKeyboardInset, useSafeAreaInsets, type TextInputRef } from 'nitro-ui-renderer'
+import { View, useKeyboardInset, useSafeAreaInsets, type TextInputRef } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import { device } from '../../app/device'
 import { checkGeminiKey, KEY_CHECK_COPY, looksLikeKey } from '../../app/geminiKey'
 import { clipboardReader } from '../settings/clipboard'

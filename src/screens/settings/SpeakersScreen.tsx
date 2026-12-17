@@ -11,7 +11,8 @@
 // took for the owner by itself. Without the module the page keeps the names-only version below.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Text, View, useKeyboardInset, type TextInputRef, type ViewRef } from 'nitro-ui-renderer'
+import { View, useKeyboardInset, type TextInputRef, type ViewRef } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import { ListRow, Sheet, TextField, type MenuItem } from '../../ui'
 import { en, size, space } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
@@ -118,7 +119,7 @@ function VoiceSpeakers() {
       <Sheet visible={merging !== null} onClose={() => setMerging(null)} label={merging === null ? undefined : `Merge ${merging.name} with`}>
         {merging !== null ? (
           <View>
-            <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink} numberOfLines={1} iosRenderer="label">
+            <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink} iosRenderer="label">
               {`Merge ${merging.name} with`}
             </Text>
             <View layout={{ marginTop: space.s16, marginHorizontal: -space.margin }}>
@@ -240,7 +241,7 @@ function NamedSpeakers(_: ScreenProps) {
       <Sheet visible={merging !== null} onClose={() => setMerging(null)} label={merging === null ? undefined : `Merge ${merging.name} with`}>
         {merging !== null ? (
           <View>
-            <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink} numberOfLines={1} iosRenderer="label">
+            <Text fontSize={en.title.size} lineHeight={en.title.lineHeight} fontWeight={en.title.weight} color={c.ink} iosRenderer="label">
               {`Merge ${merging.name} with`}
             </Text>
             <View layout={{ marginTop: space.s16, marginHorizontal: -space.margin }}>

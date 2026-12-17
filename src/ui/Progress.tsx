@@ -3,7 +3,9 @@
 // ("4 of 18", `en.meta`) sits in a 56-wide end-aligned frame so changing digits never shift the bar.
 
 import { memo } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from './Text'
+import { scaled, useUiTextScale } from './textSize'
 import { en, size, space } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
@@ -20,6 +22,7 @@ const COUNT_WIDTH = 56
 
 export const Progress = memo(function Progress({ done, total, label = 'Progress' }: ProgressProps) {
   const c = useColors()
+  const countWidth = scaled(COUNT_WIDTH, useUiTextScale())
   const f = progressFraction(done, total)
   const { thickness, gap, stop } = size.progress
   const count = `${done} of ${total}`
@@ -37,7 +40,7 @@ export const Progress = memo(function Progress({ done, total, label = 'Progress'
           style={{ background: c.primary, cornerRadius: stop / 2 }}
         />
       </View>
-      <View layout={{ width: COUNT_WIDTH, alignItems: 'flex-end' }}>
+      <View layout={{ width: countWidth, alignItems: 'flex-end' }}>
         <Text
           fontSize={en.meta.size}
           lineHeight={en.meta.lineHeight}

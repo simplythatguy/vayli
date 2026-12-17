@@ -113,7 +113,6 @@ The app's side of `docs/speaker-id.md` §8. `services.voices` wraps the native `
 - `src/app/liveSession.ts`: `activity` (`silent`: nobody has spoken for 1.5 s; `conversation`: speech within 2 minutes and not paused). The gloss of a turn with a spotlight arrives at the first such pause.
 - Placement (`src/screens/live/placement.ts`, 12.4): the room under the newest row is computed from the newest chunk (its said line wrapped exactly as the line wraps, the sound line, the gloss), so the newest chunk's top rests 272 above the bottom and its said line never moves. A chunk opening steps the column up once (`chunkAdvance`). "Latest" reads "N new" while scrolled back.
 - Quick view: `settings.view` (`sound`, `marks`, `said`; defaults off / on / on), toggled from the ⋯ menu's top row on Live and in a History conversation, which read the same setting. The toggles read Spelling, Marks and Said (the first matches Settings › Spelling).
-- Deprecated: `src/app/calm.ts` (`createCalmStandIn`) and `services.calm` remain only for History; History should move to `core.viewConversation` and then delete them.
 
 ## Word sheet (`src/screens/live/WordSheet.tsx`)
 

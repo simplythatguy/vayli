@@ -70,8 +70,10 @@ describe('History screens mount with every fixture state', () => {
     expect(text).toMatch(/Today, 9:40 PM/)
     const all = flat(text)
     for (const s of ['Speaker 2', 'Lin', '冰箱里的牛奶是谁的？', '我做了红烧肉，做多了。', 'Are you eating at home tonight?']) expect(all).toContain(s)
-    // Each spotlight's gloss line: the word, how it sounds, its meaning here.
-    expect(text).toContain('红烧肉 | hoong | - | shao | - | roh | red braised pork')
+    // Each spotlight's gloss line: the word, how it sounds, its meaning here. The spotlight is the one the core
+    // logged with the turn, as on Live: 牛奶 in the first turn, and none on 红烧肉 two turns later (at most one in four).
+    expect(text).toMatch(/牛奶 \| neo \| - \| nigh \| [a-z]/)
+    expect(text).not.toContain('红烧肉 | hoong')
     expect(text).not.toContain('| You |')
     for (const s of ['Whose milk is in the fridge?', "Sure, I'd love some. Thank you!", '红烧肉，做多了。']) expect(flat(text)).toContain(s)
   })
@@ -105,7 +107,9 @@ describe('Settings screens mount with every fixture state', () => {
     expect(await mount('SettingsKey', { devState: 'keyOffline' })).toContain("No internet. The key is saved and will be checked when you're online.")
     expect(await mount('SettingsKey', { devState: 'keyNoClipboard' })).toContain('The clipboard has no key.')
     const none = await mount('SettingsKey', { devState: 'noKey' })
-    expect(none).toContain('[API key]')
+    // The title names the field; the empty field shows the shape of a key, not its name again (round 9 I2).
+    expect(none).toContain('[AIza…]')
+    expect(none).not.toContain('API key')
     expect(none).not.toContain('Remove key')
     expect(none).toContain('Stored only on this iPhone.')
   })
@@ -177,6 +181,14 @@ describe('Settings screens mount with every fixture state', () => {
     const undo = await mount('SettingsData', { devState: 'clipsDeleted' })
     expect(undo).toContain('Clips deleted')
     expect(undo).toContain('Undo')
+  })
+
+  test('an empty store shows no value: no "0 B", no "0" (round 9 I2)', async () => {
+    const data = await mount('SettingsData', { devState: 'empty' })
+    expect(data).toContain('Saved clips')
+    expect(data).not.toMatch(/\| 0( B| MB| KB)? \|/)
+    const main = await mount('Settings', { devState: 'empty' })
+    expect(main).not.toMatch(/Data and privacy \| 0/)
   })
 
   test('settings-06 latency, measured and not yet', async () => {

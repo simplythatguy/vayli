@@ -110,8 +110,8 @@ Checked against the docs and `node_modules/nitro-ui-renderer/src/specs`.
 | Navigation | Native stack, bottom tabs, split, shared elements, Android predictive back. | Native stack, `headerShown: false`; Ting draws its own header row. |
 | Safe area, keyboard | `useSafeAreaInsets`, `useKeyboardInset`. | Used on every screen. |
 | **Accessibility labels and traits** | **Not exposed.** No label, role or announcement API. | **Added (round 6):** a renderer patch lets props reach every view, and MotionKit applies label, traits, value, state, hidden, modal and live regions natively, and since round 7 a focus box as wide as a word (`span`) and custom actions (`setActions`) (`docs/ui-kit.md`, "Accessibility", with what is not reachable yet). The labels are in section 12. |
-| **Haptics** | **Not exposed.** | **Gap.** Needs a small app-local Nitro module (`UIImpactFeedbackGenerator`, `UINotificationFeedbackGenerator`). |
-| **Dynamic Type, Reduce Motion** | **Not exposed.** | **Gap.** The same module should report `UIContentSizeCategory` and `isReduceMotionEnabled`. Until it exists, the text scale is 1.0 and motion is full. |
+| **Haptics** | **Not exposed.** | **Added:** the app-local Platform module's `HapticFeedback` (`Modules/Platform/src/HapticFeedback.nitro.ts`), driven through `src/platform/haptics.ts`. |
+| **Dynamic Type, Reduce Motion** | **Not exposed.** | **Added.** Text size: the Platform module's `AppEvents.getTextScale()` and its listener (iOS `UIFontMetrics(.body)`, Android `fontScale`). The transcript scales to 1.35 (`TRANSCRIPT_SCALE`); every other label scales through the kit's `Text` up to `UI_TEXT_SCALE.max` (`src/ui/textSize.ts`; `docs/ui-kit.md`, "Text size"). Reduce Motion: MotionKit's `isReduceMotionEnabled` and listener feed `setReducedMotion` (`src/ui/motion/native.ts`). |
 
 ---
 
@@ -904,7 +904,7 @@ Saving from Search behaves as in the word sheet (success haptic; tapping Saved a
 
 ## 16. Risks and open items
 
-1. **Accessibility labels, haptics, Dynamic Type and Reduce Motion are missing from NitroUI 0.4.0.** One app-local native module (haptics plus system settings) and one renderer extension (accessibility label and traits on `View`/`Text`) are needed before the app meets section 12. This is the largest gap.
+1. **Accessibility labels, haptics, Dynamic Type and Reduce Motion are missing from NitroUI 0.4.0; the app adds them.** Labels, traits, live regions and actions: the renderer patch and MotionKit (section 3). Haptics and the system text size: the app-local Platform module. Reduce Motion: MotionKit. What is still open is listed in `docs/ui-kit.md` ("Accessibility", "Text size"): text in `TextInput` keeps the system's own size (NitroUI 0.4.0 has no font prop on it), and pitch lines and icons keep their drawn sizes.
 2. **Han glyph forms.** The system fallback should give PingFang SC on an English-language iPhone. Verify on the device. If Japanese forms appear (for example 誤 rendered in its Japanese shape), bundle Noto Sans SC.
 3. **Small word targets.** A roommate's Chinese is 24 pt (the line they learn from, under the English lead), so a single-character word is 24 pt wide; with the line box extended 5 above and below it is 44 tall, but still under 44 wide. The recovery is the hold-and-slide peek (feedback before anything opens) and the sheet's tappable sentence. Watch real mis-tap rates; if they are high, the first fix is a larger hit slop on the tap recognizer, not larger text.
 9. **Table detection is no longer needed.** There is one transcript size (owner, 2026-12-07), so the lying-flat signal is not used for size.

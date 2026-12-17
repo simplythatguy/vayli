@@ -17,7 +17,8 @@
 // shorter than the placeholder stays on the centre line too.
 
 import { memo, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
-import { TapGestureRecognizer, Text, TextInput, View, useKeyboardInset, type TextInputRef } from 'nitro-ui-renderer'
+import { TapGestureRecognizer, TextInput, View, useKeyboardInset, type TextInputRef } from 'nitro-ui-renderer'
+import { Text } from './Text'
 import { en, size, space } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps } from './a11y'
@@ -26,6 +27,8 @@ import { IconButton } from './IconButton'
 
 export interface TextFieldProps {
   readonly label?: string
+  /** The field's name for the screen reader when nothing visible names it but the screen's title (the key page). */
+  readonly name?: string
   readonly placeholder?: string
   readonly defaultValue?: string
   readonly onChangeText?: (text: string) => void
@@ -87,8 +90,7 @@ export const TextField = memo(function TextField(props: TextFieldProps) {
           lineHeight={en.meta.lineHeight}
           fontWeight={en.meta.weight}
           color={c.inkTertiary}
-          numberOfLines={1}
-          iosRenderer="core-text"
+          iosRenderer="label"
         >
           {label}
         </Text>
@@ -112,7 +114,7 @@ export const TextField = memo(function TextField(props: TextFieldProps) {
             onSelectionChanged={() => {
               if (!inferredFocus) setInferredFocus(true)
             }}
-            {...a11yProps({ label: label ?? placeholder })}
+            {...a11yProps({ label: label ?? props.name ?? placeholder })}
           />
         </View>
         {trailingIcon !== undefined ? (

@@ -6,7 +6,8 @@
 // something real on the simulator.
 
 import { useState, type ComponentType } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import { Pill, RespelledSyllables, Sheet } from '../../ui'
 import type { LineWord, TranscriptLineData } from '../../ui/transcript/types'
 import { en, readingAid, space, zh } from '../../theme/tokens'

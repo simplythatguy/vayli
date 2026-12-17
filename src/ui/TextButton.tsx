@@ -2,7 +2,8 @@
 // `ink` for an action, `inkSecondary` for an escape ("Mark known", "Try the demo").
 
 import { memo, useRef } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from './Text'
 import { en, size } from '../theme/tokens'
 import { useColors, useMaterial } from '../theme/scheme'
 import { surfaceMode } from './Glass'
@@ -48,7 +49,8 @@ export const TextButton = memo(function TextButton(props: TextButtonProps) {
     <View
       gestureRecognizers={recognizers}
       layout={{
-        height: size.minTarget,
+        // A floor, not a height: at a large system text size the label wraps and the button grows.
+        minHeight: size.minTarget,
         marginHorizontal: -CAPSULE_PAD,
         justifyContent: 'center',
         alignSelf: props.align === 'center' ? 'center' : 'flex-start',
@@ -56,7 +58,7 @@ export const TextButton = memo(function TextButton(props: TextButtonProps) {
       {...a11yProps(props.a11y ?? { label, role: 'button', state: { disabled } })}
     >
       <View
-        layout={{ height: CAPSULE_HEIGHT, paddingHorizontal: CAPSULE_PAD, flexDirection: 'row', alignItems: 'center', gap: 6, ...(onSurface ? { overflow: 'hidden' as const } : {}) }}
+        layout={{ minHeight: CAPSULE_HEIGHT, paddingHorizontal: CAPSULE_PAD, flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, ...(onSurface ? { overflow: 'hidden' as const } : {}) }}
         style={{ cornerRadius: CAPSULE_HEIGHT / 2, ...(onSurface ? { borderColor: m.edge.color, borderWidth: m.edge.width } : {}) }}
       >
         {onSurface ? <MaterialFill kind="control" /> : null}
@@ -72,8 +74,8 @@ export const TextButton = memo(function TextButton(props: TextButtonProps) {
           lineHeight={en.button.lineHeight}
           fontWeight={en.button.weight}
           color={ink}
-          numberOfLines={1}
-          iosRenderer="core-text"
+          layout={{ flexShrink: 1 }}
+          iosRenderer="label"
         >
           {label}
         </Text>

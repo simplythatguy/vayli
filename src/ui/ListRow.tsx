@@ -10,7 +10,9 @@
 // the thing to use and that does nothing itself is not an element: its title is read, then the control.
 
 import { memo, type ReactNode } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from './Text'
+import { scaled, useUiTextScale } from './textSize'
 import { en, size, space, zh } from '../theme/tokens'
 import { useColors } from '../theme/scheme'
 import { a11yProps, type A11y } from './a11y'
@@ -43,6 +45,7 @@ const CHEVRON = 16
 
 export const ListRow = memo(function ListRow(props: ListRowProps) {
   const c = useColors()
+  const textScale = useUiTextScale()
   const { title, titleLang = 'en', subtitle, value, valueWidth, chevron = false, selected, leadingIcon, trailing, disabled = false } = props
   const option = selected !== undefined
   const press = { onPress: props.onPress, onLongPress: props.onLongPress, disabled, scale: false, mode: 'tap' as const }
@@ -63,6 +66,8 @@ export const ListRow = memo(function ListRow(props: ListRowProps) {
       layout={{
         minHeight: subtitle !== undefined ? size.rowTwo : size.rowOne,
         paddingHorizontal: space.margin,
+        // A large system text size wraps the title and value: the row grows, never cuts a word.
+        paddingVertical: space.s8,
         flexDirection: 'row',
         alignItems: 'center',
         gap: space.s12,
@@ -86,8 +91,7 @@ export const ListRow = memo(function ListRow(props: ListRowProps) {
           lineHeight={titleType.lineHeight}
           fontWeight={titleWeight}
           color={titleInk}
-          numberOfLines={1}
-          iosRenderer="core-text"
+          iosRenderer="label"
         >
           {title}
         </Text>
@@ -96,8 +100,7 @@ export const ListRow = memo(function ListRow(props: ListRowProps) {
             fontSize={en.secondary.size}
             lineHeight={en.secondary.lineHeight}
             color={disabled ? c.inkDisabled : c.inkTranslation}
-            numberOfLines={1}
-            iosRenderer="core-text"
+            iosRenderer="label"
           >
             {subtitle}
           </Text>
@@ -108,14 +111,14 @@ export const ListRow = memo(function ListRow(props: ListRowProps) {
           fontSize={en.body.size}
           lineHeight={en.body.lineHeight}
           color={valueInk}
-          numberOfLines={1}
-          iosRenderer="core-text"
-          {...(valueWidth === undefined ? {} : { textAlign: 'end' as const, layout: { width: valueWidth } })}
+          textAlign="end"
+          iosRenderer="label"
+          layout={valueWidth === undefined ? { flexShrink: 1, maxWidth: '50%' } : { width: scaled(valueWidth, textScale) }}
         >
           {value}
         </Text>
       ) : null}
-      {trailing !== undefined && element ? <View {...a11yProps({ hidden: true })}>{trailing}</View> : trailing}
+      {trailing !== undefined && element ? <View layout={{ flexShrink: 1 }} {...a11yProps({ hidden: true })}>{trailing}</View> : trailing}
       {chevron ? <Icon name="forward" size={CHEVRON} color={c.inkQuiet} /> : null}
       {option ? (
         <View layout={{ width: 20, alignItems: 'center' }}>

@@ -3,8 +3,9 @@
 // (history-03), and the header with a centred title for the empty state (history-04, section 7).
 
 import { memo } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
-import { a11yProps, HeaderRow, Reveal, usePress } from '../../ui'
+import { View } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
+import { a11yProps, HeaderRow, Reveal, scaled, usePress, useUiTextScale } from '../../ui'
 import { en, size, space, zh, type TypeStyle } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import type { ConversationRowData } from './model'
@@ -50,6 +51,8 @@ export const ConversationRow = memo(function ConversationRow({ row, onOpen, onLo
     onLongPress: () => onLongPress(row.id),
   })
   const titleType: TypeStyle = row.titleIsChinese ? zh.row : en.body
+  // The time column holds "10:05 PM" on two lines at any system text size.
+  const textScale = useUiTextScale()
   // One element for the screen reader, read title first (what the conversation was), then who and how long, then
   // when; the long press that deletes it is the "Delete" action.
   return (
@@ -67,7 +70,7 @@ export const ConversationRow = memo(function ConversationRow({ row, onOpen, onLo
         lineHeight={en.secondary.lineHeight}
         color={c.inkTertiary}
         numberOfLines={2}
-        layout={{ width: TIME_COLUMN, marginTop: (titleType.lineHeight - en.secondary.lineHeight) / 2 }}
+        layout={{ width: scaled(TIME_COLUMN, textScale), marginTop: scaled((titleType.lineHeight - en.secondary.lineHeight) / 2, textScale) }}
       >
         {row.time}
       </Text>
@@ -82,13 +85,7 @@ export const ConversationRow = memo(function ConversationRow({ row, onOpen, onLo
         >
           {row.title}
         </Text>
-        <Text
-          fontSize={en.secondary.size}
-          lineHeight={en.secondary.lineHeight}
-          color={c.inkTranslation}
-          numberOfLines={1}
-          iosRenderer="core-text"
-        >
+        <Text fontSize={en.secondary.size} lineHeight={en.secondary.lineHeight} color={c.inkTranslation} iosRenderer="label">
           {row.subtitle}
         </Text>
       </View>

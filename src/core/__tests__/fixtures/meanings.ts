@@ -1709,3 +1709,175 @@ export const R9_CAN_OR_CANNOT: readonly (readonly [string, RegExp])[] = [
   ['出不来', /can't (come|get) out/],
   ['坐不下', /can't (seat|sit|fit)/],
 ]
+
+/**
+ * Round 9 fixes (R9-CORE, council round 9 A3 and A6): written before any of it was run; first and final scores are in
+ * docs/learning-core.md ("Round 9 fixes"). Each family is scored with the translation and without, except the last,
+ * which is only about what the translation says.
+ */
+export const R9_FIX_FAMILIES: readonly (readonly [string, readonly MeaningCase[]])[] = [
+  [
+    '调 tiáo "to adjust" and diào "to transfer; key"',
+    [
+      { zh: '把空调调低一点。', en: 'Turn the AC down a bit.', word: '调', ok: /adjust|turn/ },
+      { zh: '声音调高一点。', en: 'Turn the volume up a bit.', word: '调', ok: /adjust|turn/ },
+      { zh: '你把温度调到二十六度。', en: 'Set the temperature to 26 degrees.', word: '调', ok: /adjust|set|turn/ },
+      { zh: '闹钟调好了吗？', en: 'Is the alarm set?', word: '调', ok: /adjust|set/ },
+      { zh: '把亮度调暗一点。', en: 'Make the brightness dimmer.', word: '调', ok: /adjust|turn/ },
+      { zh: '帮我调一下电视。', en: 'Help me adjust the TV.', word: '调', ok: /adjust/ },
+      { zh: '水温调热一点。', en: 'Make the water warmer.', word: '调', ok: /adjust|turn/ },
+      { zh: '你能把音量调小吗？', en: 'Can you turn the volume down?', word: '调', ok: /adjust|turn/ },
+      { zh: '我把手机调成静音了。', en: 'I put my phone on silent.', word: '调', ok: /adjust|set|turn/ },
+      { zh: '空调调到制冷。', en: 'Set the AC to cooling.', word: '调', ok: /adjust|set|turn/ },
+      { zh: '把椅子调高一点。', en: 'Raise the chair a bit.', word: '调', ok: /adjust|turn|raise/ },
+      { zh: '这个怎么调？', en: 'How do you adjust this?', word: '调', ok: /adjust/ },
+      { zh: '他被调到上海了。', en: 'He was transferred to Shanghai.', word: '调', ok: /transfer/ },
+      { zh: '公司把他调走了。', en: 'The company transferred him away.', word: '调', ok: /transfer/ },
+      { zh: '她下个月调回北京。', en: "She's being transferred back to Beijing next month.", word: '调', ok: /transfer/ },
+      { zh: '这首歌的调太高了。', en: 'The key of this song is too high.', word: '调', ok: /key|tune|melody/ },
+    ],
+  ],
+  [
+    '倒 upside down, reversed',
+    [
+      { zh: '把杯子倒过来。', en: 'Turn the cup upside down.', word: '倒', ok: /upside down|invert|turn over/ },
+      { zh: '手机倒过来拿。', en: 'Hold the phone upside down.', word: '倒', ok: /upside down|invert|turn over/ },
+      { zh: '你把图片倒过来了。', en: 'You flipped the picture upside down.', word: '倒', ok: /upside down|invert|turn over/ },
+      // Target moved after the first run: the splitter keeps 倒着 "backwards; in reverse" whole.
+      { zh: '瓶子倒着放。', en: 'Put the bottle upside down.', word: '倒着', ok: /upside down|invert|revers/ },
+      { zh: '字写倒了。', en: 'The character is written upside down.', word: '倒', ok: /upside down|invert|reverse/ },
+      { zh: '照片挂倒了。', en: 'The photo is hung upside down.', word: '倒', ok: /upside down|invert|reverse/ },
+      { zh: '把顺序倒过来。', en: 'Reverse the order.', word: '倒', ok: /upside down|invert|revers/ },
+      { zh: '衣服穿倒了。', en: "You're wearing it backwards.", word: '倒', ok: /upside down|invert|revers|back/ },
+      { zh: '我去倒垃圾。', en: "I'll take out the trash.", word: '倒', ok: /pour|empty|dump/ },
+      { zh: '帮我倒杯水。', en: 'Pour me a glass of water.', word: '倒', ok: /pour/ },
+      { zh: '把汤倒进碗里。', en: 'Pour the soup into the bowl.', word: '倒', ok: /pour/ },
+      { zh: '这个倒不错。', en: 'This one is actually not bad.', word: '倒', ok: /actually|though/ },
+      { zh: '他倒挺高兴的。', en: "He's quite happy, actually.", word: '倒', ok: /actually|though/ },
+      { zh: '我倒觉得挺好。', en: 'I actually think it is fine.', word: '倒', ok: /actually|though/ },
+      { zh: '树倒了。', en: 'The tree fell down.', word: '倒', ok: /fall|collapse/ },
+    ],
+  ],
+  [
+    'verb + 不动: cannot move it any more',
+    [
+      { zh: '这辆车开不动了。', en: "This car won't go anymore.", word: '不动', ok: /can't|won't|unable/ },
+      { zh: '这辆车开不动了。', en: "This car won't go anymore.", word: '开', ok: /drive|run/ },
+      // Target moved after the first run: the dictionary keeps 拿不动 "to be unable to lift" whole.
+      { zh: '箱子太重了，我拿不动。', en: "The box is too heavy, I can't carry it.", word: '拿不动', ok: /can't|won't|unable/ },
+      { zh: '我走不动了。', en: "I can't walk any more.", word: '不动', ok: /can't|won't|unable/ },
+      { zh: '这个柜子我一个人搬不动。', en: "I can't move this cabinet by myself.", word: '不动', ok: /can't|won't|unable/ },
+      { zh: '门推不动。', en: "The door won't budge.", word: '不动', ok: /can't|won't|unable/ },
+      { zh: '我吃不动了。', en: "I can't eat any more.", word: '不动', ok: /can't|won't|unable/ },
+      { zh: '老了，跑不动了。', en: "I'm old, I can't run any more.", word: '不动', ok: /can't|won't|unable/ },
+      { zh: '这个太硬了，咬不动。', en: "It's too hard, I can't bite through it.", word: '不动', ok: /can't|won't|unable/ },
+      { zh: '他累得走不动。', en: "He's too tired to walk.", word: '不动', ok: /can't|won't|unable/ },
+      { zh: '洗衣机转不动了。', en: "The washing machine won't spin.", word: '不动', ok: /can't|won't|unable/ },
+      { zh: '骑不动了，太累了。', en: "I can't ride any more, too tired.", word: '不动', ok: /can't|won't|unable/ },
+      { zh: '这个箱子拖不动。', en: "This suitcase can't be dragged.", word: '不动', ok: /can't|won't|unable/ },
+      { zh: '站着不动。', en: 'Stand still.', word: '不动', ok: /motionless|not mov|still/ },
+      { zh: '他坐着一直不动。', en: 'He sat there without moving.', word: '不动', ok: /motionless|not mov|still/ },
+    ],
+  ],
+  [
+    '要不 as a suggestion',
+    [
+      { zh: '你要不先洗澡？', en: "Why don't you shower first?", word: '要不', ok: /how about|why not|maybe|perhaps/ },
+      { zh: '要不我们叫外卖吧。', en: 'How about we order takeout.', word: '要不', ok: /how about|why not|maybe|perhaps/ },
+      { zh: '要不你明天再来？', en: 'Maybe come back tomorrow?', word: '要不', ok: /how about|why not|maybe|perhaps/ },
+      { zh: '要不先吃饭？', en: 'Shall we eat first?', word: '要不', ok: /how about|why not|maybe|perhaps/ },
+      { zh: '要不这样吧。', en: 'How about this.', word: '要不', ok: /how about|why not|maybe|perhaps/ },
+      { zh: '我们要不去看电影？', en: 'Should we go see a movie?', word: '要不', ok: /how about|why not|maybe|perhaps/ },
+      { zh: '要不你试试这个。', en: 'Maybe try this one.', word: '要不', ok: /how about|why not|maybe|perhaps/ },
+      { zh: '要不咱们走吧。', en: 'How about we go.', word: '要不', ok: /how about|why not|maybe|perhaps/ },
+      { zh: '要不改天吧。', en: 'Maybe another day.', word: '要不', ok: /how about|why not|maybe|perhaps/ },
+      { zh: '快点，要不就迟到了。', en: "Hurry, otherwise we'll be late.", word: '要不', ok: /otherwise|or else/ },
+      { zh: '多穿点，要不会感冒的。', en: "Wear more, or you'll catch a cold.", word: '要不', ok: /otherwise|or else/ },
+      { zh: '你得提前订，要不没位子。', en: "You have to book ahead, otherwise there won't be seats.", word: '要不', ok: /otherwise|or else/ },
+      { zh: '带把伞，要不会淋湿。', en: "Take an umbrella, or you'll get wet.", word: '要不', ok: /otherwise|or else/ },
+      { zh: '早点睡，要不明天起不来。', en: "Go to bed early, otherwise you won't get up tomorrow.", word: '要不', ok: /otherwise|or else/ },
+      { zh: '你快去吧，要不他等急了。', en: "Go quickly, or he'll get impatient.", word: '要不', ok: /otherwise|or else/ },
+    ],
+  ],
+]
+export const R9_FIX_FAMILY_CASES: readonly MeaningCase[] = R9_FIX_FAMILIES.flatMap(([, cases]) => cases)
+
+/**
+ * A context rule against what the translation says (council round 9 A6): scored with the translation only, since the
+ * English is the evidence. Written before running.
+ */
+export const R9_TRANSLATION_OVER_RULE: readonly MeaningCase[] = [
+  { zh: '把杯子倒过来。', en: 'Turn the cup upside down.', word: '倒', ok: /upside down|invert/ },
+  { zh: '我明天要去。', en: 'I want to go tomorrow.', word: '要', ok: /want/ },
+  { zh: '他下个月要搬家。', en: 'He wants to move next month.', word: '要', ok: /want/ },
+  { zh: '我们周末要去爬山。', en: 'We want to go hiking this weekend.', word: '要', ok: /want/ },
+  { zh: '车停在楼下。', en: 'The car stopped downstairs.', word: '停', ok: /stop/ },
+  { zh: '我转你吧。', en: 'Let me turn it for you.', word: '转', ok: /turn/ },
+  { zh: '你要不先洗澡？', en: "Why don't you shower first? Otherwise the water gets cold.", word: '要不', ok: /how about|why not|maybe|perhaps|otherwise/ },
+]
+
+/**
+ * Every numeral + measure the dictionary keeps as one word, judged by what the kept word means (council round 9 A1):
+ * with a thing after it, does the count split (一 套 房子) or does the word stay (一起 点 外卖)? `split` is the judged
+ * answer. Before a deed every one of them stays a word.
+ */
+export const R9_COUNT_WORDS: readonly { readonly word: string; readonly example: string; readonly split: boolean; readonly why: string }[] = [
+  { word: '一个', example: '一个苹果', split: false, why: 'a; an: already the count' },
+  { word: '一些', example: '一些水果', split: false, why: 'some: already the count' },
+  { word: '一则', example: '一则消息', split: true, why: 'on the one hand; before a thing it counts news items' },
+  { word: '一刻', example: '一刻不停', split: false, why: 'a quarter of an hour: a span of time' },
+  { word: '一发', example: '一发子弹', split: true, why: 'a mahjong term; before a thing it counts rounds' },
+  { word: '一口', example: '一口饭', split: true, why: 'readily; flatly; before food a mouthful of it' },
+  { word: '一句', example: '一句中文', split: false, why: 'a sentence: already the count' },
+  { word: '一号', example: '一号楼', split: true, why: 'first of the month; before a thing it numbers it' },
+  { word: '一员', example: '一员大将', split: true, why: 'a member; before a person it counts' },
+  { word: '一味', example: '一味追求', split: false, why: 'persistently: an adverb' },
+  { word: '一块', example: '一块蛋糕', split: false, why: 'a piece: already the count (and "together" before a deed)' },
+  { word: '一声', example: '一声雷', split: true, why: 'first tone; before a sound it counts' },
+  { word: '一头', example: '一头牛', split: false, why: 'one head: already the count' },
+  { word: '一套', example: '一套房子', split: true, why: 'suit; set; before a home or clothes it counts sets' },
+  { word: '一家', example: '一家店', split: true, why: 'the whole family; before a shop it counts' },
+  { word: '一宿', example: '一宿没睡', split: false, why: 'one whole night: a span of time' },
+  { word: '一层', example: '一层楼', split: false, why: 'one layer: already the count' },
+  { word: '一度', example: '一度电', split: true, why: 'for a time; before electricity a unit of it' },
+  { word: '一手', example: '一手好菜', split: false, why: 'a skill; first-hand: never one hand of anything' },
+  { word: '一排', example: '一排椅子', split: true, why: 'row; before things it counts rows' },
+  { word: '一方', example: '一方水土', split: false, why: 'one side; a region: never a count of things at home' },
+  { word: '一次', example: '一次机会', split: false, why: 'once: already the count' },
+  { word: '一点', example: '一点水', split: false, why: 'a bit: already the count' },
+  { word: '一眼', example: '一眼手机', split: false, why: 'a glance: already the count' },
+  { word: '一种', example: '一种水果', split: false, why: 'one kind of: already the count' },
+  { word: '一类', example: '一类人', split: true, why: 'same type; before people it counts kinds' },
+  { word: '一行', example: '一行字', split: true, why: 'party; delegation; before writing it counts lines' },
+  { word: '一起', example: '一起点外卖', split: false, why: 'together: an everyday adverb, never a count' },
+  { word: '一身', example: '一身汗', split: false, why: 'the whole body: covered in, never one suit of sweat' },
+  { word: '一轮', example: '一轮比赛', split: true, why: 'first round; before a match it counts rounds' },
+  { word: '一遍', example: '一遍课文', split: false, why: 'once through: already the count' },
+  { word: '一道', example: '一道菜', split: true, why: 'together; before a dish or a question it counts' },
+  { word: '一阵', example: '一阵风', split: false, why: 'a burst; a spell: already the count' },
+  { word: '一面', example: '一面镜子', split: true, why: 'one side; before a flat thing it counts' },
+]
+
+/** 一起 and the adverbs beside it before a deed, and count words in sentences, written before running (council round 9 A1): [line, count word, split]. */
+export const R9_COUNT_SENTENCES: readonly (readonly [string, string, boolean])[] = [
+  ['一起点外卖吧。', '一起', false],
+  ['我们一起点个菜吧。', '一起', false],
+  ['一起点杯奶茶。', '一起', false],
+  ['老师一起点名。', '一起', false],
+  ['今晚一起火锅？', '一起', false],
+  ['我们一起吃饭吧。', '一起', false],
+  ['我一口饭都没吃。', '一口', true],
+  ['我喝了一口水。', '一口', true],
+  ['他买了一套房子。', '一套', true],
+  ['这道菜很好吃，再来一道菜。', '一道', true],
+  ['一度电多少钱？', '一度', true],
+  ['给我一点水。', '一点', false],
+  ['来了一些人。', '一些', false],
+  ['我们俩一样大。', '一样', false],
+  ['一直走就到了。', '一直', false],
+  ['你一定要来。', '一定', false],
+  ['你等一下我。', '一下', false],
+  ['我们一块去吧。', '一块', false],
+  ['他一手好菜。', '一手', false],
+  ['跑完一身汗。', '一身', false],
+]

@@ -87,6 +87,15 @@ export class Pasteboard {
   }
 }
 
+export class VoiceData {
+  static canInstall(): boolean {
+    return false
+  }
+  static install(): boolean {
+    return false
+  }
+}
+
 export class HapticFeedback {
   static play(_kind: HapticKind): void {}
 }

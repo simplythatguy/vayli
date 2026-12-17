@@ -6,7 +6,6 @@
 // a real History store. Only the engine is a stub (fixed latency numbers and audio route).
 
 import { createVoices, fixtureVoiceBook, type VoicesFixture } from '../../app/voices'
-import { createCalmStandIn } from '../../app/calm'
 import { createSettingsStore, type Settings } from '../../app/settings'
 import { createMemorySecureStore } from '../../app/secureStore'
 import { createStubSpeech } from '../../app/speech'
@@ -255,7 +254,6 @@ export function createFixtureDeps(state: DevState): DataDeps {
     engine: fixtureEngine(state),
     speech: createStubSpeech(),
     clipFiles: fixtureClips,
-    calm: createCalmStandIn(core, () => 2),
     buds: { twoSeen: () => state === 'twoBuds', note: () => {} },
     voices: createVoices(VOICE_STAGES[state] === undefined ? undefined : fixtureVoiceBook(VOICE_STAGES[state]!, base)),
     now: () => base,

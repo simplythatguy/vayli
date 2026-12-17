@@ -5,6 +5,12 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- Package visibility (Android 11+): lets "Get voice" find the TTS engine's install-voice screen (HybridVoiceData). -->
+  <queries>
+    <intent>
+      <action android:name="android.speech.tts.engine.INSTALL_TTS_DATA" />
+    </intent>
+  </queries>
   <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:theme="@style/NitroUITheme">
     <activity android:name=".MainActivity" android:configChanges="uiMode|fontScale" android:enableOnBackInvokedCallback="true" android:exported="true" android:launchMode="singleTask" android:screenOrientation="portrait">
       <intent-filter>

@@ -48,6 +48,11 @@ export interface LoggedAck {
   readonly id: string
   readonly text: string
   readonly language: Language
+  /**
+   * Who said it, as the live feed logs a line's speaker (`loggedSpeaker`: `OWNER_SPEAKER` for the owner's voice once
+   * speaker recognition is sure of it, or for the owner's side). Absent on reactions recorded before 2026-12-16.
+   */
+  readonly speaker?: string
   /** The chunk of this line it followed. */
   readonly chunk: number
 }

@@ -1,13 +1,14 @@
 // One conversation's transcript (history-02): the same calm transcript as Live (the kit's TranscriptTurn),
 // final text only, read from the top. Plain Chinese, each roommate turn's spotlight with its gloss, practising
-// words dotted on first appearance, names only where the rule puts them (calmMarks.ts). Tap a word for the
+// words dotted on first appearance, names only where the rule puts them, all from the learning core
+// (calmMarks.ts). Tap a word for the
 // word sheet; hold one for its peek (the kit draws it); tap the English for the sentence in the sheet's
 // phrase layout, which plays the line's own recording (normal or slow) and has Save phrase. Header
 // "Today, 9:40 PM" (or the owner's title) with ⋯: Rename, Delete.
 //
 // Rows are utterances in a native List; a row builds its turn when the List binds it, cached by utterance
-// id. The marks are decided for the whole conversation (they depend on what came before), so a change in
-// what they depend on (lines, names, a word's state) rebuilds every turn.
+// id. New lines rebuild the marks; the reading aid, quick view or a speaker's name redraw every row; a word
+// changing state redraws only the rows whose marks it changes (`ConversationMarks.apply`).
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
@@ -29,7 +30,7 @@ import { quickView, size, space } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'
 import { WordSheet, type WordSheetTarget } from '../live/WordSheet'
 import { lineText } from '../live/wordSheetModel'
-import { conversationMarks, type LineMarks } from './calmMarks'
+import { createConversationMarks, type ConversationMarks } from './calmMarks'
 import { ConfirmSheet } from './ConfirmSheet'
 import { useDeps } from './deps'
 import { withDevState, type ScreenProps } from './devState'
@@ -51,7 +52,7 @@ type Types = {
 
 function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
   const c = useColors()
-  const { core, history, settings, clipFiles, calm, now } = useDeps()
+  const { core, history, settings, clipFiles, now } = useDeps()
   const navigation = useStack()
   const insets = useSafeAreaInsets()
   const params = route?.params
@@ -84,7 +85,7 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
   )
   const detail = useMemo(() => history.conversation(id), [history, id, version])
   // The English step is decided when a conversation is opened, never while reading it.
-  const [stage] = useState(() => calm.readingStage())
+  const [stage] = useState(() => core.understanding().stage)
   // Lines past either edge fade into the page (the kit's soft edges). The List reports no content height, so the
   // bottom edge asks where the last turn is: content is below while the last turn is not bound yet, or ends past the
   // List's bottom (`contentBelow`).
@@ -119,35 +120,68 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
   const root = useRef<ViewRef | null>(null)
   const [menuBottom, setMenuBottom] = useState(0)
 
-  // Marks for the whole conversation, and each turn built on bind from them.
-  const marks = useRef(new Map<string, LineMarks>())
+  // Marks for the whole conversation, and each turn built on bind from them. Each row carries its own version:
+  // the List rebinds a row only when its version moves.
+  const marks = useRef<ConversationMarks | null>(null)
   const cache = useRef(new Map<string, { turn: TranscriptLineData; v: number }>())
+  const versions = useRef(new Map<string, number>())
   const generation = useRef(0)
   const [source] = useState(() =>
     createListDataSource<Types>({
-      isContentEqualByType: { turn: (a, b) => a.data.u === b.data.u && a.data.v === b.data.v && a.data.last === b.data.last },
+      // A row's version moves whenever what it draws changes; a re-read of the same line (today's conversation is
+      // read again after a rename) is not a change.
+      isContentEqualByType: { turn: (a, b) => a.data.v === b.data.v && a.data.last === b.data.last },
     }),
   )
   const detailRef = useRef(detail)
   detailRef.current = detail
 
-  const rebuild = useCallback(() => {
+  const publish = useCallback(() => {
     const current = detailRef.current
     if (current === undefined) return
-    marks.current = conversationMarks(current.utterances, core.view, calm)
-    cache.current.clear()
-    generation.current++
-    const v = generation.current
     const lastId = current.utterances[current.utterances.length - 1]?.id
-    source.replaceData(current.utterances.map((u) => ({ type: 'turn' as const, key: u.id, data: { u, v, last: u.id === lastId } })))
+    source.replaceData(current.utterances.map((u) => ({ type: 'turn' as const, key: u.id, data: { u, v: versions.current.get(u.id) ?? 0, last: u.id === lastId } })))
     requestAnimationFrame(measureBottom)
-  }, [core, calm, source, measureBottom])
+  }, [source, measureBottom])
 
-  // New lines, the reading-aid mode or a speaker's name change how turns draw; so does a word changing
-  // state (a spotlight or a dot may move). A title rename changes only the header.
+  /** Every row draws again: new marks for new lines, or the same marks in a new reading aid, view or name. */
+  const redrawAll = useCallback(
+    (remark: boolean) => {
+      const current = detailRef.current
+      if (current === undefined) return
+      if (remark || marks.current === null) marks.current = createConversationMarks(core, current.utterances)
+      cache.current.clear()
+      const v = ++generation.current
+      for (const u of current.utterances) versions.current.set(u.id, v)
+      publish()
+    },
+    [core, publish],
+  )
+
+  // New lines change the marks; the reading-aid mode, the quick view or a speaker's name change how every turn
+  // draws. A title rename changes only the header.
   const lines = detail?.conversation.utteranceIds.join('\n') ?? ''
-  useEffect(rebuild, [lines, mode, names, view, rebuild])
-  useEffect(() => core.onWordStateChange(rebuild), [core, rebuild])
+  useEffect(() => redrawAll(true), [lines, redrawAll])
+  const drawn = useRef(false)
+  useEffect(() => {
+    if (drawn.current) redrawAll(false)
+    drawn.current = true
+  }, [mode, names, view, redrawAll])
+  // A word changing state: only the rows that show it (its colour there, the dots of its first appearance).
+  useEffect(
+    () =>
+      core.onWordStateChange((changes) => {
+        const changed = marks.current?.apply(changes) ?? []
+        if (changed.length === 0) return
+        const v = ++generation.current
+        for (const id of changed) {
+          versions.current.set(id, v)
+          cache.current.delete(id)
+        }
+        publish()
+      }),
+    [core, publish],
+  )
 
   // A line's recording, when it holds the Chinese the sheet shows: a line spoken in Chinese, the owner's too.
   // The owner's English line shows its Chinese translation, which the English recording does not say.
@@ -187,7 +221,8 @@ function ConversationScreen({ route }: ScreenProps<ConversationParams>) {
         const l = latest.current
         let entry = cache.current.get(u.id)
         if (entry === undefined || entry.v !== v) {
-          entry = { turn: toTurn(u, marks.current.get(u.id), core.view, l.names, l.stage), v }
+          const m = marks.current?.line(u.id) ?? { words: [], showName: false }
+          entry = { turn: toTurn(u, m, l.names, l.stage), v }
           cache.current.set(u.id, entry)
         }
         return (

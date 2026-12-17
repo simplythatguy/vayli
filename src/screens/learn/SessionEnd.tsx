@@ -6,7 +6,8 @@
 // Under Reduce Motion: short fades, numbers at their value.
 
 import { memo, useEffect, useMemo, useRef, type Ref } from 'react'
-import { ScrollView, ScrollViewContent, Text, View, useSafeAreaInsets, type ViewProps } from 'nitro-ui-renderer'
+import { ScrollView, ScrollViewContent, View, useSafeAreaInsets, type ViewProps } from 'nitro-ui-renderer'
+import { Text } from '../../ui/Text'
 import type { Label } from 'nitro-ui-renderer/hybrids'
 import { choreo, en, readingAid, space, zh, type ReadingAid, type TypeStyle } from '../../theme/tokens'
 import { useColors } from '../../theme/scheme'

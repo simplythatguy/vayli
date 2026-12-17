@@ -4,7 +4,8 @@
 // shows the respelling: these are the places the owner looks up how something sounds.
 
 import { memo } from 'react'
-import { Text, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
+import { Text } from '../../../ui/Text'
 import { readingAid, type ReadingAid, type TypeStyle } from '../../../theme/tokens'
 import { RespelledSyllables } from '../../../ui'
 import type { Reading } from './reading'

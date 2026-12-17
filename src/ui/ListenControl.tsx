@@ -16,7 +16,8 @@
 // state change: the new label resolves out of a soft blur.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
-import { AnimationCurve, Text, View, type ViewRef, type ViewSpec } from 'nitro-ui-renderer'
+import { AnimationCurve, View, type ViewRef, type ViewSpec } from 'nitro-ui-renderer'
+import { Text } from './Text'
 import { en, motion, size, space } from '../theme/tokens'
 import { useColors, useMaterial } from '../theme/scheme'
 import { a11yProps } from './a11y'

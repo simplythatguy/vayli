@@ -8,7 +8,8 @@
 // "A word changing state"): the row tells them at once what is already saved.
 
 import { memo, useRef } from 'react'
-import { Text, View, type ViewRef } from 'nitro-ui-renderer'
+import { View, type ViewRef } from 'nitro-ui-renderer'
+import { Text } from '../../../ui/Text'
 import { en, space, zh, type ReadingAid } from '../../../theme/tokens'
 import { useColors } from '../../../theme/scheme'
 import { a11yProps, crossfade, MotionViewHost, useChange, usePress, type MotionView } from '../../../ui'

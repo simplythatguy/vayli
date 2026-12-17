@@ -15,7 +15,7 @@ export type LineWordCache = Map<string, LineWord>
  * Converts one line's words. The core marks the calm transcript's spotlight and first-appearance dots on its
  * word views (docs/learning-core.md, "Calm transcript"); a view without them (older callers) is plain.
  */
-/** DEPRECATED override of the core's marks, kept for callers that still pass it (History, Learn). */
+/** DEPRECATED override of the core's marks, kept for the one caller that still passes it (Learn's listening card). */
 export interface TurnMarks {
   readonly spotlightId?: string
   readonly dots?: ReadonlySet<string>

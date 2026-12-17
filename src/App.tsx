@@ -8,7 +8,7 @@ import { Appearance } from 'nitro-ui-renderer'
 import { DEV_LAUNCH, DEV_SURFACE, DEV_TOUR, RECORD_LAUNCH } from './app/devLaunch'
 import { onFirstRunFinished } from './app/firstRun'
 import { registerRouteNames, type AppRoutes, type ScreenRoute } from './app/navigation'
-import { live, settings } from './app/services'
+import { appEvents, live, settings } from './app/services'
 import { runTour, tourSteps, type TourNavigation } from './app/tour'
 import { installPlatform, installToneRecorder } from './platform/install'
 import firstRunRoutes from './screens/first-run/routes'
@@ -24,6 +24,7 @@ import { followSystemAppearance } from './theme/scheme'
 import { choreo } from './theme/tokens'
 import { motionKit, setSurfaceMode, startGlassTrial } from './ui'
 import { overlayBack } from './ui/overlayBack'
+import { setUiTextScale } from './ui/textSize'
 import { timingOf } from './ui/motion/timing'
 
 const Stack = createStackNavigator<AppRoutes>()
@@ -61,6 +62,10 @@ const MAIN = ROUTES.filter((route) => route.name !== 'FirstRun')
 // phone. This is the only call to setColorScheme the guard allows.
 Appearance.setColorScheme('auto')
 const appearance = followSystemAppearance(Appearance, () => motionKit.crossfadeWindow(timingOf(choreo.mark)))
+// Labels outside the transcript follow the system text size (src/ui/textSize.ts): read before the first render, then
+// every change redraws them in place.
+setUiTextScale(appEvents.textScale())
+appEvents.onTextScale(setUiTextScale)
 
 if (__DEV__ && DEV_SURFACE !== 'material') {
   // Development comparison only (docs/design/built/glass/README.md).

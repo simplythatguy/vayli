@@ -18,6 +18,8 @@ import { Note, Page, useSetting } from './common'
 import { maskKey } from './model'
 
 const GET_A_KEY = 'https://aistudio.google.com/apikey'
+/** What the empty field holds: the shape of a key (every Gemini key starts "AIza"), not its name a second time. */
+const KEY_SHAPE = 'AIza…'
 
 type Problem = keyof typeof KEY_CHECK_COPY | null
 
@@ -87,8 +89,8 @@ function KeyScreen({ route }: ScreenProps) {
         <TextField
           key={fieldKey}
           inputRef={input}
-          label="API key"
-          placeholder={shown !== null ? maskKey(shown) : 'API key'}
+          name="Gemini key"
+          placeholder={shown !== null ? maskKey(shown) : KEY_SHAPE}
           error={problem !== null ? KEY_CHECK_COPY[problem] : undefined}
           onChangeText={(text) => {
             if (!checking && looksLikeKey(text)) void check(text)
